@@ -10,6 +10,7 @@ data/logs/
 data/reports/
 data/anomalies.json
 data/run_history.json
+data/gab_config.json
 
 # ===== 运行时动态库与二进制 =====
 WebView2Loader.dll
