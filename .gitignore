@@ -1,0 +1,25 @@
+# ===== 依赖与缓存（可随时重新生成，无需入库）=====
+node_modules/
+__pycache__/
+*.py[cod]
+*.pyo
+
+# ===== 运行时数据（随软件运行不断变化，不入库）=====
+data/gab_browser_profile/
+data/logs/
+data/reports/
+data/anomalies.json
+data/run_history.json
+
+# ===== 运行时动态库与二进制 =====
+WebView2Loader.dll
+bin/
+
+# ===== 归档快照（git 本身就是版本快照，zip 无需重复入库）=====
+archive/*.zip
+
+# ===== 系统 / 编辑器杂项 =====
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

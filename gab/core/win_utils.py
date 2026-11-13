@@ -1,0 +1,182 @@
+# -*- coding: utf-8 -*-
+"""
+Windows 静默进程与 Python 解释器探测工具 (Windows Process Utilities)
+负责：
+1. 统一提供 CREATE_NO_WINDOW / DETACHED 进程创建标志，防止无控制台后台拉起子进程时弹出黑框
+2. 在 python.exe 与 pythonw.exe 之间安全切换解析同源解释器路径
+"""
+
+import os
+import sys
+import ctypes
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Tuple
+
+NO_WINDOW_FLAGS: int = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0
+DETACHED_FLAGS: int = (0x00000008 | 0x00000200) if os.name == "nt" else 0
+
+
+def is_gui_executable(file_path: str) -> bool:
+    """
+    通过解析 Windows PE 文件头，安全判断可执行文件是否为纯图形界面程序 (IMAGE_SUBSYSTEM_WINDOWS_GUI)。
+    若是纯 GUI 程序 (Subsystem == 2)，坚决禁止在后台无控制台探测 (--help / --version) 时盲目拉起，
+    彻底从底层杜绝在后台探测时在桌面瞬间弹窗并超时强杀闪退的恶劣体验。
+    """
+    if not file_path or not os.path.isfile(file_path):
+        return False
+    ext = os.path.splitext(file_path)[1].lower()
+    if ext != ".exe":
+        return False
+    try:
+        with open(file_path, "rb") as f:
+            dos_hdr = f.read(64)
+            if len(dos_hdr) < 64 or dos_hdr[:2] != b"MZ":
+                return False
+            import struct
+            pe_offset = struct.unpack_from("<I", dos_hdr, 0x3C)[0]
+            f.seek(pe_offset)
+            if f.read(4) != b"PE\0\0":
+                return False
+            f.seek(pe_offset + 4 + 20)  # 跳过 FileHeader 20 字节进入 OptionalHeader
+            magic = struct.unpack("<H", f.read(2))[0]
+            if magic not in (0x10B, 0x20B):  # 0x10B = PE32, 0x20B = PE32+
+                return False
+            # Subsystem 字段在 OptionalHeader 偏移 68 字节处 (UINT16)
+            f.seek(pe_offset + 4 + 20 + 68)
+            subsystem = struct.unpack("<H", f.read(2))[0]
+            return subsystem == 2  # 2: IMAGE_SUBSYSTEM_WINDOWS_GUI, 3: IMAGE_SUBSYSTEM_WINDOWS_CUI
+    except Exception:
+        return False
+
+
+def is_user_admin() -> bool:
+    """检查当前进程是否具备 Windows 管理员权限"""
+    if os.name != "nt":
+        return True
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def is_windowless_python() -> bool:
+    """判断当前进程是否运行在无窗口模式 (pythonw.exe)"""
+    if os.name != "nt":
+        return False
+    return Path(sys.executable).name.lower() == "pythonw.exe"
+
+
+def resolve_python_executable(prefer_windowless: bool = True) -> str:
+    """
+    解析同源 Python 解释器路径：
+    - prefer_windowless=True 时优先返回同目录下的 pythonw.exe（后台静默无控制台）
+    - prefer_windowless=False 时优先返回同目录下的 python.exe（标准控制台子进程）
+    """
+    if os.name != "nt":
+        return sys.executable
+
+    target_name = "pythonw.exe" if prefer_windowless else "python.exe"
+    curr_exe = Path(sys.executable)
+    if curr_exe.name.lower() == target_name:
+        return str(curr_exe)
+
+    sibling = curr_exe.with_name(target_name)
+    if sibling.exists():
+        return str(sibling)
+
+    which_cmd = shutil.which("pythonw" if prefer_windowless else "python")
+    if which_cmd and os.path.exists(which_cmd) and "windowsapps" not in which_cmd.lower():
+        return which_cmd
+
+    return sys.executable
+
+
+def resolve_tool_python(root_dir: str = "", prefer_windowless: bool = False) -> str:
+    """
+    优先探测第三方脚本工具自带的独立虚拟环境/嵌入式 Python，
+    未找到时再安全回退至 GAB 同源解释器。
+    """
+    if root_dir and os.path.exists(root_dir):
+        root = Path(root_dir)
+        py_name = "pythonw.exe" if (os.name == "nt" and prefer_windowless) else ("python.exe" if os.name == "nt" else "python")
+        # 探测 .install/python/*/python*.exe (如 嵌入式 Python / 独立虚拟环境)
+        install_py = root / ".install" / "python"
+        if install_py.is_dir():
+            for sub in install_py.iterdir():
+                cand = sub / py_name
+                if cand.is_file():
+                    return str(cand)
+
+        candidates = [
+            root / ".venv" / "Scripts" / py_name,
+            root / "venv" / "Scripts" / py_name,
+            root / "env" / "Scripts" / py_name,
+            root / "python" / py_name,
+            root / "runtime" / py_name,
+            root / ".venv" / "bin" / "python",
+            root / "venv" / "bin" / "python",
+        ]
+        for cand in candidates:
+            if cand.is_file():
+                return str(cand)
+    return resolve_python_executable(prefer_windowless=prefer_windowless)
+
+
+def resolve_tool_executable_path(exec_path: str, root_dir: str = "", prefer_windowless: bool = False) -> str:
+    """
+    智能解析工具可执行文件路径：
+    1. 若填入纯解释器名 (如 pythonw / python / pythonw.exe)，自动优先探测工具目录下的专属解释器；
+    2. 若填入相对路径且在 root_dir 下存在，解析为绝对路径；
+    3. 若为绝对路径且存在，直接返回规范化路径。
+    """
+    clean_p = (exec_path or "").strip().strip('"').strip("'")
+    if not clean_p:
+        return ""
+
+    low = clean_p.lower()
+    if low in ("pythonw", "pythonw.exe"):
+        return resolve_tool_python(root_dir, prefer_windowless=True)
+    if low in ("python", "python.exe"):
+        return resolve_tool_python(root_dir, prefer_windowless=False)
+
+    if os.path.isabs(clean_p) and os.path.exists(clean_p):
+        return os.path.normpath(clean_p)
+
+    if root_dir and os.path.exists(root_dir):
+        joined = os.path.normpath(os.path.join(root_dir, clean_p))
+        if os.path.exists(joined):
+            return joined
+
+    return clean_p
+
+
+def resolve_ahk_executable() -> str:
+    """探测系统安装的 AutoHotkey 解释器"""
+    if os.name != "nt":
+        return ""
+    for name in ("AutoHotkey64.exe", "AutoHotkeyU64.exe", "AutoHotkey.exe", "AutoHotkey32.exe"):
+        found = shutil.which(name)
+        if found and os.path.isfile(found):
+            return found
+    for base in (r"C:\Program Files\AutoHotkey", r"C:\Program Files (x86)\AutoHotkey"):
+        for sub in ("v2\\AutoHotkey64.exe", "AutoHotkey64.exe", "AutoHotkeyU64.exe", "AutoHotkey.exe"):
+            p = os.path.join(base, sub)
+            if os.path.isfile(p):
+                return p
+    return ""
+
+
+def resolve_shortcut_target(lnk_path: str) -> Tuple[str, str, str]:
+    """解析 Windows .lnk 快捷方式的目标路径、参数与工作目录"""
+    if os.name != "nt" or not lnk_path or not os.path.isfile(lnk_path):
+        return lnk_path, "", ""
+    try:
+        import win32com.client
+        shell = win32com.client.Dispatch("WScript.Shell")
+        sc = shell.CreateShortcut(lnk_path)
+        return (sc.TargetPath or "").strip(), (sc.Arguments or "").strip(), (sc.WorkingDirectory or "").strip()
+    except Exception:
+        return "", "", ""
+

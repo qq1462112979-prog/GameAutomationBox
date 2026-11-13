@@ -1,0 +1,136 @@
+# ==============================================================================
+# GameAutomationBox (GAB) - MaaFgo (FGO 自动化助手) 官方标准适配器
+# ==============================================================================
+# 适配 MaaFgo / MXU (MaaFramework Avalonia):
+# 1. 支持自启动参数 (--autostart -i "<预设名称>" --quit-after-run)
+# 2. 声明 WebUI 守护契约：强固 12701 端口防漂移预回收，嗅探 12701/12702/18765 端口
+# 3. 关联进程声明与防卡死看门狗关键词
+# ==============================================================================
+
+adapter_id: "maafgo"
+name: "MaaFgo (FGO 自动化助手)"
+version: "1.0.0"
+author: "GAB"
+description: "适配 MaaFgo / MXU：支持自启动参数预设、独占式单实例守护、WebUI 12701 端口防漂移预检与双向自愈同步。"
+
+# 1. 目录识别与入口绑定
+detection:
+  signature_files:
+    - "MaaFgo.exe"
+    - "config/mxu-MaaFgo.json"
+    - "config/maa_option.json"
+  cli_candidates:
+    - "MaaFgo.exe"
+  gui_candidates:
+    - "MaaFgo.exe"
+  script_extensions:
+    - ".exe"
+    - ".bat"
+    - ".cmd"
+  require_admin_hint: false
+
+# 2. 启动契约与 CLI 参数白盒化
+cli_parameters:
+  default_args: "--autostart -i \"清日常\" --quit-after-run"
+  gui_default_args: ""
+  supports_help_probe: false
+  presets:
+    - name: "清日常 (自动退出)"
+      args: "--autostart -i \"清日常\" --quit-after-run"
+      desc: "运行名为『清日常』的任务序列，全部完成后自动退出 MaaFgo 并释放资源"
+    - name: "默认设置 (自动退出)"
+      args: "--autostart -i \"默认设置\" --quit-after-run"
+      desc: "运行名为『默认设置』的任务序列，完成后自动退出释放资源"
+    - name: "仅自启动运行"
+      args: "--autostart"
+      desc: "启动 MaaFgo 并立即自动执行当前勾选的任务，不自动退出"
+  flags:
+    - flag: "--autostart"
+      alias: "-a"
+      takes_value: false
+      label: "启动即运行"
+      description: "启动 MaaFgo 后立即执行自动化流水线任务"
+      recommended: true
+      default: true
+
+    - flag: "-i"
+      alias: "--instance"
+      takes_value: true
+      value_hint: "<预设名称>"
+      label: "指定运行预设"
+      description: "指定执行的任务预设名称 (如 \"清日常\" 或 \"默认设置\")"
+      recommended: true
+      default: true
+
+    - flag: "--quit-after-run"
+      alias: "-q"
+      takes_value: false
+      label: "完成后自动退出"
+      description: "自动化流水线执行完毕后自动关闭 MaaFgo，释放内存与 Web 端口"
+      recommended: true
+      default: true
+
+# 3. Web 服务与端口防漂移守护契约 (彻底根治 12702 自动递增与端口抢占)
+web_service:
+  enabled: true
+  default_port: 12701
+  reclaim_ports:
+    - 12701
+    - 12702
+  detect_ports:
+    - 12701
+    - 12702
+    - 12703
+    - 18765
+  auto_sync_url: true
+  default_web_url_template: "http://127.0.0.1:{port}"
+  default_start_cmd: "打开编队编辑器.cmd"
+
+# 4. 状态感知、日志观测与看门狗契约
+observation:
+  default_external_log_path: ""
+  candidate_log_paths: []
+  log_encoding: "utf-8"
+  complete_keywords:
+    - "All tasks completed"
+    - "全部任务执行完毕"
+    - "任务已全部完成"
+    - "自动化任务序列全部执行完毕"
+  blocked_keywords:
+    - "ConnectFailed"
+    - "Device disconnected"
+    - "连接设备失败"
+    - "连接安卓设备失败"
+  noise_keywords:
+    - "heartbeat"
+  default_watchdog:
+    max_duration_minutes: 45
+    log_idle_minutes: 20
+    min_runtime_seconds: 5
+    on_stuck_policy: "terminate_and_next"
+    max_retries: 0
+
+# 5. 版本与更新契约
+versioning:
+  probe_order:
+    - "file_field"
+    - "git_head"
+  version_files:
+    - "interface.json"
+    - "package.json"
+  version_field: "version"
+  update_method: "github_release"
+  github_repo: "xlxyvergil/MaaFgo"
+  branch: "main"
+
+# 6. 运行环境关联进程
+runtime:
+  associated_processes:
+    - "MaaFgo.exe"
+    - "dnplayer.exe"
+    - "LdVBoxHeadless.exe"
+    - "BBchannel.exe"
+  process_hints:
+    - "MaaFgo"
+    - "BattleEditor"
+

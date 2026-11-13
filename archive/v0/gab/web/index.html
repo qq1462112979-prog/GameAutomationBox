@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GameAutomationBox (GAB) - 二游自动化日常控制台</title>
+    <link rel="stylesheet" href="/static/styles.css?v=2.4.0">
+</head>
+<body>
+    <!-- 顶部全局控制栏 -->
+    <header class="topbar">
+        <div class="brand">
+            <div class="brand-logo" title="GameAutomationBox">
+                <svg class="icon icon-lg" viewBox="0 0 24 24">
+                    <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+                    <polyline points="2 17 12 22 22 17"></polyline>
+                    <polyline points="2 12 12 17 22 12"></polyline>
+                </svg>
+            </div>
+            <div style="display:flex; align-items:baseline;">
+                <span class="brand-title">GameAutomationBox</span>
+                <span class="brand-sub">二游自动化日常控制台</span>
+            </div>
+        </div>
+
+        <div class="topbar-actions">
+            <div id="wsBadge" class="ws-badge">
+                <span class="ws-dot"></span>
+                <span id="wsStatusText">服务在线</span>
+            </div>
+
+            <button class="btn" onclick="startMainQueue(true)" title="模拟演练完整序列流转">
+                <svg class="icon" viewBox="0 0 24 24">
+                    <path d="M10 2v7.31"></path><path d="M14 9.3V1.99"></path><path d="M8.5 2h7"></path>
+                    <path d="M14 9.3a6.5 6.5 0 1 1-4 0"></path>
+                </svg>
+                <span>模拟演练</span>
+            </button>
+
+            <button id="btnQuickQueue" class="btn btn-lg btn-primary" onclick="startMainQueue(false)">
+                <svg class="icon" viewBox="0 0 24 24">
+                    <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                </svg>
+                <span>启动日常序列</span>
+            </button>
+
+            <button id="btnStopQueue" class="btn btn-lg btn-danger" style="display:none;" onclick="stopActiveQueue()">
+                <svg class="icon" viewBox="0 0 24 24">
+                    <rect x="6" y="6" width="12" height="12" rx="1"></rect>
+                </svg>
+                <span>终止序列</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- 主体三栏布局：左侧导航 + 中央工作区 + 右侧可收起监控与诊断栏 -->
+    <div class="main-layout">
+        <!-- 左侧导航栏 -->
+        <aside class="sidebar" id="leftAppSidebar">
+            <div class="sidebar-top-bar">
+                <span class="nav-group-label sidebar-nav-label">工作台</span>
+                <button id="btnToggleSidebar" class="sidebar-toggle-btn" onclick="toggleSidebarCollapse()" title="收起/展开左侧导航">
+                    <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"></polyline></svg>
+                </button>
+            </div>
+
+            <div class="nav-item active" data-view="dashboard" onclick="switchView('dashboard')" title="任务序列与定时">
+                <svg class="icon icon-lg" viewBox="0 0 24 24">
+                    <line x1="8" y1="6" x2="21" y2="6"></line>
+                    <line x1="8" y1="12" x2="21" y2="12"></line>
+                    <line x1="8" y1="18" x2="21" y2="18"></line>
+                    <line x1="3" y1="6" x2="3.01" y2="6"></line>
+                    <line x1="3" y1="12" x2="3.01" y2="12"></line>
+                    <line x1="3" y1="18" x2="3.01" y2="18"></line>
+                </svg>
+                <span>任务序列</span>
+                <span id="badgeRunningCount" class="nav-badge">0</span>
+            </div>
+
+            <div class="nav-item" data-view="tools" onclick="switchView('tools')" title="脚本库管理">
+                <svg class="icon icon-lg" viewBox="0 0 24 24">
+                    <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                    <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                    <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+                    <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+                </svg>
+                <span>脚本库</span>
+                <span id="badgeToolCount" class="nav-badge">2</span>
+            </div>
+
+            <div class="sidebar-spacer"></div>
+            <div class="sidebar-divider"></div>
+
+            <!-- 底部全局设置入口 -->
+            <div class="nav-item" data-view="settings" onclick="switchView('settings')" title="全局设置">
+                <svg class="icon icon-lg" viewBox="0 0 24 24">
+                    <circle cx="12" cy="12" r="3"></circle>
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                </svg>
+                <span>全局设置</span>
+            </div>
+        </aside>
+
+        <!-- 中央主工作区 -->
+        <main class="workspace">
+            <!-- =====================================================================
+                 模块 1：任务序列与定时
+            ===================================================================== -->
+            <section id="view-dashboard" class="view-panel active">
+                <div class="section-header">
+                    <div class="section-header-top">
+                        <div class="section-title">任务序列与定时</div>
+                        <div class="section-desc">编排串联执行多工具自动化日常，配置固定或周期循环触发计划。</div>
+                    </div>
+                </div>
+
+                <!-- 顶部 4 项核心指标 -->
+                <div class="grid-stats">
+                    <div class="stat-card">
+                        <div>
+                            <div class="stat-label">已纳管工具</div>
+                            <div id="statTotalTools" class="stat-value">2</div>
+                        </div>
+                        <div class="stat-icon-box">
+                            <svg class="icon icon-lg" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect></svg>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div>
+                            <div class="stat-label">运行中任务</div>
+                            <div id="statRunningTools" class="stat-value">0</div>
+                        </div>
+                        <div class="stat-icon-box">
+                            <svg class="icon icon-lg" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div>
+                            <div class="stat-label">启用中的计划</div>
+                            <div id="statActiveSchedules" class="stat-value">0 启用</div>
+                        </div>
+                        <div class="stat-icon-box">
+                            <svg class="icon icon-lg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                        </div>
+                    </div>
+                    <div class="stat-card" style="cursor:pointer;" onclick="focusRightSection('diagnostics')" title="查看异常诊断">
+                        <div>
+                            <div class="stat-label">累计拦截异常</div>
+                            <div id="statAnomalies" class="stat-value">0</div>
+                        </div>
+                        <div class="stat-icon-box">
+                            <svg class="icon icon-lg" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 核心执行序列与定时模块 -->
+                <div id="pipelineScheduleGrid" class="pipeline-schedule-grid">
+                    <!-- 模块 1：日常任务序列 -->
+                    <div id="card_pipeline" class="collapsible-card">
+                        <div class="collapsible-header" onclick="toggleCollapsible('card_pipeline')">
+                            <div class="collapsible-title">
+                                <svg class="icon chevron-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                <svg class="icon" viewBox="0 0 24 24"><polyline points="16 3 21 3 21 8"></polyline><line x1="4" y1="20" x2="21" y2="3"></line><polyline points="21 16 21 21 16 21"></polyline><line x1="15" y1="15" x2="21" y2="21"></line><line x1="4" y1="4" x2="9" y2="9"></line></svg>
+                                <span>日常任务序列</span>
+                                <span id="queueStateTag" class="tag">空闲待命</span>
+                            </div>
+                            <div class="collapsible-actions" onclick="event.stopPropagation()">
+                                <button class="btn btn-sm" onclick="openAddStepModal()" title="添加执行步骤">
+                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                                    <span>添加步骤</span>
+                                </button>
+                                <button id="btnPipelineRun" class="btn btn-sm btn-primary" onclick="startMainQueue(false)" title="顺序执行序列">
+                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                                    <span>立即执行</span>
+                                </button>
+                                <button id="btnPipelineStop" class="btn btn-sm btn-danger" style="display:none;" onclick="stopActiveQueue()" title="终止当前序列">
+                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"></rect></svg>
+                                    <span>终止序列</span>
+                                </button>
+                                <button class="btn btn-sm" onclick="saveQueueChanges()" title="保存当前序列">
+                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
+                                    <span>保存序列</span>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="collapsible-body">
+                            <div id="pipelineContainer" class="pipeline-steps"></div>
+                        </div>
+                    </div>
+
+                    <!-- 模块 2：定时触发计划 -->
+                    <div id="card_schedules" class="collapsible-card">
+                        <div class="collapsible-header" onclick="toggleCollapsible('card_schedules')">
+                            <div class="collapsible-title">
+                                <svg class="icon chevron-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                                <span>定时触发计划</span>
+                                <span id="scheduleCountTag" class="tag">0 项</span>
+                            </div>
+                            <div class="collapsible-actions" onclick="event.stopPropagation()">
+                                <button class="btn btn-sm" onclick="addNewSchedule()" title="新增定时计划">
+                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                                    <span>新增计划</span>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="collapsible-body">
+                            <div id="schedulesContainer" class="pipeline-steps"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 模块 3：运行历史记录 -->
+                <div id="card_history" class="collapsible-card is-collapsed" style="margin-top:12px; margin-bottom:0;">
+                    <div class="collapsible-header" onclick="toggleCollapsible('card_history')">
+                        <div class="collapsible-title">
+                            <svg class="icon chevron-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                            <svg class="icon" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
+                            <span>运行历史记录</span>
+                            <span id="historyCountTag" class="tag">0 条记录</span>
+                        </div>
+                        <div class="collapsible-actions" onclick="event.stopPropagation()">
+                            <button class="btn-icon" onclick="refreshState()" title="刷新历史记录">
+                                <svg class="icon" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="collapsible-body">
+                        <div class="table-wrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>脚本工具</th>
+                                        <th>启动时间</th>
+                                        <th>结束时间</th>
+                                        <th>耗时</th>
+                                        <th>执行命令行</th>
+                                        <th>状态 / 退出码</th>
+                                        <th style="width:55px;">监控</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="historyTableBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- =====================================================================
+                 模块 2：脚本库管理
+            ===================================================================== -->
+            <section id="view-tools" class="view-panel">
+                <div class="section-header">
+                    <div class="section-header-top">
+                        <div class="section-title">脚本库管理</div>
+                        <div class="section-desc">按游戏标签分类管理管控策略与自动化脚本。</div>
+                    </div>
+                    <div class="section-actions">
+                        <button class="btn btn-primary" onclick="openCreateGameModal()">
+                            <svg class="icon" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                            <span>新建游戏</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 浏览器式游戏工作台一体化容器 -->
+                <div class="game-workspace-shell">
+                    <!-- 标签页顶轨 (与背景同色) -->
+                    <div class="game-tabs-header-tray">
+                        <div id="gameTabsContainer" class="game-tabs-track"></div>
+                        <button class="game-tab-plus-btn" onclick="openCreateGameModal()" title="新建游戏标签">+</button>
+                    </div>
+
+                    <!-- 标签页主体 (直接排版基础环境与策略，去多余外框) -->
+                    <div class="game-tab-content-pane">
+                        <!-- 属于当前游戏标签页的基础设置与进程管控策略 (无外框) -->
+                        <div id="gameActiveBaseSettingsContainer"></div>
+
+                        <!-- 自动化脚本管理区域 -->
+                        <div class="game-mounted-scripts-section">
+                            <div class="game-scripts-header-row">
+                                <div class="game-scripts-title-group">
+                                    <svg class="icon" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline></svg>
+                                    <span class="game-scripts-title">自动化脚本</span>
+                                    <span id="currentMountedCountTag" class="tag">0</span>
+                                </div>
+                                <div class="game-scripts-actions">
+                                    <button class="btn btn-primary btn-sm" onclick="addToolToActiveGame()" title="添加自动化脚本">
+                                        <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                                        <span>添加脚本</span>
+                                    </button>
+                                    <button id="toggleToolsViewBtn" class="btn btn-sm" onclick="toggleToolsViewMode()" title="切换双列紧凑 / 单列整宽排版">
+                                        <svg class="icon icon-sm" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="18" rx="1"></rect><rect x="14" y="3" width="7" height="18" rx="1"></rect></svg>
+                                        <span id="toolsViewModeText">双列紧凑</span>
+                                    </button>
+                                    <button class="btn btn-sm" onclick="toggleAllToolCards(false)" title="收起全部脚本卡片">收起全部</button>
+                                    <button class="btn btn-sm" onclick="toggleAllToolCards(true)" title="展开全部脚本卡片">展开全部</button>
+                                    <button class="btn btn-sm" onclick="checkAllToolsUpdate()" title="检测更新">
+                                        <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+                                        <span>检测更新</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- 脚本网格 -->
+                            <div id="toolsGridContainer" class="grid-cards"></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- =====================================================================
+                 模块 3：全局设置
+            ===================================================================== -->
+            <section id="view-settings" class="view-panel">
+                <div class="section-header">
+                    <div class="section-header-top">
+                        <div class="section-title">全局设置</div>
+                        <div class="section-desc">配置界面外观、模拟器联动参数及自动化默认策略。</div>
+                    </div>
+                    <div class="section-actions">
+                        <button class="btn btn-primary" onclick="saveGlobalSettingsFromUI()">
+                            <svg class="icon" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
+                            <span>保存设置</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 设置分组 1：界面外观 -->
+                <div id="set_group_ui" class="collapsible-card">
+                    <div class="collapsible-header" onclick="toggleCollapsible('set_group_ui')">
+                        <div class="collapsible-title">
+                            <svg class="icon chevron-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                            <svg class="icon" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+                            <span>界面外观</span>
+                        </div>
+                        <span class="tag">默认 1920 × 1080</span>
+                    </div>
+                    <div class="collapsible-body">
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-label">默认窗口尺寸</div>
+                                <div class="setting-sub">独立窗口模式启动时的默认宽高像素</div>
+                            </div>
+                            <div class="setting-control">
+                                <input type="number" id="setWinWidth" class="input" style="width:90px;" value="1920">
+                                <span>×</span>
+                                <input type="number" id="setWinHeight" class="input" style="width:90px;" value="1080">
+                                <button class="btn btn-sm" onclick="applyWindowSizeNow()">应用尺寸</button>
+                            </div>
+                        </div>
+
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-label">界面排版密度</div>
+                                <div class="setting-sub">切换标准或紧凑排版模式</div>
+                            </div>
+                            <div class="setting-control">
+                                <select id="setUiDensity" class="input" style="width:155px;" onchange="previewUiCustomizations()">
+                                    <option value="standard">标准模式 (推荐)</option>
+                                    <option value="compact">紧凑模式</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-label">终端字号与日志缓存</div>
+                                <div class="setting-sub">控制终端文字大小与最大保留日志行数</div>
+                            </div>
+                            <div class="setting-control">
+                                <select id="setTerminalFontSize" class="input" style="width:105px;" onchange="previewUiCustomizations()">
+                                    <option value="12">12 px</option>
+                                    <option value="13" selected>13 px</option>
+                                    <option value="14">14 px</option>
+                                </select>
+                                <input type="number" id="setMaxLogLines" class="input" style="width:100px;" value="1500" title="最大日志行数">
+                                <span style="font-size:12px; color:var(--text-secondary);">行</span>
+                            </div>
+                        </div>
+
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-label">删除二次确认</div>
+                                <div class="setting-sub">防止误删工具或序列步骤</div>
+                            </div>
+                            <div class="setting-control">
+                                <input type="checkbox" id="setConfirmBeforeDelete" checked>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 设置分组 2：自动化行为策略 -->
+                <div id="set_group_sys" class="collapsible-card is-collapsed" style="margin-bottom:0;">
+                    <div class="collapsible-header" onclick="toggleCollapsible('set_group_sys')">
+                        <div class="collapsible-title">
+                            <svg class="icon chevron-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                            <svg class="icon" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
+                            <span>自动化行为策略</span>
+                        </div>
+                        <span class="tag">启动与日志策略</span>
+                    </div>
+                    <div class="collapsible-body">
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-label">启动 GAB 时自动检测更新</div>
+                                <div class="setting-sub">后台静默比对各工具 GitHub Release 与仓库最新版本</div>
+                            </div>
+                            <div class="setting-control">
+                                <input type="checkbox" id="setCheckUpdatesOnStartup">
+                            </div>
+                        </div>
+
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-label">启动新任务前自动清空旧日志</div>
+                                <div class="setting-sub">保持实时终端仅显示当前运行输出</div>
+                            </div>
+                            <div class="setting-control">
+                                <input type="checkbox" id="setAutoClearLogsOnRun">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <!-- =====================================================================
+             右侧实时监控与诊断边栏
+        ===================================================================== -->
+        <aside id="rightMonitorSidebar" class="right-sidebar">
+            <!-- 收起状态下的窄竖条 -->
+            <div class="right-collapsed-rail" onclick="toggleRightSidebar()" title="展开实时监控与诊断边栏">
+                <button class="btn-icon primary" title="展开边栏">
+                    <svg class="icon" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"></polyline></svg>
+                </button>
+                <span id="railAnomalyBadge" class="nav-badge" style="margin:0;">0</span>
+                <div class="rail-vertical-label">实时监控与诊断</div>
+            </div>
+
+            <!-- 展开状态下的完整监控与诊断容器 -->
+            <div class="right-expanded-container">
+                <!-- 顶部栏头 -->
+                <div class="right-sidebar-header">
+                    <div style="display:flex; align-items:center; gap:8px; font-weight:700; font-size:13.5px;">
+                        <svg class="icon" style="color:var(--c-primary);" viewBox="0 0 24 24">
+                            <polyline points="4 17 10 11 4 5"></polyline>
+                            <line x1="12" y1="19" x2="20" y2="19"></line>
+                        </svg>
+                        <span>实时监控与诊断</span>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:5px;">
+                        <button class="btn-icon" onclick="toggleRightSidebarWidth()" title="切换边栏宽度 (480px / 660px)">
+                            <svg class="icon" viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
+                        </button>
+                        <button class="btn-icon" onclick="toggleRightSidebar()" title="收起边栏">
+                            <svg class="icon" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 顶部视图分段器 -->
+                <div class="right-sidebar-tabs">
+                    <button id="rtab_all" class="right-tab-btn active" onclick="switchRightFilter('all')">
+                        <span>全部显示</span>
+                    </button>
+                    <button id="rtab_procs" class="right-tab-btn" onclick="switchRightFilter('procs')">
+                        <svg class="icon icon-sm" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" ry="2"></rect><rect x="9" y="9" width="6" height="6"></rect></svg>
+                        <span>进程监控</span>
+                        <span id="badgeProcCount" class="nav-badge" style="margin-left:2px;">0</span>
+                    </button>
+                    <button id="rtab_monitor" class="right-tab-btn" onclick="switchRightFilter('monitor')">
+                        <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
+                        <span>终端日志</span>
+                    </button>
+                    <button id="rtab_diagnostics" class="right-tab-btn" onclick="switchRightFilter('diagnostics')">
+                        <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+                        <span>防卡死与诊断</span>
+                        <span id="badgeAnomalyCount" class="nav-badge" style="margin-left:2px;">0</span>
+                    </button>
+                </div>
+
+                <!-- 右侧栏主滚动区 -->
+                <div class="right-sidebar-scroll">
+                    <!-- 模块 0：游戏与进程运行状态 (实时监控) -->
+                    <div id="rcard_processes" class="collapsible-card" data-rgroup="procs">
+                        <div class="collapsible-header" onclick="toggleCollapsible('rcard_processes')">
+                            <div class="collapsible-title">
+                                <svg class="icon chevron-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                <svg class="icon" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" ry="2"></rect><rect x="9" y="9" width="6" height="6"></rect></svg>
+                                <span>游戏与进程运行状态</span>
+                                <span id="procSummaryTag" class="tag">0 运行</span>
+                            </div>
+                            <div class="collapsible-actions" onclick="event.stopPropagation()">
+                                <button class="btn-icon" style="width:26px; height:26px;" onclick="refreshProcessStatus()" title="刷新进程状态">
+                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+                                </button>
+                                <button class="btn btn-sm btn-danger" style="height:24px; padding:0 7px; font-size:11px;" onclick="killAllGamesDialog()" title="清理全部游戏与模拟器进程">
+                                    <span>清理残留</span>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="collapsible-body" style="padding:10px 12px;">
+                            <div id="processListContainer"></div>
+                        </div>
+                    </div>
+
+                    <!-- 模块 1：终端日志 -->
+                    <div id="rcard_terminal" class="collapsible-card" data-rgroup="monitor">
+                        <div class="collapsible-header" onclick="toggleCollapsible('rcard_terminal')">
+                            <div class="collapsible-title">
+                                <svg class="icon chevron-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                <svg class="icon" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
+                                <span>终端日志</span>
+                            </div>
+                            <div class="collapsible-actions" onclick="event.stopPropagation()">
+                                <button id="btnStopMonitorTask" class="btn btn-sm btn-danger" style="display:none; height:24px; padding:0 8px; font-size:11px;" onclick="stopCurrentActiveTask()" title="终止当前正在执行的任务">
+                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"></rect></svg>
+                                    <span>终止当前运行</span>
+                                </button>
+                                <label style="font-size:11.5px; color:var(--text-secondary); display:flex; align-items:center; gap:4px; cursor:pointer;" title="新日志自动滚到底部">
+                                    <input type="checkbox" id="chkTerminalAutoScroll" checked> 自动滚屏
+                                </label>
+                                <select id="terminalFilterSelect" class="input" style="width:118px; height:26px; font-size:11.5px; padding:2px 6px;" onchange="renderTerminalLogs()">
+                                    <option value="all">全部工具</option>
+                                </select>
+                                <button class="btn-icon" style="width:26px; height:26px;" onclick="clearTerminalLogs()" title="清空日志">
+                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="collapsible-body" style="padding:10px 12px;">
+                            <div id="terminalBox" class="terminal-box"></div>
+                            <div class="input-group" style="margin-top:8px;">
+                                <select id="stdinTargetSelect" class="input" style="width:125px; height:29px; font-size:12px;"></select>
+                                <input id="stdinInput" class="input" style="height:29px; font-size:12px;" placeholder="输入交互指令 (回车发送)..." onkeydown="if(event.key==='Enter') sendStdinCommand()">
+                                <button class="btn btn-sm btn-primary" onclick="sendStdinCommand()" title="发送指令">发送</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 模块 2：防卡死监控 -->
+                    <div id="rcard_watchdog" class="collapsible-card is-collapsed" data-rgroup="diagnostics">
+                        <div class="collapsible-header" onclick="toggleCollapsible('rcard_watchdog')">
+                            <div class="collapsible-title">
+                                <svg class="icon chevron-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                <svg class="icon" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+                                <span>防卡死监控 (Watchdog)</span>
+                            </div>
+                            <span id="watchdogSummaryTag" class="tag tag-active">已启用</span>
+                        </div>
+                        <div class="collapsible-body" style="padding:10px 12px;">
+                            <div id="watchdogConfigsContainer" class="pipeline-steps"></div>
+                        </div>
+                    </div>
+
+                    <!-- 模块 3：异常诊断报告 -->
+                    <div id="rcard_anomalies" class="collapsible-card" data-rgroup="diagnostics">
+                        <div class="collapsible-header" onclick="toggleCollapsible('rcard_anomalies')">
+                            <div class="collapsible-title">
+                                <svg class="icon chevron-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                <svg class="icon" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+                                <span>异常诊断报告</span>
+                                <span id="anomalyHeaderTag" class="tag">0 异常</span>
+                            </div>
+                            <div class="collapsible-actions" onclick="event.stopPropagation()">
+                                <button class="btn-icon danger" style="width:26px; height:26px;" onclick="clearAllAnomalies()" title="清空异常记录">
+                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="collapsible-body" style="padding:10px 12px;">
+                            <div id="anomalyListContainer" class="pipeline-steps"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </aside>
+    </div>
+
+    <!-- 弹窗 2：内部任务配置面板 -->
+    <div id="adapterModal" class="modal-backdrop">
+        <div class="modal-content" style="width:840px;">
+            <div class="card-header">
+                <div id="adapterModalTitle" class="card-title">内部任务配置</div>
+                <button class="btn-icon" onclick="closeModal('adapterModal')" title="关闭">
+                    <svg class="icon" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
+            <div id="adapterModalBody"></div>
+        </div>
+    </div>
+
+    <!-- 弹窗 3：添加序列步骤 -->
+    <div id="addStepModal" class="modal-backdrop">
+        <div class="modal-content" style="max-width:540px;">
+            <div class="card-header">
+                <div class="card-title">添加任务步骤</div>
+                <button class="btn-icon" onclick="closeModal('addStepModal')" title="关闭">
+                    <svg class="icon" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:14px; margin-top:14px;">
+                <div class="form-group">
+                    <label style="font-weight:600;">选择脚本工具</label>
+                    <select id="addStepToolSelect" class="input" onchange="onAddStepToolChange()" style="height:36px; font-size:13px; font-weight:500;">
+                    </select>
+                </div>
+
+                <!-- 选中的工具快速预览卡片 -->
+                <div id="addStepToolPreview" style="background:var(--bg-tertiary); border:1px solid var(--border-color); border-radius:8px; padding:10px 12px; display:flex; align-items:center; gap:10px;">
+                </div>
+
+                <div class="form-group">
+                    <label style="font-weight:600;">覆盖启动参数 (可选)</label>
+                    <input id="addStepOverrideArgs" class="input" placeholder="留空则使用工具默认启动参数">
+                    <div style="font-size:11px; color:var(--text-secondary); margin-top:4px;">
+                        默认继承该工具启动参数，支持按需覆盖。
+                    </div>
+                </div>
+
+                <!-- 可用预设与参数对照表 -->
+                <div class="form-group" style="margin-top:-6px; margin-bottom:4px;">
+                    <div style="font-size:12px; font-weight:600; color:var(--text-secondary); margin-bottom:4px;">预设与参数对照表 (点击填入)</div>
+                    <div id="addStepPresetsBox" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px;"></div>
+                    <div id="addStepOptionsBox" style="background:var(--bg-tertiary); border:1px solid var(--border-color); border-radius:6px; max-height:130px; overflow-y:auto; padding:6px 10px; font-size:12px;"></div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label style="font-weight:600;">执行后等待 (秒)</label>
+                        <input id="addStepWaitSeconds" type="number" class="input" value="10" min="0" max="3600">
+                        <div style="font-size:11px; color:var(--text-secondary); margin-top:4px;">
+                            当前步骤执行完成后，等待指定缓冲时间再进入下一步。
+                        </div>
+                    </div>
+                    <div class="form-group" style="justify-content:center; padding-top:10px;">
+                        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; color:var(--text-primary); font-size:13px; font-weight:500;">
+                            <input type="checkbox" id="addStepEnabled" checked> 启用该步骤
+                        </label>
+                    </div>
+                </div>
+
+                <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:8px;">
+                    <button class="btn" onclick="closeModal('addStepModal')">取消</button>
+                    <button class="btn btn-primary" onclick="confirmAddStep()">添加步骤</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 弹窗 4：新建或编辑游戏条目 -->
+    <div id="gameModal" class="modal-backdrop">
+        <div class="modal-content" style="max-width:520px;">
+            <div class="card-header">
+                <div id="gameModalTitle" class="card-title">新建游戏条目</div>
+                <button class="btn-icon" onclick="closeModal('gameModal')" title="关闭">
+                    <svg class="icon" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:12px; margin-top:14px;">
+                <input type="hidden" id="modalGameId" value="">
+                <div class="form-group">
+                    <label style="font-weight:600;">游戏显示名称</label>
+                    <input id="modalGameName" class="input" placeholder="如 命运-冠位指定 (FGO)、绝区零、崩坏：星穹铁道">
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label style="font-weight:600;">运行平台</label>
+                        <select id="modalGamePlatform" class="input" onchange="onGamePlatformChange()">
+                            <option value="emulator">安卓模拟器 (如 雷电模拟器)</option>
+                            <option value="pc">PC 原生桌面客户端</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label style="font-weight:600;">图标风格</label>
+                        <select id="modalGameIcon" class="input">
+                            <option value="fgo">FGO 官方图标</option>
+                            <option value="zzz">绝区零 官方图标</option>
+                            <option value="bb">BBchannel 图标</option>
+                            <option value="generic">通用二游图标</option>
+                        </select>
+                    </div>
+                </div>
+                <div id="modalGameEmuRow" class="form-group">
+                    <label style="font-weight:600;">关联模拟器目录 (仅模拟器平台)</label>
+                    <div class="input-group">
+                        <input id="modalGameEmuDir" class="input" placeholder="如 J:\leidian\LDPlayer14">
+                        <button class="btn-icon" onclick="pickFolderForField('modalGameEmuDir')" title="浏览目录">
+                            <svg class="icon" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+                        </button>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label style="font-weight:600;">游戏进程名称 (逗号分隔)</label>
+                    <input id="modalGameProcesses" class="input" placeholder="如 ZenlessZoneZero.exe 或 dnplayer.exe">
+                    <div style="font-size:11px; color:var(--text-secondary); margin-top:3px;">用于右侧状态监控与防卡死清理</div>
+                </div>
+                <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:10px;">
+                    <button class="btn" onclick="closeModal('gameModal')">取消</button>
+                    <button class="btn btn-primary" onclick="confirmSaveGameModal()">保存游戏条目</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 确认操作弹窗 -->
+    <div id="confirmModal" class="modal-backdrop">
+        <div class="modal-content confirm-modal-content">
+            <div class="confirm-modal-header">
+                <div class="confirm-modal-icon" id="confirmModalIcon">
+                    <svg class="icon icon-lg" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+                </div>
+                <div style="flex:1;">
+                    <div id="confirmModalTitle" class="confirm-modal-title">请确认操作</div>
+                    <div id="confirmModalMessage" class="confirm-modal-message">确定要执行此操作吗？</div>
+                </div>
+            </div>
+            <div class="confirm-modal-actions">
+                <button id="confirmModalCancelBtn" class="btn" onclick="resolveConfirmDialog(false)">取消</button>
+                <button id="confirmModalOkBtn" class="btn btn-danger" onclick="resolveConfirmDialog(true)">确认</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toastContainer" class="toast-container"></div>
+    <script src="/static/app.js?v=2.4.0"></script>
+</body>
+</html>

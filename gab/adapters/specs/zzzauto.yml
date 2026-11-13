@@ -1,0 +1,177 @@
+# ==============================================================================
+# GameAutomationBox (GAB) - ZZZAuto (ZenlessZoneZero-OneDragon) 适配器规范
+# ==============================================================================
+# 基于 ZenlessZoneZero-OneDragon 启动器 (OneDragon-Launcher.exe) 实际运行机制声明：
+# 1. 启动器内置 UAC 提权检测 (pyuac)，建议以管理员权限运行
+# 2. -o/--onedragon 为自动化总开关，-c/-i/-s/--hibernate/--sleep 均需配合 -o 使用
+# 3. 启动器以 piped=True 托管子进程并将运行日志直出至标准控制台管道 (无需重复挂接 .log/log.txt)
+# ==============================================================================
+
+adapter_id: "zzzauto"
+name: "ZZZAuto (绝区零一条龙)"
+version: "2.6.1"
+author: "GAB"
+description: "适配 ZenlessZoneZero-OneDragon：支持 -o/-c/-i 等一条龙命令行调度、实时 stdout 日志与完成态识别、以及启动器版本探测。"
+
+# 1. 目录识别与入口绑定
+detection:
+  signature_files:
+    - "OneDragon-Launcher.exe"
+    - "config/one_dragon.yml"
+    - "config/project.yml"
+  cli_candidates:
+    - "OneDragon-Launcher.exe"
+  gui_candidates:
+    - "OneDragon-Launcher.exe"
+    - "src/zzz_od/gui/app.py"
+  script_extensions:
+    - ".exe"
+    - ".py"
+    - ".bat"
+  require_admin_hint: true
+
+# 2. 启动契约与 CLI 参数白盒化
+cli_parameters:
+  default_args: "-o -c"
+  gui_default_args: ""
+  supports_help_probe: false
+  help_flags:
+    - "--help"
+    - "-h"
+  presets:
+    - name: "一条龙 + 关游戏"
+      args: "-o -c"
+      desc: "运行一条龙全部已启用日常应用，完成后自动关闭绝区零游戏客户端"
+    - name: "仅运行一条龙"
+      args: "-o"
+      desc: "运行一条龙全部已启用日常应用，完成后保持游戏开启"
+    - name: "一条龙 + 关机"
+      args: "-o -c -s"
+      desc: "运行完成后关闭游戏并在 60 秒后关闭计算机"
+  flags:
+    - flag: "-o"
+      alias: "--onedragon"
+      takes_value: false
+      value_hint: ""
+      label: "运行一条龙"
+      description: "以无交互 CLI 模式启动一条龙日常自动化流水线（必须启用）"
+      recommended: true
+      default: true
+
+    - flag: "-c"
+      alias: "--close-game"
+      takes_value: false
+      value_hint: ""
+      label: "完成后关闭游戏"
+      description: "一条龙执行结束（成功或失败）后自动关闭绝区零游戏客户端"
+      recommended: true
+      default: true
+
+    - flag: "-i"
+      alias: "--instance"
+      takes_value: true
+      value_hint: "<实例编号>"
+      label: "指定账号实例"
+      description: "指定运行的账号实例 idx，多个用英文逗号分隔，如 -i 1,2"
+      recommended: false
+      default: false
+
+    - flag: "-s"
+      alias: "--shutdown"
+      takes_value: true
+      value_hint: "[延迟秒数]"
+      label: "完成后关机"
+      description: "一条龙运行完成后关机（可指定延迟秒数，默认 60 秒）"
+      recommended: false
+      default: false
+
+    - flag: "--hibernate"
+      alias: "--hibernate"
+      takes_value: false
+      value_hint: ""
+      label: "完成后休眠"
+      description: "一条龙运行完成后使计算机进入休眠状态"
+      recommended: false
+      default: false
+
+    - flag: "--sleep"
+      alias: "--sleep"
+      takes_value: false
+      value_hint: ""
+      label: "完成后睡眠"
+      description: "一条龙运行完成后使计算机进入睡眠状态"
+      recommended: false
+      default: false
+
+    - flag: "-v"
+      alias: "--version"
+      takes_value: false
+      value_hint: ""
+      label: "查看版本号"
+      description: "输出绝区零一条龙启动器版本号并退出"
+      recommended: false
+      default: false
+
+# 3. 状态感知、日志观测与看门狗契约
+# 注：OneDragon-Launcher.exe -o 以 piped=True 将全部日志实时输出到 stdout，留空外部日志可避免双通道重复刷屏
+observation:
+  default_external_log_path: ""
+  candidate_log_paths: []
+  log_encoding: "auto"
+  complete_keywords:
+    - "指令[ 一条龙 ] 执行成功 返回状态 全部结束"
+  blocked_keywords:
+    - "指令[ 一条龙 ] 执行失败"
+    - "游戏窗口未就绪"
+    - "路径包含中文字符"
+    - "路径中存在空格"
+    - "获取 UV 路径失败"
+    - "未找到有效的实例"
+    - "未找到可以在一条龙中运行的实例"
+  noise_keywords: []
+  success_exit_codes:
+    - 0
+  default_watchdog:
+    max_duration_minutes: 60
+    log_idle_minutes: 15
+    min_runtime_seconds: 5
+    on_stuck_policy: "terminate_and_next"
+    max_retries: 1
+
+# 4. 通用外部配置映射契约 (基础配置文件槽位声明)
+config_schema:
+  supports_schema_edit: false
+  config_files:
+    - key: "one_dragon"
+      label: "全局实例与收尾配置"
+      path: "config/one_dragon.yml"
+      format: "yaml"
+    - key: "one_dragon_app"
+      label: "实例01 一条龙应用顺序配置"
+      path: "config/01/one_dragon_app.yml"
+      format: "yaml"
+
+# 5. 版本与更新契约
+versioning:
+  probe_order:
+    - "cli_version"
+    - "git_head"
+  version_files:
+    - "pyproject.toml"
+  version_field: "version"
+  cli_version_flag: "--version"
+  update_method: "github_release"
+  github_repo: "OneDragon-Anything/ZenlessZoneZero-OneDragon"
+  branch: "main"
+
+# 6. 运行环境与关联进程
+runtime:
+  associated_processes:
+    - "OneDragon-Launcher.exe"
+    - "ZenlessZoneZero.exe"
+  process_hints:
+    - "zzz_od"
+    - "OneDragon"
+  env:
+    PYTHONPATH: "{root_dir}/src"
+

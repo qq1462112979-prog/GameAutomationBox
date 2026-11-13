@@ -1,0 +1,104 @@
+# ==============================================================================
+# GameAutomationBox (GAB) - 标准适配器扩展模板 (Adapter Specification Template)
+# ==============================================================================
+# 本模板定义了 GAB 统一适配器契约的完整结构。
+# 新增自定义适配器时，仅需声明目标脚本的以下 5 项标准契约，即可无缝接入前端、探测、调度与监控。
+# ==============================================================================
+
+adapter_id: "example_script"                  # 唯一英文标识 (不可为 generic)
+name: "示例脚本适配器"                         # 下拉框与适配器中心显示名称
+version: "1.0.0"                              # 适配器版本号
+author: "User"                                # 维护者
+description: "标准脚本适配器模板：按需声明特征文件、CLI参数、外部日志与版本探测规则。"
+
+# 1. 目录识别与入口绑定 (Detection)
+detection:
+  signature_files:                            # 特征文件或子目录相对路径 (命中即可识别)
+    - "config.json"
+  cli_candidates:                             # CLI 启动入口候选 (按优先级排序)
+    - "run.py"
+    - "cli.exe"
+  gui_candidates:                             # GUI 客户端入口候选 (可选)
+    - "gui.exe"
+  script_extensions:
+    - ".exe"
+    - ".py"
+    - ".bat"
+    - ".cmd"
+    - ".ahk"
+  require_admin_hint: false                   # 是否建议提权运行
+
+# 2. 启动契约与 CLI 参数白盒化 (CLI Parameters)
+cli_parameters:
+  default_args: ""                            # 探测识别后自动填入的默认命令行参数
+  supports_help_probe: true                   # 是否允许通过 --help 自动抽取可用参数
+  help_flags:
+    - "--help"
+    - "-h"
+  presets:                                    # 常用一键参数预设
+    - name: "默认运行"
+      args: "--auto"
+      desc: "示例预设参数组合"
+  flags:                                      # 显式参数对照表声明
+    - flag: "--auto"
+      alias: "-a"
+      takes_value: false
+      value_hint: ""
+      label: "自动执行"
+      description: "启动后直接开始执行自动化任务"
+      recommended: true
+      default: false
+
+# 3. 状态感知、日志观测与看门狗契约 (Observation & Watchdog)
+observation:
+  default_external_log_path: ""               # 选填：若留空则 100% 使用控制台 stdout 管道
+  candidate_log_paths:                        # 探测时自动查找的候选外部日志 (支持通配符)
+    - "logs/*.log"
+    - "app.log"
+  log_encoding: "auto"                        # auto / utf-8 / gbk
+  complete_keywords:                          # 命中后判定任务正常完成的高亮关键词
+    - "全部任务完成"
+  blocked_keywords:                           # 命中后触发阻塞异常告警的关键词
+    - "Fatal Error"
+  noise_keywords: []                          # 外部日志过滤降噪关键词
+  default_watchdog:
+    max_duration_minutes: 45
+    log_idle_minutes: 10
+    min_runtime_seconds: 5
+    on_stuck_policy: "terminate_and_next"
+    max_retries: 1
+
+# 4. 通用外部配置映射契约 (Config Schema - 预留扩展槽位)
+config_schema:
+  supports_schema_edit: false
+  config_files: []
+
+# 5. 版本与更新契约 (Versioning)
+versioning:
+  probe_order:
+    - "git_head"
+    - "file_field"
+    - "cli_version"
+  version_files:
+    - "version.txt"
+    - "package.json"
+  version_field: "version"
+  cli_version_flag: "--version"
+  update_method: "github_release"             # github_release / git_pull / builtin
+  github_repo: ""
+  branch: "main"
+
+# 6. 运行环境关联进程 (Runtime)
+runtime:
+  associated_processes: []                    # 额外需纳入监控/清理的进程名 (如 MyScript.exe, UnityCrashHandler64.exe)
+  process_hints: []                           # 当由 python/pythonw 解释器托管时，命令行中出现的模块或特征关键字 (如 myscript_core)
+
+# 7. Web 服务与端口防漂移守护契约 (Web Service - 选填)
+web_service:
+  enabled: false                              # 是否带有本地 Web 前端服务
+  default_port: 0                             # 默认本地监听端口 (如 12701)
+  reclaim_ports: []                           # 启动前强制检查并释放的端口列表 (防止多开冲突与端口递增漂移)
+  detect_ports: []                            # 启动后探测其实际监听端口的候选范围 (如 [12701, 12702])
+  auto_sync_url: true                         # 端口变动时是否自动更新配置
+  default_web_url_template: "http://127.0.0.1:{port}"
+  default_start_cmd: ""                       # 独立 Web 服务启动脚本相对路径

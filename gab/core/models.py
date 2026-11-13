@@ -1,0 +1,300 @@
+# -*- coding: utf-8 -*-
+"""
+核心数据模型定义 (Pydantic Models)
+涵盖：第三方脚本工具配置、任务序列、定时调度、卡死检测策略、运行日志与异常报告
+"""
+
+from enum import Enum
+from typing import List, Optional, Dict, Any
+from pydantic import BaseModel, Field, model_validator
+import time
+import uuid
+
+
+class OnStuckPolicy(str, Enum):
+    TERMINATE_AND_NEXT = "terminate_and_next"   # 终止当前任务，清理后继续序列中的下一个任务
+    RETRY_TASK = "retry_task"                   # [兼容旧版] 等价于启用重试并在耗尽后继续下一任务
+    IGNORE = "ignore"                           # 仅生成异常报告，忽略异常不强行终止
+    ABORT_QUEUE = "abort_queue"                 # 终止当前任务并中止整个任务队列
+
+
+class OnRetryGameAction(str, Enum):
+    """重试期间对关联游戏/模拟器的处置方式"""
+    KEEP_GAME = "keep_game"         # 维持游戏运行，仅重启脚本
+    RESTART_GAME = "restart_game"   # 清理并重启游戏后，再重启脚本
+
+
+class UpdateMethod(str, Enum):
+    BUILTIN = "builtin"             # 调用第三方工具自带的更新程序或命令参数
+    GIT_PULL = "git_pull"           # 通过 Git 仓库拉取更新 (适合 Git 源码版脚本)
+    GITHUB_RELEASE = "github_release"  # 检测 GitHub Releases 最新版本
+
+
+class ProcessControlPolicy(str, Enum):
+    """游戏与模拟器进程管控策略预设"""
+    STANDARD = "standard"         # 标准日常: 启动拉起模拟器/游戏 -> 自动化执行 -> 完成后关闭模拟器与游戏释放内存
+    PIPELINE = "pipeline"         # 流水线串联: 启动拉起模拟器/游戏 -> 自动化执行 -> 仅关游戏/保持模拟器待命
+    KEEP_ALIVE = "keep_alive"     # 前台常驻保活: 不自动开关模拟器与游戏，保持前台运行调试
+    NIGHT_IDLE = "night_idle"     # 夜间无人值守: 自动化执行 -> 完成后全关进程 -> 系统关机/休眠
+    CUSTOM = "custom"             # 自定义管控细节
+
+
+class GameEntry(BaseModel):
+    """游戏一级条目 (支持脚本分级归集与游戏进程管控)"""
+    id: str = Field(default_factory=lambda: "game_" + str(uuid.uuid4())[:8])
+    name: str = Field(..., description="游戏显示名称，如 命运-冠位指定 (FGO)")
+    platform: str = Field(default="emulator", description="运行平台: emulator(安卓模拟器) / pc(PC桌面客户端)")
+    icon_key: str = Field(default="generic", description="备用预设图标键值: fgo | zzz | generic")
+    game_exec_path: str = Field(default="", description="游戏客户端或启动器可执行文件路径 (.exe / .lnk / .ico)，用于直读游戏图标")
+    emulator_dir: str = Field(default=r"J:\leidian\LDPlayer14", description="关联模拟器路径 (若使用模拟器)")
+    emulator_index: int = Field(default=0, description="模拟器多开索引")
+    game_process_names: List[str] = Field(default_factory=list, description="游戏进程名列表，如 ['ZenlessZoneZero.exe']")
+    process_policy: ProcessControlPolicy = ProcessControlPolicy.STANDARD
+    policy_custom_config: Dict[str, Any] = Field(default_factory=dict, description="自定义启动与终止触发条件配置")
+    sort_order: int = Field(default=0)
+    enabled: bool = True
+
+
+class WatchdogConfig(BaseModel):
+    """脚本运行看门狗配置 (专精于脚本监控、心跳兜底、游戏存活联锁与自愈重试)"""
+    enabled: bool = True
+    max_duration_minutes: int = Field(default=45, description="单次任务最大允许运行时长(分钟)，超时判定为卡死")
+    log_idle_minutes: int = Field(default=10, description="日志/终端输出无更新的最大静默时长(分钟)，超时判定为画面/逻辑卡死")
+    min_runtime_seconds: int = Field(default=5, description="最小正常运行时长(秒，0=关闭)，若启动后瞬间退出且无成功标志则怀疑闪退")
+    on_stuck_policy: OnStuckPolicy = OnStuckPolicy.TERMINATE_AND_NEXT
+    max_retries: int = Field(default=1, description="异常/卡死后自动重试次数 (0=不重试)")
+    on_retry_game_action: OnRetryGameAction = Field(default=OnRetryGameAction.KEEP_GAME, description="重试期间对游戏/模拟器的处置方式")
+    monitor_game_process: bool = Field(default=True, description="运行期结合脚本心跳联动探测所属游戏/模拟器进程存活性")
+    enable_log_events: bool = Field(default=True, description="启用日志完成信号识别与事后异常自检")
+    block_action_mode: str = Field(
+        default="soft_alert",
+        description="阻塞关键词处置模式: soft_alert(仅事后提示,不抢杀) | idle_confirm(命中且停滞12秒后提前介入)"
+    )
+    game_restart_grace_seconds: int = Field(default=90, description="脚本仍在输出日志时，允许游戏重启/切换的最大宽限秒数")
+    game_crash_confirm_seconds: int = Field(default=15, description="游戏消失且脚本同步停滞时判定崩溃的确认秒数")
+    resident_mode: bool = Field(default=False, description="常驻/等待确认型脚本：命中完成后若未自退则主动收尾或解绑")
+    treat_game_exit_as_done: bool = Field(default=False, description="黑盒兜底：游戏正常退出且脚本静默即视为完成")
+    done_grace_seconds: int = Field(default=12, description="命中完成信号后等待脚本自行退出的宽限秒数")
+    success_exit_codes: List[int] = Field(default_factory=lambda: [0], description="视为成功或已妥善收尾的退出码列表")
+    log_complete_keywords: List[str] = Field(default_factory=list, description="自定义任务完成日志关键词")
+    log_blocked_keywords: List[str] = Field(default_factory=list, description="自定义事后自检/阻塞关键词")
+    # 向下兼容历史数据字段 (不建议使用，游戏进程已统一交由所属 GameEntry 治理)
+    kill_game_on_stuck: bool = Field(default=False, description="[已废弃] 由所属 GameEntry 统一管控")
+    game_process_names: List[str] = Field(default_factory=list, description="[已废弃] 由所属 GameEntry 统一管控")
+
+
+class UpdateConfig(BaseModel):
+    """自动更新配置"""
+    auto_check: bool = True
+    auto_apply: bool = False
+    method: UpdateMethod = UpdateMethod.GITHUB_RELEASE
+    github_repo: str = Field(default="", description="GitHub 仓库路径，格式为 owner/repo")
+    builtin_updater_cmd: str = Field(default="", description="第三方工具内置更新器可执行文件或命令")
+    branch: str = Field(default="main", description="Git 分支名称")
+    current_version: str = Field(default="未知", description="当前本地版本")
+    latest_version: str = Field(default="未知", description="远端最新版本")
+    last_check_time: Optional[str] = None
+
+
+class ToolConfig(BaseModel):
+    """单个第三方自动化工具配置 (二级条目，挂载于 GameEntry)"""
+    id: str = Field(default_factory=lambda: str(uuid.uuid4())[:8])
+    game_id: str = Field(default="", description="所属游戏条目 ID")
+    name: str = Field(..., description="工具显示名称")
+    game_name: str = Field(default="", description="对应游戏名称")
+    adapter_id: str = Field(default="generic", description="绑定的脚本适配器 ID (默认 generic 通用基准适配器)")
+    root_dir: str = Field(default="", description="工具根目录绝对路径")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_legacy_tool_type(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            cleaned = dict(data)
+            cleaned.pop("tool_type", None)
+            if not cleaned.get("adapter_id"):
+                cleaned["adapter_id"] = "generic"
+            return cleaned
+        return data
+    
+    # 执行命令配置
+    cli_exec_path: str = Field(default="", description="自动化无头/任务执行程序路径")
+    cli_args: str = Field(default="", description="自动化执行启动参数")
+    gui_exec_path: str = Field(default="", description="图形界面程序路径")
+    gui_args: str = Field(default="", description="图形界面启动参数")
+    
+    # Web 界面接入与日志文件路径
+    web_ui_url: str = Field(default="", description="若工具带有本地 Web 前端，可配置其 URL 直接内嵌到 GAB")
+    web_ui_start_cmd: str = Field(default="", description="启动本地 Web 前端的脚本或命令路径")
+    external_log_path: str = Field(default="", description="第三方工具自身的日志文件路径 (选填，留空则完全走控制台流)")
+    
+    # 模拟器联动控制与进程管控预设
+    emulator_dir: str = Field(default="", description="关联模拟器目录，如 J:\\leidian\\LDPlayer14")
+    emulator_index: int = Field(default=0, description="模拟器多开索引号，默认 0")
+    auto_start_emulator: bool = Field(default=False, description="任务启动前若模拟器未运行，是否自动启动并等待 ADB 就绪")
+    close_emulator_after: bool = Field(default=False, description="任务完成后是否自动关闭模拟器释放内存")
+    process_policy: str = Field(default="standard", description="进程管控策略预设 (standard/pipeline/keep_alive/night_idle/custom)")
+
+    # 监控与更新配置
+    watchdog: WatchdogConfig = Field(default_factory=WatchdogConfig)
+    update: UpdateConfig = Field(default_factory=UpdateConfig)
+    
+    # 附加元数据
+    enabled: bool = True
+    require_admin: bool = False
+    notes: str = ""
+    last_run_time: Optional[str] = None
+    last_status: str = "idle"  # idle, running, success, error, stuck
+
+
+class SequenceStep(BaseModel):
+    """序列化执行的单个步骤"""
+    step_id: str = Field(default_factory=lambda: str(uuid.uuid4())[:8])
+    tool_id: str = Field(..., description="关联的 ToolConfig ID")
+    enabled: bool = True
+    param_mode: str = Field(
+        default="preset",
+        description="启动参数来源模式: 'preset' (跟随脚本库预设) 或 'custom' (使用自定义覆盖参数)"
+    )
+    override_args: str = Field(default="", description="自定义覆盖启动参数 (仅在 param_mode='custom' 时生效)")
+    use_gui_mode: bool = Field(default=False, description="是否使用 GUI 程序配合自启动参数运行")
+    wait_after_seconds: int = Field(default=10, description="该任务完成后等待多少秒再启动下一个任务")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _ensure_param_mode(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            cleaned = dict(data)
+            if not cleaned.get("param_mode"):
+                cleaned["param_mode"] = "preset"
+            return cleaned
+        return data
+
+
+class TaskQueueConfig(BaseModel):
+    """任务集中执行序列 (如：日常清理一条龙队列)"""
+    id: str = Field(default_factory=lambda: str(uuid.uuid4())[:8])
+    name: str = Field(default="每日二游日常清理序列")
+    steps: List[SequenceStep] = Field(default_factory=list)
+    post_action: str = Field(default="none", description="队列完成后的终局动作: none | close_games | close_gab_window | exit_gab | system_sleep | system_shutdown")
+    action_condition: str = Field(default="on_success", description="队列终局动作触发条件: always | on_success | on_failure")
+
+
+class ScheduleItem(BaseModel):
+    """定时与周期执行规则"""
+    id: str = Field(default_factory=lambda: str(uuid.uuid4())[:8])
+    name: str = Field(default="每日定时清理")
+    enabled: bool = False
+    target_type: str = Field(default="queue", description="执行目标类型: 'queue' (任务序列) 或 'tool' (单个工具)")
+    target_id: str = Field(default="", description="队列 ID 或工具 ID")
+    schedule_mode: str = Field(default="daily", description="'daily' (每日固定时间) 或 'interval' (每隔 N 分钟循环)")
+    daily_time: str = Field(default="04:30", description="HH:MM 格式的每日触发时间")
+    interval_minutes: int = Field(default=240, description="循环间隔分钟数")
+    weekdays: List[int] = Field(default_factory=lambda: [0, 1, 2, 3, 4, 5, 6], description="0=周一 ... 6=周日")
+    last_triggered_date: Optional[str] = None
+    last_triggered_ts: float = 0.0
+
+    # 终止行为预设与特定触发条件
+    post_action: str = Field(
+        default="none",
+        description="任务执行结束后的预设终止行为: 'none' (保持运行) | 'close_games' (关闭关联游戏与模拟器) | 'close_gab_window' (关闭GAB桌面窗口) | 'exit_gab' (退出GAB全部服务) | 'system_sleep' (电脑休眠) | 'system_shutdown' (电脑关机)"
+    )
+    action_condition: str = Field(
+        default="always",
+        description="终止行为的执行触发条件: 'always' (不论成功失败均执行) | 'on_success' (仅当全部成功完成时) | 'on_failure' (仅当任务异常或失败时)"
+    )
+
+    # Windows 系统底层任务计划程序托管 (支持离线唤醒与电脑免常驻拉起)
+    sync_to_windows: bool = Field(
+        default=False,
+        description="是否注册托管至 Windows 任务计划程序 (即使彻底退出 GAB 进程也能由系统准时唤醒执行)"
+    )
+    wake_to_run: bool = Field(
+        default=True,
+        description="是否允许 Windows 在睡眠或休眠状态下自动唤醒计算机以执行计划"
+    )
+
+
+class AnomalyReport(BaseModel):
+    """卡死或闪退异常报告"""
+    id: str = Field(default_factory=lambda: str(uuid.uuid4())[:8])
+    timestamp: str
+    tool_id: str
+    tool_name: str
+    anomaly_type: str = Field(..., description="timeout_stuck | log_idle_stuck | crash_exit | start_failed")
+    summary: str
+    runtime_seconds: float
+    exit_code: Optional[int] = None
+    policy_taken: str
+    tail_logs: List[str] = Field(default_factory=list)
+    resolved: bool = False
+
+
+class TaskRunRecord(BaseModel):
+    """单次任务运行历史记录"""
+    run_id: str = Field(default_factory=lambda: str(uuid.uuid4())[:8])
+    tool_id: str
+    tool_name: str
+    start_time: str
+    end_time: Optional[str] = None
+    duration_seconds: float = 0.0
+    status: str = "running"  # running, completed, failed, stuck, terminated
+    exit_code: Optional[int] = None
+    command_line: str = ""
+    log_file: str = ""
+    anomaly_id: Optional[str] = None
+
+
+class GlobalPresetSettings(BaseModel):
+    """全局基本预设与界面自定义设置"""
+    # 1. 前端界面自定义
+    window_width: int = 1920
+    window_height: int = 1080
+    ui_density: str = "standard"             # "standard" | "compact"
+    terminal_font_size: int = 13             # 12 | 13 | 14
+    max_log_lines: int = 1500
+    confirm_before_delete: bool = True
+    auto_scroll_terminal: bool = True
+
+    # 2. 模拟器默认预设
+    default_emulator_dir: str = ""
+    default_emulator_index: int = 0
+
+    # 3. 全局自动化开关
+    check_updates_on_startup: bool = False
+    auto_clear_logs_on_run: bool = False
+
+    # 4. 更新与网络代理
+    github_proxy_prefix: str = Field(
+        default="https://ghfast.top/",
+        description="GitHub Release 下载加速镜像前缀，留空则直连，常用如 https://ghfast.top/ 或 https://ghproxy.net/"
+    )
+    http_proxy: str = Field(
+        default="",
+        description="自定义 HTTP/SOCKS5 代理地址，例如 http://127.0.0.1:7890，留空则自动跟随系统环境代理"
+    )
+    queue_default_post_action: str = "none"  # none | close_emulators | sleep_pc
+
+
+class RemoteAccessConfig(BaseModel):
+    """安卓端与远程访问接入配置"""
+    enabled: bool = Field(default=False, description="是否开启局域网/远程访问 (开启后监听 0.0.0.0)")
+    require_pin: bool = Field(default=True, description="非本机回环请求是否要求口令认证")
+    pin_code: str = Field(default="", description="远程访问口令 (4~16位)")
+    auth_secret: str = Field(default_factory=lambda: uuid.uuid4().hex, description="会话签名密钥")
+    custom_remote_url: str = Field(default="", description="自定义远程访问地址 (如 Tailscale/ZeroTier/FRP 地址)")
+    token_ttl_hours: int = Field(default=168, description="移动端登录会话有效期 (小时)")
+
+
+class GABSystemConfig(BaseModel):
+    """GAB 全局系统配置"""
+    host: str = "127.0.0.1"
+    port: int = 8765
+    open_app_window: bool = True
+    check_updates_on_startup: bool = False
+    remote: RemoteAccessConfig = Field(default_factory=RemoteAccessConfig)
+    settings: GlobalPresetSettings = Field(default_factory=GlobalPresetSettings)
+    games: List[GameEntry] = Field(default_factory=list)
+    tools: List[ToolConfig] = Field(default_factory=list)
+    queues: List[TaskQueueConfig] = Field(default_factory=list)
+    schedules: List[ScheduleItem] = Field(default_factory=list)
+
