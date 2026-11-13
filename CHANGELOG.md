@@ -5,6 +5,14 @@
 
 ---
 
+## [工具链] - 2026-11-14 (Git 版本管理与 GitHub 远程仓库接入)
+
+* 初始化 Git 仓库并编写 `.gitignore`，排除 `node_modules`、`__pycache__`、运行时日志与浏览器缓存等非源码文件。
+* 接入 GitHub 私有远程仓库，将本地 `main` 分支推送至 `origin`，确立「改代码 → 提交 → 推送」的日常版本管理流程。
+* 统一提交署名（GitHub noreply 邮箱），后续提交将关联至项目账号。
+
+---
+
 ## [v0.11] - 2026-11-13 (Watchdog闭环重构与shadcn/ui设计规范对齐里程碑)
 
 ### 1. Watchdog 监控核心机制三阶段闭环重构 (Monitor -> Judge -> Action)
