@@ -15,6 +15,9 @@ data/gab_config.json
 # ===== 运行时动态库与二进制 =====
 WebView2Loader.dll
 bin/
+build/
+dist/
+*.spec
 
 # ===== 归档快照（git 本身就是版本快照，zip 无需重复入库）=====
 archive/*.zip

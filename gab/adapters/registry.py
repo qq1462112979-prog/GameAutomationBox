@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional
 
 import yaml
 
+from gab.core.win_utils import get_resource_root
 from gab.adapters.base import (
     AdapterSpec,
     BaseAdapter,
@@ -27,7 +28,7 @@ from gab.adapters.base import (
     YamlDeclarativeAdapter,
 )
 
-SPECS_DIR = Path(__file__).resolve().parent / "specs"
+SPECS_DIR = get_resource_root() / "gab" / "adapters" / "specs"
 TEMPLATE_FILENAME = "template_adapter.yml"
 
 

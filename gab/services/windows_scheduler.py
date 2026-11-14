@@ -15,11 +15,11 @@ import time
 import subprocess
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional, List, Tuple
 
 from gab.core.models import ScheduleItem
 from gab.core.config import config_manager, BASE_DIR
-from gab.core.win_utils import NO_WINDOW_FLAGS, resolve_python_executable
+from gab.core.win_utils import NO_WINDOW_FLAGS, build_self_launch_command
 
 try:
     import win32com.client
@@ -118,7 +118,14 @@ class WindowsSchedulerService:
 
     def __init__(self):
         self.task_prefix = "GAB_Schedule_"
-        self.run_gab_path = os.path.abspath(os.path.join(str(BASE_DIR), "run_gab.py"))
+
+    def _build_trigger_action(self, schedule_id: str) -> Tuple[str, str]:
+        """构造定时唤醒时调用的目标可执行文件与命令行参数（兼容源码态与打包态）"""
+        target_exe, cmd_args = build_self_launch_command(
+            ["--trigger-schedule", schedule_id, "--silent"],
+            prefer_windowless=True,
+        )
+        return target_exe, subprocess.list2cmdline(cmd_args)
 
     def is_available(self) -> bool:
         """检查当前运行环境是否支持 Windows 任务计划程序管理"""
@@ -135,21 +142,21 @@ class WindowsSchedulerService:
             return {"success": False, "error": "当前操作系统非 Windows，不支持任务计划程序托管"}
 
         task_name = self._get_task_name(sched.id)
-        python_exe = resolve_python_executable(prefer_windowless=True)
+        target_exe, action_args = self._build_trigger_action(sched.id)
 
         # 优先通过 Windows Task Scheduler 2.0 COM 接口进行原子级精细注册
         if HAS_WIN32COM:
             try:
-                res = self._register_via_com(task_name, sched, python_exe)
+                res = self._register_via_com(task_name, sched, target_exe, action_args)
                 if res.get("success"):
                     return res
             except Exception as e:
                 print(f"[WindowsScheduler] COM 注册遇到异常: {e}，将尝试通过 schtasks.exe 命令行兜底...")
 
         # 备选方案：通过 Windows 内置 schtasks.exe 命令行进行注册
-        return self._register_via_schtasks(task_name, sched, python_exe)
+        return self._register_via_schtasks(task_name, sched, target_exe, action_args)
 
-    def _register_via_com(self, task_name: str, sched: ScheduleItem, python_exe: str) -> Dict[str, Any]:
+    def _register_via_com(self, task_name: str, sched: ScheduleItem, target_exe: str, action_args: str) -> Dict[str, Any]:
         """通过 Windows Schedule.Service COM 接口精细注册任务 (支持特权自适应降级)"""
         _ensure_com_initialized()
         ts = win32com.client.Dispatch("Schedule.Service")
@@ -198,8 +205,8 @@ class WindowsSchedulerService:
 
         # 4. 执行动作设置 (定时唤醒直接启动 GAB 完整应用与监控服务，自动跑日常并完整记入运行历史)
         action = task_def.Actions.Create(0)  # 0 = TASK_ACTION_EXEC
-        action.Path = python_exe
-        action.Arguments = f'"{self.run_gab_path}" --trigger-schedule {sched.id} --silent'
+        action.Path = target_exe
+        action.Arguments = action_args
         action.WorkingDirectory = str(BASE_DIR)
 
         # 5. 注册至系统 (6 = TASK_CREATE_OR_UPDATE)
@@ -223,10 +230,10 @@ class WindowsSchedulerService:
             "message": f"已成功将计划『{sched.name}』托管至 Windows 任务计划程序！"
         }
 
-    def _register_via_schtasks(self, task_name: str, sched: ScheduleItem, python_exe: str) -> Dict[str, Any]:
+    def _register_via_schtasks(self, task_name: str, sched: ScheduleItem, target_exe: str, action_args: str) -> Dict[str, Any]:
         """通过系统 schtasks.exe 命令行兜底注册 (定时直接开启 GAB 并触发计划任务)"""
         d_time = sched.daily_time if sched.daily_time else "04:30"
-        tr_cmd = f'"{python_exe}" "{self.run_gab_path}" --trigger-schedule {sched.id} --silent'
+        tr_cmd = f'"{target_exe}" {action_args}'
         is_admin = is_admin_context()
 
         if sched.schedule_mode == "interval":

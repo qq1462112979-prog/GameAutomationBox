@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import List, Optional
 import threading
 
+from gab.core.win_utils import get_app_base_dir
 from gab.core.models import (
     GABSystemConfig,
     GameEntry,
@@ -25,7 +26,7 @@ from gab.core.models import (
     TaskRunRecord,
 )
 
-BASE_DIR = Path(__file__).resolve().parent.parent.parent
+BASE_DIR = get_app_base_dir()
 DATA_DIR = BASE_DIR / "data"
 LOGS_DIR = DATA_DIR / "logs"
 REPORTS_DIR = DATA_DIR / "reports"

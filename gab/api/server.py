@@ -21,7 +21,16 @@ from pydantic import BaseModel
 
 from gab.core.models import ToolConfig, TaskQueueConfig, ScheduleItem, GlobalPresetSettings, GameEntry
 from gab.core.config import config_manager
-from gab.core.win_utils import NO_WINDOW_FLAGS, DETACHED_FLAGS, resolve_python_executable, resolve_tool_python
+from gab.core.win_utils import (
+    NO_WINDOW_FLAGS,
+    DETACHED_FLAGS,
+    build_self_launch_command,
+    get_app_base_dir,
+    get_resource_root,
+    is_frozen_app,
+    resolve_python_executable,
+    resolve_tool_python,
+)
 from gab.adapters.tool_inspector import ToolInspector
 from gab.adapters.registry import adapter_registry
 from gab.services.runner import runner_service
@@ -46,7 +55,7 @@ from gab.services.remote_access import (
 
 app = FastAPI(title="GameAutomationBox (GAB)", version="1.0.0")
 
-WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+WEB_DIR = get_resource_root() / "gab" / "web"
 
 _PUBLIC_AUTH_PATHS = {
     "/api/remote/auth-status",
@@ -1357,16 +1366,17 @@ def allow_windows_firewall_for_remote():
 @app.post("/api/remote/restart-server")
 def restart_gab_server_binding(request: Request):
     """平滑重启 GAB 后台服务以切换 127.0.0.1 / 0.0.0.0 监听绑定 (保持桌面窗口不断开)"""
-    base_dir = Path(__file__).resolve().parent.parent.parent
-    run_script = base_dir / "run_gab.py"
-    if not run_script.exists():
+    base_dir = get_app_base_dir()
+    if not is_frozen_app() and not (base_dir / "run_gab.py").exists():
         raise HTTPException(status_code=500, detail="未找到 run_gab.py 启动脚本")
 
     port = remote_auth_manager.runtime_port or config_manager.config.port or 8765
-    py_exe = resolve_python_executable(prefer_windowless=True)
-    cmd = [py_exe, str(run_script), "--port", str(port), "--no-browser", "--silent", "--delay-start", "0.9"]
+    launch_args = ["--port", str(port), "--no-browser", "--silent", "--delay-start", "0.9"]
     if not _is_admin_process():
-        cmd.append("--no-elevate")
+        launch_args.append("--no-elevate")
+
+    target_exe, cmd_args = build_self_launch_command(launch_args, prefer_windowless=True)
+    cmd = [target_exe, *cmd_args]
 
     try:
         subprocess.Popen(cmd, cwd=str(base_dir), creationflags=DETACHED_FLAGS, close_fds=True)

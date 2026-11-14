@@ -21,15 +21,20 @@ import webbrowser
 import argparse
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent
-if str(BASE_DIR) not in sys.path:
-    sys.path.insert(0, str(BASE_DIR))
+_SCRIPT_DIR = Path(__file__).resolve().parent
+if not getattr(sys, "frozen", False) and str(_SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPT_DIR))
 
 from gab.core.win_utils import (
     DETACHED_FLAGS,
+    build_self_launch_command,
+    get_app_base_dir,
+    is_frozen_app,
     is_windowless_python,
     resolve_python_executable,
 )
+
+BASE_DIR = get_app_base_dir()
 
 _SILENT_LOG_STREAM = None
 _SILENT_STDIN_STREAM = None
@@ -105,16 +110,15 @@ def _build_forwarded_args(extra_flags=None) -> list:
 
 
 def elevate_to_admin(silent: bool = True):
-    """通过 ShellExecuteW 'runas' 将当前 Python 脚本提升至管理员权限运行"""
+    """通过 ShellExecuteW 'runas' 将当前 GAB 实例提升至管理员权限运行（兼容源码态与打包态）"""
     if os.name != "nt":
         return
-    script_path = os.path.abspath(__file__)
     extra = ["--elevated-child"]
     if silent and "--console" not in sys.argv[1:]:
         extra.append("--silent")
     forwarded = _build_forwarded_args(extra)
-    target_exe = resolve_python_executable(prefer_windowless=silent)
-    full_params = subprocess.list2cmdline([script_path, *forwarded])
+    target_exe, cmd_args = build_self_launch_command(forwarded, prefer_windowless=silent)
+    full_params = subprocess.list2cmdline(cmd_args)
     show_cmd = 0 if silent else 1
     print("[GAB] 正在请求 Windows 管理员权限 (用于系统任务计划托管及二游特权客户端)...")
     try:
@@ -127,8 +131,6 @@ def elevate_to_admin(silent: bool = True):
             show_cmd
         )
         if int(ret) > 32:
-            release_instance_mutex()
-            release_instance_mutex()
             sys.exit(0)
         else:
             print("[GAB] 提示：未授予管理员权限，将继续以普通权限模式运行。")
@@ -137,8 +139,8 @@ def elevate_to_admin(silent: bool = True):
 
 
 def relaunch_as_windowless_if_needed(silent: bool, already_relaunched: bool):
-    """若当前以控制台 python.exe 运行但要求静默启动，自动转交 pythonw.exe 无窗口接管"""
-    if os.name != "nt" or not silent or is_windowless_python() or already_relaunched:
+    """若源码态以控制台 python.exe 运行但要求静默启动，自动转交 pythonw.exe 无窗口接管"""
+    if os.name != "nt" or is_frozen_app() or not silent or is_windowless_python() or already_relaunched:
         return
 
     pyw_exe = resolve_python_executable(prefer_windowless=True)
@@ -152,7 +154,6 @@ def relaunch_as_windowless_if_needed(silent: bool, already_relaunched: bool):
                 creationflags=DETACHED_FLAGS,
                 close_fds=True,
             )
-            release_instance_mutex()
             sys.exit(0)
         except Exception as e:
             print(f"[GAB] 切换至 pythonw.exe 静默进程失败: {e}")
@@ -432,14 +433,20 @@ def main():
     parser.add_argument("--run-schedule", type=str, default="", help="兼容旧版计划参数")
     args = parser.parse_args()
 
-    silent_mode = (not args.console) and (args.silent or is_windowless_python())
+    silent_mode = (not args.console) and (args.silent or is_windowless_python() or is_frozen_app())
     if silent_mode or sys.stdout is None or sys.stderr is None or sys.stdin is None:
         configure_silent_stdio(BASE_DIR)
+
+    # 1. 优先在申请单实例互斥锁之前完成提权与无窗口进程交接，彻底消除新旧进程抢锁竞态
+    if not is_user_admin() and not args.no_elevate and not args.elevated_child:
+        elevate_to_admin(silent=(not args.console))
+
+    relaunch_as_windowless_if_needed(silent=silent_mode, already_relaunched=args.relaunched_silent)
 
     probe_host = "127.0.0.1" if (not args.host or args.host in ("0.0.0.0", "::")) else args.host
     target_sched_id = args.trigger_schedule or args.run_schedule
 
-    # 1. 单实例互斥检查：尝试创建/获取主服务全局互斥体
+    # 2. 单实例互斥检查：确认最终权限身份后再尝试创建/获取主服务全局互斥体
     # 若已被占用，说明已有 GAB 主服务正在运行或正在初始化
     if not try_acquire_instance_mutex():
         # 转交任务给运行中的主服务；若委托成功则当前进程平稳退出，绝不启动第二实例或重复开窗
@@ -451,13 +458,6 @@ def main():
         if notify_running_gab_or_start(target_sched_id, probe_host, args.port):
             release_instance_mutex()
             sys.exit(0)
-
-    # 若未处于管理员权限且未明确禁用提权，默认尝试提权启动 (系统任务托管与绝区零必备)
-    if not is_user_admin() and not args.no_elevate and not args.elevated_child:
-        elevate_to_admin(silent=(not args.console))
-
-    # 若仍处于 python.exe 控制台进程但要求静默运行，自动切换为 pythonw.exe 无窗口接管
-    relaunch_as_windowless_if_needed(silent=silent_mode, already_relaunched=args.relaunched_silent)
 
     if args.delay_start > 0:
         time.sleep(min(args.delay_start, 5.0))

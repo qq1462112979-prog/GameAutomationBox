@@ -12,7 +12,7 @@ import ctypes
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Tuple
+from typing import List, Optional, Tuple
 
 NO_WINDOW_FLAGS: int = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0
 DETACHED_FLAGS: int = (0x00000008 | 0x00000200) if os.name == "nt" else 0
@@ -179,4 +179,53 @@ def resolve_shortcut_target(lnk_path: str) -> Tuple[str, str, str]:
         return (sc.TargetPath or "").strip(), (sc.Arguments or "").strip(), (sc.WorkingDirectory or "").strip()
     except Exception:
         return "", "", ""
+
+
+def is_frozen_app() -> bool:
+    """判断当前是否运行在 PyInstaller 等打包冻结态"""
+    return bool(getattr(sys, "frozen", False))
+
+
+def get_app_base_dir() -> Path:
+    """
+    获取外部可见的应用根目录 (用于存放 data/、bin/ 等外部数据与桌面壳)：
+    - 打包态：主 .exe 所在目录
+    - 开发态：源码仓库根目录
+    """
+    if is_frozen_app():
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent.parent.parent
+
+
+def get_resource_root() -> Path:
+    """
+    获取内置只读资源根目录 (用于定位 gab/web、gab/adapters/specs 等打包资源)：
+    - 打包态：PyInstaller _MEIPASS 内部目录（若无则回退至 .exe 同级目录）
+    - 开发态：源码仓库根目录
+    """
+    if is_frozen_app():
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            return Path(meipass)
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent.parent.parent
+
+
+def build_self_launch_command(
+    extra_args: Optional[List[str]] = None,
+    prefer_windowless: bool = True,
+) -> Tuple[str, List[str]]:
+    """
+    统一构造用于提权重启、后台平滑重启与系统计划任务的自举命令：
+    - 打包态：直接返回 (sys.executable, extra_args)
+    - 开发态：返回 (pythonw/python, [run_gab.py, *extra_args])
+    """
+    args = list(extra_args) if extra_args else []
+    if is_frozen_app():
+        return sys.executable, args
+
+    target_exe = resolve_python_executable(prefer_windowless=prefer_windowless)
+    run_script = get_app_base_dir() / "run_gab.py"
+    return target_exe, [str(run_script), *args]
+
 

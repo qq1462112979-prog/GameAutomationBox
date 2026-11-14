@@ -1,0 +1,178 @@
+# -*- coding: utf-8 -*-
+"""
+GameAutomationBox (GAB) - 绿色便携发布版一键打包工具
+负责：
+1. 读取 package.json 中的统一项目版本号
+2. 校验并准备 Tauri 原生桌面壳 (bin/GameAutomationBox.exe 与 WebView2Loader.dll)
+3. 使用 PyInstaller (--onedir --noconsole --uac-admin) 封装 Python 后端与 WebUI/适配器资源
+4. 组装完全独立、数据隔离、开箱即用的发布目录 dist/GameAutomationBox_v{version}/
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+DIST_ROOT = BASE_DIR / "dist"
+BUILD_WORK_DIR = BASE_DIR / "build" / "pyinstaller"
+APP_EXE_NAME = "GameAutomationBox_Server"
+
+
+def read_project_version() -> str:
+    """从 package.json 读取当前统一版本号"""
+    pkg_file = BASE_DIR / "package.json"
+    if pkg_file.exists():
+        try:
+            data = json.loads(pkg_file.read_text(encoding="utf-8"))
+            ver = str(data.get("version", "")).strip()
+            if ver:
+                return ver
+        except Exception:
+            pass
+    return "0.1.1"
+
+
+def ensure_pyinstaller_ready():
+    """检查当前 Python 环境是否已安装 PyInstaller"""
+    try:
+        import PyInstaller  # noqa: F401
+    except ImportError:
+        print("[错误] 当前 Python 环境未安装 PyInstaller。")
+        print(f"请先执行: \"{sys.executable}\" -m pip install pyinstaller")
+        sys.exit(1)
+
+
+def ensure_tauri_shell_ready():
+    """确保 Tauri 原生桌面壳已就绪；若缺失则自动触发 build_desktop.py 构建"""
+    tauri_exe = BASE_DIR / "bin" / "GameAutomationBox.exe"
+    loader_dll = BASE_DIR / "bin" / "WebView2Loader.dll"
+    if tauri_exe.exists() and loader_dll.exists():
+        return
+
+    print("[打包] 未检测到完整的原生桌面壳 (bin/GameAutomationBox.exe)，正在尝试自动编译...")
+    build_script = BASE_DIR / "build_desktop.py"
+    res = subprocess.run([sys.executable, str(build_script)], cwd=str(BASE_DIR))
+    if res.returncode != 0 or not tauri_exe.exists():
+        print("[错误] 原生桌面壳构建失败，请先单独运行 build_desktop.py 排查。")
+        sys.exit(1)
+
+
+def build_release(make_zip: bool = False):
+    version = read_project_version()
+    release_name = f"GameAutomationBox_v{version}"
+    pyinstaller_out_dir = DIST_ROOT / "_staging"
+    release_dir = DIST_ROOT / release_name
+
+    print("=" * 68)
+    print(f"  GameAutomationBox (GAB) - 绿色便携发布版打包 ({release_name})")
+    print("=" * 68)
+
+    ensure_pyinstaller_ready()
+    ensure_tauri_shell_ready()
+
+    if pyinstaller_out_dir.exists():
+        shutil.rmtree(pyinstaller_out_dir, ignore_errors=True)
+    if release_dir.exists():
+        shutil.rmtree(release_dir, ignore_errors=True)
+
+    icon_path = BASE_DIR / "src-tauri" / "icons" / "icon.ico"
+    web_src = BASE_DIR / "gab" / "web"
+    specs_src = BASE_DIR / "gab" / "adapters" / "specs"
+
+    cmd = [
+        sys.executable,
+        "-m",
+        "PyInstaller",
+        "--noconfirm",
+        "--clean",
+        "--onedir",
+        "--noconsole",
+        "--uac-admin",
+        "--name",
+        APP_EXE_NAME,
+        "--distpath",
+        str(pyinstaller_out_dir),
+        "--workpath",
+        str(BUILD_WORK_DIR),
+        "--specpath",
+        str(BUILD_WORK_DIR),
+        "--add-data",
+        f"{web_src}{os.pathsep}gab/web",
+        "--add-data",
+        f"{specs_src}{os.pathsep}gab/adapters/specs",
+        "--hidden-import",
+        "uvicorn.logging",
+        "--hidden-import",
+        "uvicorn.loops",
+        "--hidden-import",
+        "uvicorn.loops.auto",
+        "--hidden-import",
+        "uvicorn.protocols",
+        "--hidden-import",
+        "uvicorn.protocols.http",
+        "--hidden-import",
+        "uvicorn.protocols.http.auto",
+        "--hidden-import",
+        "uvicorn.protocols.websockets",
+        "--hidden-import",
+        "uvicorn.protocols.websockets.auto",
+        "--hidden-import",
+        "uvicorn.lifespan",
+        "--hidden-import",
+        "uvicorn.lifespan.on",
+        "--hidden-import",
+        "win32com.client",
+        "--hidden-import",
+        "pythoncom",
+        "--hidden-import",
+        "yaml",
+    ]
+    if icon_path.exists():
+        cmd.extend(["--icon", str(icon_path)])
+
+    cmd.append(str(BASE_DIR / "run_gab.py"))
+
+    print("[打包] 正在通过 PyInstaller 封装后端引擎与内部资源 (--onedir --noconsole --uac-admin)...")
+    res = subprocess.run(cmd, cwd=str(BASE_DIR))
+    if res.returncode != 0:
+        print("[错误] PyInstaller 打包失败，请检查上方编译输出。")
+        sys.exit(res.returncode)
+
+    staged_app_dir = pyinstaller_out_dir / APP_EXE_NAME
+    if not staged_app_dir.exists():
+        print(f"[错误] 未找到打包产物目录: {staged_app_dir}")
+        sys.exit(1)
+
+    shutil.move(str(staged_app_dir), str(release_dir))
+    shutil.rmtree(pyinstaller_out_dir, ignore_errors=True)
+
+    # 装配 Tauri 原生桌面壳与 WebView2 运行时动态库
+    release_bin_dir = release_dir / "bin"
+    release_bin_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(BASE_DIR / "bin" / "GameAutomationBox.exe", release_bin_dir / "GameAutomationBox.exe")
+    shutil.copy2(BASE_DIR / "bin" / "WebView2Loader.dll", release_bin_dir / "WebView2Loader.dll")
+
+    # 创建干净的外部运行数据目录（与开发仓库配置隔离，不携带私人日志与测试配置）
+    (release_dir / "data" / "logs").mkdir(parents=True, exist_ok=True)
+    (release_dir / "data" / "reports").mkdir(parents=True, exist_ok=True)
+
+    print("=" * 68)
+    print(f"[成功] 发布目录已就绪: {release_dir}")
+    print(f"       启动入口: {release_dir / (APP_EXE_NAME + '.exe')}")
+    print("       提示：可将整个目录复制到任意位置作为日常正式版使用；")
+    print("             如需迁移现有配置，只需将 data/gab_config.json 复制过去即可。")
+
+    if make_zip:
+        zip_base = DIST_ROOT / release_name
+        archive_path = shutil.make_archive(str(zip_base), "zip", root_dir=str(DIST_ROOT), base_dir=release_name)
+        print(f"[成功] 已同步生成便携压缩包: {archive_path}")
+
+    print("=" * 68)
+
+
+if __name__ == "__main__":
+    build_release(make_zip="--zip" in sys.argv)
+

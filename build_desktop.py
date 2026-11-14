@@ -79,11 +79,10 @@ def build_tauri(release: bool = True):
             import shutil
             shutil.copy2(out_exe, target_exe)
 
-            # 同步复制 WebView2 运行时加载依赖动态库
+            # 同步复制 WebView2 运行时加载依赖动态库至 bin 目录
             loader_dll = target_dir / sub_dir / "WebView2Loader.dll"
             if loader_dll.exists():
                 shutil.copy2(loader_dll, bin_dir / "WebView2Loader.dll")
-                shutil.copy2(loader_dll, BASE_DIR / "WebView2Loader.dll")
 
             print("=" * 68)
             print(f"[成功] 原生一体化桌面可执行文件已就绪: {target_exe}")
