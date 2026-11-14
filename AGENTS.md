@@ -1,84 +1,108 @@
 # GameAutomationBox (GAB) - 项目级工作区规则 (Workspace Rule)
 
 > **适用范围**：仅限本项目 (`j:\二游自动化日常`)。任何处理本项目任务的 Agent 均必须无条件严格遵守以下规则。  
-> **基准规范来源**：[`PROJECT_V0_SPEC.md`](./PROJECT_V0_SPEC.md) 与 [`PROJECT_V0.1_SPEC.md`](./PROJECT_V0.1_SPEC.md)。
+> **单一事实源原则**：本规则基于当前仓库实际代码结构与运行机制编写；历史阶段规范归档于 [`docs/archive/`](./docs/archive/)，不再作为当前开发依据。
 
 ---
 
-## 1. 界面设计与交互规范 (shadcn/ui Modern Dark 工业级规范)
+## 1. 项目架构与目录布局 (Actual Codebase Map)
 
-* **基调核心**：现代极客、极简高级、留白呼吸感、高信噪比。参考 `shadcn/ui (Zinc / Slate Dark)` 与现代顶级开发者工具（Linear / Vercel / Raycast）设计语言。去除一切花哨多余的动效、高饱和度大面积渐变与大块杂乱色块，文字短小精悍，直击操作目的。
-* **适度圆角系统 (Refined Radii)**：
-  * **严禁粗糙生硬的多层直角嵌套 (`border-radius: 0`)**，全站统一采用温润优雅的微圆角：
-  * 大容器、卡片外框、控制舱、模态弹窗：`border-radius: 6px` 或 `8px` (`var(--radius-md)` / `var(--radius-lg)`)；
-  * 表单输入框、按钮、下拉选项、单选药丸组、状态徽章：`border-radius: 4px` (`var(--radius-sm)`)。
-* **暗色层级与容器区隔 (Surface Elevation)**：
-  * 主工作区底板背景：极深纯粹冷调底色 `#0b0f19`；
-  * 卡片与控制舱底色：实体冷灰蓝 `#111827` ~ `#141b2c`，搭配 `#1e293b` 或 `#1f293d`（`rgba(255,255,255,0.08)`）极细精细描边；
-  * 次级浮层与内嵌面板：`#0b0f19` 或 `#0f172a`；
-  * **严禁使用与背景雷同的透明暗色**，必须保持鲜明的视觉区隔度。
-* **排版留白与无杂色原则 (Breathing Room & Minimal Color)**：
-  * **舒展留白**：卡片内部内边距保持在 `14px~16px`，表单控件与栅格间距保持在 `12px`，严禁文字与输入框机械拥挤挤压；
-  * **克制色彩**：严禁出现红/绿大面积背景横幅或刺眼色块。状态仅使用 6px 状态小圆点（`●`）或轻量淡雅微徽章进行高信噪比标注。
-* **标签页 (Tabs) 状态规范**：
-  * 未激活：深灰底色（`#1e293b`），浅灰文字（`#94a3b8`），`border-radius: 4px`；
-  * 悬浮 (Hover)：底色微亮提质（`#334155`），文字转白；
-  * 激活项：深黑实体底色（`#0f172a`），翠绿高亮文字（`#10b981`），平滑圆角并附带精致高亮下边条或微光描边。
-* **控件样式**：
-  * **严禁使用浏览器原生默认未美化的 HTML `<select>`**，全站所有下拉必须使用统一的现代圆角扁平下拉组件（`renderGabSelectHtml`，4px 圆角 + `#1e293b` 细边框）；
-  * 控制按钮适当地结合使用复选框和滑块，但严禁使用 HTML 原生默认复选框样式。
-* **语义功能色 (Semantic Tokens)**：
-  * 翠绿 `#10b981`：已启用、正在运行、已完成、激活状态；
-  * 科技蓝 `#3b82f6`：配置编辑、跳转、主要动作；
-  * 警告黄 `#f59e0b`：卡死告警、超时警告、待定状态；
-  * 危险红 `#ef4444`：报错异常、进程强杀、终止、删除动作。
-* **客户端启动纯净化**：
-  * 脚本卡片上的 🖥 图标按钮（启动客户端），**必须统一调用不带任何参数的 CLI 路径**（`tool.cli_exec_path or tool.gui_exec_path`，`args=""`）拉起官方原生客户端界面，严禁私自绕过启动器调用内部 Python 模块。
+GAB 采用 **「Python (FastAPI + Uvicorn) 后端引擎 + Web 前端 (PC 控制台 / 移动端 PWA) + Tauri v2 原生桌面壳」** 三位一体架构：
+
+* **启动入口**：
+  * [`start_gab.bat`](./start_gab.bat)：纯 ASCII 批处理跳板，探测 `pythonw`/`python` 并静默提权启动 [`run_gab.py`](./run_gab.py)。
+  * [`run_gab.py`](./run_gab.py)：主入口（支持 `--elevate`、`--silent`、`--headless`），负责编码与静默 stdio 重定向、UAC 提权、启动 FastAPI 服务，优先拉起 `bin/GameAutomationBox.exe`（Tauri 原生壳），缺失时回退 Chromium `--app` 模式。
+* **核心层 (`gab/core/`)**：
+  * [`models.py`](./gab/core/models.py)：Pydantic 核心数据模型（`GameEntry`、`ToolConfig`、`WatchdogConfig`、`TaskQueueConfig`、`SequenceStep`、`ScheduleItem`、`ProcessControlPolicy` 等）。
+  * [`config.py`](./gab/core/config.py)：线程安全 `ConfigManager`，持久化 `data/gab_config.json`、`data/run_history.json`、`data/anomalies.json`。
+  * [`win_utils.py`](./gab/core/win_utils.py)：Windows 底层工具（`get_app_base_dir()` 兼容源码与 PyInstaller 冻结模式、`NO_WINDOW_FLAGS` / `DETACHED_FLAGS`、`is_gui_executable()` PE 头校验、`is_user_admin()`、解释器解析）。
+* **适配器层 (`gab/adapters/`)**：
+  * [`base.py`](./gab/adapters/base.py)、[`registry.py`](./gab/adapters/registry.py)、[`tool_inspector.py`](./gab/adapters/tool_inspector.py)、[`ADAPTER_SPEC.md`](./gab/adapters/ADAPTER_SPEC.md) 及 [`specs/*.yml`](./gab/adapters/specs/)。
+* **业务服务层 (`gab/services/`)**：
+  * [`runner.py`](./gab/services/runner.py)：脚本执行引擎、双通道日志监听与 Watchdog 三阶段闭环守护（Monitor $\rightarrow$ Judge $\rightarrow$ Action）。
+  * [`scheduler.py`](./gab/services/scheduler.py)：任务流水线队列调度（`preset` / `custom` 双模传参）与内置定时轮询。
+  * [`windows_scheduler.py`](./gab/services/windows_scheduler.py)：Windows 任务计划程序 2.0 COM / `schtasks` 托管（支持离线触发、RTC 睡眠唤醒 `WakeToRun`、最高权限运行）。
+  * [`process_monitor.py`](./gab/services/process_monitor.py)：基于适配器指纹的进程探测与树级强杀。
+  * [`remote_access.py`](./gab/services/remote_access.py)：局域网 / Tailscale / ZeroTier IP 探测、HMAC-SHA256 口令认证、5 分钟一次性配对码、防爆破限流、纯 Python QR SVG 生成与防火墙放行。
+  * [`icon_extractor.py`](./gab/services/icon_extractor.py)：从 `.exe` / `.dll` / `.lnk` / `.ico` / 图片提取透明 PNG 图标（带线程安全 LRU 缓存）。
+  * [`window_manager.py`](./gab/services/window_manager.py)：Per-Monitor DPI Aware v2 探测与 Win32 `SetWindowPos` 窗口尺寸校准。
+  * [`updater.py`](./gab/services/updater.py)：内置更新 / `git_pull` / `github_release` 更新检查与执行。
+* **接口层 (`gab/api/server.py`)**：
+  * FastAPI REST API + WebSocket (`/ws`) 实时推送 + 轮询兜底 (`/api/events/poll`) + 远程鉴权中间件。
+* **前端层 (`gab/web/`)**：
+  * **PC 控制台**：[`index.html`](./gab/web/index.html)、[`app.js`](./gab/web/app.js)、[`styles.css`](./gab/web/styles.css)、[`tailwind-input.css`](./gab/web/tailwind-input.css) $\rightarrow$ 编译产物 `tailwind.css`。
+  * **移动端 PWA**：[`mobile.html`](./gab/web/mobile.html)（路由 `/m`、`/mobile`）、[`mobile.js`](./gab/web/mobile.js)、[`mobile.css`](./gab/web/mobile.css)、[`manifest.webmanifest`](./gab/web/manifest.webmanifest)、[`sw.js`](./gab/web/sw.js)。
+* **桌面壳与构建工具 (`src-tauri/`, `scripts/`)**：
+  * [`src-tauri/`](./src-tauri/)：Tauri v2 无边框 WebView2 容器，编译产物输出至 `bin/GameAutomationBox.exe` 与 `bin/WebView2Loader.dll`。
+  * [`scripts/`](./scripts/)：[`build_css.bat`](./scripts/build_css.bat)、[`build_desktop.bat`](./scripts/build_desktop.bat)、[`build_desktop.py`](./scripts/build_desktop.py)、[`build_release.py`](./scripts/build_release.py)。
 
 ---
 
-## 2. 核心架构与功能分权红线
+## 2. 界面设计与交互规范 (shadcn/ui Modern Dark)
 
-* **严格两级管理结构**：
-  * 【游戏一级条目 (GameEntry)】 $\rightarrow$ 【脚本二级条目 (ToolConfig)】。
-* **策略权责清晰分层**：
-  * **游戏级设置**（模拟器路径、多开实例索引、游戏进程名、进程管控策略）归入游戏标签页基础设置与控制舱；
-  * **脚本卡片**专精于自身的启动参数、CLI 勾选映射、外部日志与看门狗。两层功能绝对不交叉、不冲突、不在卡片中堆砌重复开关。
-* **任务序列双模调度规范 (Pipeline Dual-Mode)**：
-  * 集中执行序列中的每个步骤必须支持两档模式：
-    * `脚本库预设模式 (param_mode: "preset")`：动态跟随脚本库全局配置，前端只读镜像显示当前库参数并标注绿色 `[跟随库中设置]` 标签，库中参数变更实时生效；
-    * `自定义覆盖模式 (param_mode: "custom")`：允许为该步骤单独指定专属覆盖参数，前端提供输入框与 `[复制库参数]` 快捷按钮一键微调；
-  * 调度器在执行时必须按模式准确传参，并在系统日志中明确打印模式标签。
+* **视觉基调**：参考 `shadcn/ui (Zinc / Slate Dark)` 与现代开发者工具（Linear / Vercel / Raycast）。去除大面积高饱和色块与冗余动效，保持高信噪比与舒展留白（卡片内边距 `14px~16px`，表单栅格间距 `12px`）。
+* **圆角系统 (Refined Radii)**：严禁粗糙直角嵌套（`border-radius: 0`）。
+  * 顶层卡片、主容器、模态弹窗：`--radius-lg: 8px`；
+  * 次级卡片、折叠面板、浮层菜单：`--radius-md: 6px`；
+  * 按钮、输入框、下拉框、单选药丸组、状态微标签：`--radius-sm: 4px`。
+* **暗色层级与色彩 tokens**（定义于 [`styles.css`](./gab/web/styles.css) 与 [`tailwind.config.js`](./tailwind.config.js)）：
+  * 底板 `--bg-base: #0b0f19`、浮层 `--bg-surface: #0f172a`、卡片 `--bg-card: #141b2c`、细边框 `--border-subtle: #1e293b`。
+  * 4 种受控功能色：主操作蓝 `#3b82f6`、运行/完成绿 `#10b981`、危险/停止红 `#ef4444`、告警黄 `#f59e0b`。状态引导优先使用 6px 小圆点或轻量微标签，禁止大面积红绿横幅。
+* **样式开发与构建联动**：
+  * 前端同时使用 `styles.css` CSS 变量与 Tailwind CSS 工具类（`tailwind-input.css`）；修改 Tailwind 类名或 `tailwind-input.css` 后，必须运行 `scripts\build_css.bat`（或 `npm run build:css`）重新生成 `gab/web/tailwind.css`。
+* **控件规范**：
+  * 全站下拉框统一使用定制扁平组件（`renderGabSelectHtml`），严禁使用浏览器原生未美化 `<select>`。
+  * 脚本卡片上的客户端启动按钮（🖥）必须调用无参 CLI/GUI 入口（`args=""`）拉起原生客户端，严禁绕过启动器私自调用内部 Python 模块。
+
+---
+
+## 3. 核心架构与功能分权红线
+
+* **严格两级管理结构**：【游戏一级条目 (`GameEntry`)】 $\rightarrow$ 【脚本二级条目 (`ToolConfig`)】。
+  * 游戏级设置（平台、游戏可执行路径、模拟器路径与多开索引、游戏进程名、进程管控策略 `ProcessControlPolicy`）归属游戏标签页与控制舱；
+  * 脚本卡片专精于自身启动参数、CLI 参数开关映射、外部日志路径与看门狗配置，两层职责绝不交叉堆砌。
+* **Watchdog 三阶段闭环模型 (`Monitor -> Judge -> Action`)**：
+  * **阶段 01 (Monitor)**：游戏进程存活感知 (`monitor_game_process`)、终端与日志事件监听 (`enable_log_events`)。
+  * **阶段 02 (Judge)**：异常判定（总超时、日志静默、启动闪退、游戏重启宽限、崩溃确认、阻塞关键词处置模式 `soft_alert` / `idle_confirm`）与完成判定（完成关键词、黑盒完结兜底 `treat_game_exit_as_done`）。
+  * **阶段 03 (Action)**：异常自愈重试（`max_retries` + `on_retry_game_action`）与终局动作（`on_stuck_policy`）、完成收尾（`resident_mode` 常驻解绑）。
+* **任务序列双模调度 (Pipeline Dual-Mode)**：
+  * `preset`（脚本库预设模式）：动态跟随脚本库全局参数，前端只读镜像并标注 `[跟随库中设置]`；
+  * `custom`（自定义覆盖模式）：步骤独立覆盖参数，提供输入框与 `[复制库参数]` 快捷按钮。
 * **鲁棒与白盒原则**：
-  * 外部日志文件路径为非必填的选填增强项。若留空，系统必须 100% 保证通过标准控制台管道正常启动、读取流与判定完成，绝不报错或中断；
-  * 适配器与 CLI 参数机制必须保持开放透明，参数对照表白盒可查、可测、可编，不搞封闭黑匣子。
+  * 外部日志路径为选填增强项，留空时必须 100% 依赖标准输出管道正常运行与判定，绝不中断；
+  * 远程访问与移动端 PWA（`/m`）必须严格经过 `server.py` 鉴权中间件：本机回环（`127.0.0.1` / `::1`）免密直连，非本机来源必须校验远程口令/配对会话 Cookie。
 
 ---
 
-## 3. 适配器单一事实源与内核零特判红线 (Adapter Single Source of Truth)
+## 4. 适配器单一事实源与内核零特判红线
 
 * **内核零特判红线**：
-  * 系统内核（`runner.py` / `scheduler.py` / `server.py` / `process_monitor.py` 等）**严禁编写任何针对具体工具 ID（如 `tool.id == 'tool_maafgo'`）或硬编码端口号的特化代码分支**；
-  * 所有特定工具的运行逻辑、启动参数、端口规则、环境注入与进程指纹，**必须 100% 声明在适配器规范（`gab/adapters/specs/<name>.yml`）中**，由内核面向 `BaseAdapter` 契约抽象接口泛型调度。
+  * `runner.py`、`scheduler.py`、`server.py`、`process_monitor.py` 等通用内核**严禁编写针对具体工具 ID（如 `tool_maafgo`）或硬编码端口号的特化分支**。
+  * 所有特定工具的运行逻辑、CLI 参数、端口守护、环境注入与进程指纹，必须 100% 声明在 `gab/adapters/specs/<name>.yml` 中，由内核面向 `BaseAdapter` 契约泛型调度。
 * **适配器 7 大核心契约维度**：
-  1. `detection`：特征文件、CLI 入口候选、原生客户端入口候选、提权建议；
+  1. `detection`：特征文件、CLI/GUI 入口候选、提权建议；
   2. `cli_parameters`：默认参数、参数预设、Flag 开关白盒对照表、`--help` 自动探测；
   3. `observation`：双通道日志（stdout 优先 + 选填增量 Tail）、完成/阻塞关键词与默认看门狗；
-  4. `config_schema`：第三方工具私有配置文件读写映射（预留）；
-  5. `versioning`：Git 提交 / 文件字段 / 命令行版本探测顺序，对接 GitHub Release 与 Git Pull；
+  4. `config_schema`：第三方工具私有配置文件读写映射；
+  5. `versioning`：Git 提交 / 文件字段 / 命令行版本探测顺序；
   6. `runtime`：关联进程名列表（`associated_processes`）与 Python 解释器特征词（`process_hints`）；
-  7. `web_service`：Web 服务端口声明、启动前排他性回收（`reclaim_ports`，防端口递增漂移）与启动后动态探测自愈（`detect_ports`）。
-* **进程识别指纹单一事实源**：
-  * 系统控制舱进程监控与内核防多开检索，**必须 100% 仅向适配器请求 `associated_processes` 与 `process_hints` 进行判定**，严禁从前端卡片临时填写的路径或参数猜测特征。
+  7. `web_service`：Web 端口声明、启动前排他性回收（`reclaim_ports`）与启动后动态嗅探（`detect_ports`）。
+* **进程识别单一事实源**：进程监控与防多开检索必须 100% 向适配器请求 `associated_processes` 与 `process_hints`，严禁从前端卡片临时路径猜测特征。
 
 ---
 
-## 4. Windows 脚本与运行底层安全红线
+## 5. Windows 底层安全与打包发版红线
 
-* **批处理文件（.bat / .cmd）极简跳板原则**：
-  * 批处理文件**严禁包含任何非 ASCII 字符**（严禁包含中文注释、中文 echo、中文路径、中文标点），必须保持纯 ASCII 字符。从物理底层彻底杜绝 Windows CMD (GBK/CP936) 在解析 UTF-8 时引发的字节错位、截断及特殊符号（如引号被吞、-Verb/f 报错）崩溃；
-  * 严禁在 `.bat` 中编写多层嵌套引号、复合括号代码块，或在批处理内部调用 PowerShell 提权命令；
-  * `.bat` 仅作为纯粹的跳板：仅负责 `cd /d "%~dp0"`、探测 Python 解释器并转交执行目标 Python 脚本（`"%PY_CMD%" "%~dp0script.py" %*`）。
-* **业务逻辑、交互与提权下沉至 Python**：
-  * 所有中文提示、交互式菜单、复杂路径处理、业务逻辑及 Windows 管理员提权（通过 `ctypes.windll.shell32.IsUserAnAdmin()` 和 `ShellExecuteW "runas"` 实现）一律在 Python 脚本中实现；
-  * 所有 Python 脚本头部明确标明 `# -*- coding: utf-8 -*-`，文件以 UTF-8 编码保存。
+* **批处理（`.bat` / `.cmd`）纯 ASCII 跳板原则**：
+  * `.bat` 文件**严禁包含任何非 ASCII 字符**（禁止中文注释、中文 echo、中文路径或标点），严禁多层嵌套引号或 PowerShell 提权命令，仅作 `cd /d` + 探测解释器 + 转交执行。
+  * 所有中文提示、交互、复杂路径与 Windows 提权（`ctypes.windll.shell32.IsUserAnAdmin()` + `ShellExecuteW "runas"`）一律下沉至 `# -*- coding: utf-8 -*-` UTF-8 编码的 Python 脚本中实现。
+* **无黑框与防误杀准则**：
+  * 后台子进程调用统一使用 `gab.core.win_utils` 提供的 `NO_WINDOW_FLAGS` / `DETACHED_FLAGS`。
+  * 后台探测 `--help` / `--version` 前必须先经 `is_gui_executable()` 校验 PE 头，严禁在后台静默拉起纯 GUI 程序（`Subsystem == 2`）。
+  * 路径解析统一使用 `get_app_base_dir()`，同时兼容源码运行与 PyInstaller 冻结运行（`sys.frozen`）。
+* **发版版本号 4 处同步**（详见 [`WORKFLOW_GUIDE.md`](./WORKFLOW_GUIDE.md)）：
+  1. [`package.json`](./package.json) `"version"`
+  2. [`src-tauri/Cargo.toml`](./src-tauri/Cargo.toml) `version`
+  3. [`src-tauri/tauri.conf.json`](./src-tauri/tauri.conf.json) `"version"`
+  4. [`gab/web/index.html`](./gab/web/index.html) 顶栏版本徽章
+* **环境隔离**：`data/gab_config.json`、`data/logs/`、`data/reports/`、`build/`、`dist/` 均不入库，日常挂机请使用 `scripts/build_release.py --zip` 产出的独立便携目录。

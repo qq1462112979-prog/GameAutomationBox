@@ -31,7 +31,7 @@ description: >-
 
 1. 检查 `git status -s`，确保 `dist/`、`build/`、`data/` 下私人运行时配置不会被意外提交。
 2. 对改动过的 Python 模块执行编译检查：
-   `F:\python\python.exe -m py_compile run_gab.py build_release.py gab/core/win_utils.py gab/core/config.py gab/adapters/registry.py gab/api/server.py gab/services/windows_scheduler.py`
+   `F:\python\python.exe -m py_compile run_gab.py scripts/build_release.py scripts/build_desktop.py gab/core/win_utils.py gab/core/config.py gab/adapters/registry.py gab/api/server.py gab/services/windows_scheduler.py`
 3. 若修改了桌面端 JS，执行语法检查：`D:\npminstallation\node.exe --check gab/web/app.js`。
 
 ## 4. Commit、Tag、打包与 GitHub Release 发布
@@ -49,7 +49,7 @@ description: >-
    ```
 3. **构建绿色便携封装版（默认 `--onedir --noconsole --uac-admin`）**：
    ```bash
-   F:\python\python.exe build_release.py --zip
+   F:\python\python.exe scripts/build_release.py --zip
    ```
    产物输出至 `dist/GameAutomationBox_vX.Y.Z/` 与 `dist/GameAutomationBox_vX.Y.Z.zip`。
 4. **上架 GitHub Release**：
@@ -60,3 +60,4 @@ description: >-
 ## 5. 日常使用迁移提醒
 
 提醒用户将 `dist/GameAutomationBox_vX.Y.Z/` 复制到独立目录运行，如需保留历史配置，仅复制 `data/gab_config.json` 即可，勿将开发仓库直接作为日常挂机目录。
+

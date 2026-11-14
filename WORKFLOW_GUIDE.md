@@ -33,9 +33,9 @@
 
 | 场景 | 执行方式 | 作用说明 |
 | :--- | :--- | :--- |
-| **改了 Tailwind CSS 样式** | 运行 `build_css.bat` | 重新生成 `gab/web/tailwind.css` |
-| **改了桌面窗口外观/图标** | 运行 `F:\python\python.exe build_desktop.py` | 调用 Rust/Cargo 重新编译 `bin/GameAutomationBox.exe` |
-| **正式出包（绿色便携版）** | 运行 `F:\python\python.exe build_release.py --zip` | 自动读取版本号，封装后端与资源至 `dist/GameAutomationBox_vX.Y.Z/` 并同步生成 `.zip` |
+| **改了 Tailwind CSS 样式** | 运行 `scripts\build_css.bat` | 重新生成 `gab/web/tailwind.css` |
+| **改了桌面窗口外观/图标** | 运行 `F:\python\python.exe scripts/build_desktop.py` | 调用 Rust/Cargo 重新编译 `bin/GameAutomationBox.exe` |
+| **正式出包（绿色便携版）** | 运行 `F:\python\python.exe scripts/build_release.py --zip` | 自动读取版本号，封装后端与资源至 `dist/GameAutomationBox_vX.Y.Z/` 并同步生成 `.zip` |
 
 > 注：`build/`、`dist/`、`*.spec` 均已加入 `.gitignore`，不会污染 Git 仓库。
 
@@ -69,7 +69,7 @@
    ```
 4. **本地一键打包**：
    ```bash
-   F:\python\python.exe build_release.py --zip
+   F:\python\python.exe scripts/build_release.py --zip
    ```
 5. **发布 GitHub Release**：
    ```bash

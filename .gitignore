@@ -19,8 +19,9 @@ build/
 dist/
 *.spec
 
-# ===== 归档快照（git 本身就是版本快照，zip 无需重复入库）=====
+# ===== 归档快照（git 本身就是版本快照，zip 与历史配置备份无需重复入库）=====
 archive/*.zip
+archive/*.json
 
 # ===== 系统 / 编辑器杂项 =====
 .DS_Store

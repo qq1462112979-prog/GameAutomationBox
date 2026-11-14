@@ -12,7 +12,7 @@ import sys
 import subprocess
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(__file__).resolve().parent.parent
 TAURI_DIR = BASE_DIR / "src-tauri"
 
 

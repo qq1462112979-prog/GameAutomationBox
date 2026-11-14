@@ -1,7 +1,7 @@
 # GameAutomationBox (GAB) - 版本迭代更新日志 (Changelog)
 
 > 本文档遵循 [Keep a Changelog](https://keepachangelog.com/) 规范，记录 GAB 从 v0.0.0 基准到各版本的核心技术变更与架构演进。  
-> 对应各阶段架构规范详见：[`PROJECT_V0_SPEC.md`](./PROJECT_V0_SPEC.md)、[`PROJECT_V0.1_SPEC.md`](./PROJECT_V0.1_SPEC.md) 与 [`PROJECT_V0.11_SPEC.md`](./PROJECT_V0.11_SPEC.md)。
+> 对应各阶段历史规范归档详见：[`docs/archive/PROJECT_V0_SPEC.md`](./docs/archive/PROJECT_V0_SPEC.md)、[`docs/archive/PROJECT_V0.1_SPEC.md`](./docs/archive/PROJECT_V0.1_SPEC.md) 与 [`docs/archive/PROJECT_V0.11_SPEC.md`](./docs/archive/PROJECT_V0.11_SPEC.md)。
 
 ---
 

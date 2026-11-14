@@ -15,7 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(__file__).resolve().parent.parent
 DIST_ROOT = BASE_DIR / "dist"
 BUILD_WORK_DIR = BASE_DIR / "build" / "pyinstaller"
 APP_EXE_NAME = "GameAutomationBox_Server"
@@ -53,10 +53,10 @@ def ensure_tauri_shell_ready():
         return
 
     print("[打包] 未检测到完整的原生桌面壳 (bin/GameAutomationBox.exe)，正在尝试自动编译...")
-    build_script = BASE_DIR / "build_desktop.py"
+    build_script = Path(__file__).resolve().parent / "build_desktop.py"
     res = subprocess.run([sys.executable, str(build_script)], cwd=str(BASE_DIR))
     if res.returncode != 0 or not tauri_exe.exists():
-        print("[错误] 原生桌面壳构建失败，请先单独运行 build_desktop.py 排查。")
+        print("[错误] 原生桌面壳构建失败，请先单独运行 scripts/build_desktop.py 排查。")
         sys.exit(1)
 
 
