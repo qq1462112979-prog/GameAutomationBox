@@ -1965,21 +1965,10 @@ function selectGameTab(gameId) {
 }
 
 function getGameFallbackIconHtml(game, isTab = false) {
-    const iconKey = (game?.icon_key || "").toLowerCase();
-    const name = (game?.name || "").toLowerCase();
     const imgClass = isTab ? "game-tab-icon" : "game-active-avatar";
     const size = isTab ? "18px" : "34px";
     const radius = isTab ? "2px" : "6px";
 
-    if (iconKey === "fgo" || name.includes("fgo") || name.includes("冠位指定")) {
-        return `<img class="${imgClass}" style="width:${size}; height:${size}; object-fit:contain; border-radius:${radius}; flex-shrink:0;" src="/static/assets/fgo.ico" alt="FGO" onerror="this.style.display='none'">`;
-    }
-    if (iconKey === "zzz" || name.includes("zzz") || name.includes("绝区零")) {
-        return `<img class="${imgClass}" style="width:${size}; height:${size}; object-fit:contain; border-radius:${radius}; flex-shrink:0;" src="/static/assets/zzz.ico" alt="ZZZ" onerror="this.style.display='none'">`;
-    }
-    if (iconKey === "bb" || name.includes("bbchannel") || name.includes("bb")) {
-        return `<img class="${imgClass}" style="width:${size}; height:${size}; object-fit:contain; border-radius:${radius}; flex-shrink:0;" src="/static/assets/bb.png" alt="BB" onerror="this.style.display='none'">`;
-    }
     return `<div class="${imgClass}" style="width:${size}; height:${size}; display:flex; align-items:center; justify-content:center; color:var(--text-secondary); background:rgba(255,255,255,0.04); border:1px solid var(--border-subtle); border-radius:${radius}; flex-shrink:0;">${ICONS.sliders}</div>`;
 }
 

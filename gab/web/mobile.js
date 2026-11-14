@@ -740,10 +740,6 @@ async function mobileStopQueue() {
 // 游戏与脚本快捷控台
 // -------------------------------------------------------------------------
 function getGameFallbackAvatarSrc(game) {
-    const iconKey = game?.icon_key || "";
-    if (iconKey === "fgo") return "/static/assets/fgo.ico";
-    if (iconKey === "zzz") return "/static/assets/zzz.ico";
-    if (iconKey === "bb") return "/static/assets/bb.png";
     return "";
 }
 
