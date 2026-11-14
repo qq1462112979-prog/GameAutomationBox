@@ -56,6 +56,7 @@ from gab.services.remote_access import (
 app = FastAPI(title="GameAutomationBox (GAB)", version="1.0.0")
 
 WEB_DIR = get_resource_root() / "gab" / "web"
+FRONTEND_DIST_DIR = get_resource_root() / "frontend" / "dist"
 
 _PUBLIC_AUTH_PATHS = {
     "/api/remote/auth-status",
@@ -82,7 +83,7 @@ async def remote_auth_and_cache_middleware(request: Request, call_next):
                 )
 
     response = await call_next(request)
-    if path in ("/", "/m", "/m/", "/mobile", "/sw.js", "/manifest.webmanifest") or path.startswith("/static"):
+    if path in ("/", "/m", "/m/", "/mobile", "/sw.js", "/manifest.webmanifest") or path.startswith(("/static", "/assets")):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
@@ -1397,17 +1398,40 @@ def restart_gab_server_binding(request: Request):
 if WEB_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
 
+if (FRONTEND_DIST_DIR / "assets").exists():
+    app.mount("/assets", StaticFiles(directory=str(FRONTEND_DIST_DIR / "assets")), name="frontend_assets")
+
+
+def _missing_frontend_response() -> Response:
+    return Response(
+        content="<h3>前端尚未构建</h3><p>请先在项目根目录执行 <code>npm run build:frontend</code>（或进入 <code>frontend/</code> 执行 <code>npm run build</code>）。</p>",
+        media_type="text/html; charset=utf-8",
+        status_code=503,
+    )
+
 
 @app.get("/")
 def serve_index():
-    return FileResponse(str(WEB_DIR / "index.html"))
+    react_index = FRONTEND_DIST_DIR / "index.html"
+    if react_index.exists():
+        return FileResponse(str(react_index))
+    legacy_index = WEB_DIR / "index.html"
+    if legacy_index.exists():
+        return FileResponse(str(legacy_index))
+    return _missing_frontend_response()
 
 
 @app.get("/m")
 @app.get("/m/")
 @app.get("/mobile")
 def serve_mobile_portal():
-    return FileResponse(str(WEB_DIR / "mobile.html"))
+    react_mobile = FRONTEND_DIST_DIR / "mobile.html"
+    if react_mobile.exists():
+        return FileResponse(str(react_mobile))
+    legacy_mobile = WEB_DIR / "mobile.html"
+    if legacy_mobile.exists():
+        return FileResponse(str(legacy_mobile))
+    return _missing_frontend_response()
 
 
 @app.get("/manifest.webmanifest")

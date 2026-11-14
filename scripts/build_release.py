@@ -80,6 +80,7 @@ def build_release(make_zip: bool = False):
 
     icon_path = BASE_DIR / "src-tauri" / "icons" / "icon.ico"
     web_src = BASE_DIR / "gab" / "web"
+    frontend_dist_src = BASE_DIR / "frontend" / "dist"
     specs_src = BASE_DIR / "gab" / "adapters" / "specs"
 
     cmd = [
@@ -103,6 +104,10 @@ def build_release(make_zip: bool = False):
         f"{web_src}{os.pathsep}gab/web",
         "--add-data",
         f"{specs_src}{os.pathsep}gab/adapters/specs",
+    ]
+    if frontend_dist_src.exists():
+        cmd.extend(["--add-data", f"{frontend_dist_src}{os.pathsep}frontend/dist"])
+    cmd.extend([
         "--hidden-import",
         "uvicorn.logging",
         "--hidden-import",

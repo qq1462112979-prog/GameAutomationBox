@@ -1,0 +1,57 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root,
+  .dark {
+    --background: 223 39% 7%;         /* #0b0f19 底板 */
+    --foreground: 210 40% 96%;        /* #f1f5f9 主文字 */
+
+    --card: 222 38% 13%;              /* #141b2c 卡片 */
+    --card-foreground: 210 40% 96%;
+
+    --popover: 222 47% 11%;           /* #0f172a 浮层 */
+    --popover-foreground: 210 40% 96%;
+
+    --primary: 217 91% 60%;           /* #3b82f6 主操作蓝 */
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 217 33% 17%;         /* #1e293b 次级背景 */
+    --secondary-foreground: 210 40% 98%;
+
+    --muted: 222 47% 11%;
+    --muted-foreground: 215 20% 65%;  /* #94a3b8 次要文字 */
+
+    --accent: 217 33% 17%;
+    --accent-foreground: 210 40% 98%;
+
+    --destructive: 0 84% 60%;         /* #ef4444 危险/停止红 */
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 217 33% 17%;            /* #1e293b 细边框 */
+    --input: 217 33% 17%;
+    --ring: 217 91% 60%;
+
+    /* GAB 项目专属语义扩展 */
+    --gab-border-strong: #334155;
+    --gab-success: #10b981;           /* 运行/完成绿 */
+    --gab-warning: #f59e0b;           /* 告警黄 */
+
+    /* 严格三档圆角规范 */
+    --radius-lg: 8px;
+    --radius-md: 6px;
+    --radius-sm: 4px;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html,
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    color-scheme: dark;
+  }
+}
+

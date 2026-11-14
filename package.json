@@ -5,13 +5,10 @@
   "private": true,
   "scripts": {
     "tauri": "tauri",
-    "build:css": "tailwindcss -i ./gab/web/tailwind-input.css -o ./gab/web/tailwind.css --minify",
-    "watch:css": "tailwindcss -i ./gab/web/tailwind-input.css -o ./gab/web/tailwind.css --watch"
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build:frontend": "npm --prefix frontend run build"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.12.4",
-    "autoprefixer": "^10.6.2",
-    "postcss": "^8.5.32",
-    "tailwindcss": "^3.4.17"
+    "@tauri-apps/cli": "^2.12.4"
   }
 }
