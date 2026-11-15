@@ -4561,10 +4561,12 @@ async function checkSingleToolUpdate(toolId) {
     showToast("正在连接远端检测版本信息...", "#3b82f6");
     try {
         const res = await apiCall(`/api/tools/${toolId}/check-update`, "POST");
-        if (res.has_update) {
+        if (res.error) {
+            showToast(`[${res.tool_name}] 检测更新失败: ${res.error}`, "#ef4444");
+        } else if (res.has_update) {
             showToast(`发现新版本！[${res.tool_name}] 最新版本: ${res.latest_version}`, "#10b981");
         } else {
-            showToast(`[${res.tool_name}] 检测完成，远端版本: ${res.latest_version}`, "#3b82f6");
+            showToast(`[${res.tool_name}] 检测完成，已是最新 (${res.latest_version})`, "#3b82f6");
         }
         refreshState();
     } catch (e) {
