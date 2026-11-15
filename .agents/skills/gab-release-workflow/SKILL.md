@@ -30,9 +30,10 @@ description: >-
 ## 3. 打包前检查与隔离确认
 
 1. 检查 `git status -s`，确保 `dist/`、`build/`、`data/` 下私人运行时配置不会被意外提交。
-2. 对改动过的 Python 模块执行编译检查：
-   `F:\python\python.exe -m py_compile run_gab.py scripts/build_release.py scripts/build_desktop.py gab/core/win_utils.py gab/core/config.py gab/adapters/registry.py gab/api/server.py gab/services/windows_scheduler.py`
-3. 若修改了桌面端 JS，执行语法检查：`D:\npminstallation\node.exe --check gab/web/app.js`。
+2. 若本轮迭代涉及模块增删、拆分或目录调整，确认根目录 `AGENTS.md` 第 1 节代码地图已同步更新。
+3. 运行后端编译与单元测试套件：
+   `py -m compileall -q gab run_gab.py tests && py -m unittest discover -s tests -v`
+4. 若修改了前端原生 ES Modules，执行语法检查：`D:\npminstallation\node.exe --check gab/web/js/main.js` 与 `gab/web/mobile.js`。
 
 ## 4. Commit、Tag、打包与 GitHub Release 发布
 

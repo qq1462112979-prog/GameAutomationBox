@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import yaml
 from pydantic import BaseModel, Field
 
-from gab.core.win_utils import NO_WINDOW_FLAGS
+from gab.core.win_utils import NO_WINDOW_FLAGS, decode_console_bytes
 
 
 # -------------------------------------------------------------------------
@@ -207,17 +207,6 @@ def parse_cli_help_text(help_text: str) -> List[Dict[str, Any]]:
                 })
         i += 1
     return results
-
-
-def _decode_bytes(raw: bytes) -> str:
-    if not raw:
-        return ""
-    for enc in ("utf-8", "gbk"):
-        try:
-            return raw.decode(enc)
-        except Exception:
-            continue
-    return raw.decode("utf-8", errors="replace")
 
 
 # -------------------------------------------------------------------------
@@ -528,7 +517,7 @@ class BaseAdapter(ABC):
                     timeout=4,
                     creationflags=NO_WINDOW_FLAGS,
                 )
-                out = _decode_bytes(res.stdout or res.stderr or b"").strip()
+                out = decode_console_bytes(res.stdout or res.stderr or b"").strip()
                 if out:
                     return out
             except Exception:
@@ -688,7 +677,7 @@ class BaseAdapter(ABC):
                 timeout=3,
                 creationflags=NO_WINDOW_FLAGS,
             )
-            sha = _decode_bytes(out).strip()
+            sha = decode_console_bytes(out).strip()
             if sha:
                 return f"git@{sha}"
         except Exception:
@@ -740,7 +729,7 @@ class BaseAdapter(ABC):
             else:
                 cmd = [exec_path, flag]
             res = subprocess.run(cmd, cwd=cwd, capture_output=True, timeout=4, creationflags=NO_WINDOW_FLAGS)
-            out = _decode_bytes(res.stdout or res.stderr or b"").strip()
+            out = decode_console_bytes(res.stdout or res.stderr or b"").strip()
             m = re.search(r"v?(\d+\.\d+(?:\.\d+)?)", out)
             if m:
                 return "v" + m.group(1)

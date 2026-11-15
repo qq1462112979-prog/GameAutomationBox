@@ -10,16 +10,13 @@ GameAutomationBox (GAB) - Windows 系统任务计划程序托管服务 (Windows 
 """
 
 import os
-import sys
-import time
 import subprocess
 from datetime import datetime
-from pathlib import Path
-from typing import Dict, Any, Optional, List, Tuple
+from typing import Dict, Any, Optional, Tuple
 
 from gab.core.models import ScheduleItem
 from gab.core.config import config_manager, BASE_DIR
-from gab.core.win_utils import NO_WINDOW_FLAGS, build_self_launch_command
+from gab.core.win_utils import NO_WINDOW_FLAGS, build_self_launch_command, is_user_admin
 
 try:
     import win32com.client
@@ -35,17 +32,6 @@ def _ensure_com_initialized():
             pythoncom.CoInitialize()
         except Exception:
             pass
-
-
-def is_admin_context() -> bool:
-    """检测当前运行环境是否具有 Windows 管理员特权"""
-    if os.name != "nt":
-        return True
-    try:
-        import ctypes
-        return bool(ctypes.windll.shell32.IsUserAnAdmin())
-    except Exception:
-        return False
 
 
 def _run_elevated_schtasks(params: str, timeout_sec: int = 15) -> tuple:
@@ -167,7 +153,7 @@ class WindowsSchedulerService:
         task_def.RegistrationInfo.Description = f"定时唤醒并启动 GameAutomationBox 自动执行计划: {sched.name} (ID: {sched.id})"
         task_def.RegistrationInfo.Author = "GameAutomationBox (GAB)"
 
-        is_admin = is_admin_context()
+        is_admin = is_user_admin()
 
         # 2. 基础系统行为设置
         settings = task_def.Settings
@@ -234,7 +220,7 @@ class WindowsSchedulerService:
         """通过系统 schtasks.exe 命令行兜底注册 (定时直接开启 GAB 并触发计划任务)"""
         d_time = sched.daily_time if sched.daily_time else "04:30"
         tr_cmd = f'"{target_exe}" {action_args}'
-        is_admin = is_admin_context()
+        is_admin = is_user_admin()
 
         if sched.schedule_mode == "interval":
             mins = max(1, sched.interval_minutes)

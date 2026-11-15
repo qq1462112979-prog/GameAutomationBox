@@ -26,8 +26,8 @@ import psutil
 
 from gab.core.models import ToolConfig, UpdateMethod
 from gab.core.config import config_manager
-from gab.core.win_utils import NO_WINDOW_FLAGS
-from gab.services.runner import runner_service, decode_console_bytes
+from gab.core.win_utils import NO_WINDOW_FLAGS, decode_console_bytes
+from gab.services.runner import runner_service
 
 
 # 受保护的用户配置目录名称 (在覆盖更新时若本地已有文件坚决保留，不予覆盖)

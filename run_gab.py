@@ -30,6 +30,7 @@ from gab.core.win_utils import (
     build_self_launch_command,
     get_app_base_dir,
     is_frozen_app,
+    is_user_admin,
     is_windowless_python,
     resolve_python_executable,
 )
@@ -87,16 +88,6 @@ def show_error_popup(title: str, message: str):
             ctypes.windll.user32.MessageBoxW(0, str(message), str(title), 0x10)
         except Exception:
             pass
-
-
-def is_user_admin() -> bool:
-    """检测当前进程是否具有 Windows 管理员权限"""
-    if os.name != "nt":
-        return True
-    try:
-        return bool(ctypes.windll.shell32.IsUserAnAdmin())
-    except Exception:
-        return False
 
 
 def _build_forwarded_args(extra_flags=None) -> list:
@@ -345,75 +336,44 @@ def release_instance_mutex():
         _GLOBAL_MUTEX_HANDLE = None
 
 
-def forward_to_existing_instance_and_exit(
+def forward_to_existing_instance(
     sched_id: str,
     host: str = "127.0.0.1",
     port: int = 8765,
-    timeout_sec: float = 20.0
+    timeout_sec: float = 20.0,
 ) -> bool:
     """
     当检测到已有 GAB 主服务实例时：
-    等待主服务 HTTP 接口完全就绪，将定时计划转交主服务执行，随后平稳退出。
-    彻底杜绝启动多个 GAB 服务进程与多个窗口。
+    等待主服务 HTTP 接口就绪，如有定时计划则转发执行，随后返回 True 以便调用方平稳退出。
     """
     import urllib.request
-    base_url = f"http://{host}:{port}"
-    print(f"[GAB 单实例管理] 检测到已有 GAB 主服务正在运行或启动中，等待服务就绪并转交任务 (最多等待 {int(timeout_sec)}s)...")
 
-    if wait_for_server_ready(base_url, timeout=timeout_sec):
-        if sched_id:
-            trigger_url = f"{base_url}/api/schedules/{sched_id}/trigger"
-            try:
-                proxy_handler = urllib.request.ProxyHandler({})
-                opener = urllib.request.build_opener(proxy_handler)
-                req_trig = urllib.request.Request(
-                    trigger_url,
-                    data=b"{}",
-                    headers={"Content-Type": "application/json", "User-Agent": "GAB-SingleInstanceProxy/1.0"},
-                    method="POST"
-                )
-                with opener.open(req_trig, timeout=5.0) as resp:
-                    if resp.status == 200:
-                        print(f"[GAB 单实例管理] 已成功将定时计划 【ID: {sched_id}】 委托给运行中的主服务，探针正常退出。")
-                        release_instance_mutex()
-                        sys.exit(0)
-            except Exception as e:
-                print(f"[GAB 单实例管理] 委托计划至主服务异常: {e}")
-                return False
-        else:
-            print("[GAB 单实例管理] GAB 主服务已在后台正常运行，无需重复启动第二个实例。")
-            release_instance_mutex()
-            sys.exit(0)
-    else:
+    base_url = f"http://{host}:{port}"
+    print(f"[GAB 单实例管理] 检测到已有 GAB 主服务正在运行或启动中，等待服务就绪 (最多 {int(timeout_sec)}s)...")
+
+    if not wait_for_server_ready(base_url, timeout=timeout_sec):
         print("[GAB 单实例管理] 等待现有 GAB 主服务就绪超时，原主进程可能已僵死或退出。将尝试接管启动...")
         return False
-    return True
 
+    if not sched_id:
+        print("[GAB 单实例管理] GAB 主服务已在后台正常运行，无需重复启动第二个实例。")
+        return True
 
-def notify_running_gab_or_start(sched_id: str, host: str = "127.0.0.1", port: int = 8765) -> bool:
-    """
-    Windows 定时计划智能唤醒：
-    1. 检查是否已有正在运行的 GAB 实例：若有，直接通知前台服务执行该定时计划，随后当前探针进程正常退出；
-    2. 若 GAB 尚未运行：返回 False，由当前进程直接以完整图形化服务模式启动 GAB，并在就绪后自动开始跑任务。
-    """
-    import urllib.request
-    health_url = f"http://{host}:{port}/api/state"
-    trigger_url = f"http://{host}:{port}/api/schedules/{sched_id}/trigger"
-    proxy_handler = urllib.request.ProxyHandler({})
-    opener = urllib.request.build_opener(proxy_handler)
-
+    trigger_url = f"{base_url}/api/schedules/{sched_id}/trigger"
     try:
-        req_health = urllib.request.Request(health_url, headers={"User-Agent": "GAB-Launcher/1.0"})
-        with opener.open(req_health, timeout=1.0) as resp:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        req_trig = urllib.request.Request(
+            trigger_url,
+            data=b"{}",
+            headers={"Content-Type": "application/json", "User-Agent": "GAB-SingleInstanceProxy/1.0"},
+            method="POST",
+        )
+        with opener.open(req_trig, timeout=5.0) as resp:
             if resp.status == 200:
-                print(f"[GAB 唤醒器] 检测到桌面已存在运行中的 GAB 服务，正在转发启动计划指令...")
-                req_trig = urllib.request.Request(trigger_url, data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
-                with opener.open(req_trig, timeout=3.0) as tr_resp:
-                    if tr_resp.status == 200:
-                        print(f"[GAB 唤醒器] 已成功通知现有 GAB 实例执行计划 【ID: {sched_id}】，探针正常离场。")
-                        return True
-    except Exception:
-        pass
+                print(f"[GAB 单实例管理] 已成功将定时计划 【ID: {sched_id}】 委托给运行中的主服务，探针正常退出。")
+                return True
+    except Exception as e:
+        print(f"[GAB 单实例管理] 委托计划至主服务异常: {e}")
     return False
 
 
@@ -449,13 +409,12 @@ def main():
     # 2. 单实例互斥检查：确认最终权限身份后再尝试创建/获取主服务全局互斥体
     # 若已被占用，说明已有 GAB 主服务正在运行或正在初始化
     if not try_acquire_instance_mutex():
-        # 转交任务给运行中的主服务；若委托成功则当前进程平稳退出，绝不启动第二实例或重复开窗
-        if forward_to_existing_instance_and_exit(target_sched_id, probe_host, args.port, timeout_sec=20.0):
+        if forward_to_existing_instance(target_sched_id, probe_host, args.port, timeout_sec=20.0):
             sys.exit(0)
 
     if target_sched_id:
-        # 兼容性兜底：若桌面已存在活跃运行的 GAB 服务，通知其执行计划并退出
-        if notify_running_gab_or_start(target_sched_id, probe_host, args.port):
+        # 兼容性兜底：若端口已就绪但未持有互斥体（例如开发热启场景），直接短超时转发
+        if forward_to_existing_instance(target_sched_id, probe_host, args.port, timeout_sec=1.5):
             release_instance_mutex()
             sys.exit(0)
 
@@ -524,14 +483,22 @@ def main():
 
         import uvicorn
         from gab.api.server import app
+        from gab.core.win_utils import register_shutdown_callback
 
-        uvicorn.run(
+        uv_config = uvicorn.Config(
             app,
             host=listen_host,
             port=actual_port,
             log_level="info",
             use_colors=(False if silent_mode else None),
         )
+        uv_server = uvicorn.Server(uv_config)
+
+        def _graceful_stop():
+            uv_server.should_exit = True
+
+        register_shutdown_callback(_graceful_stop)
+        uv_server.run()
     except Exception as e:
         err_msg = f"[GAB 严重错误] 服务异常退出: {e}"
         print(err_msg)
