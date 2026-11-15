@@ -5,6 +5,34 @@
 
 ---
 
+## [v0.2.0] - 2026-11-16 (前后端架构全面重构里程碑)
+
+### 1. 后端架构解耦与单元测试覆盖
+* **按单一职责拆分服务层 (`gab/services/`)**：
+  - 将游戏与模拟器生命周期及 `ProcessControlPolicy` 策略解析独立为 `game_env.py`；
+  - 将双通道日志采集与 Watchdog 三阶段闭环守护独立为 `log_watchdog.py`；
+  - 将任务流水线队列调度与内置定时轮询独立为 `scheduler.py`；
+  - 将 Windows 底层公共工具（编码解码、PE 头校验、提权探测、优雅退出回调）收敛至单一事实源 `gab/core/win_utils.py`。
+* **补齐自动化测试与更新器增强**：
+  - 新增 `tests/test_backend_core.py`，覆盖后端核心服务单元测试与 FastAPI 冒烟测试；
+  - 优化 `updater.py`，补充 GitHub 网页兜底探测与 SemVer 语义化版本比较。
+
+### 2. 前端模块化重构与交互细节完善
+* **原生 ES Modules 拆分与 Design Tokens 统一**：
+  - 废弃旧版单文件 `app.js`，将 PC 控制台按 `js/core/`、`js/ui/`、`js/views/` 三层结构拆分并由 `js/main.js` 统一挂载；
+  - 引入 `tokens.css` 作为 PC 与移动端 PWA 唯一 Design Tokens 源，统一视觉规范与贴边标签样式。
+* **高频交互体验修复**：
+  - 游戏标签头部改为单行锁定 + 路径弹性截断，防止「启动游戏 / 编辑游戏」按钮被挤到第二行；
+  - 游戏进程监控面板补充展示真实进程名（如 `dnplayer.exe`）并对齐排版样式；
+  - 任务流水线步骤「参数模式」由下拉框改为滑块开关（「覆盖参数」），消除切换时触发任务卡片自动折叠的问题；
+  - 全局修复 `GABSelect` 与游戏环境策略下拉菜单（`.custom-policy-dropdown`）和上方选择框宽度不对齐的问题。
+
+### 3. 工程规范与发版工作流升级
+* 归档历史规范并依据当前源码结构重写根目录 [`AGENTS.md`](./AGENTS.md)。
+* 新增 [`WORKFLOW_GUIDE.md`](./WORKFLOW_GUIDE.md) 与 `.agents/skills/gab-release-workflow` 发版全流程 Skill。
+
+---
+
 ## [工具链] - 2026-11-14 (Git 版本管理与 GitHub 远程仓库接入)
 
 * 初始化 Git 仓库并编写 `.gitignore`，排除 `node_modules`、`__pycache__`、运行时日志与浏览器缓存等非源码文件。
