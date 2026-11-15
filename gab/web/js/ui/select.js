@@ -96,7 +96,7 @@ export function toggleGabSelectMenu(id, event) {
 
     portal.innerHTML = reg.options.map(opt => {
         const isAct = String(opt.value) === curVal;
-        return `<div class="gab-select-option ${isAct ? 'active' : ''}" data-opt-val="${escapeHtml(String(opt.value))}">${escapeHtml(opt.label)}</div>`;
+        return `<div class="gab-select-option ${isAct ? 'active' : ''}" data-opt-val="${escapeHtml(String(opt.value))}" title="${escapeHtml(opt.label)}">${escapeHtml(opt.label)}</div>`;
     }).join("");
 
     portal.querySelectorAll(".gab-select-option").forEach(optEl => {
@@ -110,8 +110,9 @@ export function toggleGabSelectMenu(id, event) {
     });
 
     const rect = el.getBoundingClientRect();
-    portal.style.minWidth = `${Math.max(rect.width, 130)}px`;
-    portal.style.left = `${Math.min(rect.left, window.innerWidth - Math.max(rect.width, 150) - 8)}px`;
+    portal.style.width = `${rect.width}px`;
+    portal.style.minWidth = `${rect.width}px`;
+    portal.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - rect.width - 8))}px`;
     portal.classList.add("open");
 
     const menuHeight = Math.min(portal.scrollHeight, 260);

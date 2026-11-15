@@ -1118,26 +1118,31 @@ export function renderToolsGrid() {
             if (activeGame) {
                 const count = tools.filter(t => t.game_id === activeGame.id).length;
                 const platformBadge = activeGame.platform === "pc"
-                    ? `<span class="tag">PC</span>`
-                    : `<span class="tag tag-primary">模拟器</span>`;
-                const emuPath = activeGame.platform === "emulator" && activeGame.emulator_dir
-                    ? `<span style="font-size:11.5px; color:var(--text-secondary); margin-left:4px;"><code>${escapeHtml(activeGame.emulator_dir)}</code> · 索引 #${activeGame.emulator_index || 0}</span>`
-                    : "";
-                const execPathChip = activeGame.game_exec_path
-                    ? `<span class="game-env-path-chip" title="${escapeHtml(activeGame.game_exec_path)}"><code>${escapeHtml(activeGame.game_exec_path)}</code></span>`
+                    ? `<span class="tag" style="flex-shrink:0;">PC</span>`
+                    : `<span class="tag tag-primary" style="flex-shrink:0;">模拟器</span>`;
+                const pathParts = [];
+                const pathTitles = [];
+                if (activeGame.platform === "emulator" && activeGame.emulator_dir) {
+                    const idxText = `索引 #${activeGame.emulator_index || 0}`;
+                    pathParts.push(`<code>${escapeHtml(activeGame.emulator_dir)}</code> · ${idxText}`);
+                    pathTitles.push(`${activeGame.emulator_dir} · ${idxText}`);
+                }
+                if (activeGame.game_exec_path) {
+                    pathParts.push(`<code>${escapeHtml(activeGame.game_exec_path)}</code>`);
+                    pathTitles.push(activeGame.game_exec_path);
+                }
+                const pathSummaryHtml = pathParts.length > 0
+                    ? `<span class="game-env-path-summary" title="${escapeHtml(pathTitles.join(" · "))}">${pathParts.join(" · ")}</span>`
                     : "";
 
                 baseSettingsContainer.innerHTML = `
                 <div class="game-env-header-row">
                     <div class="game-env-info-left">
                         ${getGameIconHtml(activeGame, false)}
-                        <div style="min-width:0;">
-                            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                                <span class="game-env-title">${escapeHtml(activeGame.name)}</span>
-                                ${platformBadge}
-                                ${emuPath}
-                                ${execPathChip}
-                            </div>
+                        <div class="game-env-meta-row">
+                            <span class="game-env-title" title="${escapeHtml(activeGame.name)}">${escapeHtml(activeGame.name)}</span>
+                            ${platformBadge}
+                            ${pathSummaryHtml}
                         </div>
                     </div>
                     <div class="game-env-actions-right">
@@ -1498,14 +1503,14 @@ export async function refreshProcessStatus() {
                 <div style="display:flex; flex-direction:column; gap:5px;">
                     ${list.map(p => `
                     <div class="proc-row">
-                        <div class="proc-info-left">
+                        <div class="proc-left">
                             <span class="proc-dot" style="background:${dotColor || 'var(--c-active)'}; box-shadow:0 0 6px ${dotColor || 'var(--c-active)'};"></span>
                             <div>
-                                <div class="proc-name">${escapeHtml(p.display_name || p.name)}</div>
-                                <div class="proc-meta">PID: ${p.pid} · 运行时长 ${escapeHtml(p.uptime_str || p.running_duration || '0m')}</div>
+                                <div class="proc-name" title="${escapeHtml(p.name || p.display_name || '')}">${escapeHtml(p.display_name || p.name)}</div>
+                                <div class="proc-sub">${p.name ? `<code>${escapeHtml(p.name)}</code> · ` : ""}PID: ${p.pid} · 运行时长 ${escapeHtml(p.uptime_str || p.running_duration || '0m')}</div>
                             </div>
                         </div>
-                        <div class="proc-info-right">
+                        <div class="proc-right">
                             <span class="proc-mem-badge">${p.memory_mb || 0} MB</span>
                             <button class="btn btn-sm btn-danger proc-kill-btn" onclick="killProcess(${p.pid}, '${escapeHtml(p.name)}')" title="强制终止此进程">终止</button>
                         </div>

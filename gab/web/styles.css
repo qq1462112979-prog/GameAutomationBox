@@ -1785,8 +1785,8 @@ th {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 10px;
+    flex-wrap: nowrap;
+    gap: 12px;
     padding-bottom: 8px;
 }
 
@@ -1794,7 +1794,17 @@ th {
     display: flex;
     align-items: center;
     gap: 10px;
+    flex: 1;
     min-width: 0;
+}
+
+.game-env-meta-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+    flex-wrap: nowrap;
 }
 
 .game-env-avatar {
@@ -1812,12 +1822,28 @@ th {
     font-size: 15px;
     font-weight: 700;
     color: var(--text-primary);
+    flex-shrink: 0;
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .game-env-actions-right {
     display: flex;
     align-items: center;
     gap: 8px;
+    flex-shrink: 0;
+}
+
+.game-env-path-summary {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11.5px;
+    color: var(--text-secondary);
 }
 
 .game-env-path-chip {
@@ -2066,7 +2092,8 @@ th {
     position: absolute;
     top: calc(100% + 4px);
     left: 0;
-    min-width: 290px;
+    width: 100%;
+    box-sizing: border-box;
     background: #131a2b;
     border: 1px solid rgba(59, 130, 246, 0.35);
     border-radius: var(--radius-md);
@@ -2499,6 +2526,10 @@ th {
     flex: 1;
 }
 
+.proc-left > div {
+    min-width: 0;
+}
+
 .proc-dot {
     width: 7px;
     height: 7px;
@@ -2806,6 +2837,7 @@ th {
     display: none;
     position: fixed;
     z-index: 3500;
+    box-sizing: border-box;
     background: #0f172a;
     border: 1px solid #1e293b;
     border-radius: var(--radius-md);
@@ -2822,17 +2854,16 @@ th {
 }
 
 .gab-select-option {
+    display: block;
     padding: 6px 10px;
     font-size: 12px;
     color: #cbd5e1;
     cursor: pointer;
     background: transparent;
     border-radius: var(--radius-sm);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     transition: background 0.12s ease, color 0.12s ease;
 }
 

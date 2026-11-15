@@ -1,4 +1,4 @@
-import { appState, uiState, isCollapsed, toggleCollapsible, setCollapsibleState } from "../core/state.js";
+import { appState, uiState, collapseMemory, saveCollapseMemory, isCollapsed, toggleCollapsible, setCollapsibleState } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
 import { escapeHtml, fmtSecClock, showToast, showConfirmDialog, openModal, closeModal, getToolAvatarHtml } from "../core/utils.js";
 import { mountGabSelect, getGabSelectVal, setGabSelectVal, renderGabSelectHtml } from "../ui/select.js";
@@ -290,21 +290,11 @@ export function renderPipeline() {
                         <input type="checkbox" class="gab-switch" ${step.enabled ? "checked" : ""} onchange="toggleStepEnabled(${idx}, this.checked)" title="启用/跳过">
                     </div>
                 </div>
-                <div id="${drawerKey}" class="pipeline-step-drawer" style="display:${drawerCollapsed ? 'none' : 'flex'}; flex-wrap:wrap; gap:10px; align-items:center;">
-                    <div style="display:flex; align-items:center; gap:6px;">
-                        <span style="font-size:12px; color:var(--text-secondary); white-space:nowrap;">参数模式:</span>
-                        ${renderGabSelectHtml(
-                            `step_param_mode_${idx}`,
-                            [
-                                { value: "preset", label: "脚本库预设" },
-                                { value: "custom", label: "自定义参数" }
-                            ],
-                            stepParamMode,
-                            (val) => setStepParamMode(idx, val),
-                            "width:115px;",
-                            "compact"
-                        )}
-                    </div>
+                <div id="${drawerKey}" class="pipeline-step-drawer" style="display:${drawerCollapsed ? 'none' : 'flex'}; flex-wrap:wrap; gap:10px; align-items:center;" onclick="event.stopPropagation();">
+                    <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; user-select:none;" onclick="event.stopPropagation();" title="开启后启用右侧的覆盖参数，不开启则使用脚本预设的参数">
+                        <input type="checkbox" class="gab-switch" ${!isPreset ? "checked" : ""} onclick="event.stopPropagation();" onchange="setStepParamMode(${idx}, this.checked ? 'custom' : 'preset')">
+                        <span style="font-size:12px; color:${!isPreset ? 'var(--text-primary)' : 'var(--text-secondary)'}; white-space:nowrap;">覆盖参数</span>
+                    </label>
                     <div style="display:flex; align-items:center; gap:6px; flex:1; min-width:240px;">
                         ${isPreset ? `
                             <span style="font-size:12px; color:var(--text-secondary); white-space:nowrap;">生效参数:</span>
@@ -556,15 +546,19 @@ export async function changeStepTool(idx, newToolId) {
 export async function setStepParamMode(idx, mode) {
     const queue = getMainQueue();
     if (!queue || !queue.steps || !queue.steps[idx]) return;
-    queue.steps[idx].param_mode = mode;
+    const step = queue.steps[idx];
+    step.param_mode = mode;
     // 若切换到 custom 且当前无自定义参数，自动预填库中参数方便微调
-    if (mode === "custom" && !queue.steps[idx].override_args) {
+    if (mode === "custom" && !step.override_args) {
         const tools = appState.config.tools || [];
-        const tool = tools.find(t => t.id === queue.steps[idx].tool_id);
+        const tool = tools.find(t => t.id === step.tool_id);
         if (tool) {
-            queue.steps[idx].override_args = tool.cli_args || tool.gui_args || "";
+            step.override_args = tool.cli_args || tool.gui_args || "";
         }
     }
+    const drawerKey = `step_drawer_${step.step_id || idx}`;
+    collapseMemory[drawerKey] = false;
+    saveCollapseMemory();
     await saveQueueChanges(true);
     renderPipeline();
     showToast(mode === "preset" ? "步骤已设为跟随脚本库预设参数" : "步骤已设为自定义覆盖参数", "#10b981");
