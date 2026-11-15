@@ -30,7 +30,8 @@ GAB 采用 **「Python (FastAPI + Uvicorn) 后端引擎 + Web 前端 (PC 控制�
 * **接口层 (`gab/api/server.py`)**：
   * FastAPI REST API + WebSocket (`/ws`) 实时推送 + 轮询兜底 (`/api/events/poll`) + 远程鉴权中间件。
 * **前端层 (`gab/web/`)**：
-  * **PC 控制台**：[`index.html`](./gab/web/index.html)、[`app.js`](./gab/web/app.js)、[`styles.css`](./gab/web/styles.css)、[`tailwind-input.css`](./gab/web/tailwind-input.css) $\rightarrow$ 编译产物 `tailwind.css`。
+  * **共享基础**：[`tokens.css`](./gab/web/tokens.css)（PC 与移动端唯一 Design Tokens 源）。
+  * **PC 控制台**：[`index.html`](./gab/web/index.html)、[`styles.css`](./gab/web/styles.css) 与原生 ES Modules [`js/`](./gab/web/js/)（[`main.js`](./gab/web/js/main.js) 入口，`core/`、`ui/`、`views/` 三层拆分；旧 `app.js` 已废弃不再加载）。
   * **移动端 PWA**：[`mobile.html`](./gab/web/mobile.html)（路由 `/m`、`/mobile`）、[`mobile.js`](./gab/web/mobile.js)、[`mobile.css`](./gab/web/mobile.css)、[`manifest.webmanifest`](./gab/web/manifest.webmanifest)、[`sw.js`](./gab/web/sw.js)。
 * **桌面壳与构建工具 (`src-tauri/`, `scripts/`)**：
   * [`src-tauri/`](./src-tauri/)：Tauri v2 无边框 WebView2 容器，编译产物输出至 `bin/GameAutomationBox.exe` 与 `bin/WebView2Loader.dll`。
@@ -44,12 +45,15 @@ GAB 采用 **「Python (FastAPI + Uvicorn) 后端引擎 + Web 前端 (PC 控制�
 * **圆角系统 (Refined Radii)**：严禁粗糙直角嵌套（`border-radius: 0`）。
   * 顶层卡片、主容器、模态弹窗：`--radius-lg: 8px`；
   * 次级卡片、折叠面板、浮层菜单：`--radius-md: 6px`；
-  * 按钮、输入框、下拉框、单选药丸组、状态微标签：`--radius-sm: 4px`。
-* **暗色层级与色彩 tokens**（定义于 [`styles.css`](./gab/web/styles.css) 与 [`tailwind.config.js`](./tailwind.config.js)）：
+  * 按钮、输入框、下拉框、单选药丸组、状态微标签：`--radius-sm: 4px`；
+  * 贴边标签页（`.game-tab-item`、`.right-tab-btn`）：顶部圆角、底部直角贴合边线（`var(--radius-sm) var(--radius-sm) 0 0`）。
+* **Design Tokens 单一事实源**（统一定义于 [`tokens.css`](./gab/web/tokens.css)，PC 与移动端共用）：
   * 底板 `--bg-base: #0b0f19`、浮层 `--bg-surface: #0f172a`、卡片 `--bg-card: #141b2c`、细边框 `--border-subtle: #1e293b`。
   * 4 种受控功能色：主操作蓝 `#3b82f6`、运行/完成绿 `#10b981`、危险/停止红 `#ef4444`、告警黄 `#f59e0b`。状态引导优先使用 6px 小圆点或轻量微标签，禁止大面积红绿横幅。
-* **样式开发与构建联动**：
-  * 前端同时使用 `styles.css` CSS 变量与 Tailwind CSS 工具类（`tailwind-input.css`）；修改 Tailwind 类名或 `tailwind-input.css` 后，必须运行 `scripts\build_css.bat`（或 `npm run build:css`）重新生成 `gab/web/tailwind.css`。
+  * 控件高度阶梯：`--control-h-sm: 28px`、`--control-h-md: 32px`、`--control-h-lg: 36px`，同行输入框、按钮、下拉框必须对齐。
+* **原生 ES Modules 与样式开发规范**：
+  * **禁止新增静态内联样式或重复 `:root` 色板**：样式统一收敛至 `tokens.css` + `styles.css` / `mobile.css`（无需再运行 Tailwind 构建）；修改前端静态资源后同步更新 `index.html` / `mobile.html` 的 `?v=` 查询参数与 `sw.js` 外壳清单。
+  * **严禁修改已废弃的旧 `app.js`**：所有 PC 前端逻辑按职责放入 [`js/core/`](./gab/web/js/core/)、[`js/ui/`](./gab/web/js/ui/)、[`js/views/`](./gab/web/js/views/)；共享状态通过 `state.js` 原地合并（`Object.assign`），禁止对导入绑定重新赋值；HTML 内联事件函数须经 [`main.js`](./gab/web/js/main.js) 暴露至 `window`，动态文本插入前须经过 `escapeHtml()`。
 * **控件规范**：
   * 全站下拉框统一使用定制扁平组件（`renderGabSelectHtml`），严禁使用浏览器原生未美化 `<select>`。
   * 脚本卡片上的客户端启动按钮（🖥）必须调用无参 CLI/GUI 入口（`args=""`）拉起原生客户端，严禁绕过启动器私自调用内部 Python 模块。
