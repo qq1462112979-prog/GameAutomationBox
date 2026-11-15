@@ -46,7 +46,7 @@ GAB 采用 **「Python (FastAPI + Uvicorn) 后端引擎 + Web 前端 (PC 控制�
   * 顶层卡片、主容器、模态弹窗：`--radius-lg: 8px`；
   * 次级卡片、折叠面板、浮层菜单：`--radius-md: 6px`；
   * 按钮、输入框、下拉框、单选药丸组、状态微标签：`--radius-sm: 4px`；
-  * 贴边标签页（`.game-tab-item`、`.right-tab-btn`）：顶部圆角、底部直角贴合边线（`var(--radius-sm) var(--radius-sm) 0 0`）。
+  * 贴边标签页：游戏条目标签（`.game-tab-item`）顶部圆角、底部直角贴合边线（`var(--radius-sm) var(--radius-sm) 0 0`）；右侧栏上下贴边标签（`.right-tab-btn`）采用无圆角（`0`）。
 * **Design Tokens 单一事实源**（统一定义于 [`tokens.css`](./gab/web/tokens.css)，PC 与移动端共用）：
   * 底板 `--bg-base: #0b0f19`、浮层 `--bg-surface: #0f172a`、卡片 `--bg-card: #141b2c`、细边框 `--border-subtle: #1e293b`。
   * 4 种受控功能色：主操作蓝 `#3b82f6`、运行/完成绿 `#10b981`、危险/停止红 `#ef4444`、告警黄 `#f59e0b`。状态引导优先使用 6px 小圆点或轻量微标签，禁止大面积红绿横幅。

@@ -448,11 +448,11 @@ body.density-compact .workspace {
     display: none;
 }
 
-/* 贴边标签页风格 (上方圆角、下方无圆角，与游戏条目 Tab 保持一致) */
+/* 贴边标签页风格 (上下均贴边，无圆角严丝合缝) */
 .right-tab-btn {
     flex: 1;
     height: 100%;
-    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+    border-radius: 0;
     border: none !important;
     background: #1e293b;
     color: var(--text-secondary);
