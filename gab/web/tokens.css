@@ -1,0 +1,82 @@
+/* GameAutomationBox (GAB) - 全局统一 Design Tokens (PC 控制台与移动端 PWA 单一事实源)
+   遵循 shadcn/ui (Zinc / Slate Dark) 层级与 4 色受控语义：
+   1. Primary (#3b82f6)  - 主操作、焦点环、激活导航
+   2. Neutral (#0b0f19 ~ #1e293b) - 底板、卡片、边框、文本层级
+   3. Active  (#10b981)  - 运行中、在线、完成态
+   4. Danger  (#ef4444)  - 停止、异常、危险操作
+   (辅助 Warning #f59e0b 仅用于轻量告警提示)
+*/
+:root {
+    /* 背景层级 (由深至浅形成克制的明度差) */
+    --bg-base: #0b0f19;
+    --bg-surface: #0f172a;
+    --bg-card: #141b2c;
+    --bg-card-elevated: #1c2438;
+    --bg-card-alt: #1a2338;
+    --bg-input: #0b101d;
+    --bg-secondary: var(--bg-surface);
+
+    /* 边框层级 */
+    --border-subtle: #1e293b;
+    --border-strong: #334155;
+    --border-hairline: rgba(148, 163, 184, 0.12);
+    --border-color: var(--border-subtle);
+
+    /* 文本层级 */
+    --text-primary: #f1f5f9;
+    --text-secondary: #94a3b8;
+    --text-muted: #64748b;
+
+    /* 4 种受控功能色 + 轻量告警 */
+    --c-primary: #3b82f6;
+    --c-primary-hover: #2563eb;
+    --c-primary-active: #2563eb;
+    --c-primary-soft: rgba(59, 130, 246, 0.14);
+
+    --c-neutral-btn: #1e2636;
+    --c-neutral-hover: #283246;
+    --c-neutral: #1e2636;
+
+    --c-active: #10b981;
+    --c-active-soft: rgba(16, 185, 129, 0.14);
+
+    --c-danger: #ef4444;
+    --c-danger-hover: #dc2626;
+    --c-danger-soft: rgba(239, 68, 68, 0.14);
+
+    --c-warn: #f59e0b;
+    --c-warn-soft: rgba(245, 158, 11, 0.14);
+
+    /* 圆角规范 (Refined Radii) */
+    --radius-lg: 8px;   /* 顶层卡片、主容器、模态弹窗 */
+    --radius-md: 6px;   /* 次级卡片、折叠面板、浮层菜单 */
+    --radius-sm: 4px;   /* 按钮、输入框、下拉框、药丸组、状态微标签 */
+    --radius: var(--radius-md);
+
+    /* 统一控件高度阶梯 (确保同行表单/按钮/下拉绝对齐平) */
+    --control-h-sm: 28px;
+    --control-h-md: 32px;
+    --control-h-lg: 36px;
+
+    /* 统一间距阶梯 */
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+
+    /* 字体与数字排版 */
+    --font-sans: "Noto Sans SC", "Source Han Sans SC", "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "微软雅黑", system-ui, -apple-system, sans-serif;
+    --font-mono: "Cascadia Code", "JetBrains Mono", "Consolas", "Courier New", monospace;
+
+    /* 阴影与焦点环 */
+    --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.24);
+    --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.42);
+    --focus-ring: 0 0 0 2px rgba(59, 130, 246, 0.42);
+    --transition-fast: 150ms cubic-bezier(0.16, 1, 0.3, 1);
+
+    /* PC 布局动态参数默认值 */
+    --terminal-font-size: 12.5px;
+    --right-sidebar-width: 480px;
+}
+

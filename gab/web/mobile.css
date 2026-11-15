@@ -1,33 +1,4 @@
-/* GameAutomationBox (GAB) - 安卓移动控制端样式 (Flat Industrial / Tactical Dark) */
-:root {
-    --bg-base: #0b0f19;
-    --bg-surface: #0f172a;
-    --bg-card: #141b2c;
-    --bg-card-alt: #1a2338;
-    --bg-input: #0a0f1c;
-
-    --border-subtle: #1e293b;
-    --border-strong: #2d3c56;
-
-    --text-primary: #f1f5f9;
-    --text-secondary: #94a3b8;
-    --text-muted: #64748b;
-
-    --c-primary: #3b82f6;
-    --c-primary-active: #2563eb;
-    --c-primary-soft: rgba(59, 130, 246, 0.16);
-
-    --c-active: #10b981;
-    --c-active-soft: rgba(16, 185, 129, 0.15);
-
-    --c-danger: #ef4444;
-    --c-danger-soft: rgba(239, 68, 68, 0.16);
-
-    --c-warn: #f59e0b;
-    --c-warn-soft: rgba(245, 158, 11, 0.15);
-
-    --c-neutral: #1e2636;
-}
+/* GameAutomationBox (GAB) - 安卓移动控制端样式 (Design Tokens 统一由 tokens.css 提供) */
 
 * {
     box-sizing: border-box;

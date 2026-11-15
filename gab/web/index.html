@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>GameAutomationBox (GAB) - 二游自动化日常控制台</title>
-    <link rel="stylesheet" href="/static/tailwind.css?v=3.6.5">
-    <link rel="stylesheet" href="/static/styles.css?v=3.6.5">
+    <link rel="stylesheet" href="/static/tokens.css?v=1.0.0">
+    <link rel="stylesheet" href="/static/styles.css?v=3.6.7">
 </head>
 <body>
     <!-- 顶部全局控制栏 (兼容 Tauri 与标准桌面无边框拖拽) -->
@@ -18,9 +18,9 @@
                     <polyline points="2 12 12 17 22 12"></polyline>
                 </svg>
             </div>
-            <div style="display:flex; align-items:center; gap:8px;">
+            <div class="flex-row gap-2">
                 <span class="brand-title">GameAutomationBox</span>
-                <span class="badge" style="background:#0f172a; border:1px solid #10b981; color:#10b981; font-size:11px; padding:1px 6px;">v0.1.1</span>
+                <span class="badge-version">v0.1.1</span>
                 <span class="brand-sub">二游自动化日常控制台</span>
             </div>
         </div>
@@ -918,14 +918,14 @@
 
     <!-- 运行历史终端留档日志弹窗 -->
     <div id="historyLogModal" class="modal-backdrop">
-        <div class="modal-content" style="width:960px; max-width:95vw; max-height:90vh; display:flex; flex-direction:column; background:var(--bg-secondary); border:1px solid var(--border-color); border-radius:0;">
-            <div class="card-header" style="border-bottom:1px solid var(--border-color); padding:10px 14px;">
-                <div style="display:flex; align-items:center; gap:8px;">
+        <div class="modal-content modal-content-xl">
+            <div class="card-header" style="border-bottom:1px solid var(--border-subtle); padding:10px 14px;">
+                <div class="flex-row gap-2">
                     <svg class="icon" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
                     <span id="histLogTitle" style="font-weight:700; color:var(--text-primary); font-size:13.5px;">运行留档终端日志</span>
                     <span id="histLogStatusBadge" class="tag">已完成</span>
                 </div>
-                <div style="display:flex; align-items:center; gap:8px;">
+                <div class="flex-row gap-2">
                     <button class="btn btn-sm" onclick="copyCurrentHistoryLog()" title="复制全部终端日志到剪贴板">
                         <svg class="icon" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
                         <span>复制日志</span>
@@ -1059,6 +1059,6 @@
 
     <div id="gabSelectPortalMenu" class="gab-select-portal-menu"></div>
     <div id="toastContainer" class="toast-container"></div>
-    <script src="/static/app.js?v=3.6.4"></script>
+    <script type="module" src="/static/js/main.js?v=1.0.0"></script>
 </body>
 </html>
