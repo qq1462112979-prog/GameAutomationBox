@@ -18,8 +18,9 @@ import zipfile
 import tempfile
 import threading
 import subprocess
+import urllib.parse
 from datetime import datetime
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional, List, Tuple
 import requests
 import psutil
 
@@ -49,6 +50,8 @@ class UpdaterService:
         """获取当前配置的网络代理与 GitHub 加速镜像前缀"""
         settings = config_manager.config.settings
         http_proxy = getattr(settings, "http_proxy", "").strip()
+        if http_proxy and "://" not in http_proxy:
+            http_proxy = f"http://{http_proxy}"
         mirror_prefix = getattr(settings, "github_proxy_prefix", "https://ghfast.top/").strip()
         if mirror_prefix and not mirror_prefix.endswith("/"):
             mirror_prefix += "/"
@@ -182,6 +185,202 @@ class UpdaterService:
                     runner_service.emit_system_log(f"[{tool_name}] 写入文件 {f} 出现警告: {e}")
 
     # -------------------------------------------------------------------------
+    # 版本号比较与 GitHub 远端探测辅助 (支持 API 限流时自动回退网页端解析)
+    # -------------------------------------------------------------------------
+    @staticmethod
+    def _is_newer_version(current_ver: str, latest_ver: str) -> bool:
+        """比较本地版本与远端版本，判断远端是否为更新版本"""
+        cur = (current_ver or "").strip()
+        lat = (latest_ver or "").strip()
+        if not cur or cur in ("未知", "待导入目录检测") or not lat or lat == "未知":
+            return False
+
+        def _parse_semver(v: str) -> Optional[Tuple[Tuple[int, ...], str]]:
+            m = re.match(r"^v?(\d+(?:\.\d+)*)(.*)$", v, re.IGNORECASE)
+            if not m:
+                return None
+            nums = tuple(int(x) for x in m.group(1).split("."))
+            suffix = m.group(2).strip()
+            return nums, suffix
+
+        c_parsed = _parse_semver(cur)
+        l_parsed = _parse_semver(lat)
+        if c_parsed is not None and l_parsed is not None:
+            c_nums, c_suf = c_parsed
+            l_nums, l_suf = l_parsed
+            max_len = max(len(c_nums), len(l_nums))
+            c_pad = c_nums + (0,) * (max_len - len(c_nums))
+            l_pad = l_nums + (0,) * (max_len - len(l_nums))
+            if l_pad != c_pad:
+                return l_pad > c_pad
+            # 主版本号相同：正式版 (无后缀) 高于预发布版 (带 -alpha/-beta 等)
+            if c_suf and not l_suf:
+                return True
+            if not c_suf and l_suf:
+                return False
+            return l_suf != c_suf
+
+        return lat.lstrip("vV") != cur.lstrip("vV")
+
+    @staticmethod
+    def _github_get(
+        url: str,
+        headers: Dict[str, str],
+        proxies: Dict[str, str],
+        timeout: int = 10,
+        allow_redirects: bool = True,
+    ) -> requests.Response:
+        """执行 GitHub GET 请求；若代理连接失败则自动尝试直连一次"""
+        try:
+            return requests.get(
+                url,
+                headers=headers,
+                timeout=timeout,
+                proxies=proxies,
+                allow_redirects=allow_redirects,
+            )
+        except requests.exceptions.ProxyError:
+            if proxies:
+                return requests.get(
+                    url,
+                    headers=headers,
+                    timeout=timeout,
+                    allow_redirects=allow_redirects,
+                )
+            raise
+
+    def _fetch_latest_github_release(self, repo: str, net_cfg: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        获取 GitHub 仓库最新 Release 信息与资产列表：
+        1. 优先请求 GitHub REST API (/releases/latest)
+        2. 若遭遇 API 限流 (403/429) 或异常，自动回退至网页端重定向 (/releases/latest -> /releases/tag/<tag>)
+           并拉取 /releases/expanded_assets/<tag> 解析资产下载链接（无 60 次/小时 IP 限流）
+        """
+        proxies = net_cfg.get("proxies") or {}
+        api_headers = {"Accept": "application/vnd.github.v3+json", "User-Agent": "GameAutomationBox/1.0"}
+        web_headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) GameAutomationBox/1.0"}
+
+        api_url = f"https://api.github.com/repos/{repo}/releases/latest"
+        api_error = ""
+        try:
+            resp = self._github_get(api_url, api_headers, proxies, timeout=8)
+            if resp.status_code == 200:
+                data = resp.json()
+                tag_name = data.get("tag_name") or data.get("name") or ""
+                if tag_name:
+                    return {
+                        "found": True,
+                        "no_releases": False,
+                        "source": "api",
+                        "tag_name": tag_name,
+                        "release_url": data.get("html_url", f"https://github.com/{repo}/releases/tag/{tag_name}"),
+                        "release_notes": (data.get("body") or "")[:600],
+                        "assets": data.get("assets", []),
+                        "error": "",
+                    }
+            else:
+                api_error = f"GitHub API HTTP {resp.status_code}"
+        except Exception as e:
+            api_error = str(e)
+
+        # 回退至 GitHub 网页端 /releases/latest 重定向 + /releases/expanded_assets/<tag>
+        web_latest_url = f"https://github.com/{repo}/releases/latest"
+        try:
+            w_resp = self._github_get(web_latest_url, web_headers, proxies, timeout=10, allow_redirects=False)
+            tag_name = ""
+            if w_resp.status_code in (301, 302, 303, 307, 308):
+                loc = w_resp.headers.get("location", "")
+                if "/releases/tag/" in loc:
+                    raw_tag = loc.split("/releases/tag/")[-1].split("?")[0].split("#")[0].strip("/")
+                    tag_name = urllib.parse.unquote(raw_tag)
+                elif loc.rstrip("/").endswith("/releases"):
+                    return {"found": False, "no_releases": True, "error": ""}
+            elif w_resp.status_code == 404:
+                return {"found": False, "no_releases": True, "error": ""}
+            elif w_resp.status_code == 200:
+                m = re.search(rf"/{re.escape(repo)}/releases/tag/([^\x22\s<>?#]+)", w_resp.text)
+                if m:
+                    tag_name = urllib.parse.unquote(m.group(1).strip("/"))
+                else:
+                    return {"found": False, "no_releases": True, "error": ""}
+
+            if not tag_name:
+                return {
+                    "found": False,
+                    "no_releases": False,
+                    "error": api_error or f"网页端检测返回 HTTP {w_resp.status_code}",
+                }
+
+            # 拉取该 tag 的完整资产片段 HTML
+            assets: List[Dict[str, Any]] = []
+            encoded_tag = urllib.parse.quote(tag_name, safe="")
+            assets_url = f"https://github.com/{repo}/releases/expanded_assets/{encoded_tag}"
+            try:
+                a_resp = self._github_get(assets_url, web_headers, proxies, timeout=10)
+                if a_resp.status_code == 200:
+                    seen_urls = set()
+                    pattern = rf'href="(/[^"]+/releases/download/[^"]+)"'
+                    for href in re.findall(pattern, a_resp.text):
+                        full_url = f"https://github.com{href}"
+                        if full_url in seen_urls:
+                            continue
+                        seen_urls.add(full_url)
+                        fname = urllib.parse.unquote(href.split("/")[-1].split("?")[0])
+                        assets.append({
+                            "name": fname,
+                            "browser_download_url": full_url,
+                            "size": 0,
+                        })
+            except Exception:
+                pass
+
+            return {
+                "found": True,
+                "no_releases": False,
+                "source": "web",
+                "tag_name": tag_name,
+                "release_url": f"https://github.com/{repo}/releases/tag/{tag_name}",
+                "release_notes": "",
+                "assets": assets,
+                "error": "",
+            }
+        except Exception as e:
+            err_detail = f"{api_error}; 网页回退失败: {e}" if api_error else str(e)
+            return {"found": False, "no_releases": False, "error": err_detail}
+
+    def _fetch_latest_github_commit(self, repo: str, net_cfg: Dict[str, Any]) -> Dict[str, Any]:
+        """获取无 Release 仓库的最新 Commit（API 限流时自动回退 commits.atom）"""
+        proxies = net_cfg.get("proxies") or {}
+        api_headers = {"Accept": "application/vnd.github.v3+json", "User-Agent": "GameAutomationBox/1.0"}
+        commits_url = f"https://api.github.com/repos/{repo}/commits?per_page=1"
+        try:
+            c_resp = self._github_get(commits_url, api_headers, proxies, timeout=8)
+            if c_resp.status_code == 200 and isinstance(c_resp.json(), list) and c_resp.json():
+                latest_c = c_resp.json()[0]
+                sha = (latest_c.get("sha") or "")[:7]
+                msg = latest_c.get("commit", {}).get("message", "").splitlines()[0]
+                if sha:
+                    return {"found": True, "sha": sha, "message": msg, "error": ""}
+        except Exception:
+            pass
+
+        # 回退至 commits.atom
+        atom_url = f"https://github.com/{repo}/commits.atom"
+        try:
+            a_resp = self._github_get(atom_url, {"User-Agent": "GameAutomationBox/1.0"}, proxies, timeout=10)
+            if a_resp.status_code == 200:
+                m_sha = re.search(r"Commit/([0-9a-f]{7,40})", a_resp.text)
+                if m_sha:
+                    sha = m_sha.group(1)[:7]
+                    m_title = re.search(r"<entry>.*?<title>\s*(.*?)\s*</title>", a_resp.text, re.DOTALL)
+                    msg = m_title.group(1).strip() if m_title else ""
+                    return {"found": True, "sha": sha, "message": msg, "error": ""}
+        except Exception as e:
+            return {"found": False, "error": str(e)}
+
+        return {"found": False, "error": "未能获取仓库 Commit 信息"}
+
+    # -------------------------------------------------------------------------
     # 版本检测接口
     # -------------------------------------------------------------------------
     def check_tool_update(self, tool: ToolConfig) -> Dict[str, Any]:
@@ -203,7 +402,7 @@ class UpdaterService:
             except Exception:
                 pass
 
-        # 2. 尝试通过 GitHub API 查询远端最新 Release 或 Commit
+        # 2. 尝试通过 GitHub (API 优先 + 网页端回退) 查询远端最新版本
         repo = (tool.update.github_repo or "").strip().strip("/")
         release_info: Dict[str, Any] = {
             "has_update": False,
@@ -217,26 +416,28 @@ class UpdaterService:
 
         if repo:
             net_cfg = self.get_network_config()
-            headers = {"Accept": "application/vnd.github.v3+json", "User-Agent": "GameAutomationBox/1.0"}
-            api_url = f"https://api.github.com/repos/{repo}/releases/latest"
-            try:
-                resp = requests.get(api_url, headers=headers, timeout=10, proxies=net_cfg["proxies"])
-                if resp.status_code == 200:
-                    data = resp.json()
-                    tag_name = data.get("tag_name") or data.get("name") or "未知"
+            prefer_commit = (
+                tool.update.method == UpdateMethod.GIT_PULL
+                or str(tool.update.current_version).startswith("git@")
+            )
+
+            if not prefer_commit:
+                rel = self._fetch_latest_github_release(repo, net_cfg)
+                if rel.get("found"):
+                    tag_name = rel["tag_name"]
+                    assets = rel.get("assets", [])
                     tool.update.latest_version = tag_name
                     release_info["latest_version"] = tag_name
-                    release_info["release_url"] = data.get("html_url", release_info["release_url"])
-                    release_info["release_notes"] = (data.get("body") or "")[:600]
-                    for asset in data.get("assets", []):
+                    release_info["release_url"] = rel.get("release_url") or release_info["release_url"]
+                    release_info["release_notes"] = rel.get("release_notes", "")
+                    for asset in assets:
                         release_info["download_assets"].append({
                             "name": asset.get("name"),
                             "url": asset.get("browser_download_url"),
                             "size_mb": round((asset.get("size") or 0) / (1024 * 1024), 2)
                         })
-                    
-                    # 匹配推荐的 Windows 资产
-                    best_asset = self.select_best_windows_asset(data.get("assets", []), tool.name)
+
+                    best_asset = self.select_best_windows_asset(assets, tool.name)
                     if best_asset:
                         release_info["recommended_asset"] = {
                             "name": best_asset.get("name"),
@@ -244,22 +445,26 @@ class UpdaterService:
                             "size_mb": round((best_asset.get("size") or 0) / (1024 * 1024), 2)
                         }
 
-                    if tool.update.current_version not in ("未知", "待导入目录检测") and tag_name != tool.update.current_version:
+                    if self._is_newer_version(tool.update.current_version, tag_name):
                         release_info["has_update"] = True
-                else:
-                    # 分支维护项目检测 Commit
-                    commits_url = f"https://api.github.com/repos/{repo}/commits?per_page=1"
-                    c_resp = requests.get(commits_url, headers=headers, timeout=10, proxies=net_cfg["proxies"])
-                    if c_resp.status_code == 200 and isinstance(c_resp.json(), list) and c_resp.json():
-                        latest_c = c_resp.json()[0]
-                        sha = (latest_c.get("sha") or "")[:7]
-                        msg = latest_c.get("commit", {}).get("message", "").splitlines()[0]
-                        tool.update.latest_version = f"git@{sha}"
-                        release_info["latest_version"] = f"git@{sha} ({msg[:30]})"
-                        if tool.update.current_version != f"git@{sha}":
-                            release_info["has_update"] = True
-            except Exception as e:
-                release_info["error"] = f"连接 GitHub 检测更新超时或受限: {e}"
+                elif rel.get("no_releases"):
+                    # 仓库确实没有发布过 Release，回退检测最新 Commit
+                    prefer_commit = True
+                elif rel.get("error"):
+                    release_info["error"] = f"连接 GitHub 检测更新失败: {rel['error']}"
+
+            if prefer_commit and not release_info.get("error"):
+                cm = self._fetch_latest_github_commit(repo, net_cfg)
+                if cm.get("found"):
+                    sha = cm["sha"]
+                    msg = cm.get("message", "")
+                    git_ver = f"git@{sha}"
+                    tool.update.latest_version = git_ver
+                    release_info["latest_version"] = f"{git_ver} ({msg[:30]})" if msg else git_ver
+                    if tool.update.current_version not in ("未知", "待导入目录检测") and tool.update.current_version != git_ver:
+                        release_info["has_update"] = True
+                elif cm.get("error"):
+                    release_info["error"] = f"连接 GitHub 检测更新失败: {cm['error']}"
 
         config_manager.upsert_tool(tool)
         return {
@@ -404,31 +609,29 @@ class UpdaterService:
             # 步骤 1: 扫描并清理可能占用目录的进程
             self.release_dir_occupations(tool.root_dir, tool_name)
 
-            # 步骤 2: 查询最新 Release 信息并挑选最佳 Windows 压缩包
+            # 步骤 2: 查询最新 Release 信息并挑选最佳 Windows 压缩包 (API 限流时自动回退网页端)
             repo = tool.update.github_repo.strip().strip("/")
             net_cfg = self.get_network_config()
-            headers = {"Accept": "application/vnd.github.v3+json", "User-Agent": "GameAutomationBox/1.0"}
-            api_url = f"https://api.github.com/repos/{repo}/releases/latest"
+            rel = self._fetch_latest_github_release(repo, net_cfg)
+            if not rel.get("found"):
+                err_detail = rel.get("error") or "仓库未发布任何 Release"
+                raise RuntimeError(f"获取 GitHub Release 失败: {err_detail}")
 
-            resp = requests.get(api_url, headers=headers, timeout=12, proxies=net_cfg["proxies"])
-            if resp.status_code != 200:
-                raise RuntimeError(f"获取 GitHub Release 失败 (HTTP {resp.status_code})")
-
-            release_data = resp.json()
-            tag_name = release_data.get("tag_name") or release_data.get("name") or "latest"
-            assets = release_data.get("assets", [])
+            tag_name = rel.get("tag_name") or "latest"
+            assets = rel.get("assets", [])
 
             best_asset = self.select_best_windows_asset(assets, tool_name)
             if not best_asset:
-                raise RuntimeError("未在 Release 中找到适用于 Windows 系统的 .zip 压缩包资产")
+                raise RuntimeError("未在 Release 中找到适用于 Windows 系统的压缩包资产")
 
             asset_name = best_asset.get("name")
             download_url = best_asset.get("browser_download_url")
             asset_size = best_asset.get("size") or 0
             size_mb = round(asset_size / (1024 * 1024), 2)
+            size_label = f"{size_mb} MB" if asset_size > 0 else "未知大小"
 
             runner_service.emit_system_log(
-                f"[{tool_name}] 匹配到更新安装包: {asset_name} ({size_mb} MB)，版本: {tag_name}", tool_id
+                f"[{tool_name}] 匹配到更新安装包: {asset_name} ({size_label})，版本: {tag_name}", tool_id
             )
 
             # 步骤 3: 确定下载 URL (优先应用加速镜像)
