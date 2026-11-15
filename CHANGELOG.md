@@ -5,6 +5,22 @@
 
 ---
 
+## [v0.2.1] - 2026-11-16 (多品牌模拟器统一驱动与 ADB 管控)
+
+### 1. 多品牌模拟器统一驱动与 ADB 精准管控
+* **新增 `gab/services/emulator_driver.py`**：抽象雷电 / MuMu12 / 夜神 / 逍遥 / 通用回退等模拟器 CLI 驱动与 `AdbHelper` 工具集（ADB 地址推导、引导就绪探测、包名存活监控、`am start` / `monkey` 启动与单停应用）。
+* **游戏模型与环境生命周期扩展**：`GameEntry` 新增 `android_package` 与 `adb_address` 字段；`game_env.py` 支持等待模拟器就绪后按包名精准启动目标游戏。
+* **ADB 进程监控与图标提取**：
+  - `process_monitor.py` 支持探测模拟器内目标游戏进程并在控制台单独终止；`runner.py` 在配置独立 `emulator_dir` 时避免误杀宿主机模拟器进程。
+  - `server.py` 新增 `/api/emulators/packages`（包名扫描）与 `/api/emulators/extract-icon`（APK 图标提取并缓存至 `data/icons/`），`icon_extractor.py` 增强透明 PNG 图标输出。
+
+### 2. 前端交互优化与工程校验规范
+* **定制时间选择器**：新增 `gab/web/js/ui/timepicker.js`，通过 Portal 悬浮菜单替代原生 `<input type="time">`。
+* **模拟器包名扫描面板**：游戏编辑弹窗新增 Android 包名、ADB 地址配置与「扫描包名」交互，支持图标联动预览。
+* **样式规范收敛与校验技能**：清理内联样式并收敛至 `tokens.css` / `styles.css` / `mobile.css`，同步更新静态资源 `?v=` 与 `sw.js`；新增 `.agents/skills/gab-frontend-guard` 与 6 项模拟器/ADB 单元测试。
+
+---
+
 ## [v0.2.0] - 2026-11-16 (前后端架构全面重构里程碑)
 
 ### 1. 后端架构解耦与单元测试覆盖
