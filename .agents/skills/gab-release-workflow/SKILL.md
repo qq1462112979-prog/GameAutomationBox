@@ -18,7 +18,7 @@ description: >-
 
 ## 2. 发版前版本号同步（4 处单一事实源）
 
-发版前按语义化版本 `X.Y.Z`（修订 `+0.0.1` / 新功能 `+0.1.0` / 大版本 `+1.0.0`）同步修改以下 4 处版本号：
+发版前按语义化版本 `X.Y.Z`（修订 `+0.0.1` / 新功能 `+0.1.0` / 大版本 `+1.0.0`）运行 `py scripts/bump_version.py X.Y.Z`（可加 `--dry-run` 预览，或 `--commit --tag` 一键提交并打标），自动同步以下 4 处版本号：
 
 1. `package.json` 中的 `"version"`
 2. `src-tauri/Cargo.toml` 中的 `version`

@@ -40,7 +40,7 @@ GAB 采用 **「Python (FastAPI + Uvicorn) 后端引擎 + Web 前端 (PC 控制�
   * **移动端 PWA**：[`mobile.html`](./gab/web/mobile.html)（路由 `/m`、`/mobile`）、[`mobile.js`](./gab/web/mobile.js)、[`mobile.css`](./gab/web/mobile.css)、[`manifest.webmanifest`](./gab/web/manifest.webmanifest)、[`sw.js`](./gab/web/sw.js)。
 * **桌面壳与构建工具 (`src-tauri/`, `scripts/`)**：
   * [`src-tauri/`](./src-tauri/)：Tauri v2 无边框 WebView2 容器，编译产物输出至 `bin/GameAutomationBox.exe` 与 `bin/WebView2Loader.dll`。
-  * [`scripts/`](./scripts/)：[`build_css.bat`](./scripts/build_css.bat)、[`build_desktop.bat`](./scripts/build_desktop.bat)、[`build_desktop.py`](./scripts/build_desktop.py)、[`build_release.py`](./scripts/build_release.py)。
+  * [`scripts/`](./scripts/)：[`build_css.bat`](./scripts/build_css.bat)、[`build_desktop.bat`](./scripts/build_desktop.bat)、[`build_desktop.py`](./scripts/build_desktop.py)、[`build_release.py`](./scripts/build_release.py)、[`bump_version.py`](./scripts/bump_version.py)。
 
 ---
 
