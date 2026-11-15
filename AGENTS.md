@@ -1,7 +1,8 @@
 # GameAutomationBox (GAB) - 项目级工作区规则 (Workspace Rule)
 
 > **适用范围**：仅限本项目 (`j:\二游自动化日常`)。任何处理本项目任务的 Agent 均必须无条件严格遵守以下规则。  
-> **单一事实源原则**：本规则基于当前仓库实际代码结构与运行机制编写；历史阶段规范归档于 [`docs/archive/`](./docs/archive/)，不再作为当前开发依据。
+> **单一事实源原则**：本规则基于当前仓库实际代码结构与运行机制编写；历史阶段规范归档于 [`docs/archive/`](./docs/archive/)，不再作为当前开发依据。  
+> **架构同步红线**：当发生模块新增、拆解、废弃、目录布局调整或核心运行契约变更（全面重构/架构演进）时，必须在任务收尾前同步更新本文件第 1 节架构地图，确保规则与仓库实际源码严格一致。
 
 ---
 
@@ -15,26 +16,31 @@ GAB 采用 **「Python (FastAPI + Uvicorn) 后端引擎 + Web 前端 (PC 控制�
 * **核心层 (`gab/core/`)**：
   * [`models.py`](./gab/core/models.py)：Pydantic 核心数据模型（`GameEntry`、`ToolConfig`、`WatchdogConfig`、`TaskQueueConfig`、`SequenceStep`、`ScheduleItem`、`ProcessControlPolicy` 等）。
   * [`config.py`](./gab/core/config.py)：线程安全 `ConfigManager`，持久化 `data/gab_config.json`、`data/run_history.json`、`data/anomalies.json`。
-  * [`win_utils.py`](./gab/core/win_utils.py)：Windows 底层工具（`get_app_base_dir()` 兼容源码与 PyInstaller 冻结模式、`NO_WINDOW_FLAGS` / `DETACHED_FLAGS`、`is_gui_executable()` PE 头校验、`is_user_admin()`、解释器解析）。
+  * [`win_utils.py`](./gab/core/win_utils.py)：Windows 底层公共工具单一事实源（`get_app_base_dir()`、`NO_WINDOW_FLAGS` / `DETACHED_FLAGS`、`GENERIC_SHELL_EXES`、`decode_console_bytes()`、`is_gui_executable()` PE 头校验、`is_user_admin()`、解释器与 `.lnk` 快捷方式解析、以及 Uvicorn 优雅退出回调注册 `register_shutdown_callback()` / `request_graceful_shutdown()`）。
 * **适配器层 (`gab/adapters/`)**：
   * [`base.py`](./gab/adapters/base.py)、[`registry.py`](./gab/adapters/registry.py)、[`tool_inspector.py`](./gab/adapters/tool_inspector.py)、[`ADAPTER_SPEC.md`](./gab/adapters/ADAPTER_SPEC.md) 及 [`specs/*.yml`](./gab/adapters/specs/)。
-* **业务服务层 (`gab/services/`)**：
-  * [`runner.py`](./gab/services/runner.py)：脚本执行引擎、双通道日志监听与 Watchdog 三阶段闭环守护（Monitor $\rightarrow$ Judge $\rightarrow$ Action）。
-  * [`scheduler.py`](./gab/services/scheduler.py)：任务流水线队列调度（`preset` / `custom` 双模传参）与内置定时轮询。
+* **业务服务层 (`gab/services/`)**（按单一职责解耦，后续新增业务能力须独立成模块，禁止向 `runner.py` 或 `server.py` 堆砌）：
+  * [`runner.py`](./gab/services/runner.py)：轻量任务执行编排门面（占位防重入、命令/环境变量构造、WebUI 端口守卫、异常报告与事件广播）。
+  * [`game_env.py`](./gab/services/game_env.py)：游戏与模拟器环境生命周期管理（`ProcessControlPolicy` 策略解析、PC 客户端与模拟器统一拉起、任务前后置进程管控）。
+  * [`log_watchdog.py`](./gab/services/log_watchdog.py)：`ActiveProcessContext`（线程安全缓冲日志句柄）、stdout + 外部文件双通道日志采集与 Watchdog 三阶段闭环守护（Monitor $\rightarrow$ Judge $\rightarrow$ Action）。
+  * [`scheduler.py`](./gab/services/scheduler.py)：任务流水线队列调度（`preset` / `custom` 双模传参）与内置定时轮询（含 5 分钟时间窗容错与优雅退出）。
   * [`windows_scheduler.py`](./gab/services/windows_scheduler.py)：Windows 任务计划程序 2.0 COM / `schtasks` 托管（支持离线触发、RTC 睡眠唤醒 `WakeToRun`、最高权限运行）。
-  * [`process_monitor.py`](./gab/services/process_monitor.py)：基于适配器指纹的进程探测与树级强杀。
+  * [`process_monitor.py`](./gab/services/process_monitor.py)：基于适配器指纹的进程探测、单实例查重（`find_existing_instance_pid`）与全量/树级强杀。
   * [`remote_access.py`](./gab/services/remote_access.py)：局域网 / Tailscale / ZeroTier IP 探测、HMAC-SHA256 口令认证、5 分钟一次性配对码、防爆破限流、纯 Python QR SVG 生成与防火墙放行。
-  * [`icon_extractor.py`](./gab/services/icon_extractor.py)：从 `.exe` / `.dll` / `.lnk` / `.ico` / 图片提取透明 PNG 图标（带线程安全 LRU 缓存）。
-  * [`window_manager.py`](./gab/services/window_manager.py)：Per-Monitor DPI Aware v2 探测与 Win32 `SetWindowPos` 窗口尺寸校准。
+  * [`icon_extractor.py`](./gab/services/icon_extractor.py)：`resolve_tool_icon_target()` 与 `.exe` / `.dll` / `.lnk` / `.ico` / 图片透明 PNG 图标提取（带线程安全 LRU 缓存）。
+  * [`window_manager.py`](./gab/services/window_manager.py)：Win32 DPI / 工作区指标探测与 `SetWindowPos` 窗口尺寸居中控制。
   * [`updater.py`](./gab/services/updater.py)：内置更新 / `git_pull` / `github_release` 更新检查与执行。
 * **接口层 (`gab/api/server.py`)**：
-  * FastAPI REST API + WebSocket (`/ws`) 实时推送 + 轮询兜底 (`/api/events/poll`) + 远程鉴权中间件。
+  * FastAPI REST API（`lifespan` 生命周期、动态读取 `package.json` 版本、异步文件选择 `asyncio.to_thread`）+ WebSocket (`/ws`) 实时推送 + 轮询兜底 (`/api/events/poll`) + 远程鉴权中间件；仅负责路由分发与参数校验，具体业务逻辑下沉至 `gab/services/`。
+* **自动化测试 (`tests/`)**：
+  * [`test_backend_core.py`](./tests/test_backend_core.py)：后端核心服务单元测试与 FastAPI 冒烟测试（`py -m unittest discover -s tests -v`）；后续新增后端模块或修复核心 Bug 时须同步补充对应独立测试用例。
 * **前端层 (`gab/web/`)**：
-  * **PC 控制台**：[`index.html`](./gab/web/index.html)、[`app.js`](./gab/web/app.js)、[`styles.css`](./gab/web/styles.css)、[`tailwind-input.css`](./gab/web/tailwind-input.css) $\rightarrow$ 编译产物 `tailwind.css`。
+  * **共享基础**：[`tokens.css`](./gab/web/tokens.css)（PC 与移动端唯一 Design Tokens 源）。
+  * **PC 控制台**：[`index.html`](./gab/web/index.html)、[`styles.css`](./gab/web/styles.css) 与原生 ES Modules [`js/`](./gab/web/js/)（[`main.js`](./gab/web/js/main.js) 入口，`core/`、`ui/`、`views/` 三层拆分；旧 `app.js` 已废弃不再加载）。
   * **移动端 PWA**：[`mobile.html`](./gab/web/mobile.html)（路由 `/m`、`/mobile`）、[`mobile.js`](./gab/web/mobile.js)、[`mobile.css`](./gab/web/mobile.css)、[`manifest.webmanifest`](./gab/web/manifest.webmanifest)、[`sw.js`](./gab/web/sw.js)。
 * **桌面壳与构建工具 (`src-tauri/`, `scripts/`)**：
   * [`src-tauri/`](./src-tauri/)：Tauri v2 无边框 WebView2 容器，编译产物输出至 `bin/GameAutomationBox.exe` 与 `bin/WebView2Loader.dll`。
-  * [`scripts/`](./scripts/)：[`build_css.bat`](./scripts/build_css.bat)、[`build_desktop.bat`](./scripts/build_desktop.bat)、[`build_desktop.py`](./scripts/build_desktop.py)、[`build_release.py`](./scripts/build_release.py)。
+  * [`scripts/`](./scripts/)：[`build_css.bat`](./scripts/build_css.bat)、[`build_desktop.bat`](./scripts/build_desktop.bat)、[`build_desktop.py`](./scripts/build_desktop.py)、[`build_release.py`](./scripts/build_release.py)、[`bump_version.py`](./scripts/bump_version.py)。
 
 ---
 
@@ -44,12 +50,15 @@ GAB 采用 **「Python (FastAPI + Uvicorn) 后端引擎 + Web 前端 (PC 控制�
 * **圆角系统 (Refined Radii)**：严禁粗糙直角嵌套（`border-radius: 0`）。
   * 顶层卡片、主容器、模态弹窗：`--radius-lg: 8px`；
   * 次级卡片、折叠面板、浮层菜单：`--radius-md: 6px`；
-  * 按钮、输入框、下拉框、单选药丸组、状态微标签：`--radius-sm: 4px`。
-* **暗色层级与色彩 tokens**（定义于 [`styles.css`](./gab/web/styles.css) 与 [`tailwind.config.js`](./tailwind.config.js)）：
+  * 按钮、输入框、下拉框、单选药丸组、状态微标签：`--radius-sm: 4px`；
+  * 贴边标签页：游戏条目标签（`.game-tab-item`）顶部圆角、底部直角贴合边线（`var(--radius-sm) var(--radius-sm) 0 0`）；右侧栏上下贴边标签（`.right-tab-btn`）采用无圆角（`0`）。
+* **Design Tokens 单一事实源**（统一定义于 [`tokens.css`](./gab/web/tokens.css)，PC 与移动端共用）：
   * 底板 `--bg-base: #0b0f19`、浮层 `--bg-surface: #0f172a`、卡片 `--bg-card: #141b2c`、细边框 `--border-subtle: #1e293b`。
   * 4 种受控功能色：主操作蓝 `#3b82f6`、运行/完成绿 `#10b981`、危险/停止红 `#ef4444`、告警黄 `#f59e0b`。状态引导优先使用 6px 小圆点或轻量微标签，禁止大面积红绿横幅。
-* **样式开发与构建联动**：
-  * 前端同时使用 `styles.css` CSS 变量与 Tailwind CSS 工具类（`tailwind-input.css`）；修改 Tailwind 类名或 `tailwind-input.css` 后，必须运行 `scripts\build_css.bat`（或 `npm run build:css`）重新生成 `gab/web/tailwind.css`。
+  * 控件高度阶梯：`--control-h-sm: 28px`、`--control-h-md: 32px`、`--control-h-lg: 36px`，同行输入框、按钮、下拉框必须对齐。
+* **原生 ES Modules 与样式开发规范**：
+  * **禁止新增静态内联样式或重复 `:root` 色板**：样式统一收敛至 `tokens.css` + `styles.css` / `mobile.css`（无需再运行 Tailwind 构建）；修改前端静态资源后同步更新 `index.html` / `mobile.html` 的 `?v=` 查询参数与 `sw.js` 外壳清单。
+  * **严禁修改已废弃的旧 `app.js`**：所有 PC 前端逻辑按职责放入 [`js/core/`](./gab/web/js/core/)、[`js/ui/`](./gab/web/js/ui/)、[`js/views/`](./gab/web/js/views/)；共享状态通过 `state.js` 原地合并（`Object.assign`），禁止对导入绑定重新赋值；HTML 内联事件函数须经 [`main.js`](./gab/web/js/main.js) 暴露至 `window`，动态文本插入前须经过 `escapeHtml()`。
 * **控件规范**：
   * 全站下拉框统一使用定制扁平组件（`renderGabSelectHtml`），严禁使用浏览器原生未美化 `<select>`。
   * 脚本卡片上的客户端启动按钮（🖥）必须调用无参 CLI/GUI 入口（`args=""`）拉起原生客户端，严禁绕过启动器私自调用内部 Python 模块。

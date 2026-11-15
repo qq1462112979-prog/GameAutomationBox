@@ -3,8 +3,8 @@
 全局配置与历史记录持久化管理器 (Config & Persistence Manager)
 """
 
-import os
 import json
+import hashlib
 from pathlib import Path
 from typing import List, Optional
 import threading
@@ -15,12 +15,7 @@ from gab.core.models import (
     GameEntry,
     ProcessControlPolicy,
     ToolConfig,
-    WatchdogConfig,
-    UpdateConfig,
-    UpdateMethod,
-    OnStuckPolicy,
     TaskQueueConfig,
-    SequenceStep,
     ScheduleItem,
     AnomalyReport,
     TaskRunRecord,
@@ -72,7 +67,7 @@ class ConfigManager:
             for t in cfg.tools:
                 gname = (t.game_name or "").strip() or "未归类游戏"
                 if gname not in games_map:
-                    gid = f"game_{abs(hash(gname)) % 100000}"
+                    gid = f"game_{hashlib.md5(gname.encode('utf-8')).hexdigest()[:8]}"
                     plat = "emulator" if t.emulator_dir else "pc"
                     game_entry = GameEntry(
                         id=gid,

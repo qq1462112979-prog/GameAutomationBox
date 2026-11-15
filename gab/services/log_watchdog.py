@@ -1,0 +1,420 @@
+# -*- coding: utf-8 -*-
+"""
+任务运行上下文、双通道日志采集与 Watchdog 三阶段监控引擎
+(ActiveProcessContext, Dual-Channel Log Collector & Watchdog Engine)
+"""
+
+import os
+import re
+import time
+import subprocess
+import threading
+from datetime import datetime
+from typing import Any, Callable, Dict, List, Optional
+
+from gab.core.models import AnomalyReport, GameEntry, TaskRunRecord, ToolConfig
+from gab.core.win_utils import decode_console_bytes
+
+
+class ActiveProcessContext:
+    """单个正在运行的第三方工具进程上下文（含线程安全缓冲日志句柄）"""
+
+    def __init__(
+        self,
+        tool: ToolConfig,
+        run_record: TaskRunRecord,
+        process: Optional[subprocess.Popen],
+        use_gui: bool = False,
+        is_dry_run: bool = False,
+        attempt: int = 1,
+        max_attempts: int = 1,
+    ):
+        self.tool = tool
+        self.run_record = run_record
+        self.process = process
+        self.use_gui = use_gui
+        self.is_dry_run = is_dry_run
+        self.attempt = attempt
+        self.max_attempts = max_attempts
+        self.start_ts = time.time()
+        self.last_output_ts = time.time()
+        self.log_lines: List[str] = []
+        self.stop_requested = False
+        self.anomaly_triggered: Optional[AnomalyReport] = None
+        self.is_active = True
+        self.phase = "preparing"  # preparing | running | finishing
+        self.adopted_pid: Optional[int] = None
+        self.mode_label = "准备环境中" if not is_dry_run else "沙盒演练"
+        self.log_channel_mode = "仅控制台"
+        self.game_ever_alive = False
+        self.game_alive: Optional[bool] = None
+        self.game_status_label: str = ""
+        self.game_missing_since: Optional[float] = None
+        self.game_crashed = False
+        self.log_event: Optional[str] = None
+        self.log_event_reason: str = ""
+        self.log_event_ts: float = 0.0
+        self.done_detected_ts: Optional[float] = None
+        self.done_detected_reason: str = ""
+        self.blocked_candidate_ts: Optional[float] = None
+        self.blocked_candidate_reason: str = ""
+        self.matched_blocked_lines: List[str] = []
+        self.completed_early_by_watchdog: bool = False
+        self.lock = threading.RLock()
+        self._log_fh = None
+        self._log_fh_path: str = ""
+
+    def _ensure_log_handle(self):
+        path = self.run_record.log_file
+        if not path:
+            return None
+        if self._log_fh is not None and self._log_fh_path == path:
+            return self._log_fh
+        self.close_log_file()
+        try:
+            self._log_fh = open(path, "a", encoding="utf-8", buffering=1)
+            self._log_fh_path = path
+            return self._log_fh
+        except Exception:
+            self._log_fh = None
+            self._log_fh_path = ""
+            return None
+
+    def write_raw_log_line(self, line: str):
+        """以线程安全缓冲句柄追加一行原始文本至当前运行日志文件"""
+        with self.lock:
+            fh = self._ensure_log_handle()
+            if fh is not None:
+                try:
+                    fh.write(line + "\n")
+                except Exception:
+                    pass
+
+    def close_log_file(self):
+        with self.lock:
+            if self._log_fh is not None:
+                try:
+                    self._log_fh.flush()
+                    self._log_fh.close()
+                except Exception:
+                    pass
+                self._log_fh = None
+                self._log_fh_path = ""
+
+    def append_log(self, line: str) -> str:
+        with self.lock:
+            ts_str = datetime.now().strftime("%H:%M:%S")
+            formatted = f"[{ts_str}] [{self.tool.name}] {line.rstrip()}"
+            self.log_lines.append(formatted)
+            if len(self.log_lines) > 1500:
+                self.log_lines = self.log_lines[-1500:]
+            self.last_output_ts = time.time()
+            fh = self._ensure_log_handle()
+            if fh is not None:
+                try:
+                    fh.write(formatted + "\n")
+                except Exception:
+                    pass
+            return formatted
+
+
+def inspect_log_event(ctx: ActiveProcessContext, text: str):
+    """结合适配器契约识别完成信号与异常线索：正常推进日志会自动撤销挂起的阻塞候选"""
+    wd = ctx.tool.watchdog
+    if not wd.enabled or not getattr(wd, "enable_log_events", True) or not text:
+        return
+
+    from gab.adapters.registry import adapter_registry
+    contract = adapter_registry.get_adapter(ctx.tool.adapter_id).get_log_contract()
+
+    done_kws = list(getattr(wd, "log_complete_keywords", []) or []) + contract.get("complete_keywords", [])
+    blocked_kws = list(getattr(wd, "log_blocked_keywords", []) or []) + contract.get("blocked_keywords", [])
+
+    if any(k and k in text for k in done_kws):
+        now = time.time()
+        ctx.log_event = "semantic_done"
+        ctx.log_event_reason = text[:80]
+        ctx.log_event_ts = now
+        ctx.done_detected_ts = ctx.done_detected_ts or now
+        ctx.done_detected_reason = text[:80]
+        ctx.blocked_candidate_ts = None
+        ctx.blocked_candidate_reason = ""
+        return
+
+    for k in blocked_kws:
+        if k and k in text:
+            if len(ctx.matched_blocked_lines) < 20:
+                ctx.matched_blocked_lines.append(text[:80])
+            if getattr(wd, "block_action_mode", "soft_alert") == "idle_confirm":
+                ctx.blocked_candidate_ts = time.time()
+                ctx.blocked_candidate_reason = k
+            return
+
+    if ctx.blocked_candidate_ts is not None:
+        ctx.blocked_candidate_ts = None
+        ctx.blocked_candidate_reason = ""
+
+
+def stdout_reader_loop(ctx: ActiveProcessContext, broadcast_fn: Callable[[str, Any], None]):
+    proc = ctx.process
+    if not proc or not proc.stdout:
+        return
+    try:
+        for raw_line in iter(proc.stdout.readline, b""):
+            if not raw_line:
+                break
+            decoded = decode_console_bytes(raw_line).strip()
+            if decoded:
+                inspect_log_event(ctx, decoded)
+                line = ctx.append_log(decoded)
+                broadcast_fn("log", {"tool_id": ctx.tool.id, "line": line})
+    except Exception:
+        pass
+
+
+def format_and_filter_external_log(raw_line: str, noise_keywords: Optional[List[str]] = None) -> Optional[str]:
+    """按适配器契约过滤噪声并规范化外部日志输出"""
+    line = raw_line.strip()
+    if not line:
+        return None
+    if noise_keywords and any(k and k in line for k in noise_keywords):
+        return None
+    if len(line) > 400:
+        line = line[:397] + "..."
+    return line
+
+
+def external_log_tail_loop(ctx: ActiveProcessContext, broadcast_fn: Callable[[str, Any], None]):
+    """增量追踪第三方工具选填的外部日志文件（若未配置外部日志，则安静等待且绝不报错）"""
+    from gab.adapters.registry import adapter_registry
+
+    file_positions: Dict[str, int] = {}
+    last_target_scan_ts = 0.0
+    adapter = adapter_registry.get_adapter(ctx.tool.adapter_id)
+    noise_keywords = adapter.get_log_contract().get("noise_keywords", [])
+
+    while ctx.is_active and not ctx.stop_requested:
+        try:
+            now = time.time()
+            if now - last_target_scan_ts > (2.0 if now - ctx.start_ts < 20.0 else 10.0):
+                targets = adapter.resolve_log_targets(ctx.tool)
+                for t in targets:
+                    if t not in file_positions and os.path.exists(t):
+                        f_size = os.path.getsize(t)
+                        is_new_session_log = bool(re.search(r"\d{4}-\d{2}-\d{2}-\d+\.log$", t))
+                        file_positions[t] = 0 if (is_new_session_log and f_size < 100 * 1024) else f_size
+                if file_positions:
+                    ctx.log_channel_mode = "双通道"
+                last_target_scan_ts = now
+
+            for fpath in list(file_positions.keys()):
+                if not os.path.exists(fpath):
+                    continue
+                curr_size = os.path.getsize(fpath)
+                last_pos = file_positions.get(fpath, 0)
+                if curr_size < last_pos:
+                    last_pos = 0
+                if curr_size > last_pos:
+                    with open(fpath, "rb") as f:
+                        f.seek(last_pos)
+                        new_bytes = f.read(curr_size - last_pos)
+                    file_positions[fpath] = curr_size
+                    text = decode_console_bytes(new_bytes)
+                    for raw_ln in text.splitlines():
+                        fmt = format_and_filter_external_log(raw_ln, noise_keywords)
+                        if fmt:
+                            inspect_log_event(ctx, fmt)
+                            formatted = ctx.append_log(fmt)
+                            broadcast_fn("log", {"tool_id": ctx.tool.id, "line": formatted})
+        except Exception:
+            pass
+        time.sleep(1.0)
+
+
+def finish_resident_process(
+    ctx: ActiveProcessContext,
+    broadcast_fn: Callable[[str, Any], None],
+    terminate_fn: Callable[[int, Optional[List[str]]], None],
+):
+    """任务确认完成但脚本进程未自行退出时的体面收尾：解除常驻GUI托管或唤醒/清理CLI"""
+    wd = ctx.tool.watchdog
+    is_gui_or_adopted = bool(ctx.use_gui or ctx.adopted_pid)
+
+    if not is_gui_or_adopted and ctx.process and ctx.process.poll() is None and ctx.process.stdin:
+        try:
+            ctx.process.stdin.write(b"\n")
+            ctx.process.stdin.flush()
+            time.sleep(1.5)
+        except Exception:
+            pass
+
+    if is_gui_or_adopted or getattr(wd, "resident_mode", False):
+        if is_gui_or_adopted:
+            msg = "[Watchdog 收尾] 已识别任务完成，保留常驻图形界面运行并自动解除本次监控托管。"
+            line = ctx.append_log(msg)
+            broadcast_fn("log", {"tool_id": ctx.tool.id, "line": line})
+            return
+
+    if ctx.process and ctx.process.poll() is None:
+        msg = "[Watchdog 收尾] 脚本已完成任务但未自动退出，正在安全结束后台 CLI 进程..."
+        line = ctx.append_log(msg)
+        broadcast_fn("log", {"tool_id": ctx.tool.id, "line": line})
+        try:
+            ctx.process.terminate()
+            ctx.process.wait(timeout=2.5)
+        except Exception:
+            terminate_fn(ctx.process.pid, None)
+
+
+def run_post_log_self_check(
+    ctx: ActiveProcessContext,
+    exit_code: Optional[int],
+    broadcast_fn: Callable[[str, Any], None],
+):
+    """事后日志软告警：脚本正常结束后若发现阻塞/异常线索仅做提示，不推翻成功状态"""
+    wd = ctx.tool.watchdog
+    if not wd.enabled or not getattr(wd, "enable_log_events", True):
+        return
+    if ctx.log_event == "semantic_done" or not ctx.matched_blocked_lines:
+        return
+    unique_hits = []
+    for item in ctx.matched_blocked_lines:
+        if item not in unique_hits:
+            unique_hits.append(item)
+        if len(unique_hits) >= 3:
+            break
+    hint = " | ".join(unique_hits)
+    warn_line = ctx.append_log(
+        f"[事后自检提示] 脚本已结束 (ExitCode={exit_code if exit_code is not None else 0})，但运行期间曾记录告警线索: {hint}"
+    )
+    broadcast_fn("log", {"tool_id": ctx.tool.id, "line": warn_line})
+
+
+def monitor_active_context(
+    ctx: ActiveProcessContext,
+    is_proc_alive_fn: Callable[[], bool],
+    game: Optional[GameEntry],
+    check_alive_fn: Callable[[Optional[GameEntry], ToolConfig], Optional[bool]],
+    on_stuck_fn: Callable[[ActiveProcessContext, str, str], None],
+    on_finish_resident_fn: Callable[[ActiveProcessContext], None],
+    on_tick_fn: Callable[[], None],
+    broadcast_fn: Callable[[str, Any], None],
+):
+    """
+    统一 Watchdog 三阶段监控循环：
+    1. 优先处理完成态收尾豁免（避免做完关游戏后被误判卡死/崩溃）
+    2. 游戏存活状态与脚本心跳做“与门联锁”（脚本仍在推进时不抢杀重启中的游戏）
+    3. 日志降级为心跳 + 可选停滞后介入，总超时与静默超时兜底
+    """
+    wd = ctx.tool.watchdog
+    tick = 0
+    while is_proc_alive_fn() and not ctx.stop_requested:
+        tick += 1
+        now = time.time()
+        elapsed = now - ctx.start_ts
+        idle_sec = now - ctx.last_output_ts
+
+        if not ctx.is_dry_run and (tick == 1 or tick % 3 == 0):
+            alive = check_alive_fn(game, ctx.tool)
+            ctx.game_alive = alive
+            if alive is True:
+                ctx.game_ever_alive = True
+                ctx.game_missing_since = None
+                ctx.game_status_label = "在线"
+            elif alive is False:
+                if ctx.game_ever_alive and ctx.game_missing_since is None:
+                    ctx.game_missing_since = now
+                ctx.game_status_label = "离线" if ctx.game_ever_alive else "未启动"
+
+        if ctx.log_event == "semantic_done":
+            ctx.game_status_label = "已完成" if ctx.game_alive is False else "收尾中"
+            grace = max(3, int(getattr(wd, "done_grace_seconds", 12) or 12))
+            since_done = now - (ctx.done_detected_ts or ctx.log_event_ts or now)
+            if since_done >= grace and idle_sec >= 3.0:
+                ctx.completed_early_by_watchdog = True
+                on_finish_resident_fn(ctx)
+                break
+            if tick % 2 == 0:
+                on_tick_fn()
+            time.sleep(1.0)
+            continue
+
+        if not ctx.is_dry_run and ctx.game_alive is False and ctx.game_ever_alive and ctx.game_missing_since is not None:
+            missing_sec = now - ctx.game_missing_since
+            crash_confirm = max(5, int(getattr(wd, "game_crash_confirm_seconds", 15) or 15))
+            restart_grace = max(crash_confirm, int(getattr(wd, "game_restart_grace_seconds", 90) or 90))
+
+            if wd.enabled and getattr(wd, "treat_game_exit_as_done", False):
+                if missing_sec >= crash_confirm and idle_sec >= 8.0 and elapsed >= max(5, wd.min_runtime_seconds):
+                    ctx.log_event = "semantic_done"
+                    ctx.done_detected_ts = now
+                    ctx.done_detected_reason = "游戏已退出且脚本静默(黑盒完成判定)"
+                    ctx.completed_early_by_watchdog = True
+                    on_finish_resident_fn(ctx)
+                    break
+                ctx.game_status_label = "收尾确认中"
+            elif wd.enabled and getattr(wd, "monitor_game_process", True):
+                if idle_sec < crash_confirm and missing_sec < restart_grace:
+                    ctx.game_status_label = "重启/重连中"
+                elif (idle_sec >= crash_confirm and missing_sec >= crash_confirm) or missing_sec >= restart_grace:
+                    ctx.game_crashed = True
+                    ctx.game_status_label = "已崩溃"
+                    warn_line = ctx.append_log(
+                        f"[Watchdog 告警] 游戏进程消失 {int(missing_sec)}s 且{'超出重启宽限' if missing_sec >= restart_grace else '脚本同步停滞'}，判定为游戏崩溃！"
+                    )
+                    broadcast_fn("log", {"tool_id": ctx.tool.id, "line": warn_line})
+                    on_stuck_fn(
+                        ctx,
+                        "game_crashed",
+                        "任务运行中途目标游戏/模拟器进程消失且未能自愈恢复",
+                    )
+                    break
+
+        if (
+            wd.enabled
+            and getattr(wd, "enable_log_events", True)
+            and getattr(wd, "block_action_mode", "soft_alert") == "idle_confirm"
+            and ctx.blocked_candidate_ts is not None
+            and (now - ctx.blocked_candidate_ts >= 12.0)
+        ):
+            warn_line = ctx.append_log(
+                f"[Watchdog 告警] 日志命中阻塞条件 ({ctx.blocked_candidate_reason}) 且已持续停滞 12 秒，提前结束当前等待！"
+            )
+            broadcast_fn("log", {"tool_id": ctx.tool.id, "line": warn_line})
+            on_stuck_fn(
+                ctx,
+                "semantic_blocked",
+                f"日志命中阻塞条件并停滞: {ctx.blocked_candidate_reason}",
+            )
+            break
+
+        if wd.enabled:
+            if wd.max_duration_minutes > 0 and elapsed > wd.max_duration_minutes * 60:
+                warn_line = ctx.append_log(
+                    f"[Watchdog 告警] 任务运行已达 {elapsed/60:.1f} 分钟，超过最大限制 ({wd.max_duration_minutes} 分钟)，判定为超时卡死！"
+                )
+                broadcast_fn("log", {"tool_id": ctx.tool.id, "line": warn_line})
+                on_stuck_fn(
+                    ctx,
+                    "timeout_stuck",
+                    f"执行时间超过设定上限 ({wd.max_duration_minutes} 分钟)",
+                )
+                break
+
+            if wd.log_idle_minutes > 0 and idle_sec > wd.log_idle_minutes * 60:
+                warn_line = ctx.append_log(
+                    f"[Watchdog 告警] 终端与日志文件已连续 {idle_sec/60:.1f} 分钟无任何更新，判定为界面/逻辑卡死！"
+                )
+                broadcast_fn("log", {"tool_id": ctx.tool.id, "line": warn_line})
+                on_stuck_fn(
+                    ctx,
+                    "log_idle_stuck",
+                    f"连续 {wd.log_idle_minutes} 分钟无日志与状态输出，疑似画面卡死或连接断开",
+                )
+                break
+
+        if tick % 2 == 0:
+            on_tick_fn()
+
+        time.sleep(1.0)
+

@@ -21,7 +21,7 @@ from gab.core.models import (
     OnStuckPolicy,
 )
 from gab.core.config import config_manager
-from gab.core.win_utils import NO_WINDOW_FLAGS
+from gab.core.win_utils import NO_WINDOW_FLAGS, request_graceful_shutdown
 from gab.services.runner import runner_service
 
 
@@ -240,6 +240,31 @@ class QueueSchedulerService:
                 self.active_queue_state["step_results"][idx]["status"] = status
         runner_service.broadcast_event("queue_update", self.get_queue_state())
 
+    @staticmethod
+    def is_schedule_due(sched: ScheduleItem, now: datetime, now_ts: float) -> bool:
+        """判断定时计划在当前时刻是否到达触发条件（含 5 分钟时间窗容错，避免轮询抖动漏跑）"""
+        if not sched.enabled:
+            return False
+        today_str = now.strftime("%Y-%m-%d")
+        weekday = now.weekday()
+
+        if sched.schedule_mode == "daily":
+            if weekday not in sched.weekdays or sched.last_triggered_date == today_str:
+                return False
+            try:
+                hh_str, mm_str = (sched.daily_time or "04:30").split(":", 1)
+                target_dt = now.replace(hour=int(hh_str), minute=int(mm_str), second=0, microsecond=0)
+            except Exception:
+                return False
+            diff = (now - target_dt).total_seconds()
+            return 0 <= diff < 300
+
+        if sched.schedule_mode == "interval":
+            interval_sec = max(1, sched.interval_minutes) * 60
+            return (now_ts - sched.last_triggered_ts) >= interval_sec
+
+        return False
+
     def _scheduler_loop(self):
         """每 15 秒扫描一次定时与循环计划"""
         while not self._scheduler_stop:
@@ -247,37 +272,23 @@ class QueueSchedulerService:
                 now = datetime.now()
                 now_ts = time.time()
                 today_str = now.strftime("%Y-%m-%d")
-                hhmm_str = now.strftime("%H:%M")
-                weekday = now.weekday()
 
-                schedules = list(config_manager.config.schedules)
-                changed = False
-
-                for sched in schedules:
-                    if not sched.enabled:
-                        continue
-
-                    should_trigger = False
-                    if sched.schedule_mode == "daily":
-                        if weekday in sched.weekdays and sched.daily_time == hhmm_str:
-                            if sched.last_triggered_date != today_str:
-                                should_trigger = True
-                                sched.last_triggered_date = today_str
-                                sched.last_triggered_ts = now_ts
-                    elif sched.schedule_mode == "interval":
-                        interval_sec = max(1, sched.interval_minutes) * 60
-                        if now_ts - sched.last_triggered_ts >= interval_sec:
-                            should_trigger = True
+                due_items: List[ScheduleItem] = []
+                with self._lock:
+                    schedules = list(config_manager.config.schedules)
+                    changed = False
+                    for sched in schedules:
+                        if self.is_schedule_due(sched, now, now_ts):
                             sched.last_triggered_date = today_str
                             sched.last_triggered_ts = now_ts
+                            changed = True
+                            due_items.append(sched)
+                    if changed:
+                        config_manager.save()
 
-                    if should_trigger:
-                        changed = True
-                        runner_service.emit_system_log(f"[定时调度触发] 计划任务『{sched.name}』已到达触发时间！")
-                        self._trigger_scheduled_item(sched)
-
-                if changed:
-                    config_manager.save()
+                for sched in due_items:
+                    runner_service.emit_system_log(f"[定时调度触发] 计划任务『{sched.name}』已到达触发时间！")
+                    self._trigger_scheduled_item(sched, persist=False)
             except Exception as e:
                 print(f"[GAB Scheduler] 调度轮询异常: {e}")
 
@@ -346,8 +357,9 @@ class QueueSchedulerService:
             # 自动强杀全部关联游戏与模拟器进程
             from gab.services.process_monitor import process_monitor_service
             res = process_monitor_service.kill_all_game_and_emulator_processes()
-            runner_service.emit_system_log(f"[{source_label} 终止动作] 已查杀关闭全部游戏与模拟器进程: {res.get('killed', [])}")
-            return {"success": True, "action": action, "executed": True, "killed": res.get("killed", [])}
+            killed_list = res.get("killed_processes", [])
+            runner_service.emit_system_log(f"[{source_label} 终止动作] 已查杀关闭全部游戏与模拟器进程: {killed_list}")
+            return {"success": True, "action": action, "executed": True, "killed": killed_list}
 
         elif action == "close_gab_window":
             # 自动关闭 GAB 桌面应用窗口
@@ -357,16 +369,11 @@ class QueueSchedulerService:
             return {"success": True, "action": action, "executed": True}
 
         elif action == "exit_gab":
-            # 彻底退出 GAB 全部服务 (关闭窗口并终止进程)
-            runner_service.emit_system_log(f"[{source_label} 终止动作] GAB 正在自动关闭窗口并彻底退出后台服务进程...")
+            # 彻底退出 GAB 全部服务 (关闭窗口并优雅终止进程)
+            runner_service.emit_system_log(f"[{source_label} 终止动作] GAB 正在自动关闭窗口并退出后台服务进程...")
             from gab.services.window_manager import window_manager
             window_manager.close()
-
-            def _exit_delayed():
-                time.sleep(2.0)
-                os._exit(0)
-
-            threading.Thread(target=_exit_delayed, daemon=True).start()
+            request_graceful_shutdown(delay_sec=2.0, force_fallback_sec=3.0)
             return {"success": True, "action": action, "executed": True}
 
         elif action == "system_sleep":
@@ -400,15 +407,17 @@ class QueueSchedulerService:
 
         return {"success": False, "error": f"未知终止行为: {action}"}
 
-    def _trigger_scheduled_item(self, sched: ScheduleItem):
-        # 1. 立即更新触发标记并落盘，防止后台轮询或并发探针二次重复触发
-        now = datetime.now()
-        sched.last_triggered_date = now.strftime("%Y-%m-%d")
-        sched.last_triggered_ts = time.time()
-        try:
-            config_manager.save()
-        except Exception as e:
-            print(f"[GAB Scheduler] 保存计划触发状态异常: {e}")
+    def _trigger_scheduled_item(self, sched: ScheduleItem, persist: bool = True):
+        # 1. 立即更新触发标记并按需落盘，防止后台轮询或并发探针二次重复触发
+        if persist:
+            with self._lock:
+                now = datetime.now()
+                sched.last_triggered_date = now.strftime("%Y-%m-%d")
+                sched.last_triggered_ts = time.time()
+                try:
+                    config_manager.save()
+                except Exception as e:
+                    print(f"[GAB Scheduler] 保存计划触发状态异常: {e}")
 
         action_name = sched.post_action or "none"
         cond_name = sched.action_condition or "always"

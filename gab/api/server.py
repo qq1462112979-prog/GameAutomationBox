@@ -5,13 +5,11 @@ GAB 后端核心 API 服务 (FastAPI + WebSocket)
 """
 
 import os
-import sys
-import time
-import ctypes
+import json
 import asyncio
 import threading
 import subprocess
-from pathlib import Path
+from contextlib import asynccontextmanager
 from typing import Dict, Any, List, Optional
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Request, Response
@@ -28,12 +26,15 @@ from gab.core.win_utils import (
     get_app_base_dir,
     get_resource_root,
     is_frozen_app,
-    resolve_python_executable,
+    is_user_admin,
+    request_graceful_shutdown,
+    resolve_tool_executable_path,
     resolve_tool_python,
 )
 from gab.adapters.tool_inspector import ToolInspector
 from gab.adapters.registry import adapter_registry
 from gab.services.runner import runner_service
+from gab.services.game_env import game_env_manager, GameLaunchError
 from gab.services.scheduler import scheduler_service
 from gab.services.updater import updater_service
 from gab.services.process_monitor import process_monitor_service
@@ -41,7 +42,6 @@ from gab.services.window_manager import window_manager
 from gab.services.icon_extractor import (
     extract_icon_png,
     extract_tool_icon_png,
-    resolve_tool_executable_path,
 )
 from gab.services.windows_scheduler import windows_scheduler_service
 from gab.services.remote_access import (
@@ -53,7 +53,28 @@ from gab.services.remote_access import (
     generate_qr_svg,
 )
 
-app = FastAPI(title="GameAutomationBox (GAB)", version="1.0.0")
+
+def _read_app_version() -> str:
+    try:
+        pkg_file = get_resource_root() / "package.json"
+        if pkg_file.exists():
+            return str(json.loads(pkg_file.read_text(encoding="utf-8")).get("version") or "1.0.0")
+    except Exception:
+        pass
+    return "1.0.0"
+
+
+@asynccontextmanager
+async def _app_lifespan(_app: FastAPI):
+    ws_manager.loop = asyncio.get_running_loop()
+    runner_service.add_ws_listener(ws_manager.broadcast_from_thread)
+    scheduler_service.start_background_scheduler()
+    windows_scheduler_service.sync_all_configured_schedules()
+    runner_service.emit_system_log("GameAutomationBox (GAB) 核心服务已就绪。")
+    yield
+
+
+app = FastAPI(title="GameAutomationBox (GAB)", version=_read_app_version(), lifespan=_app_lifespan)
 
 WEB_DIR = get_resource_root() / "gab" / "web"
 FRONTEND_DIST_DIR = get_resource_root() / "frontend" / "dist"
@@ -166,15 +187,6 @@ class WSConnectionManager:
 ws_manager = WSConnectionManager()
 
 
-@app.on_event("startup")
-async def on_startup():
-    ws_manager.loop = asyncio.get_running_loop()
-    runner_service.add_ws_listener(ws_manager.broadcast_from_thread)
-    scheduler_service.start_background_scheduler()
-    windows_scheduler_service.sync_all_configured_schedules()
-    runner_service.emit_system_log("GameAutomationBox (GAB) 核心服务已就绪。")
-
-
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
     client_host = websocket.client.host if websocket.client else None
@@ -249,11 +261,9 @@ def poll_realtime_events():
 
 
 @app.post("/api/dialog/pick")
-def open_native_file_dialog(req: DialogPickRequest):
-    """调用 Windows 原生文件夹/文件选择对话框"""
-    selected_path = {"value": ""}
-
-    def _open_tk():
+async def open_native_file_dialog(req: DialogPickRequest):
+    """调用 Windows 原生文件夹/文件选择对话框（异步线程池执行，避免阻塞事件循环）"""
+    def _open_tk() -> Dict[str, Any]:
         try:
             import tkinter as tk
             from tkinter import filedialog
@@ -272,18 +282,18 @@ def open_native_file_dialog(req: DialogPickRequest):
             else:
                 p = filedialog.askdirectory(
                     title=req.title or "选择第三方自动化脚本根目录",
-                    initialdir=init_d
+                    initialdir=init_d,
                 )
-            if p:
-                selected_path["value"] = os.path.normpath(p)
             root.destroy()
+            val = os.path.normpath(p) if p else ""
+            return {"success": bool(val), "path": val, "error": None}
         except Exception as e:
-            selected_path["error"] = str(e)
+            return {"success": False, "path": "", "error": str(e)}
 
-    t = threading.Thread(target=_open_tk)
-    t.start()
-    t.join(timeout=120)
-    return {"success": bool(selected_path["value"]), "path": selected_path["value"], "error": selected_path.get("error")}
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(_open_tk), timeout=120)
+    except asyncio.TimeoutError:
+        return {"success": False, "path": "", "error": "文件选择超时"}
 
 
 # -------------------------------------------------------------------------
@@ -400,170 +410,16 @@ def get_tool_icon_by_query(tool_id: str = "", path: str = "", root_dir: str = ""
     )
 
 
-def _find_running_exe_pid(exec_path: str) -> Optional[int]:
-    """检测指定绝对路径的可执行文件是否已在运行"""
-    if not exec_path or Path(exec_path).suffix.lower() != ".exe":
-        return None
-    try:
-        import psutil
-        target_norm = os.path.normcase(os.path.abspath(exec_path))
-        for proc in psutil.process_iter(["pid", "exe"]):
-            exe = proc.info.get("exe")
-            if exe and os.path.normcase(os.path.abspath(exe)) == target_norm:
-                return int(proc.info["pid"])
-    except Exception:
-        pass
-    return None
-
-
-def _launch_local_executable(exec_path: str, label: str) -> Dict[str, Any]:
-    """直接启动本地游戏可执行文件或快捷方式"""
-    ext = Path(exec_path).suffix.lower()
-    work_dir = os.path.dirname(exec_path) or None
-
-    if ext == ".exe":
-        running_pid = _find_running_exe_pid(exec_path)
-        if running_pid:
-            return {
-                "success": True,
-                "already_running": True,
-                "pid": running_pid,
-                "message": f"【{label}】已在运行中 (PID: {running_pid})"
-            }
-        try:
-            proc = subprocess.Popen(
-                [exec_path],
-                cwd=work_dir,
-                creationflags=DETACHED_FLAGS,
-                close_fds=True
-            )
-            runner_service.emit_system_log(f"已启动游戏 [{label}]: {exec_path} (PID: {proc.pid})")
-            return {
-                "success": True,
-                "already_running": False,
-                "pid": proc.pid,
-                "message": f"已启动游戏【{label}】"
-            }
-        except OSError as e:
-            # WinError 740: 目标程序清单要求管理员权限，触发系统提权启动
-            if getattr(e, "winerror", None) == 740 and os.name == "nt":
-                ret = ctypes.windll.shell32.ShellExecuteW(None, "runas", exec_path, None, work_dir, 1)
-                if ret > 32:
-                    runner_service.emit_system_log(f"已通过系统提权启动游戏 [{label}]: {exec_path}")
-                    return {
-                        "success": True,
-                        "already_running": False,
-                        "message": f"已请求启动游戏【{label}】"
-                    }
-            raise
-
-    if os.name == "nt" and hasattr(os, "startfile"):
-        os.startfile(exec_path)
-        runner_service.emit_system_log(f"已通过快捷方式启动游戏 [{label}]: {exec_path}")
-        return {
-            "success": True,
-            "already_running": False,
-            "message": f"已启动游戏【{label}】"
-        }
-
-    proc = subprocess.Popen([exec_path], cwd=work_dir, creationflags=DETACHED_FLAGS, close_fds=True)
-    return {
-        "success": True,
-        "already_running": False,
-        "pid": proc.pid,
-        "message": f"已启动游戏【{label}】"
-    }
-
-
 @app.post("/api/games/{game_id}/launch")
 def launch_game_entry(game_id: str):
     """直接从游戏一级条目启动游戏程序（PC 客户端或模拟器/安卓客户端）"""
     game = config_manager.get_game(game_id)
     if not game:
         raise HTTPException(status_code=404, detail="未找到指定游戏条目")
-
-    exec_path = (game.game_exec_path or "").strip()
-    emu_dir = (game.emulator_dir or "").strip()
-    emu_idx = int(getattr(game, "emulator_index", 0) or 0)
-    platform = (getattr(game, "platform", "emulator") or "emulator").lower()
-    ext = Path(exec_path).suffix.lower() if exec_path else ""
-
-    image_exts = {".ico", ".png", ".jpg", ".jpeg", ".webp", ".bmp"}
-    shortcut_exts = {".lnk", ".bat", ".cmd", ".url"}
-
-    if platform == "emulator":
-        ldconsole = os.path.join(emu_dir, "ldconsole.exe") if emu_dir else ""
-
-        if exec_path and ext in shortcut_exts and os.path.exists(exec_path):
-            try:
-                return _launch_local_executable(exec_path, game.name)
-            except Exception as e:
-                raise HTTPException(status_code=500, detail=f"启动快捷方式失败: {e}")
-
-        if ldconsole and os.path.exists(ldconsole):
-            idx_str = str(emu_idx)
-            try:
-                out = subprocess.check_output(
-                    [ldconsole, "isrunning", "--index", idx_str],
-                    timeout=4,
-                    creationflags=NO_WINDOW_FLAGS
-                )
-                out_text = out.decode("utf-8", errors="ignore").strip().lower()
-                if out_text == "running":
-                    return {
-                        "success": True,
-                        "already_running": True,
-                        "mode": "emulator",
-                        "message": f"【{game.name}】关联模拟器 (实例 #{emu_idx}) 已在运行中"
-                    }
-            except Exception:
-                pass
-            try:
-                subprocess.Popen(
-                    [ldconsole, "launch", "--index", idx_str],
-                    cwd=emu_dir,
-                    creationflags=DETACHED_FLAGS,
-                    close_fds=True
-                )
-                runner_service.emit_system_log(f"[{game.name}] 已手动启动模拟器 (实例 #{emu_idx})")
-                return {
-                    "success": True,
-                    "already_running": False,
-                    "mode": "emulator",
-                    "message": f"正在启动【{game.name}】关联模拟器 (实例 #{emu_idx})"
-                }
-            except Exception as e:
-                raise HTTPException(status_code=500, detail=f"启动模拟器失败: {e}")
-
-        if exec_path and ext not in image_exts and os.path.exists(exec_path):
-            try:
-                return _launch_local_executable(exec_path, game.name)
-            except Exception as e:
-                raise HTTPException(status_code=500, detail=f"启动游戏失败: {e}")
-
-        if emu_dir and os.path.exists(emu_dir):
-            for cand in ("dnplayer.exe", "MuMuPlayer.exe", "MuMuNxDevice.exe", "HD-Player.exe", "Nox.exe", "MEmu.exe"):
-                cand_path = os.path.join(emu_dir, cand)
-                if os.path.exists(cand_path):
-                    try:
-                        return _launch_local_executable(cand_path, game.name)
-                    except Exception as e:
-                        raise HTTPException(status_code=500, detail=f"启动模拟器失败: {e}")
-
-        raise HTTPException(status_code=400, detail="未找到可启动的模拟器或游戏程序，请在「编辑游戏」中检查模拟器目录或游戏路径")
-
-    # PC 桌面客户端模式
-    if not exec_path:
-        raise HTTPException(status_code=400, detail="请先点击「编辑游戏」配置游戏可执行文件路径 (.exe / .lnk)")
-    if ext in image_exts:
-        raise HTTPException(status_code=400, detail="当前「游戏路径」仅为图标文件，请在「编辑游戏」中填写 .exe 或 .lnk 启动路径")
-    if not os.path.exists(exec_path):
-        raise HTTPException(status_code=400, detail=f"未找到游戏程序文件: {exec_path}")
-
     try:
-        return _launch_local_executable(exec_path, game.name)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"启动游戏失败: {e}")
+        return game_env_manager.launch_game_entry(game, emit_log=runner_service.emit_system_log)
+    except GameLaunchError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail)
 
 
 # -------------------------------------------------------------------------
@@ -657,52 +513,15 @@ def launch_tool_gui(tool_id: str, background: bool = False):
 
     # 优先使用不带参数的 CLI 路径启动（通用自动化工具在不带参数启动时即为原生客户端 GUI）
     raw_gui_path = tool.cli_exec_path or tool.gui_exec_path
-    from gab.core.win_utils import resolve_tool_executable_path
     gui_path = resolve_tool_executable_path(raw_gui_path, tool.root_dir, prefer_windowless=False)
     if not gui_path or not os.path.exists(gui_path):
         raise HTTPException(status_code=400, detail=f"未找到可执行程序: {raw_gui_path or '未填写'}")
 
-    # 原生客户端启动：严格保证不带任何参数
-    gui_args = ""
-    current_gab_pid = os.getpid()
-    bname = os.path.basename(gui_path).lower()
-    is_shell_exe = bname in ("python.exe", "pythonw.exe", "cmd.exe", "powershell.exe")
-
     # 若客户端进程已在运行，直接复用/确认已运行，避免重复多开导致端口冲突（绝对排除 GAB 自身）
     if gui_path.lower().endswith((".exe", ".py")):
-        try:
-            import psutil
-            import shlex
-            target_norm = os.path.normcase(os.path.abspath(gui_path))
-            is_py_gui = gui_path.lower().endswith(".py")
-            arg_tokens = [tok.lower() for tok in shlex.split(gui_args, posix=False) if len(tok) > 2 and not tok.startswith("-")] if gui_args else []
-            root_norm = os.path.normcase(os.path.abspath(tool.root_dir)) if tool.root_dir else ""
-
-            for proc in psutil.process_iter(["pid", "exe", "cmdline"]):
-                p_pid = proc.info.get("pid")
-                if not p_pid or p_pid == current_gab_pid:
-                    continue
-
-                cmdline = [str(a).lower() for a in (proc.info.get("cmdline") or [])]
-                cmdline_str = " ".join(cmdline)
-
-                if is_shell_exe:
-                    # 通用解释器：必须严格校验 cmdline 包含专属参数模块或 root_dir，杜绝把 GAB 或其他 Python 误判为客户端！
-                    if arg_tokens and any(tok in cmdline_str for tok in arg_tokens):
-                        return {"success": True, "already_running": True, "pid": p_pid, "message": f"{tool.name} 客户端已在运行中"}
-                    if root_norm and any(root_norm in a for a in cmdline):
-                        return {"success": True, "already_running": True, "pid": p_pid, "message": f"{tool.name} 客户端已在运行中"}
-                elif not is_py_gui:
-                    exe = proc.info.get("exe")
-                    if exe and os.path.normcase(os.path.abspath(exe)) == target_norm:
-                        if not arg_tokens or all(tok in cmdline_str for tok in arg_tokens):
-                            return {"success": True, "already_running": True, "pid": p_pid, "message": f"{tool.name} 客户端已在运行中"}
-                else:
-                    for arg in cmdline[1:]:
-                        if arg and os.path.normcase(os.path.abspath(arg)) == target_norm:
-                            return {"success": True, "already_running": True, "pid": p_pid, "message": f"{tool.name} 客户端已在运行中"}
-        except Exception:
-            pass
+        existing_pid = process_monitor_service.find_existing_instance_pid(gui_path, tool=tool)
+        if existing_pid:
+            return {"success": True, "already_running": True, "pid": existing_pid, "message": f"{tool.name} 客户端已在运行中"}
 
     adapter = adapter_registry.get_adapter(tool.adapter_id)
     proc_env = adapter.build_runtime_env(tool.root_dir, os.environ.copy())
@@ -724,9 +543,7 @@ def launch_tool_gui(tool_id: str, background: bool = False):
     try:
         if gui_path.lower().endswith(".py"):
             py_exe = resolve_tool_python(tool.root_dir, prefer_windowless=True)
-            cmd: Any = f'"{py_exe}" "{gui_path}" {gui_args}'.strip() if gui_args else [py_exe, gui_path]
-        elif gui_args:
-            cmd = f'"{gui_path}" {gui_args}'.strip()
+            cmd: Any = [py_exe, gui_path]
         else:
             cmd = [gui_path]
         proc = subprocess.Popen(cmd, **popen_kwargs)
@@ -900,7 +717,7 @@ def cancel_system_shutdown():
 @app.post("/api/system/exit")
 def exit_gab_backend(stop_running_tools: bool = False):
     """彻底退出 GAB 后台服务进程（供前端关闭弹窗选择“彻底退出 GAB”调用）"""
-    runner_service.emit_system_log("[系统退出] 收到彻底退出指令，正在终止 GAB 后台服务...")
+    runner_service.emit_system_log("[系统退出] 收到彻底退出指令，正在优雅终止 GAB 后台服务...")
     if stop_running_tools:
         try:
             for tid in list(runner_service.active_contexts.keys()):
@@ -908,11 +725,7 @@ def exit_gab_backend(stop_running_tools: bool = False):
         except Exception:
             pass
 
-    def _delayed_exit():
-        time.sleep(0.35)
-        os._exit(0)
-
-    threading.Thread(target=_delayed_exit, daemon=True).start()
+    request_graceful_shutdown(delay_sec=0.35, force_fallback_sec=3.0)
     return {"success": True, "message": "GAB 后台服务正在退出"}
 
 
@@ -1137,15 +950,6 @@ class PairingQrRequest(BaseModel):
     with_pairing_code: bool = False
 
 
-def _is_admin_process() -> bool:
-    if os.name != "nt":
-        return True
-    try:
-        return bool(ctypes.windll.shell32.IsUserAnAdmin())
-    except Exception:
-        return False
-
-
 def _build_remote_info(request: Request) -> Dict[str, Any]:
     rc = config_manager.config.remote
     client_host = request.client.host if request.client else None
@@ -1199,7 +1003,7 @@ def _build_remote_info(request: Request) -> Dict[str, Any]:
         "runtime_listen_host": listen_host,
         "runtime_port": port,
         "needs_restart": listen_host != expected_host,
-        "is_admin": _is_admin_process(),
+        "is_admin": is_user_admin(),
         "firewall": get_firewall_status(port),
         "endpoints": endpoints,
     }
@@ -1373,7 +1177,7 @@ def restart_gab_server_binding(request: Request):
 
     port = remote_auth_manager.runtime_port or config_manager.config.port or 8765
     launch_args = ["--port", str(port), "--no-browser", "--silent", "--delay-start", "0.9"]
-    if not _is_admin_process():
+    if not is_user_admin():
         launch_args.append("--no-elevate")
 
     target_exe, cmd_args = build_self_launch_command(launch_args, prefer_windowless=True)
@@ -1382,11 +1186,7 @@ def restart_gab_server_binding(request: Request):
     try:
         subprocess.Popen(cmd, cwd=str(base_dir), creationflags=DETACHED_FLAGS, close_fds=True)
         runner_service.emit_system_log("[安卓远程入口] 正在平滑重启后台监听服务以应用新网络绑定...")
-
-        def _exit_current():
-            os._exit(0)
-
-        threading.Timer(0.35, _exit_current).start()
+        request_graceful_shutdown(delay_sec=0.35, force_fallback_sec=2.0)
         return {"success": True, "message": "后台服务正在平滑重启，1~2 秒内自动恢复连接..."}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"重启服务失败: {e}")

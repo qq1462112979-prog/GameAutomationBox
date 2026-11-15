@@ -14,6 +14,8 @@ from typing import Optional, Tuple
 
 from PIL import Image
 
+from gab.core.win_utils import resolve_shortcut_icon_target
+
 ALLOWED_ICON_EXTS = {
     ".exe", ".dll", ".cpl", ".scr",
     ".lnk", ".ico", ".png", ".jpg", ".jpeg", ".webp", ".bmp"
@@ -130,42 +132,6 @@ def _clean_path(raw_path: str) -> str:
     if len(p) >= 2 and ((p[0] == '"' and p[-1] == '"') or (p[0] == "'" and p[-1] == "'")):
         p = p[1:-1].strip()
     return os.path.expandvars(p)
-
-
-def _resolve_shortcut(lnk_path: str) -> Tuple[str, int]:
-    """解析 Windows .lnk 快捷方式，优先返回有效图标位置，其次返回目标程序路径"""
-    if os.name != "nt":
-        return lnk_path, 0
-    try:
-        import pythoncom
-        import win32com.client
-
-        pythoncom.CoInitialize()
-        try:
-            shell = win32com.client.Dispatch("WScript.Shell")
-            sc = shell.CreateShortcut(lnk_path)
-            icon_loc = (sc.IconLocation or "").strip()
-            target = (sc.Targetpath or "").strip()
-
-            if icon_loc:
-                parts = icon_loc.rsplit(",", 1)
-                icon_file = os.path.expandvars(parts[0].strip())
-                icon_idx = 0
-                if len(parts) == 2:
-                    try:
-                        icon_idx = int(parts[1].strip())
-                    except ValueError:
-                        icon_idx = 0
-                if icon_file and os.path.isfile(icon_file):
-                    return icon_file, icon_idx
-
-            if target and os.path.isfile(target):
-                return target, 0
-        finally:
-            pythoncom.CoUninitialize()
-    except Exception:
-        pass
-    return lnk_path, 0
 
 
 def _render_hicon_dib(hicon: int, size: int, bg_white: bool = False) -> bytes:
@@ -287,7 +253,7 @@ def extract_icon_png(file_path: str, size: int = 64) -> Optional[bytes]:
     target = clean
     icon_index = 0
     if ext == ".lnk":
-        target, icon_index = _resolve_shortcut(clean)
+        target, icon_index = resolve_shortcut_icon_target(clean)
         if not os.path.isfile(target):
             return None
         ext = os.path.splitext(target)[1].lower()
@@ -311,7 +277,7 @@ def extract_icon_png(file_path: str, size: int = 64) -> Optional[bytes]:
     return png_bytes
 
 
-def resolve_tool_executable_path(tool: Any) -> Optional[str]:
+def resolve_tool_icon_target(tool: Any) -> Optional[str]:
     """
     智能解析脚本卡片对应的真实可执行程序或图标资源路径。
     优先级：
@@ -392,7 +358,7 @@ def extract_tool_icon_png(tool: Any, size: int = 48, fallback_game_path: Optiona
     自动提取并输出脚本卡片的高清透明 PNG 图标。
     若脚本自身未配置或无法提取到执行程序图标，支持优雅降级回退到所属游戏路径。
     """
-    target_path = resolve_tool_executable_path(tool)
+    target_path = resolve_tool_icon_target(tool)
     if target_path:
         png = extract_icon_png(target_path, size=size)
         if png:

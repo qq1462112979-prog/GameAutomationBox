@@ -17,6 +17,24 @@ from typing import List, Optional, Tuple
 NO_WINDOW_FLAGS: int = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0
 DETACHED_FLAGS: int = (0x00000008 | 0x00000200) if os.name == "nt" else 0
 
+GENERIC_SHELL_EXES = frozenset({
+    "python.exe", "pythonw.exe", "cmd.exe", "powershell.exe", "pwsh.exe",
+    "conhost.exe", "autohotkey.exe", "autohotkey64.exe", "autohotkeyu64.exe",
+    "autohotkey32.exe", "wscript.exe", "cscript.exe", "explorer.exe",
+})
+
+
+def decode_console_bytes(raw: bytes) -> str:
+    """兼容 Windows 中文环境下的 UTF-8 与 GBK/CP936 双编码自适应解码"""
+    if not raw:
+        return ""
+    for enc in ("utf-8", "gbk"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
 
 def is_gui_executable(file_path: str) -> bool:
     """
@@ -173,12 +191,54 @@ def resolve_shortcut_target(lnk_path: str) -> Tuple[str, str, str]:
     if os.name != "nt" or not lnk_path or not os.path.isfile(lnk_path):
         return lnk_path, "", ""
     try:
+        import pythoncom
         import win32com.client
-        shell = win32com.client.Dispatch("WScript.Shell")
-        sc = shell.CreateShortcut(lnk_path)
-        return (sc.TargetPath or "").strip(), (sc.Arguments or "").strip(), (sc.WorkingDirectory or "").strip()
+
+        pythoncom.CoInitialize()
+        try:
+            shell = win32com.client.Dispatch("WScript.Shell")
+            sc = shell.CreateShortcut(lnk_path)
+            return (sc.TargetPath or "").strip(), (sc.Arguments or "").strip(), (sc.WorkingDirectory or "").strip()
+        finally:
+            pythoncom.CoUninitialize()
     except Exception:
         return "", "", ""
+
+
+def resolve_shortcut_icon_target(lnk_path: str) -> Tuple[str, int]:
+    """解析 Windows .lnk 快捷方式，优先返回有效图标位置，其次返回目标程序路径"""
+    if os.name != "nt" or not lnk_path or not os.path.isfile(lnk_path):
+        return lnk_path, 0
+    try:
+        import pythoncom
+        import win32com.client
+
+        pythoncom.CoInitialize()
+        try:
+            shell = win32com.client.Dispatch("WScript.Shell")
+            sc = shell.CreateShortcut(lnk_path)
+            icon_loc = (sc.IconLocation or "").strip()
+            target = (sc.TargetPath or "").strip()
+
+            if icon_loc:
+                parts = icon_loc.rsplit(",", 1)
+                icon_file = os.path.expandvars(parts[0].strip())
+                icon_idx = 0
+                if len(parts) == 2:
+                    try:
+                        icon_idx = int(parts[1].strip())
+                    except ValueError:
+                        icon_idx = 0
+                if icon_file and os.path.isfile(icon_file):
+                    return icon_file, icon_idx
+
+            if target and os.path.isfile(target):
+                return target, 0
+        finally:
+            pythoncom.CoUninitialize()
+    except Exception:
+        pass
+    return lnk_path, 0
 
 
 def is_frozen_app() -> bool:
@@ -227,5 +287,34 @@ def build_self_launch_command(
     target_exe = resolve_python_executable(prefer_windowless=prefer_windowless)
     run_script = get_app_base_dir() / "run_gab.py"
     return target_exe, [str(run_script), *args]
+
+
+_SHUTDOWN_CALLBACK = None
+
+
+def register_shutdown_callback(cb) -> None:
+    """注册由主服务 (Uvicorn Server) 提供的优雅退出回调"""
+    global _SHUTDOWN_CALLBACK
+    _SHUTDOWN_CALLBACK = cb
+
+
+def request_graceful_shutdown(delay_sec: float = 0.5, force_fallback_sec: float = 4.0) -> None:
+    """触发优雅关闭服务进程；若超时未能退出则兜底强制退出"""
+    import threading
+    import time
+
+    def _worker():
+        if delay_sec > 0:
+            time.sleep(delay_sec)
+        cb = _SHUTDOWN_CALLBACK
+        if callable(cb):
+            try:
+                cb()
+            except Exception:
+                pass
+            time.sleep(force_fallback_sec)
+        os._exit(0)
+
+    threading.Thread(target=_worker, daemon=True).start()
 
 

@@ -49,6 +49,16 @@ export function GameControlBar({ game, launching, onLaunchGame }: GameControlBar
               ? game.game_exec_path || "未配置游戏客户端路径"
               : game.emulator_dir || "未配置模拟器目录"}
           </p>
+          {game.game_process_names.length > 0 && (
+            <div className="mt-1 flex flex-wrap items-center gap-1">
+              <span className="text-[11px] text-muted-foreground">关联进程:</span>
+              {game.game_process_names.map((proc) => (
+                <Badge key={proc} variant="outline" className="font-mono text-[10px] py-0">
+                  {proc}
+                </Badge>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

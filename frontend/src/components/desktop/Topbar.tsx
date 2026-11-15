@@ -92,7 +92,7 @@ export function Topbar({ connectionMode, remoteEnabled, onOpenRemote }: TopbarPr
           GameAutomationBox
         </span>
         <Badge variant="success" className="font-mono">
-          v0.1.1
+          v0.2.0
         </Badge>
         <span className="hidden text-xs text-muted-foreground sm:inline">
           二游自动化日常控制台

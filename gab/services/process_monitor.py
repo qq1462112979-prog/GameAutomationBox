@@ -8,19 +8,14 @@
 import os
 import time
 import subprocess
-from datetime import datetime
 from typing import List, Dict, Any, Optional
+
+from gab.core.win_utils import GENERIC_SHELL_EXES, NO_WINDOW_FLAGS
 
 try:
     import psutil
 except ImportError:
     psutil = None
-
-GENERIC_SHELL_EXES = {
-    "python.exe", "pythonw.exe", "cmd.exe", "powershell.exe", "pwsh.exe",
-    "conhost.exe", "autohotkey.exe", "autohotkey64.exe", "autohotkeyu64.exe",
-    "autohotkey32.exe", "wscript.exe", "cscript.exe", "explorer.exe",
-}
 
 # 常见的二游模拟器与客户端可执行文件特征库
 KNOWN_EMULATOR_EXES = {
@@ -263,22 +258,85 @@ class ProcessMonitorService:
             return {"success": False, "error": str(e)}
 
     @staticmethod
+    def find_existing_instance_pid(
+        exec_path: str,
+        exclude_pid: int = 0,
+        tool: Optional[Any] = None,
+    ) -> Optional[int]:
+        """按完整可执行路径（或脚本绝对路径）精确查找活跃实例，排除 GAB 自身并防止通用解释器误认"""
+        if not exec_path or psutil is None:
+            return None
+        target_norm = os.path.normcase(os.path.abspath(exec_path))
+        bname = os.path.basename(exec_path).lower()
+        is_shell = bname in GENERIC_SHELL_EXES
+        is_script = exec_path.lower().endswith((".py", ".bat", ".cmd", ".ahk"))
+        curr_gab_pid = os.getpid()
+
+        root_norm = os.path.normcase(os.path.abspath(tool.root_dir)) if (tool and getattr(tool, "root_dir", "")) else ""
+        hints = set()
+        if tool:
+            from gab.adapters.registry import adapter_registry
+            adapter = adapter_registry.get_adapter(getattr(tool, "adapter_id", "generic"))
+            hints = set(adapter.get_process_hints(tool))
+
+        for p in psutil.process_iter(["pid", "exe", "cmdline"]):
+            try:
+                pid = int(p.info.get("pid") or 0)
+                if pid <= 0 or pid == exclude_pid or pid == curr_gab_pid:
+                    continue
+
+                cmdline = [str(arg) for arg in (p.info.get("cmdline") or [])]
+                cmdline_str = " ".join(cmdline).lower()
+
+                if is_shell:
+                    p_exe = p.info.get("exe") or ""
+                    if p_exe and os.path.normcase(os.path.abspath(p_exe)) == target_norm:
+                        if (root_norm and any(root_norm in arg.lower() for arg in cmdline)) or (hints and any(h in cmdline_str for h in hints)):
+                            return pid
+                elif not is_script:
+                    p_exe = p.info.get("exe") or ""
+                    if p_exe and os.path.normcase(os.path.abspath(p_exe)) == target_norm:
+                        return pid
+                else:
+                    for arg in cmdline[1:]:
+                        if arg and os.path.normcase(os.path.abspath(arg)) == target_norm:
+                            return pid
+            except Exception:
+                continue
+        return None
+
+    @staticmethod
     def kill_all_game_and_emulator_processes(additional_names: List[str] = None) -> Dict[str, Any]:
-        """一键清理所有游戏与模拟器进程（用于任务后清理或卡死救援）"""
+        """一键清理所有游戏与模拟器进程（包含硬编码特征库与用户配置的游戏进程名）"""
         to_kill = set()
         for k in KNOWN_EMULATOR_EXES.keys():
             to_kill.add(k)
         for k in KNOWN_GAME_EXES.keys():
             to_kill.add(k)
+
+        try:
+            from gab.core.config import config_manager
+            for g in config_manager.config.games:
+                for pname in getattr(g, "game_process_names", []) or []:
+                    if pname and pname.strip() and pname.strip().lower() not in GENERIC_SHELL_EXES:
+                        to_kill.add(pname.strip().lower())
+        except Exception:
+            pass
+
         if additional_names:
             for n in additional_names:
-                if n:
-                    to_kill.add(n.lower())
+                if n and n.strip().lower() not in GENERIC_SHELL_EXES:
+                    to_kill.add(n.strip().lower())
 
         killed = []
         for name in to_kill:
             try:
-                res = subprocess.run(f'taskkill /F /IM "{name}"', shell=True, capture_output=True, creationflags=0x08000000)
+                res = subprocess.run(
+                    f'taskkill /F /IM "{name}"',
+                    shell=True,
+                    capture_output=True,
+                    creationflags=NO_WINDOW_FLAGS,
+                )
                 if res.returncode == 0:
                     killed.append(name)
             except Exception:
