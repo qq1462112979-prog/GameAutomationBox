@@ -46,8 +46,10 @@ class GameEntry(BaseModel):
     platform: str = Field(default="emulator", description="运行平台: emulator(安卓模拟器) / pc(PC桌面客户端)")
     icon_key: str = Field(default="generic", description="备用预设图标键值: fgo | zzz | generic")
     game_exec_path: str = Field(default="", description="游戏客户端或启动器可执行文件路径 (.exe / .lnk / .ico)，用于直读游戏图标")
-    emulator_dir: str = Field(default=r"J:\leidian\LDPlayer14", description="关联模拟器路径 (若使用模拟器)")
+    emulator_dir: str = Field(default="", description="关联模拟器路径 (若使用模拟器)")
     emulator_index: int = Field(default=0, description="模拟器多开索引")
+    android_package: str = Field(default="", description="模拟器内游戏 Android 包名 (如 com.bilibili.fatego)，用于 ADB 精准监控与单关游戏")
+    adb_address: str = Field(default="", description="自定义 ADB 连接地址 (如 127.0.0.1:5555，留空则由模拟器驱动自动推导)")
     game_process_names: List[str] = Field(default_factory=list, description="游戏进程名列表，如 ['ZenlessZoneZero.exe']")
     process_policy: ProcessControlPolicy = ProcessControlPolicy.STANDARD
     policy_custom_config: Dict[str, Any] = Field(default_factory=dict, description="自定义启动与终止触发条件配置")
@@ -130,6 +132,7 @@ class ToolConfig(BaseModel):
     # 模拟器联动控制与进程管控预设
     emulator_dir: str = Field(default="", description="关联模拟器目录，如 J:\\leidian\\LDPlayer14")
     emulator_index: int = Field(default=0, description="模拟器多开索引号，默认 0")
+    emulator_index_override: Optional[int] = Field(default=None, description="可选：脚本卡片覆盖所属游戏默认模拟器实例索引")
     auto_start_emulator: bool = Field(default=False, description="任务启动前若模拟器未运行，是否自动启动并等待 ADB 就绪")
     close_emulator_after: bool = Field(default=False, description="任务完成后是否自动关闭模拟器释放内存")
     process_policy: str = Field(default="standard", description="进程管控策略预设 (standard/pipeline/keep_alive/night_idle/custom)")

@@ -22,6 +22,7 @@ GAB 采用 **「Python (FastAPI + Uvicorn) 后端引擎 + Web 前端 (PC 控制�
 * **业务服务层 (`gab/services/`)**（按单一职责解耦，后续新增业务能力须独立成模块，禁止向 `runner.py` 或 `server.py` 堆砌）：
   * [`runner.py`](./gab/services/runner.py)：轻量任务执行编排门面（占位防重入、命令/环境变量构造、WebUI 端口守卫、异常报告与事件广播）。
   * [`game_env.py`](./gab/services/game_env.py)：游戏与模拟器环境生命周期管理（`ProcessControlPolicy` 策略解析、PC 客户端与模拟器统一拉起、任务前后置进程管控）。
+  * [`emulator_driver.py`](./gab/services/emulator_driver.py)：多品牌模拟器 CLI 驱动抽象（雷电 / MuMu12 / 夜神 / 逍遥 / 通用回退）与通用 ADB 工具集（引导就绪探测、包名存活监控、单停游戏）。
   * [`log_watchdog.py`](./gab/services/log_watchdog.py)：`ActiveProcessContext`（线程安全缓冲日志句柄）、stdout + 外部文件双通道日志采集与 Watchdog 三阶段闭环守护（Monitor $\rightarrow$ Judge $\rightarrow$ Action）。
   * [`scheduler.py`](./gab/services/scheduler.py)：任务流水线队列调度（`preset` / `custom` 双模传参）与内置定时轮询（含 5 分钟时间窗容错与优雅退出）。
   * [`windows_scheduler.py`](./gab/services/windows_scheduler.py)：Windows 任务计划程序 2.0 COM / `schtasks` 托管（支持离线触发、RTC 睡眠唤醒 `WakeToRun`、最高权限运行）。
@@ -58,6 +59,7 @@ GAB 采用 **「Python (FastAPI + Uvicorn) 后端引擎 + Web 前端 (PC 控制�
   * 控件高度阶梯：`--control-h-sm: 28px`、`--control-h-md: 32px`、`--control-h-lg: 36px`，同行输入框、按钮、下拉框必须对齐。
 * **原生 ES Modules 与样式开发规范**：
   * **禁止新增静态内联样式或重复 `:root` 色板**：样式统一收敛至 `tokens.css` + `styles.css` / `mobile.css`（无需再运行 Tailwind 构建）；修改前端静态资源后同步更新 `index.html` / `mobile.html` 的 `?v=` 查询参数与 `sw.js` 外壳清单。
+  * **前端交付硬性校验**：凡修改 `gab/web/` 代码，交付前必须运行 `py .agents/skills/gab-frontend-guard/scripts/check_frontend.py`（见工作区技能 [`gab-frontend-guard`](./.agents/skills/gab-frontend-guard/SKILL.md)）通过 ES Module 语法与增量样式规范检查。
   * **严禁修改已废弃的旧 `app.js`**：所有 PC 前端逻辑按职责放入 [`js/core/`](./gab/web/js/core/)、[`js/ui/`](./gab/web/js/ui/)、[`js/views/`](./gab/web/js/views/)；共享状态通过 `state.js` 原地合并（`Object.assign`），禁止对导入绑定重新赋值；HTML 内联事件函数须经 [`main.js`](./gab/web/js/main.js) 暴露至 `window`，动态文本插入前须经过 `escapeHtml()`。
 * **控件规范**：
   * 全站下拉框统一使用定制扁平组件（`renderGabSelectHtml`），严禁使用浏览器原生未美化 `<select>`。

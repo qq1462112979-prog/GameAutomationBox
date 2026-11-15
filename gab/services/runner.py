@@ -45,7 +45,7 @@ from gab.services.log_watchdog import (
     run_post_log_self_check,
     stdout_reader_loop,
 )
-from gab.services.process_monitor import process_monitor_service
+from gab.services.process_monitor import KNOWN_EMULATOR_EXES, process_monitor_service
 
 
 class RunnerService:
@@ -395,7 +395,15 @@ class RunnerService:
 
         kill_names = set()
         if kill_game:
-            kill_names.update(policy.get("game_procs", []))
+            is_emu_with_dir = (
+                game is not None
+                and getattr(game, "platform", "") == "emulator"
+                and bool(policy.get("emu_dir"))
+            )
+            for p_name in policy.get("game_procs", []):
+                if is_emu_with_dir and p_name.lower() in KNOWN_EMULATOR_EXES:
+                    continue
+                kill_names.add(p_name)
             for pth in (tool.cli_exec_path, tool.gui_exec_path):
                 if pth:
                     bname = os.path.basename(pth)

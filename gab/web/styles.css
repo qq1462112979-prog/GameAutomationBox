@@ -7,10 +7,14 @@
 }
 
 html, body, button, input, select, textarea {
-    font-family: "Noto Sans SC", "Source Han Sans SC", "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "微软雅黑", system-ui, -apple-system, sans-serif;
+    font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+}
+
+code, pre, kbd, samp, .font-mono {
+    font-family: var(--font-mono);
 }
 
 /* 全局滚动条样式 */
@@ -31,7 +35,7 @@ html, body, button, input, select, textarea {
 }
 
 body {
-    font-family: "Noto Sans SC", "Source Han Sans SC", "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "微软雅黑", system-ui, -apple-system, sans-serif;
+    font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
@@ -1004,6 +1008,31 @@ textarea.input {
     box-shadow: var(--focus-ring);
 }
 
+.input.input-sm {
+    height: var(--control-h-sm);
+    font-size: 12px;
+    border-radius: var(--radius-sm);
+    padding: 0 8px;
+}
+
+.input-w-xs { width: 65px; }
+.input-w-sm { width: 90px; }
+.input-w-md { width: 100px; }
+
+/* 统一数字输入框：隐藏原生白底步进箭头，启用等宽数字排版 */
+input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+    font-variant-numeric: tabular-nums;
+}
+
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    appearance: none;
+    margin: 0;
+}
+
 .input-group {
     display: flex;
     gap: 6px;
@@ -1024,7 +1053,7 @@ input[type="checkbox"] {
     flex-shrink: 0;
     margin: 0;
     padding: 0;
-    border-radius: 0;
+    border-radius: var(--radius-sm);
     background: #0b101d;
     border: 1px solid #334155;
     cursor: pointer;
@@ -1103,6 +1132,7 @@ input[type="checkbox"].gab-switch {
     width: 38px;
     min-width: 38px;
     height: 20px;
+    border-radius: 999px;
     background: #0b101d;
     border: 1px solid #334155;
 }
@@ -1115,6 +1145,7 @@ input[type="checkbox"].gab-switch::before {
     height: 14px;
     left: 2px;
     top: 2px;
+    border-radius: 50%;
     background: #64748b;
     transition: transform 0.15s ease, background-color 0.15s ease;
 }
@@ -1355,7 +1386,7 @@ body.is-step-dragging * {
     max-height: 52vh;
     resize: vertical;
     padding: 10px 12px;
-    font-family: "Cascadia Mono", "Consolas", "Courier New", monospace;
+    font-family: var(--font-mono);
     font-size: var(--terminal-font-size, 12.5px);
     line-height: 1.5;
     color: #cbd5e1;
@@ -1611,9 +1642,9 @@ th {
 }
 
 .cli-option-code {
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-weight: 700;
-    color: var(--accent-color);
+    color: var(--c-primary);
     min-width: 140px;
     flex-shrink: 0;
 }
@@ -2346,7 +2377,7 @@ th {
     background: #1e293b;
     color: #38bdf8;
     font-size: 11px;
-    font-family: monospace;
+    font-family: var(--font-mono);
     font-weight: 700;
     border-radius: 4px;
 }
@@ -2506,16 +2537,17 @@ th {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    background: var(--bg-card);
+    background: var(--bg-surface);
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
     padding: 6px 10px;
     margin-bottom: 4px;
-    transition: background 0.12s ease;
+    transition: background 0.12s ease, border-color 0.12s ease;
 }
 
 .proc-row:hover {
-    background: rgba(255, 255, 255, 0.03);
+    background: var(--bg-card-elevated);
+    border-color: var(--border-strong);
 }
 
 .proc-left {
@@ -2568,12 +2600,13 @@ th {
 
 .proc-mem-badge {
     font-size: 11px;
-    font-family: monospace;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
     font-weight: 600;
-    color: var(--accent-color);
-    background: rgba(0, 0, 0, 0.25);
+    color: var(--text-secondary);
+    background: var(--bg-base);
     padding: 2px 6px;
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
     border: 1px solid var(--border-subtle);
 }
 
@@ -2752,7 +2785,7 @@ th {
     width: 100%;
     flex: 1;
     min-height: 420px;
-    font-family: "Consolas", "Courier New", monospace;
+    font-family: var(--font-mono);
     font-size: 13px;
     background: #070a10;
     color: #e2e8f0;
@@ -2875,6 +2908,124 @@ th {
 .gab-select-option.active {
     background: #1e293b;
     color: #10b981;
+    font-weight: 600;
+}
+
+/* 通用扁平暗色时间选择器 (GABTimePicker) */
+.gab-timepicker {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+}
+
+.gab-timepicker-input {
+    padding-right: 28px;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+}
+
+.gab-timepicker.open .gab-timepicker-input {
+    border-color: var(--c-active);
+    background: var(--bg-surface);
+    box-shadow: 0 0 0 1px var(--c-active);
+}
+
+.gab-timepicker-btn {
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: color var(--transition-fast), background var(--transition-fast);
+}
+
+.gab-timepicker-btn:hover {
+    color: var(--text-primary);
+    background: var(--border-subtle);
+}
+
+.gab-timepicker.open .gab-timepicker-btn {
+    color: var(--c-active);
+}
+
+.gab-timepicker-portal-menu {
+    display: none;
+    position: fixed;
+    z-index: 3500;
+    box-sizing: border-box;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-popover);
+    padding: 6px;
+}
+
+.gab-timepicker-portal-menu.open {
+    display: block;
+}
+
+.gab-timepicker-columns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+}
+
+.gab-timepicker-col {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.gab-timepicker-col-head {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-align: center;
+    padding: 2px 0 4px;
+    border-bottom: 1px solid var(--border-subtle);
+    margin-bottom: 4px;
+}
+
+.gab-timepicker-col-list {
+    height: 196px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-right: 2px;
+    scrollbar-width: thin;
+}
+
+.gab-timepicker-option {
+    padding: 4px 6px;
+    font-size: 12px;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    color: #cbd5e1;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: background 0.12s ease, color 0.12s ease;
+}
+
+.gab-timepicker-option:hover {
+    background: var(--border-subtle);
+    color: #f8fafc;
+}
+
+.gab-timepicker-option.active {
+    background: var(--border-subtle);
+    color: var(--c-active);
     font-weight: 600;
 }
 
@@ -3076,7 +3227,7 @@ th {
     padding: 7px 9px;
     background: var(--bg-input);
     border: 1px solid var(--border-subtle);
-    font-family: Consolas, Monaco, monospace;
+    font-family: var(--font-mono);
     font-size: 11.5px;
     color: #93c5fd;
     word-break: break-all;
@@ -3384,6 +3535,226 @@ th {
     background: var(--bg-surface);
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-lg);
+}
+
+/* 模拟器包名扫描候选面板 (遵循 shadcn/ui Dark 扁平列表规范) */
+.emu-pkg-panel {
+    display: none;
+    margin-top: var(--space-2);
+    padding: 6px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+}
+
+.emu-pkg-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2px 6px 6px;
+    font-family: var(--font-sans);
+    font-size: 11px;
+    color: var(--text-secondary);
+    border-bottom: 1px solid var(--border-hairline);
+    margin-bottom: 4px;
+}
+
+.emu-pkg-close {
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    font-family: var(--font-sans);
+    font-size: 11px;
+    padding: 2px 6px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.emu-pkg-close:hover {
+    background: var(--c-neutral-hover);
+    color: var(--text-primary);
+}
+
+.emu-pkg-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 140px;
+    overflow-y: auto;
+}
+
+.emu-pkg-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: var(--control-h-sm);
+    padding: 4px 8px;
+    background: transparent;
+    border: none;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    text-align: left;
+    transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.emu-pkg-item:hover {
+    background: var(--bg-card-elevated);
+}
+
+.emu-pkg-name {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.emu-pkg-action {
+    font-family: var(--font-sans);
+    font-size: 11px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+    margin-left: var(--space-2);
+}
+
+.emu-pkg-item:hover .emu-pkg-action {
+    color: var(--c-primary);
+}
+
+.emu-pkg-fg-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 1px 6px;
+    border-radius: var(--radius-sm);
+    background: var(--c-active-soft);
+    color: var(--c-active);
+    font-family: var(--font-sans);
+    font-size: 10.5px;
+    font-weight: 500;
+    flex-shrink: 0;
+    margin-left: var(--space-2);
+}
+
+.emu-pkg-fg-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--c-active);
+}
+
+.emu-pkg-empty {
+    padding: 8px 6px;
+    font-family: var(--font-sans);
+    font-size: 11.5px;
+    color: var(--text-secondary);
+}
+
+.form-label-strong {
+    font-weight: 600;
+    display: block;
+    margin-bottom: 4px;
+}
+
+.form-label-sub {
+    font-weight: 400;
+    color: var(--text-secondary);
+    font-size: 11px;
+}
+
+.emu-adb-grid {
+    display: grid;
+    grid-template-columns: 1fr 170px;
+    gap: 10px;
+    margin-top: 10px;
+}
+
+.btn-nowrap {
+    white-space: nowrap;
+}
+
+.tool-emu-override-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: 6px 8px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+}
+
+.tool-emu-override-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.tool-emu-override-label {
+    font-family: var(--font-sans);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.tool-emu-override-hint {
+    font-family: var(--font-sans);
+    font-size: 10.5px;
+    color: var(--text-secondary);
+}
+
+.tool-emu-override-input {
+    width: 84px;
+    height: var(--control-h-sm);
+    flex-shrink: 0;
+    text-align: center;
+    font-family: var(--font-mono);
+    font-size: 12px;
+}
+
+/* 收敛等宽文本与参数输入框样式 */
+.add-step-preset-code {
+    color: var(--text-primary);
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.hist-log-pre {
+    margin: 0;
+    padding: 10px;
+    flex: 1;
+    overflow-y: auto;
+    font-size: 12px;
+    line-height: 1.55;
+    color: #cbd5e1;
+    white-space: pre-wrap;
+    word-break: break-all;
+    user-select: text;
+}
+
+.step-args-input {
+    flex: 1;
+    height: 27px;
+    font-size: 12px;
+}
+
+.step-args-input.is-preset {
+    opacity: 0.8;
+    background: var(--bg-input);
+    border-color: var(--border-subtle);
+    color: var(--text-secondary);
+    cursor: not-allowed;
+}
+
+.tool-cli-args-input {
+    height: 29px;
+    font-size: 12px;
 }
 
 

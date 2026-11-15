@@ -1,4 +1,4 @@
-import { appState, uiState, isCollapsed, toggleCollapsible } from "../core/state.js";
+import { appState, uiState, isCollapsed, toggleCollapsible, collapseMemory, saveCollapseMemory } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
 import { escapeHtml, escapeRegex, showToast, showConfirmDialog, openModal, closeModal, getAdapterDisplayName, getToolAvatarHtml, pickFolderForField, pickFileForField } from "../core/utils.js";
 import { mountGabSelect, getGabSelectVal, setGabSelectVal, renderGabSelectHtml, closeAllGabSelects } from "../ui/select.js";
@@ -120,14 +120,24 @@ export function onGameExeIconError(imgEl, gameId, isTab) {
     }
 }
 
+function buildGameIconUrl(execPath, androidPkg, emuDir, size = 64) {
+    const qs = new URLSearchParams({ size: String(size) });
+    if (execPath) qs.set("path", execPath);
+    if (androidPkg) qs.set("package", androidPkg);
+    if (emuDir) qs.set("emu_dir", emuDir);
+    return `/api/games/icon?${qs.toString()}`;
+}
+
 export function getGameIconHtml(game, isTab = false) {
     const execPath = (game?.game_exec_path || "").trim();
-    if (execPath) {
+    const androidPkg = (game?.android_package || "").trim();
+    const emuDir = (game?.emulator_dir || "").trim();
+    if (execPath || androidPkg) {
         const imgClass = isTab ? "game-tab-icon" : "game-active-avatar";
         const size = isTab ? "18px" : "34px";
         const radius = isTab ? "2px" : "6px";
         const iconSize = isTab ? 32 : 64;
-        const iconUrl = `/api/games/icon?path=${encodeURIComponent(execPath)}&size=${iconSize}`;
+        const iconUrl = buildGameIconUrl(execPath, androidPkg, emuDir, iconSize);
         const safeId = escapeHtml(game?.id || "");
         return `<img class="${imgClass}" style="width:${size}; height:${size}; object-fit:contain; border-radius:${radius}; flex-shrink:0;" src="${iconUrl}" alt="${escapeHtml(game?.name || '')}" onerror="onGameExeIconError(this, '${safeId}', ${Boolean(isTab)})">`;
     }
@@ -310,7 +320,7 @@ export function renderTriggerRulesPanelHtml(game) {
                 </div>
                 <div class="trigger-rule-item" style="display:grid; grid-template-columns: 110px 1fr; align-items:center; gap:8px;">
                     <label>就绪缓冲(秒):</label>
-                    <input type="number" id="input_pre_wait_${game.id}" class="input" style="height:26px; font-size:11.5px;" value="${meta.preWait}" min="3" max="180">
+                    <input type="number" id="input_pre_wait_${game.id}" class="input input-sm" value="${meta.preWait}" min="3" max="180">
                 </div>
                 <div class="trigger-rule-item">
                     <label>前置命令 (可选):</label>
@@ -343,7 +353,7 @@ export function renderTriggerRulesPanelHtml(game) {
 
                 <div class="trigger-rule-item" style="display:grid; grid-template-columns: 110px 1fr; align-items:center; gap:8px;">
                     <label>关前等待(秒):</label>
-                    <input type="number" id="input_post_delay_${game.id}" class="input" style="height:26px; font-size:11.5px;" value="${meta.postDelay}" min="0" max="60">
+                    <input type="number" id="input_post_delay_${game.id}" class="input input-sm" value="${meta.postDelay}" min="0" max="60">
                 </div>
                 <div class="trigger-rule-item">
                     <label>受控进程 (逗号分隔):</label>
@@ -602,8 +612,16 @@ export function renderSingleToolCardHtml(tool) {
                             <label style="font-size:11.5px; font-weight:700; color:var(--text-primary); margin-bottom:0;">命令行参数</label>
                             <div id="tool_cli_presets_${tool.id}" style="display:flex; gap:4px; flex-wrap:wrap;"></div>
                         </div>
-                        <input id="tool_cli_args_${tool.id}" class="input" style="height:29px; font-size:12px; font-family:monospace;" value="${escapeHtml(tool.cli_args || '')}" oninput="syncCheckboxesFromInput('${tool.id}')" placeholder="留空或填写脚本启动参数">
+                        <input id="tool_cli_args_${tool.id}" class="input font-mono tool-cli-args-input" value="${escapeHtml(tool.cli_args || '')}" oninput="syncCheckboxesFromInput('${tool.id}')" placeholder="留空或填写脚本启动参数">
                     </div>
+                    ${(!activeGame || activeGame.platform === "emulator") ? `
+                    <div class="tool-emu-override-row">
+                        <div class="tool-emu-override-info">
+                            <span class="tool-emu-override-label">覆盖模拟器实例索引</span>
+                            <span class="tool-emu-override-hint">留空跟随所属游戏默认${activeGame ? ` (#${activeGame.emulator_index ?? 0})` : ""}，填写数字可单卡切号多开</span>
+                        </div>
+                        <input id="tool_emu_idx_override_${tool.id}" type="number" min="0" max="64" class="input tool-emu-override-input" value="${tool.emulator_index_override !== null && tool.emulator_index_override !== undefined ? tool.emulator_index_override : ''}" placeholder="默认">
+                    </div>` : ""}
 
                     <div>
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
@@ -631,7 +649,7 @@ export function renderSingleToolCardHtml(tool) {
                     <!-- 顶层主控条 -->
                     <div class="wd-master-bar">
                         <label class="wd-master-switch">
-                            <input type="checkbox" id="tool_wd_enabled_${tool.id}" ${wdEnabled ? 'checked' : ''} onchange="onWatchdogMasterToggle('${tool.id}')">
+                            <input type="checkbox" class="gab-switch" id="tool_wd_enabled_${tool.id}" ${wdEnabled ? 'checked' : ''} onchange="onWatchdogMasterToggle('${tool.id}')">
                             <span>启用监控与自愈</span>
                         </label>
                         <span id="wd_master_hint_${tool.id}" class="wd-master-hint">${wdEnabled ? '全天候守护运行中' : '已停用，脚本不受限运行'}</span>
@@ -648,13 +666,13 @@ export function renderSingleToolCardHtml(tool) {
                             <div class="wd-grid-2">
                                 <div class="wd-mode-card">
                                     <label class="wd-switch-inline">
-                                        <input type="checkbox" id="tool_wd_mon_game_${tool.id}" ${wdMonGame ? 'checked' : ''} onchange="onWatchdogMonGameToggle('${tool.id}')">
+                                        <input type="checkbox" class="gab-switch" id="tool_wd_mon_game_${tool.id}" ${wdMonGame ? 'checked' : ''} onchange="onWatchdogMonGameToggle('${tool.id}')">
                                         <span>游戏进程存活感知</span>
                                     </label>
                                 </div>
                                 <div class="wd-mode-card">
                                     <label class="wd-switch-inline">
-                                        <input type="checkbox" id="tool_wd_log_ev_${tool.id}" ${wdLogEv ? 'checked' : ''} onchange="onWatchdogLogEvToggle('${tool.id}')">
+                                        <input type="checkbox" class="gab-switch" id="tool_wd_log_ev_${tool.id}" ${wdLogEv ? 'checked' : ''} onchange="onWatchdogLogEvToggle('${tool.id}')">
                                         <span>终端与日志事件监听</span>
                                     </label>
                                 </div>
@@ -674,22 +692,22 @@ export function renderSingleToolCardHtml(tool) {
                                 <div class="wd-grid-3">
                                     <div>
                                         <label class="wd-field-label"><span>总运行超时</span><span class="wd-field-unit">分</span></label>
-                                        <input type="number" id="tool_wd_max_${tool.id}" class="input" style="height:28px; font-size:12px; border-radius:4px;" value="${wdMax}" min="1" max="360" oninput="refreshToolSummaryLive('${tool.id}')">
+                                        <input type="number" id="tool_wd_max_${tool.id}" class="input input-sm" value="${wdMax}" min="1" max="360" oninput="refreshToolSummaryLive('${tool.id}')">
                                     </div>
                                     <div>
                                         <label class="wd-field-label"><span>静默停滞</span><span class="wd-field-unit">分</span></label>
-                                        <input type="number" id="tool_wd_idle_${tool.id}" class="input" style="height:28px; font-size:12px; border-radius:4px;" value="${wdIdle}" min="1" max="120" oninput="refreshToolSummaryLive('${tool.id}')">
+                                        <input type="number" id="tool_wd_idle_${tool.id}" class="input input-sm" value="${wdIdle}" min="1" max="120" oninput="refreshToolSummaryLive('${tool.id}')">
                                     </div>
                                     <div>
                                         <label class="wd-field-label"><span>启动闪退</span><span class="wd-field-unit">秒(0关)</span></label>
-                                        <input type="number" id="tool_wd_min_rt_${tool.id}" class="input" style="height:28px; font-size:12px; border-radius:4px;" value="${wdMinRt}" min="0" max="60">
+                                        <input type="number" id="tool_wd_min_rt_${tool.id}" class="input input-sm" value="${wdMinRt}" min="0" max="60">
                                     </div>
                                 </div>
 
                                 <div class="wd-grid-2" style="align-items:flex-end;">
                                     <div id="wrap_wd_liveness_${tool.id}" style="${wdMonGame ? '' : 'opacity:0.35; pointer-events:none;'}">
                                         <label class="wd-field-label"><span>重启允许宽限</span><span class="wd-field-unit">秒</span></label>
-                                        <input type="number" id="tool_wd_restart_grace_${tool.id}" class="input" style="height:28px; font-size:12px; border-radius:4px;" value="${wdRestartGrace}" min="15" max="300" ${wdMonGame ? '' : 'disabled'}>
+                                        <input type="number" id="tool_wd_restart_grace_${tool.id}" class="input input-sm" value="${wdRestartGrace}" min="15" max="300" ${wdMonGame ? '' : 'disabled'}>
                                     </div>
                                     <div id="wrap_wd_semantic_mode_${tool.id}" style="${wdLogEv ? '' : 'opacity:0.35; pointer-events:none;'}">
                                         <label class="wd-field-label"><span>阻塞处置模式</span></label>
@@ -714,7 +732,7 @@ export function renderSingleToolCardHtml(tool) {
                                 <div class="wd-grid-2">
                                     <div class="wd-mode-card" id="wrap_wd_game_exit_done_${tool.id}" style="${wdMonGame ? '' : 'opacity:0.35; pointer-events:none;'}">
                                         <label class="wd-switch-inline">
-                                            <input type="checkbox" id="tool_wd_game_exit_done_${tool.id}" ${wdGameExitDone ? 'checked' : ''} ${wdMonGame ? '' : 'disabled'}>
+                                            <input type="checkbox" class="gab-switch" id="tool_wd_game_exit_done_${tool.id}" ${wdGameExitDone ? 'checked' : ''} ${wdMonGame ? '' : 'disabled'}>
                                             <span>黑盒完结：游戏退出且脚本静默即完成</span>
                                         </label>
                                     </div>
@@ -738,7 +756,7 @@ export function renderSingleToolCardHtml(tool) {
                                 <div class="wd-grid-2">
                                     <div>
                                         <label class="wd-field-label"><span>自动重试次数</span><span class="wd-field-unit">0~5次 (0不重试)</span></label>
-                                        <input type="number" id="tool_wd_retries_${tool.id}" class="input" style="height:28px; font-size:12px; border-radius:4px;" value="${wdRetries}" min="0" max="5" oninput="onWatchdogRetriesChange('${tool.id}'); refreshToolSummaryLive('${tool.id}');">
+                                        <input type="number" id="tool_wd_retries_${tool.id}" class="input input-sm" value="${wdRetries}" min="0" max="5" oninput="onWatchdogRetriesChange('${tool.id}'); refreshToolSummaryLive('${tool.id}');">
                                     </div>
                                     <div>
                                         <label class="wd-field-label"><span>重试环境处置</span><span id="hint_wd_retry_${tool.id}" class="wd-field-unit" style="color:${wdRetries > 0 ? '#10b981' : '#64748b'}">${wdRetries > 0 ? '生效中' : '重试=0时不生效'}</span></label>
@@ -766,7 +784,7 @@ export function renderSingleToolCardHtml(tool) {
                                 <div class="wd-section-lead green">● 顺利完成时收尾</div>
                                 <div class="wd-mode-card">
                                     <label class="wd-switch-inline">
-                                        <input type="checkbox" id="tool_wd_resident_${tool.id}" ${wdResident ? 'checked' : ''}>
+                                        <input type="checkbox" class="gab-switch" id="tool_wd_resident_${tool.id}" ${wdResident ? 'checked' : ''}>
                                         <span>常驻保留窗口 (完成后不退出进程，保留界面供人工操作)</span>
                                     </label>
                                 </div>
@@ -1211,32 +1229,36 @@ export function refreshModalGameIconPreview() {
     if (!previewEl) return;
 
     const execPath = (document.getElementById("modalGameExecPath")?.value || "").trim();
+    const androidPkg = (document.getElementById("modalGameAndroidPkg")?.value || "").trim();
+    const emuDir = (document.getElementById("modalGameEmuDir")?.value || "").trim();
     const iconKey = (document.getElementById("modalGameIconKey")?.value || "generic").trim();
     const gameName = (document.getElementById("modalGameName")?.value || "").trim();
     const fallbackHtml = getGameFallbackIconHtml({ icon_key: iconKey, name: gameName }, false);
 
-    if (!execPath) {
+    if (!execPath && !androidPkg) {
         previewEl.innerHTML = fallbackHtml;
         if (hintEl) {
-            hintEl.textContent = "填入 .exe / .lnk / .ico 路径后自动读取可执行文件图标";
+            hintEl.textContent = "填入本地图标路径或关联 Android 包名后自动读取游戏图标";
             hintEl.style.color = "var(--text-secondary)";
         }
         return;
     }
 
-    const iconUrl = `/api/games/icon?path=${encodeURIComponent(execPath)}&size=64`;
+    const iconUrl = `${buildGameIconUrl(execPath, androidPkg, emuDir, 64)}&_t=${Date.now()}`;
     const img = document.createElement("img");
     img.alt = "图标预览";
     img.onload = () => {
         if (hintEl) {
-            hintEl.textContent = "已直读该路径可执行文件图标";
+            hintEl.textContent = execPath ? "已直读该路径可执行文件图标" : `已加载缓存的包名图标 (${androidPkg})`;
             hintEl.style.color = "#10b981";
         }
     };
     img.onerror = () => {
         previewEl.innerHTML = fallbackHtml;
         if (hintEl) {
-            hintEl.textContent = "未找到目标文件或无可提取图标，将使用默认图标";
+            hintEl.textContent = androidPkg && !execPath
+                ? "暂未缓存该包名图标，点击「扫描包名」关联可自动从模拟器提取"
+                : "未找到目标文件或无可提取图标，将使用默认图标";
             hintEl.style.color = "#f59e0b";
         }
     };
@@ -1288,6 +1310,12 @@ export function openCreateGameModal() {
     setGabSelectVal("modalGamePlatform", "emulator", true);
     document.getElementById("modalGameEmuDir").value = "";
     document.getElementById("modalGameEmuIndex").value = 0;
+    const pkgEl = document.getElementById("modalGameAndroidPkg");
+    const adbEl = document.getElementById("modalGameAdbAddr");
+    if (pkgEl) pkgEl.value = "";
+    if (adbEl) adbEl.value = "";
+    const pkgListEl = document.getElementById("modalGamePkgList");
+    if (pkgListEl) { pkgListEl.style.display = "none"; pkgListEl.innerHTML = ""; }
     document.getElementById("modalGameProcesses").value = "";
     onGamePlatformChange();
     refreshModalGameIconPreview();
@@ -1305,6 +1333,12 @@ export function openEditGameModal(gameId) {
     setGabSelectVal("modalGamePlatform", game.platform || "emulator", true);
     document.getElementById("modalGameEmuDir").value = game.emulator_dir || "";
     document.getElementById("modalGameEmuIndex").value = game.emulator_index ?? 0;
+    const pkgEl = document.getElementById("modalGameAndroidPkg");
+    const adbEl = document.getElementById("modalGameAdbAddr");
+    if (pkgEl) pkgEl.value = game.android_package || "";
+    if (adbEl) adbEl.value = game.adb_address || "";
+    const pkgListEl = document.getElementById("modalGamePkgList");
+    if (pkgListEl) { pkgListEl.style.display = "none"; pkgListEl.innerHTML = ""; }
     document.getElementById("modalGameProcesses").value = (game.game_process_names || []).join(", ");
     onGamePlatformChange();
     refreshModalGameIconPreview();
@@ -1317,11 +1351,118 @@ export function onGamePlatformChange() {
     if (emuRow) {
         emuRow.style.display = platform === "emulator" ? "block" : "none";
     }
+    const execLabel = document.getElementById("modalGameExecLabel");
+    if (execLabel) {
+        execLabel.textContent = platform === "pc"
+            ? "游戏路径 (可执行文件，用于启动与读取图标)"
+            : "游戏图标 / 备用快捷方式路径 (选填)";
+    }
     const execInput = document.getElementById("modalGameExecPath");
     if (execInput) {
         execInput.placeholder = platform === "pc"
             ? "如 D:\\Games\\ZenlessZoneZero\\ZenlessZoneZero.exe"
-            : "如 J:\\leidian\\LDPlayer14\\dnplayer.exe 或游戏快捷方式 (.lnk/.ico)";
+            : "如 D:\\Icons\\fgo.ico 或桌面快捷方式 (.lnk / .exe)";
+    }
+    const iconHint = document.getElementById("modalGameIconHint");
+    if (iconHint) {
+        iconHint.textContent = platform === "pc"
+            ? "填入 .exe / .lnk / .ico 路径后自动读取图标并作为 PC 启动入口"
+            : "模拟器游戏将优先通过下方「模拟器目录 + 实例索引 + Android 包名」启动，此处仅用于读取游戏图标";
+    }
+}
+
+export async function scanEmulatorPackagesForModal() {
+    const emuDir = (document.getElementById("modalGameEmuDir")?.value || "").trim();
+    const emuIdx = parseInt(document.getElementById("modalGameEmuIndex")?.value || "0", 10) || 0;
+    const adbAddr = (document.getElementById("modalGameAdbAddr")?.value || "").trim();
+    const listBox = document.getElementById("modalGamePkgList");
+    const btn = document.getElementById("btnScanEmuPkgs");
+
+    if (!emuDir && !adbAddr) {
+        showToast("请先填写模拟器目录或自定义 ADB 地址", "#f59e0b");
+        return;
+    }
+
+    if (btn) { btn.disabled = true; btn.textContent = "扫描中..."; }
+    try {
+        const qs = new URLSearchParams({
+            emu_dir: emuDir,
+            index: String(emuIdx),
+            adb_address: adbAddr,
+        });
+        const res = await apiCall(`/api/emulators/packages?${qs.toString()}`, "GET");
+        if (!res.success) {
+            showToast(res.error || "扫描包名失败", "#ef4444");
+            if (listBox) listBox.style.display = "none";
+            return;
+        }
+        const pkgs = res.packages || [];
+        const fg = res.foreground || "";
+        if (!listBox) return;
+
+        if (pkgs.length === 0) {
+            listBox.innerHTML = `<div class="emu-pkg-empty">未在模拟器 (${escapeHtml(res.adb_address || "")}) 中发现第三方应用包名</div>`;
+            listBox.style.display = "block";
+            return;
+        }
+
+        listBox.innerHTML = `
+            <div class="emu-pkg-header">
+                <span>选择要关联的游戏包 (${escapeHtml(res.adb_address || "")})</span>
+                <button type="button" class="emu-pkg-close" onclick="document.getElementById('modalGamePkgList').style.display='none'">收起</button>
+            </div>
+            <div class="emu-pkg-list">
+                ${pkgs.map(p => {
+                    const isFg = fg && p === fg;
+                    const badge = isFg
+                        ? `<span class="emu-pkg-fg-badge"><span class="emu-pkg-fg-dot"></span>当前前台</span>`
+                        : `<span class="emu-pkg-action">关联</span>`;
+                    return `<button type="button" class="emu-pkg-item" onclick="selectScannedPackage('${encodeURIComponent(p)}')">
+                        <span class="emu-pkg-name">${escapeHtml(p)}</span>
+                        ${badge}
+                    </button>`;
+                }).join("")}
+            </div>
+        `;
+        listBox.style.display = "block";
+    } catch (e) {
+        showToast("扫描包名异常: " + e.message, "#ef4444");
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "扫描包名"; }
+    }
+}
+
+export async function selectScannedPackage(rawPkg) {
+    let pkg = rawPkg || "";
+    try { pkg = decodeURIComponent(pkg); } catch {}
+    const input = document.getElementById("modalGameAndroidPkg");
+    if (input) input.value = pkg;
+    const listBox = document.getElementById("modalGamePkgList");
+    if (listBox) listBox.style.display = "none";
+    showToast(`已关联游戏包名: ${pkg}`, "#10b981");
+
+    // 静默从模拟器 APK 提取图标并持久化缓存，成功后刷新图标预览
+    const emuDir = (document.getElementById("modalGameEmuDir")?.value || "").trim();
+    const emuIdx = parseInt(document.getElementById("modalGameEmuIndex")?.value || "0", 10) || 0;
+    const adbAddr = (document.getElementById("modalGameAdbAddr")?.value || "").trim();
+    try {
+        const res = await apiCall("/api/emulators/extract-icon", "POST", {
+            emu_dir: emuDir,
+            index: emuIdx,
+            adb_address: adbAddr,
+            android_package: pkg,
+        });
+        if (res && res.success) {
+            refreshModalGameIconPreview();
+        } else {
+            const hintEl = document.getElementById("modalGameIconHint");
+            if (hintEl && res?.error) {
+                hintEl.textContent = res.error;
+                hintEl.style.color = "#f59e0b";
+            }
+        }
+    } catch {
+        refreshModalGameIconPreview();
     }
 }
 
@@ -1337,6 +1478,8 @@ export async function confirmSaveGameModal() {
     const game_exec_path = (document.getElementById("modalGameExecPath")?.value || "").trim();
     const emulator_dir = document.getElementById("modalGameEmuDir").value.trim();
     const emulator_index = parseInt(document.getElementById("modalGameEmuIndex")?.value || "0", 10) || 0;
+    const android_package = (document.getElementById("modalGameAndroidPkg")?.value || "").trim();
+    const adb_address = (document.getElementById("modalGameAdbAddr")?.value || "").trim();
     const procRaw = document.getElementById("modalGameProcesses").value.trim();
     const game_process_names = procRaw ? procRaw.split(/[,，\s]+/).filter(Boolean) : [];
     const existingGame = id ? (appState.config.games || []).find(g => g.id === id) : null;
@@ -1351,6 +1494,8 @@ export async function confirmSaveGameModal() {
         game_exec_path: game_exec_path,
         emulator_dir: emulator_dir,
         emulator_index: emulator_index,
+        android_package: android_package,
+        adb_address: adb_address,
         game_process_names: game_process_names,
         process_policy: process_policy,
         policy_custom_config: policy_custom_config
@@ -1501,20 +1646,29 @@ export async function refreshProcessStatus() {
                     ${title} (${list.length})
                 </div>
                 <div style="display:flex; flex-direction:column; gap:5px;">
-                    ${list.map(p => `
+                    ${list.map(p => {
+                        const subText = p.is_adb
+                            ? `${p.name ? `<code>${escapeHtml(p.name)}</code> · ` : ""}Android PID: ${p.pid} · ADB ${escapeHtml(p.adb_address || '')}`
+                            : `${p.name ? `<code>${escapeHtml(p.name)}</code> · ` : ""}PID: ${p.pid} · 运行时长 ${escapeHtml(p.uptime_str || p.running_duration || '0m')}`;
+                        const memLabel = p.is_adb ? "ADB" : `${p.memory_mb || 0} MB`;
+                        const killCall = p.is_adb
+                            ? `killProcess(${p.pid}, '${encodeURIComponent(p.name || '')}', '${encodeURIComponent(p.adb_address || '')}', '${encodeURIComponent(p.android_package || '')}', '${encodeURIComponent(p.emu_dir || '')}')`
+                            : `killProcess(${p.pid}, '${encodeURIComponent(p.name || '')}')`;
+                        return `
                     <div class="proc-row">
                         <div class="proc-left">
                             <span class="proc-dot" style="background:${dotColor || 'var(--c-active)'}; box-shadow:0 0 6px ${dotColor || 'var(--c-active)'};"></span>
                             <div>
                                 <div class="proc-name" title="${escapeHtml(p.name || p.display_name || '')}">${escapeHtml(p.display_name || p.name)}</div>
-                                <div class="proc-sub">${p.name ? `<code>${escapeHtml(p.name)}</code> · ` : ""}PID: ${p.pid} · 运行时长 ${escapeHtml(p.uptime_str || p.running_duration || '0m')}</div>
+                                <div class="proc-sub">${subText}</div>
                             </div>
                         </div>
                         <div class="proc-right">
-                            <span class="proc-mem-badge">${p.memory_mb || 0} MB</span>
-                            <button class="btn btn-sm btn-danger proc-kill-btn" onclick="killProcess(${p.pid}, '${escapeHtml(p.name)}')" title="强制终止此进程">终止</button>
+                            <span class="proc-mem-badge">${memLabel}</span>
+                            <button class="btn btn-sm btn-danger proc-kill-btn" onclick="${killCall}" title="${p.is_adb ? '通过 ADB 仅关闭模拟器内游戏' : '强制终止此进程'}">终止</button>
                         </div>
-                    </div>`).join("")}
+                    </div>`;
+                    }).join("")}
                 </div>
             </div>`;
         };
@@ -1534,19 +1688,34 @@ export async function refreshProcessStatus() {
     }
 }
 
-export async function killProcess(pid, name) {
+export async function killProcess(pid, rawName, rawAdbAddr = "", rawAndroidPkg = "", rawEmuDir = "") {
+    const safeDecode = (v) => {
+        if (!v) return "";
+        try { return decodeURIComponent(v); } catch { return v; }
+    };
+    const name = safeDecode(rawName);
+    const adb_address = safeDecode(rawAdbAddr);
+    const android_package = safeDecode(rawAndroidPkg);
+    const emu_dir = safeDecode(rawEmuDir);
+    const isAdb = Boolean(adb_address && android_package);
+
     const ok = await showConfirmDialog({
-        title: "强制终止进程",
-        message: `确定要强制结束进程 [${name}] (PID: ${pid}) 吗？若为游戏或模拟器，可能会导致当前运行中的任务中断。`,
-        confirmText: "强制终止",
+        title: isAdb ? "终止模拟器内游戏" : "强制终止进程",
+        message: isAdb
+            ? `确定要通过 ADB 结束模拟器内的游戏 [${android_package}] (${adb_address}) 吗？模拟器本身将继续保持运行。`
+            : `确定要强制结束进程 [${name}] (PID: ${pid}) 吗？若为游戏或模拟器，可能会导致当前运行中的任务中断。`,
+        confirmText: isAdb ? "关闭游戏" : "强制终止",
         isDanger: true
     });
     if (!ok) return;
 
     try {
-        const res = await apiCall("/api/system/kill-process", "POST", { pid: pid, name: name });
+        const payload = isAdb
+            ? { pid, name, adb_address, android_package, emu_dir }
+            : { pid, name };
+        const res = await apiCall("/api/system/kill-process", "POST", payload);
         if (res.success) {
-            showToast(`已成功终止进程 [${name}] (PID: ${pid})`, "#10b981");
+            showToast(res.message || `已成功终止进程 [${name}]`, "#10b981");
             refreshProcessStatus();
         } else {
             showToast(res.error || "终止进程失败", "#ef4444");
@@ -1964,6 +2133,12 @@ export function buildToolPayloadFromCard(toolId) {
     // 1. 运行参数与启动配置 (起停生命周期已交由所属游戏标签页统一管控)
     const cliArgsEl = document.getElementById(`tool_cli_args_${toolId}`);
     if (cliArgsEl) payload.cli_args = cliArgsEl.value.trim();
+
+    const emuIdxOverrideEl = document.getElementById(`tool_emu_idx_override_${toolId}`);
+    if (emuIdxOverrideEl) {
+        const rawIdx = emuIdxOverrideEl.value.trim();
+        payload.emulator_index_override = rawIdx === "" ? null : (parseInt(rawIdx, 10) || 0);
+    }
 
     // 2. 脚本防卡死与自愈策略 (Watchdog)
     const wdEnabledEl = document.getElementById(`tool_wd_enabled_${toolId}`);

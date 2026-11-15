@@ -110,10 +110,11 @@ class ProcessMonitorService:
     @staticmethod
     def scan_active_processes(
         target_names: Dict[str, str] = None,
-        configured_tools: list = None
+        configured_tools: list = None,
+        configured_games: list = None,
     ) -> Dict[str, Any]:
         """
-        全面扫描系统中运行中的目标进程
+        全面扫描系统中运行中的目标进程（包含宿主机进程与模拟器内部 ADB Android 游戏进程）
         返回结构化分类：emulators (模拟器), games (游戏客户端), tools (辅助工具), others (其他)
         """
         if target_names is None:
@@ -230,12 +231,83 @@ class ProcessMonitorService:
             except Exception:
                 pass
 
+        # 若存在配置了 android_package 的模拟器游戏且本机有活跃模拟器，补充探测模拟器内部游戏进程
+        if configured_games:
+            ProcessMonitorService._append_adb_game_processes(results, configured_games)
+
         return results
 
     @staticmethod
-    def kill_process(pid: int = None, process_name: str = None) -> Dict[str, Any]:
-        """强行终止指定进程"""
+    def _append_adb_game_processes(results: Dict[str, Any], configured_games: list) -> None:
+        """通过 ADB 探测已运行模拟器实例内部的目标游戏进程并混入 games 分类"""
+        from gab.services.emulator_driver import AdbHelper, emulator_driver_manager
+
+        has_host_emu = len(results.get("emulators", [])) > 0
+        seen_adb_pkg = set()
+
+        for g in configured_games:
+            platform = getattr(g, "platform", "emulator") if hasattr(g, "platform") else g.get("platform", "emulator")
+            if platform != "emulator":
+                continue
+            pkg = (getattr(g, "android_package", "") if hasattr(g, "android_package") else g.get("android_package", "") or "").strip()
+            if not pkg:
+                continue
+
+            emu_dir = (getattr(g, "emulator_dir", "") if hasattr(g, "emulator_dir") else g.get("emulator_dir", "") or "").strip()
+            emu_idx = int(getattr(g, "emulator_index", 0) if hasattr(g, "emulator_index") else g.get("emulator_index", 0) or 0)
+            custom_adb = (getattr(g, "adb_address", "") if hasattr(g, "adb_address") else g.get("adb_address", "") or "").strip()
+            g_name = getattr(g, "name", "游戏") if hasattr(g, "name") else g.get("name", "游戏")
+
+            if not has_host_emu and not custom_adb:
+                continue
+
+            if emu_dir:
+                inst_state = emulator_driver_manager.is_instance_running(emu_dir, emu_idx)
+                if inst_state is False:
+                    continue
+
+            adb_addr = emulator_driver_manager.resolve_adb_address(emu_dir, emu_idx, custom_adb)
+            if not adb_addr:
+                continue
+            dedup_key = (adb_addr, pkg)
+            if dedup_key in seen_adb_pkg:
+                continue
+            seen_adb_pkg.add(dedup_key)
+
+            android_pid = AdbHelper.get_package_pid(adb_addr, pkg, emu_dir)
+            if android_pid is not None:
+                results["games"].append({
+                    "pid": android_pid,
+                    "name": pkg,
+                    "display_name": f"{g_name} (模拟器 #{emu_idx})",
+                    "memory_mb": 0.0,
+                    "uptime_sec": 0,
+                    "uptime_str": "ADB",
+                    "status": "running",
+                    "is_adb": True,
+                    "adb_address": adb_addr,
+                    "android_package": pkg,
+                    "emu_dir": emu_dir,
+                    "emulator_index": emu_idx,
+                })
+                results["summary"]["total_running"] += 1
+
+    @staticmethod
+    def kill_process(
+        pid: int = None,
+        process_name: str = None,
+        adb_address: str = None,
+        android_package: str = None,
+        emu_dir: str = "",
+    ) -> Dict[str, Any]:
+        """强行终止指定宿主机进程或通过 ADB 终止模拟器内应用"""
         try:
+            if adb_address and android_package:
+                from gab.services.emulator_driver import AdbHelper
+                ok = AdbHelper.force_stop_package(adb_address, android_package, emu_dir or "")
+                if ok:
+                    return {"success": True, "message": f"已通过 ADB 终止模拟器内应用 {android_package} ({adb_address})"}
+                return {"success": False, "error": f"通过 ADB 终止 {android_package} 失败，请检查 ADB 连接 ({adb_address})"}
             if pid and pid > 0:
                 if psutil is not None:
                     try:

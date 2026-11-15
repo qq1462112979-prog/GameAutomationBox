@@ -12,6 +12,7 @@ import os
 import time
 import ctypes
 import subprocess
+import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
@@ -24,19 +25,15 @@ from gab.core.win_utils import (
     decode_console_bytes,
     resolve_shortcut_target,
 )
+from gab.services.emulator_driver import (
+    GENERIC_EMULATOR_EXES,
+    AdbHelper,
+    emulator_driver_manager,
+)
 from gab.services.process_monitor import KNOWN_EMULATOR_EXES, process_monitor_service
 
 IMAGE_EXTS = {".ico", ".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 SHORTCUT_EXTS = {".lnk", ".bat", ".cmd", ".url"}
-GENERIC_EMULATOR_EXES = (
-    "MuMuPlayer.exe",
-    "MuMuNxDevice.exe",
-    "NemuPlayer.exe",
-    "dnplayer.exe",
-    "HD-Player.exe",
-    "Nox.exe",
-    "MEmu.exe",
-)
 
 
 class GameLaunchError(Exception):
@@ -59,6 +56,8 @@ class GameEnvironmentManager:
                 "platform": "emulator" if tool.emulator_dir else "pc",
                 "emu_dir": tool.emulator_dir or "",
                 "emu_index": tool.emulator_index or 0,
+                "android_package": "",
+                "adb_address": "",
                 "pre_start": bool(tool.auto_start_emulator),
                 "pre_kill_stale": False,
                 "pre_wait_sec": 8,
@@ -90,7 +89,13 @@ class GameEnvironmentManager:
         post_on_failure = fail_map.get(raw_fail, raw_fail) or def_fail
 
         emu_dir = (getattr(game, "emulator_dir", "") or "") or (tool.emulator_dir or "")
-        emu_index = getattr(game, "emulator_index", 0) if getattr(game, "emulator_dir", "") else (tool.emulator_index or 0)
+        emu_index_override = getattr(tool, "emulator_index_override", None)
+        if emu_index_override is not None:
+            emu_index = int(emu_index_override)
+        else:
+            emu_index = getattr(game, "emulator_index", 0) if getattr(game, "emulator_dir", "") else (tool.emulator_index or 0)
+        android_package = (getattr(game, "android_package", "") or "").strip()
+        adb_address = (getattr(game, "adb_address", "") or "").strip()
         game_procs = list(set(
             (getattr(game, "game_process_names", []) or [])
             + (custom.get("extra_kill_processes", []) or [])
@@ -100,6 +105,8 @@ class GameEnvironmentManager:
             "platform": getattr(game, "platform", "emulator") or "emulator",
             "emu_dir": emu_dir,
             "emu_index": int(emu_index or 0),
+            "android_package": android_package,
+            "adb_address": adb_address,
             "pre_start": bool(custom.get("pre_start_emulator", def_pre_start)),
             "pre_kill_stale": bool(custom.get("pre_kill_stale", False)),
             "pre_wait_sec": int(custom.get("pre_wait_sec", 8) or 8),
@@ -111,8 +118,26 @@ class GameEnvironmentManager:
         }
 
     def check_game_alive(self, game: Optional[GameEntry], tool: ToolConfig) -> Optional[bool]:
-        """轻量检测所属游戏或模拟器进程是否存活；若未配置进程名则返回 None"""
+        """探测所属游戏或模拟器进程是否存活；支持模拟器多开实例与 ADB 内部包名精准探测"""
         policy = self.resolve_game_policy(game, tool)
+        platform = policy.get("platform", "emulator")
+        emu_dir = policy.get("emu_dir", "")
+        emu_idx = policy.get("emu_index", 0)
+        pkg = policy.get("android_package", "")
+
+        if platform == "emulator" and emu_dir:
+            inst_alive = emulator_driver_manager.is_instance_running(emu_dir, emu_idx)
+            if inst_alive is False:
+                return False
+            if inst_alive is True:
+                if pkg:
+                    adb_addr = emulator_driver_manager.resolve_adb_address(
+                        emu_dir, emu_idx, policy.get("adb_address", "")
+                    )
+                    if adb_addr and AdbHelper.ensure_connected(adb_addr, emu_dir):
+                        return AdbHelper.is_package_running(adb_addr, pkg, emu_dir)
+                return True
+
         targets = {n.strip().lower() for n in policy.get("game_procs", []) if n and n.strip()}
         if not targets:
             return None
@@ -205,6 +230,47 @@ class GameEnvironmentManager:
             "message": f"已启动游戏【{label}】",
         }
 
+    @staticmethod
+    def _ensure_package_launched(
+        emu_dir: str,
+        emu_idx: int,
+        adb_addr: str,
+        pkg: str,
+        label: str,
+        emit_log: Optional[Callable[[str], None]] = None,
+        max_attempts: int = 3,
+    ) -> bool:
+        """统一拉起模拟器内部游戏包名并复核进程存活（带重试与驱动原生 CLI 兜底）"""
+        if not pkg:
+            return False
+        driver = emulator_driver_manager.get_driver(emu_dir) if emu_dir else None
+
+        for attempt in range(1, max_attempts + 1):
+            if adb_addr and AdbHelper.ensure_connected(adb_addr, emu_dir):
+                if AdbHelper.is_package_running(adb_addr, pkg, emu_dir):
+                    return True
+                launched = AdbHelper.launch_package(adb_addr, pkg, emu_dir)
+                if not launched and driver:
+                    launched = driver.launch_app(emu_idx, pkg)
+            elif driver:
+                launched = driver.launch_app(emu_idx, pkg)
+            else:
+                launched = False
+
+            if launched:
+                for _ in range(3):
+                    time.sleep(1.5)
+                    if adb_addr and AdbHelper.is_package_running(adb_addr, pkg, emu_dir):
+                        if emit_log:
+                            emit_log(f"[{label}] 已确认模拟器内游戏 {pkg} 成功启动 (实例 #{emu_idx})")
+                        return True
+            if attempt < max_attempts:
+                time.sleep(2.0)
+
+        if emit_log:
+            emit_log(f"[{label}] 尝试拉起模拟器内游戏 {pkg} 未检测到存活进程，请检查包名或 ADB 连接 ({adb_addr})")
+        return False
+
     def launch_game_entry(
         self,
         game: GameEntry,
@@ -218,7 +284,70 @@ class GameEnvironmentManager:
         ext = Path(exec_path).suffix.lower() if exec_path else ""
 
         if platform == "emulator":
-            ldconsole = os.path.join(emu_dir, "ldconsole.exe") if emu_dir else ""
+            driver = emulator_driver_manager.get_driver(emu_dir) if emu_dir else None
+            if driver:
+                running = driver.is_running(emu_idx)
+                pkg = (getattr(game, "android_package", "") or "").strip()
+                adb_addr = emulator_driver_manager.resolve_adb_address(
+                    emu_dir, emu_idx, getattr(game, "adb_address", "")
+                )
+                if running:
+                    if pkg:
+                        if adb_addr and AdbHelper.ensure_connected(adb_addr, emu_dir) and AdbHelper.is_package_running(adb_addr, pkg, emu_dir):
+                            return {
+                                "success": True,
+                                "already_running": True,
+                                "mode": "emulator",
+                                "message": f"【{game.name}】模拟器实例 #{emu_idx} 与游戏 {pkg} 已在运行中",
+                            }
+                        ok_pkg = self._ensure_package_launched(
+                            emu_dir, emu_idx, adb_addr, pkg, game.name, emit_log=emit_log, max_attempts=2
+                        )
+                        if ok_pkg:
+                            return {
+                                "success": True,
+                                "already_running": False,
+                                "mode": "emulator",
+                                "message": f"已在【{game.name}】模拟器实例 #{emu_idx} 中启动游戏",
+                            }
+                        raise GameLaunchError(
+                            f"模拟器实例 #{emu_idx} 已运行，但未能拉起游戏 {pkg}，请检查 ADB 连接或包名是否正确",
+                            status_code=500,
+                        )
+                    return {
+                        "success": True,
+                        "already_running": True,
+                        "mode": "emulator",
+                        "message": f"【{game.name}】关联模拟器 ({driver.driver_name} 实例 #{emu_idx}) 已在运行中",
+                    }
+                if driver.launch(emu_idx):
+                    if emit_log:
+                        emit_log(f"[{game.name}] 已通过 {driver.driver_name} 驱动启动模拟器 (实例 #{emu_idx})")
+                    if pkg:
+                        def _wait_and_launch_pkg():
+                            deadline = time.time() + 75.0
+                            while time.time() < deadline:
+                                time.sleep(2.5)
+                                if adb_addr and AdbHelper.is_boot_completed(adb_addr, emu_dir):
+                                    # 引导完成后额外缓冲 2 秒，等待 PackageManager/Launcher 就绪
+                                    time.sleep(2.0)
+                                    self._ensure_package_launched(
+                                        emu_dir, emu_idx, adb_addr, pkg, game.name, emit_log=emit_log, max_attempts=3
+                                    )
+                                    return
+                            if emit_log:
+                                emit_log(f"[{game.name}] 等待模拟器引导超时，未能自动拉起 {pkg}")
+                        threading.Thread(target=_wait_and_launch_pkg, daemon=True).start()
+                    return {
+                        "success": True,
+                        "already_running": False,
+                        "mode": "emulator",
+                        "message": (
+                            f"正在启动【{game.name}】模拟器 (实例 #{emu_idx})，就绪后将自动进入 {pkg}"
+                            if pkg else f"正在启动【{game.name}】关联模拟器 (实例 #{emu_idx})"
+                        ),
+                    }
+                raise GameLaunchError(f"通过 {driver.driver_name} 启动模拟器失败", status_code=500)
 
             if exec_path and ext in SHORTCUT_EXTS and os.path.exists(exec_path):
                 try:
@@ -226,55 +355,11 @@ class GameEnvironmentManager:
                 except Exception as e:
                     raise GameLaunchError(f"启动快捷方式失败: {e}", status_code=500)
 
-            if ldconsole and os.path.exists(ldconsole):
-                idx_str = str(emu_idx)
-                try:
-                    out = subprocess.check_output(
-                        [ldconsole, "isrunning", "--index", idx_str],
-                        timeout=4,
-                        creationflags=NO_WINDOW_FLAGS,
-                    )
-                    if out.decode("utf-8", errors="ignore").strip().lower() == "running":
-                        return {
-                            "success": True,
-                            "already_running": True,
-                            "mode": "emulator",
-                            "message": f"【{game.name}】关联模拟器 (实例 #{emu_idx}) 已在运行中",
-                        }
-                except Exception:
-                    pass
-                try:
-                    subprocess.Popen(
-                        [ldconsole, "launch", "--index", idx_str],
-                        cwd=emu_dir,
-                        creationflags=DETACHED_FLAGS,
-                        close_fds=True,
-                    )
-                    if emit_log:
-                        emit_log(f"[{game.name}] 已手动启动模拟器 (实例 #{emu_idx})")
-                    return {
-                        "success": True,
-                        "already_running": False,
-                        "mode": "emulator",
-                        "message": f"正在启动【{game.name}】关联模拟器 (实例 #{emu_idx})",
-                    }
-                except Exception as e:
-                    raise GameLaunchError(f"启动模拟器失败: {e}", status_code=500)
-
             if exec_path and ext not in IMAGE_EXTS and os.path.exists(exec_path):
                 try:
                     return self.launch_local_executable(exec_path, game.name, emit_log=emit_log)
                 except Exception as e:
                     raise GameLaunchError(f"启动游戏失败: {e}", status_code=500)
-
-            if emu_dir and os.path.exists(emu_dir):
-                for cand in ("dnplayer.exe", "MuMuPlayer.exe", "MuMuNxDevice.exe", "HD-Player.exe", "Nox.exe", "MEmu.exe"):
-                    cand_path = os.path.join(emu_dir, cand)
-                    if os.path.exists(cand_path):
-                        try:
-                            return self.launch_local_executable(cand_path, game.name, emit_log=emit_log)
-                        except Exception as e:
-                            raise GameLaunchError(f"启动模拟器失败: {e}", status_code=500)
 
             raise GameLaunchError(
                 "未找到可启动的模拟器或游戏程序，请在「编辑游戏」中检查模拟器目录或游戏路径",
@@ -350,54 +435,65 @@ class GameEnvironmentManager:
         emit_log: Callable[[str, str], None],
         interruptible_sleep: Callable[[Any, float], bool],
     ):
-        """检测并拉起关联模拟器（优先雷电 ldconsole，兼容 MuMu/夜神/BlueStacks 主程序）"""
-        emu_dir = (game.emulator_dir if game and game.emulator_dir else "") or tool.emulator_dir
-        emu_idx = game.emulator_index if (game and game.emulator_dir) else tool.emulator_index
+        """检测并拉起关联模拟器 (统一通过多开驱动 + ADB sys.boot_completed 检测就绪)"""
+        policy = self.resolve_game_policy(game, tool)
+        emu_dir = policy.get("emu_dir", "")
+        emu_idx = int(policy.get("emu_index", 0) or 0)
         if not emu_dir or not os.path.exists(emu_dir):
             return
 
+        driver = emulator_driver_manager.get_driver(emu_dir)
+        if not driver:
+            emit_log(f"未在目录 {emu_dir} 识别到可启动的模拟器主程序或控制台。", tool.id)
+            return
+
         buf_sec = max(3, min(180, int(wait_sec or 8)))
-        ldconsole = os.path.join(emu_dir, "ldconsole.exe")
-        if os.path.exists(ldconsole):
-            idx = str(emu_idx)
-            try:
-                out = subprocess.check_output([ldconsole, "isrunning", "--index", idx], timeout=5, creationflags=NO_WINDOW_FLAGS)
-                state_str = decode_console_bytes(out).strip().lower()
-                if state_str == "running":
-                    emit_log(f"检测到模拟器 (Index={idx}) 已在运行中。", tool.id)
+        custom_adb = getattr(game, "adb_address", "") if game else ""
+        adb_addr = emulator_driver_manager.resolve_adb_address(emu_dir, emu_idx, custom_adb)
+        pkg = (getattr(game, "android_package", "") or "").strip() if game else ""
+
+        running = driver.is_running(emu_idx)
+        if running:
+            emit_log(f"检测到模拟器 ({driver.driver_name} Index={emu_idx}) 已在运行中。", tool.id)
+        else:
+            emit_log(f"正在自动启动关联模拟器: {driver.driver_name} (Index={emu_idx}) ...", tool.id)
+            if not driver.launch(emu_idx):
+                emit_log(f"自动启动模拟器 ({driver.driver_name}) 失败。", tool.id)
+                return
+
+            for _ in range(22):
+                if not interruptible_sleep(ctx, 2.0):
                     return
+                if driver.is_running(emu_idx):
+                    break
 
-                emit_log(f"正在自动启动关联模拟器: {ldconsole} launch --index {idx} ...", tool.id)
-                subprocess.Popen([ldconsole, "launch", "--index", idx], cwd=emu_dir, creationflags=NO_WINDOW_FLAGS)
-
-                for _ in range(22):
+            boot_ok = False
+            if adb_addr and AdbHelper.resolve_adb_executable(emu_dir):
+                emit_log(f"模拟器实例已拉起，正在探测系统引导与 ADB ({adb_addr})...", tool.id)
+                boot_deadline = time.time() + max(25.0, float(buf_sec))
+                while time.time() < boot_deadline:
                     if not interruptible_sleep(ctx, 2.0):
                         return
-                    out_chk = subprocess.check_output([ldconsole, "isrunning", "--index", idx], timeout=5, creationflags=NO_WINDOW_FLAGS)
-                    if decode_console_bytes(out_chk).strip().lower() == "running":
-                        emit_log(f"模拟器已启动，等待系统引导与 ADB 端口就绪 ({buf_sec}秒)...", tool.id)
-                        interruptible_sleep(ctx, float(buf_sec))
-                        return
-                return
-            except Exception as e:
-                emit_log(f"自动启动模拟器检测异常: {e}", tool.id)
-                return
-
-        for cand in GENERIC_EMULATOR_EXES:
-            cand_path = os.path.join(emu_dir, cand)
-            if not os.path.isfile(cand_path):
-                continue
-            try:
-                if process_monitor_service.find_existing_instance_pid(cand_path):
-                    emit_log(f"检测到模拟器 {cand} 已在运行中。", tool.id)
+                    if AdbHelper.is_boot_completed(adb_addr, emu_dir):
+                        boot_ok = True
+                        emit_log(f"模拟器 Android 系统引导完成 (ADB: {adb_addr})。", tool.id)
+                        break
+            if not boot_ok:
+                emit_log(f"等待模拟器与 ADB 端口稳定缓冲 ({buf_sec}秒)...", tool.id)
+                if not interruptible_sleep(ctx, float(buf_sec)):
                     return
-                emit_log(f"正在自动启动关联模拟器: {cand} ...", tool.id)
-                subprocess.Popen([cand_path], cwd=emu_dir, creationflags=DETACHED_FLAGS, close_fds=True)
-                interruptible_sleep(ctx, float(buf_sec))
-                return
-            except Exception as e:
-                emit_log(f"自动启动模拟器 ({cand}) 失败: {e}", tool.id)
-                return
+
+        if pkg:
+            label = game.name if game else tool.name
+            self._ensure_package_launched(
+                emu_dir,
+                emu_idx,
+                adb_addr,
+                pkg,
+                label,
+                emit_log=lambda m: emit_log(m, tool.id),
+                max_attempts=3,
+            )
 
     @staticmethod
     def close_emulator_dir(
@@ -405,20 +501,17 @@ class GameEnvironmentManager:
         index: int = 0,
         emit_log: Optional[Callable[[str], None]] = None,
     ):
-        """通过 ldconsole.exe 自动退出指定索引的雷电模拟器"""
+        """通过模拟器多开驱动优雅退出指定索引实例"""
         if not emulator_dir or not os.path.exists(emulator_dir):
             return
-        ldconsole = os.path.join(emulator_dir, "ldconsole.exe")
-        if not os.path.exists(ldconsole):
+        driver = emulator_driver_manager.get_driver(emulator_dir)
+        if not driver:
             return
-        idx = str(index)
-        try:
-            if emit_log:
-                emit_log(f"正在关闭模拟器 (Index={idx}) 以释放内存与显存资源...")
-            subprocess.run([ldconsole, "quit", "--index", idx], cwd=emulator_dir, timeout=8, creationflags=NO_WINDOW_FLAGS)
-        except Exception as e:
-            if emit_log:
-                emit_log(f"关闭模拟器异常: {e}")
+        if emit_log:
+            emit_log(f"正在关闭模拟器 ({driver.driver_name} Index={index}) 以释放内存与显存资源...")
+        ok = driver.quit(index)
+        if not ok and emit_log:
+            emit_log(f"关闭模拟器 ({driver.driver_name} Index={index}) 未成功响应")
 
     def prepare_game_environment(
         self,
@@ -439,13 +532,24 @@ class GameEnvironmentManager:
 
         if force_restart or policy["pre_kill_stale"]:
             stale_procs = policy.get("game_procs", [])
-            if stale_procs:
-                emit_log(f"[{game_label}] 清理残留进程: {', '.join(stale_procs)}", tool.id)
-                terminate_fn(0, stale_procs)
             if policy["platform"] == "emulator" and policy["emu_dir"]:
+                pkg = policy.get("android_package", "")
+                if pkg:
+                    adb_addr = emulator_driver_manager.resolve_adb_address(
+                        policy["emu_dir"], policy["emu_index"], policy.get("adb_address", "")
+                    )
+                    if adb_addr and AdbHelper.force_stop_package(adb_addr, pkg, policy["emu_dir"]):
+                        emit_log(f"[{game_label}] 已通过 ADB 清理模拟器内游戏残留: {pkg}", tool.id)
+                non_emu_procs = [p for p in stale_procs if p.lower() not in KNOWN_EMULATOR_EXES]
+                if non_emu_procs:
+                    emit_log(f"[{game_label}] 清理残留进程: {', '.join(non_emu_procs)}", tool.id)
+                    terminate_fn(0, non_emu_procs)
                 self.close_emulator_dir(policy["emu_dir"], policy["emu_index"], emit_log=lambda m: emit_log(m, tool.id))
                 if not interruptible_sleep(ctx, 2.0):
                     return False
+            elif stale_procs:
+                emit_log(f"[{game_label}] 清理残留进程: {', '.join(stale_procs)}", tool.id)
+                terminate_fn(0, stale_procs)
 
         if policy["pre_launch_cmd"] and not force_restart:
             try:
@@ -494,13 +598,23 @@ class GameEnvironmentManager:
 
             if action == "close_all":
                 emit_log(f"[{game.name}] 任务完成，执行闭环策略: 关闭客户端与模拟器")
-                if game_procs:
-                    terminate_fn(0, game_procs)
                 if is_emu and emu_dir:
                     self.close_emulator_dir(emu_dir, emu_idx, emit_log=emit_log)
+                    non_emu_procs = [p for p in game_procs if p.lower() not in KNOWN_EMULATOR_EXES]
+                    if non_emu_procs:
+                        terminate_fn(0, non_emu_procs)
+                elif game_procs:
+                    terminate_fn(0, game_procs)
             elif action == "close_game_only":
                 emit_log(f"[{game.name}] 任务完成，执行流水线策略: 仅关闭游戏客户端，保持模拟器待命")
                 if is_emu:
+                    pkg = policy.get("android_package", "")
+                    if pkg and emu_dir:
+                        adb_addr = emulator_driver_manager.resolve_adb_address(
+                            emu_dir, emu_idx, policy.get("adb_address", "")
+                        )
+                        if adb_addr and AdbHelper.force_stop_package(adb_addr, pkg, emu_dir):
+                            emit_log(f"[{game.name}] 已通过 ADB 终止模拟器内游戏 {pkg} (保留模拟器待命)")
                     non_emu_procs = [p for p in game_procs if p.lower() not in KNOWN_EMULATOR_EXES]
                     if non_emu_procs:
                         terminate_fn(0, non_emu_procs)
@@ -515,10 +629,13 @@ class GameEnvironmentManager:
                 if delay_sec > 0:
                     time.sleep(float(min(60, delay_sec)))
                 emit_log(f"[{game.name}] 脚本最终异常/卡死，执行策略: 强杀关联游戏与模拟器进程")
-                if game_procs:
-                    terminate_fn(0, game_procs)
                 if is_emu and emu_dir:
                     self.close_emulator_dir(emu_dir, emu_idx, emit_log=emit_log)
+                    non_emu_procs = [p for p in game_procs if p.lower() not in KNOWN_EMULATOR_EXES]
+                    if non_emu_procs:
+                        terminate_fn(0, non_emu_procs)
+                elif game_procs:
+                    terminate_fn(0, game_procs)
             else:
                 emit_log(f"[{game.name}] 脚本最终异常/卡死，执行策略: 保持现场供人工排查")
 

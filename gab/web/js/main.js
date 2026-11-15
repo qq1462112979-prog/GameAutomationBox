@@ -3,6 +3,7 @@ import * as stateMod from "./core/state.js";
 import * as apiMod from "./core/api.js";
 import * as utilsMod from "./core/utils.js";
 import * as selectMod from "./ui/select.js";
+import * as timepickerMod from "./ui/timepicker.js";
 import * as dashboardMod from "./views/dashboard.js";
 import * as toolsMod from "./views/tools.js";
 import * as diagMod from "./views/diagnostics.js";
@@ -15,6 +16,7 @@ const modulesToExpose = [
     apiMod,
     utilsMod,
     selectMod,
+    timepickerMod,
     dashboardMod,
     toolsMod,
     diagMod,
@@ -45,6 +47,7 @@ apiMod.registerApiHandlers({
 // 初始化全局监听器与启动流程
 utilsMod.initConfirmModalKeybindings();
 selectMod.initGabSelectGlobalListeners();
+timepickerMod.initGabTimePickerGlobalListeners();
 
 window.addEventListener("DOMContentLoaded", () => {
     if (localStorage.getItem("gab_sidebar_collapsed") === "1") {

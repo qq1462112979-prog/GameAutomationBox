@@ -2,6 +2,7 @@ import { appState, uiState, collapseMemory, saveCollapseMemory, isCollapsed, tog
 import { apiCall, refreshState } from "../core/api.js";
 import { escapeHtml, fmtSecClock, showToast, showConfirmDialog, openModal, closeModal, getToolAvatarHtml } from "../core/utils.js";
 import { mountGabSelect, getGabSelectVal, setGabSelectVal, renderGabSelectHtml } from "../ui/select.js";
+import { renderGabTimePickerHtml } from "../ui/timepicker.js";
 import { ICONS } from "../ui/icons.js";
 import { renderToolsGrid, refreshProcessStatus } from "./tools.js";
 import { renderTerminalSelectors, renderTerminalLogs, renderAnomaliesOnly } from "./diagnostics.js";
@@ -298,17 +299,17 @@ export function renderPipeline() {
                     <div style="display:flex; align-items:center; gap:6px; flex:1; min-width:240px;">
                         ${isPreset ? `
                             <span style="font-size:12px; color:var(--text-secondary); white-space:nowrap;">生效参数:</span>
-                            <input class="input" readonly style="flex:1; height:27px; font-size:12px; font-family:monospace; opacity:0.8; background:#0b101d; border-color:#1e293b; color:#94a3b8; cursor:not-allowed;" value="${escapeHtml(liveToolArgs || '(未配置参数)')}" title="当前动态跟随脚本库配置。若在脚本库修改启动参数，任务序列将实时生效">
+                            <input class="input font-mono step-args-input is-preset" readonly value="${escapeHtml(liveToolArgs || '(未配置参数)')}" title="当前动态跟随脚本库配置。若在脚本库修改启动参数，任务序列将实时生效">
                             <span class="tag" style="font-size:10.5px; height:20px; line-height:18px; padding:0 6px; background:rgba(16,185,129,0.12); color:#10b981; border:1px solid rgba(16,185,129,0.3); border-radius:0; flex-shrink:0;">跟随库中设置</span>
                         ` : `
                             <span style="font-size:12px; color:var(--text-secondary); white-space:nowrap;">自定义参数:</span>
-                            <input id="step_custom_args_${idx}" class="input" style="flex:1; height:27px; font-size:12px; font-family:monospace;" value="${escapeHtml(step.override_args || "")}" onchange="updateStepField(${idx}, 'override_args', this.value)" placeholder="输入自定义命令行参数，如 -o -c">
+                            <input id="step_custom_args_${idx}" class="input font-mono step-args-input" value="${escapeHtml(step.override_args || "")}" onchange="updateStepField(${idx}, 'override_args', this.value)" placeholder="输入自定义命令行参数，如 -o -c">
                             <button type="button" class="btn btn-sm" style="font-size:11px; height:25px; padding:0 8px; flex-shrink:0; border-radius:0;" title="将当前脚本库设置的参数复制到此输入框" onclick="fillStepWithToolArgs(${idx})">复制库参数</button>
                         `}
                     </div>
                     <div style="display:flex; align-items:center; gap:6px;">
                         <span style="font-size:12px; color:var(--text-secondary); white-space:nowrap;">步间等待(秒):</span>
-                        <input type="number" class="input" style="width:65px; height:27px; font-size:12px;" value="${step.wait_after_seconds}" onchange="updateStepField(${idx}, 'wait_after_seconds', parseInt(this.value||0))">
+                        <input type="number" class="input input-sm input-w-xs" value="${step.wait_after_seconds}" onchange="updateStepField(${idx}, 'wait_after_seconds', parseInt(this.value||0))">
                     </div>
                 </div>
             </div>`;
@@ -995,10 +996,12 @@ export function renderSchedules() {
                 </div>
                 <div>
                     <div style="font-size:11px; color:var(--text-secondary); margin-bottom:2px;">${s.schedule_mode === "daily" ? "触发时间" : "间隔(分钟)"}</div>
-                    ${s.schedule_mode === "daily" ? `
-                        <input type="time" class="input" style="height:26px; font-size:12px;" value="${escapeHtml(s.daily_time)}" onchange="updateScheduleField(${idx}, 'daily_time', this.value)">
-                    ` : `
-                        <input type="number" class="input" style="height:26px; font-size:12px;" value="${s.interval_minutes}" onchange="updateScheduleField(${idx}, 'interval_minutes', parseInt(this.value||60))">
+                    ${s.schedule_mode === "daily" ? renderGabTimePickerHtml(
+                        `sched_time_${s.id || idx}`,
+                        s.daily_time,
+                        (val) => updateScheduleField(idx, "daily_time", val)
+                    ) : `
+                        <input type="number" class="input input-sm" value="${s.interval_minutes}" onchange="updateScheduleField(${idx}, 'interval_minutes', parseInt(this.value||60))">
                     `}
                 </div>
                 <div>

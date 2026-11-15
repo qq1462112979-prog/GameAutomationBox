@@ -85,6 +85,9 @@ export function toggleGabSelectMenu(id, event) {
 
     const wasSame = activeGabSelectId === id && portal.classList.contains("open");
     closeAllGabSelects();
+    document.querySelectorAll(".gab-timepicker.open").forEach(n => n.classList.remove("open"));
+    const tpPortal = document.getElementById("gabTimePickerPortalMenu");
+    if (tpPortal) tpPortal.classList.remove("open");
     if (wasSame) return;
 
     const reg = gabSelectRegistry[id];

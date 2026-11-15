@@ -1,4 +1,4 @@
-import { appState, uiState, GAB_STORAGE_KEYS } from "../core/state.js";
+import { appState, uiState, GAB_STORAGE_KEYS, collapseMemory, saveCollapseMemory } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
 import { escapeHtml, showToast, showConfirmDialog } from "../core/utils.js";
 import { ICONS } from "../ui/icons.js";

@@ -6,15 +6,16 @@ Windows 可执行文件与快捷方式图标提取服务 (Icon Extractor)
 
 import io
 import os
+import re
 import ctypes
 from ctypes import wintypes
 from collections import OrderedDict
 import threading
-from typing import Optional, Tuple
+from typing import Any, Optional, Tuple
 
 from PIL import Image
 
-from gab.core.win_utils import resolve_shortcut_icon_target
+from gab.core.win_utils import get_app_base_dir, resolve_shortcut_icon_target
 
 ALLOWED_ICON_EXTS = {
     ".exe", ".dll", ".cpl", ".scr",
@@ -368,4 +369,136 @@ def extract_tool_icon_png(tool: Any, size: int = 48, fallback_game_path: Optiona
     if fallback_game_path:
         return extract_icon_png(fallback_game_path, size=size)
 
+    return None
+
+
+def _sanitize_package_name(package_name: str) -> str:
+    """过滤包名中的非法路径字符，防止目录穿越"""
+    raw = (package_name or "").strip()
+    return re.sub(r"[^a-zA-Z0-9._-]", "_", raw)
+
+
+def get_package_icon_cache_path(package_name: str) -> str:
+    """返回 Android 包名对应的本地图标持久化缓存路径 (data/icons/<pkg>.png)"""
+    safe_pkg = _sanitize_package_name(package_name)
+    if not safe_pkg:
+        return ""
+    icons_dir = os.path.join(get_app_base_dir(), "data", "icons")
+    return os.path.join(icons_dir, f"{safe_pkg}.png")
+
+
+def save_package_icon_bytes(package_name: str, raw_bytes: bytes, size: int = 128) -> Optional[str]:
+    """将提取到的原始图标字节规范化为透明 PNG 并持久化缓存到 data/icons/"""
+    cache_path = get_package_icon_cache_path(package_name)
+    if not cache_path or not raw_bytes:
+        return None
+    try:
+        img = Image.open(io.BytesIO(raw_bytes)).convert("RGBA")
+        if img.width <= 0 or img.height <= 0:
+            return None
+        target_size = max(32, min(256, int(size or 128)))
+        if img.width != target_size or img.height != target_size:
+            img = img.resize((target_size, target_size), Image.Resampling.LANCZOS)
+        os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+        img.save(cache_path, format="PNG")
+        return cache_path
+    except Exception:
+        return None
+
+
+def load_cached_package_icon(package_name: str, size: int = 64) -> Optional[bytes]:
+    """读取已缓存的包名 PNG 图标并按目标尺寸输出"""
+    cache_path = get_package_icon_cache_path(package_name)
+    if not cache_path or not os.path.isfile(cache_path):
+        return None
+    return extract_icon_png(cache_path, size=size)
+
+
+def _iter_emulator_icon_candidates(emu_dir: str, safe_pkg: str):
+    """按优先级生成各主流模拟器 (雷电/MuMu/夜神/逍遥/BlueStacks) 可能的宿主机图标缓存路径"""
+    exts = (".png", ".ico", ".webp")
+    # 1. 高频已知路径 (O(1) 命中)
+    rel_dirs = (
+        os.path.join("backup_ads", "appdata_cache"),  # 雷电
+        "icon",                                       # 雷电 / 通用
+        os.path.join("vms", "config", "icon"),        # 雷电多开配置
+        os.path.join("nx_main", "icon"),              # MuMu 12
+        os.path.join("nx_main", "res"),               # MuMu 12
+        os.path.join("shell", "icon"),                # MuMu 9/旧版
+        os.path.join("bin", "icon"),                  # 夜神
+        "image",                                      # 逍遥
+    )
+    for rdir in rel_dirs:
+        for suffix in ("", "_icon", "_icon64"):
+            for ext in exts:
+                yield os.path.join(emu_dir, rdir, f"{safe_pkg}{suffix}{ext}")
+
+    # 2. 受限深度 (<= 3 层) 通用扫描，兼容各品牌新版或多开子目录变化
+    skip_dirs = {"log", "logs", "log_zip", "temp", "tmp", "cache", "python", "qt", "locales"}
+    base_depth = emu_dir.rstrip("\\/").count(os.sep)
+    for root, dirs, files in os.walk(emu_dir):
+        depth = root.rstrip("\\/").count(os.sep) - base_depth
+        if depth >= 3:
+            dirs[:] = []
+        else:
+            dirs[:] = [d for d in dirs if d.lower() not in skip_dirs]
+        for fname in files:
+            low = fname.lower()
+            if low.startswith(safe_pkg.lower()) and low.endswith(exts):
+                yield os.path.join(root, fname)
+
+
+def find_local_emulator_cached_icon(emu_dir: str, package_name: str, size: int = 128) -> Optional[bytes]:
+    """从模拟器宿主机安装目录的图标缓存中直读对应包名图标并持久化 (免开模拟器)"""
+    emu_dir = (emu_dir or "").strip()
+    safe_pkg = _sanitize_package_name(package_name)
+    if not emu_dir or not safe_pkg or not os.path.isdir(emu_dir):
+        return None
+
+    seen = set()
+    for cand in _iter_emulator_icon_candidates(emu_dir, safe_pkg):
+        norm = os.path.normcase(cand)
+        if norm in seen:
+            continue
+        seen.add(norm)
+        if os.path.isfile(cand):
+            png = extract_icon_png(cand, size=size)
+            if png:
+                save_package_icon_bytes(package_name, png, size=128)
+                return png
+    return None
+
+
+def resolve_game_icon_png(
+    exec_path: str = "",
+    package_name: str = "",
+    emu_dir: str = "",
+    configured_games: list = None,
+    size: int = 64,
+) -> Optional[bytes]:
+    """统一解析游戏图标：本地可执行路径 -> 已缓存包名图标 -> 模拟器宿主机缓存"""
+    if exec_path:
+        png = extract_icon_png(exec_path, size=size)
+        if png:
+            return png
+
+    pkg = (package_name or "").strip()
+    if not pkg:
+        return None
+
+    cached = load_cached_package_icon(pkg, size=size)
+    if cached:
+        return cached
+
+    target_emu = (emu_dir or "").strip()
+    if not target_emu and configured_games:
+        for g in configured_games:
+            g_pkg = getattr(g, "android_package", "") if hasattr(g, "android_package") else g.get("android_package", "")
+            g_emu = getattr(g, "emulator_dir", "") if hasattr(g, "emulator_dir") else g.get("emulator_dir", "")
+            if g_pkg == pkg and g_emu:
+                target_emu = g_emu
+                break
+
+    if target_emu:
+        return find_local_emulator_cached_icon(target_emu, pkg, size=size)
     return None

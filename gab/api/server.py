@@ -42,6 +42,11 @@ from gab.services.window_manager import window_manager
 from gab.services.icon_extractor import (
     extract_icon_png,
     extract_tool_icon_png,
+    find_local_emulator_cached_icon,
+    get_package_icon_cache_path,
+    load_cached_package_icon,
+    resolve_game_icon_png,
+    save_package_icon_bytes,
 )
 from gab.services.windows_scheduler import windows_scheduler_service
 from gab.services.remote_access import (
@@ -145,6 +150,10 @@ class DialogPickRequest(BaseModel):
 class KillProcessRequest(BaseModel):
     pid: Optional[int] = None
     process_name: Optional[str] = None
+    name: Optional[str] = None
+    adb_address: Optional[str] = None
+    android_package: Optional[str] = None
+    emu_dir: Optional[str] = ""
 
 
 class KillAllGamesRequest(BaseModel):
@@ -352,9 +361,15 @@ def remove_game_entry(game_id: str, delete_tools: bool = False):
 
 
 @app.get("/api/games/icon")
-def get_game_executable_icon(path: str = "", size: int = 64):
-    """从游戏路径对应的可执行文件/快捷方式/图标文件直读并输出透明 PNG 图标"""
-    png_bytes = extract_icon_png(path, size=size)
+def get_game_executable_icon(path: str = "", package: str = "", emu_dir: str = "", size: int = 64):
+    """从游戏路径、已缓存的 Android 包名或模拟器本地缓存目录提取并输出透明 PNG 图标"""
+    png_bytes = resolve_game_icon_png(
+        exec_path=path,
+        package_name=package,
+        emu_dir=emu_dir,
+        configured_games=config_manager.config.games,
+        size=size,
+    )
     if not png_bytes:
         raise HTTPException(status_code=404, detail="未找到目标文件或无法提取图标")
     return Response(
@@ -375,6 +390,8 @@ def get_tool_executable_icon(tool_id: str, size: int = 48):
     fallback_game_path = parent_game.game_exec_path if parent_game else None
 
     png_bytes = extract_tool_icon_png(tool, size=size, fallback_game_path=fallback_game_path)
+    if not png_bytes and parent_game and getattr(parent_game, "android_package", ""):
+        png_bytes = load_cached_package_icon(parent_game.android_package, size=size)
     if not png_bytes:
         raise HTTPException(status_code=404, detail="未能提取到该脚本执行程序的图标")
 
@@ -409,6 +426,103 @@ def get_tool_icon_by_query(tool_id: str = "", path: str = "", root_dir: str = ""
     )
 
 
+@app.get("/api/emulators/packages")
+def list_emulator_packages(
+    emu_dir: str = "",
+    index: int = 0,
+    adb_address: str = "",
+):
+    """扫描指定模拟器实例内已安装的第三方 Android 应用包名，辅助快速关联游戏"""
+    from gab.services.emulator_driver import AdbHelper, emulator_driver_manager
+
+    emu_dir_clean = (emu_dir or "").strip()
+    custom_adb = (adb_address or "").strip()
+    if not emu_dir_clean and not custom_adb:
+        return {"success": False, "error": "请先填写模拟器目录或自定义 ADB 地址"}
+
+    if emu_dir_clean:
+        inst_running = emulator_driver_manager.is_instance_running(emu_dir_clean, index)
+        if inst_running is False:
+            return {"success": False, "error": f"模拟器实例 #{index} 尚未启动，请先启动模拟器后再扫描包名"}
+
+    adb_addr = emulator_driver_manager.resolve_adb_address(emu_dir_clean, index, custom_adb)
+    if not adb_addr:
+        return {"success": False, "error": "未能推导出 ADB 地址，请手动填写 ADB 地址 (如 127.0.0.1:5555)"}
+
+    if not AdbHelper.ensure_connected(adb_addr, emu_dir_clean):
+        return {"success": False, "error": f"无法连接 ADB ({adb_addr})，请确认模拟器已开启 ADB 调试且已完成开机引导"}
+
+    pkgs = AdbHelper.list_third_party_packages(adb_addr, emu_dir_clean)
+    fg = AdbHelper.get_foreground_package(adb_addr, emu_dir_clean)
+    if fg and fg in pkgs:
+        pkgs = [fg] + [p for p in pkgs if p != fg]
+
+    return {
+        "success": True,
+        "adb_address": adb_addr,
+        "foreground": fg,
+        "packages": pkgs,
+    }
+
+
+class ExtractEmulatorIconRequest(BaseModel):
+    emu_dir: str = ""
+    index: int = 0
+    adb_address: str = ""
+    android_package: str = ""
+    force: bool = False
+
+
+@app.post("/api/emulators/extract-icon")
+def extract_emulator_package_icon(req: ExtractEmulatorIconRequest):
+    """按 Android 包名从模拟器 APK 中轻量化提取图标并持久化缓存到 data/icons/"""
+    from gab.services.emulator_driver import AdbHelper, emulator_driver_manager
+
+    pkg = (req.android_package or "").strip()
+    if not pkg:
+        return {"success": False, "error": "Android 包名不能为空"}
+
+    cache_path = get_package_icon_cache_path(pkg)
+    if not req.force and cache_path and os.path.isfile(cache_path):
+        return {
+            "success": True,
+            "cached": True,
+            "package": pkg,
+            "icon_url": f"/api/games/icon?package={pkg}&size=64",
+        }
+
+    emu_dir_clean = (req.emu_dir or "").strip()
+    if emu_dir_clean:
+        local_png = find_local_emulator_cached_icon(emu_dir_clean, pkg, size=128)
+        if local_png:
+            return {
+                "success": True,
+                "cached": False,
+                "source": "emulator_local_cache",
+                "package": pkg,
+                "icon_url": f"/api/games/icon?package={pkg}&size=64",
+            }
+
+    adb_addr = emulator_driver_manager.resolve_adb_address(emu_dir_clean, req.index, req.adb_address)
+    if not adb_addr:
+        return {"success": False, "error": "未找到可用的 ADB 连接地址"}
+
+    raw_bytes = AdbHelper.extract_package_icon_bytes(adb_addr, pkg, emu_dir_clean)
+    if not raw_bytes:
+        return {"success": False, "error": f"未能从 {pkg} 的 APK 中提取到位图图标（模拟器可能未开启或无 unzip）"}
+
+    saved_path = save_package_icon_bytes(pkg, raw_bytes, size=128)
+    if not saved_path:
+        return {"success": False, "error": "图标解码或写入缓存失败"}
+
+    return {
+        "success": True,
+        "cached": False,
+        "package": pkg,
+        "icon_url": f"/api/games/icon?package={pkg}&size=64",
+    }
+
+
 @app.post("/api/games/{game_id}/launch")
 def launch_game_entry(game_id: str):
     """直接从游戏一级条目启动游戏程序（PC 客户端或模拟器/安卓客户端）"""
@@ -433,16 +547,23 @@ def get_system_game_processes():
     )
     data = process_monitor_service.scan_active_processes(
         target_names=target_names,
-        configured_tools=config_manager.config.tools
+        configured_tools=config_manager.config.tools,
+        configured_games=config_manager.config.games,
     )
     return {"success": True, "data": data}
 
 
 @app.post("/api/system/kill-process")
 def kill_single_process(req: KillProcessRequest):
-    """强行终止指定的进程 (PID 或进程名)"""
-    res = process_monitor_service.kill_process(pid=req.pid, process_name=req.process_name)
-    runner_service.emit_system_log(f"用户在监控面板终止进程: {res.get('message')}")
+    """强行终止指定的进程 (PID、进程名或 ADB 模拟器内包名)"""
+    res = process_monitor_service.kill_process(
+        pid=req.pid,
+        process_name=req.process_name or req.name,
+        adb_address=req.adb_address,
+        android_package=req.android_package,
+        emu_dir=req.emu_dir or "",
+    )
+    runner_service.emit_system_log(f"用户在监控面板终止进程: {res.get('message') or res.get('error')}")
     return res
 
 
