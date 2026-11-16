@@ -2,16 +2,19 @@
 # GameAutomationBox (GAB) - MaaFgo (FGO 自动化助手) 官方标准适配器
 # ==============================================================================
 # 适配 MaaFgo / MXU (MaaFramework Avalonia):
-# 1. 支持自启动参数 (--autostart -i "<预设名称>" --quit-after-run)
-# 2. 声明 WebUI 守护契约：强固 12701 端口防漂移预回收，嗅探 12701/12702/18765 端口
-# 3. 关联进程声明与防卡死看门狗关键词
+# 1. MaaFgo.exe 为 GUI 程序 (PE Subsystem=2)，禁用后台 --help 探测 (supports_help_probe: false)
+# 2. 启动参数来源核实：
+#    - `--autostart`: 已在本机实测生效，启动后自动运行当前任务配置
+#    - `-i`/`--instance` 与 `--quit-after-run`: 源自上游 MaaXYZ/MXU 文档，当前 MaaFgo 实测未依赖其退出或切换实例
+# 3. 声明 WebUI 守护契约：强固 12701 端口防漂移预回收，嗅探 12701/12702/12703/18765 端口
+# 4. 观测关键词与关联进程基于本机运行日志与目录结构校准
 # ==============================================================================
 
 adapter_id: "maafgo"
 name: "MaaFgo (FGO 自动化助手)"
-version: "1.0.0"
+version: "1.1.0"
 author: "GAB"
-description: "适配 MaaFgo / MXU：支持自启动参数预设、独占式单实例守护、WebUI 12701 端口防漂移预检与双向自愈同步。"
+description: "适配 MaaFgo / MXU：支持 --autostart 自动运行、WebUI 12701 端口防漂移守护与真实日志完成态识别。"
 
 # 1. 目录识别与入口绑定
 detection:
@@ -31,44 +34,44 @@ detection:
 
 # 2. 启动契约与 CLI 参数白盒化
 cli_parameters:
-  default_args: "--autostart -i \"清日常\" --quit-after-run"
+  default_args: "--autostart"
   gui_default_args: ""
   supports_help_probe: false
   presets:
-    - name: "清日常 (自动退出)"
-      args: "--autostart -i \"清日常\" --quit-after-run"
-      desc: "运行名为『清日常』的任务序列，全部完成后自动退出 MaaFgo 并释放资源"
-    - name: "默认设置 (自动退出)"
-      args: "--autostart -i \"默认设置\" --quit-after-run"
-      desc: "运行名为『默认设置』的任务序列，完成后自动退出释放资源"
-    - name: "仅自启动运行"
+    - name: "自动运行当前配置 (推荐)"
       args: "--autostart"
-      desc: "启动 MaaFgo 并立即自动执行当前勾选的任务，不自动退出"
+      desc: "启动 MaaFgo 后立即按当前软件内激活的任务配置自动执行（实测有效）"
+    - name: "自动运行 + 完成后退出 (MXU 上游参数)"
+      args: "--autostart --quit-after-run"
+      desc: "尝试在任务完成后自动退出（源自上游 MXU 规范，MaaFgo 当前版本可能依赖任务流自带『停止任务/结束进程』退出）"
+    - name: "指定 MXU 实例自动运行"
+      args: "--autostart -i \"默认设置\" --quit-after-run"
+      desc: "仅当 MaaFgo 内存在对应名称的配置实例时使用（源自上游 MXU 规范）"
   flags:
     - flag: "--autostart"
-      alias: "-a"
+      alias: ""
       takes_value: false
       label: "启动即运行"
-      description: "启动 MaaFgo 后立即执行自动化流水线任务"
+      description: "启动 MaaFgo 后立即执行当前任务配置（已实测生效）"
       recommended: true
       default: true
 
     - flag: "-i"
       alias: "--instance"
       takes_value: true
-      value_hint: "<预设名称>"
-      label: "指定运行预设"
-      description: "指定执行的任务预设名称 (如 \"清日常\" 或 \"默认设置\")"
-      recommended: true
-      default: true
+      value_hint: "<实例名称>"
+      label: "指定运行实例 (MXU 上游参数)"
+      description: "指定 MXU 配置实例名称；若软件内无对应实例名则无效（源自上游 MXU 规范）"
+      recommended: false
+      default: false
 
     - flag: "--quit-after-run"
-      alias: "-q"
+      alias: ""
       takes_value: false
-      label: "完成后自动退出"
-      description: "自动化流水线执行完毕后自动关闭 MaaFgo，释放内存与 Web 端口"
-      recommended: true
-      default: true
+      label: "完成后自动退出 (MXU 上游参数)"
+      description: "任务完成后自动关闭程序（源自上游 MXU 规范，MaaFgo 实际通常由任务流内置『结束进程/停止任务』收尾）"
+      recommended: false
+      default: false
 
 # 3. Web 服务与端口防漂移守护契约 (彻底根治 12702 自动递增与端口抢占)
 web_service:
@@ -92,6 +95,7 @@ observation:
   candidate_log_paths: []
   log_encoding: "utf-8"
   complete_keywords:
+    - "任务完成: 停止任务"
     - "All tasks completed"
     - "全部任务执行完毕"
     - "任务已全部完成"
@@ -103,6 +107,8 @@ observation:
     - "连接安卓设备失败"
   noise_keywords:
     - "heartbeat"
+  success_exit_codes:
+    - 0
   default_watchdog:
     max_duration_minutes: 45
     log_idle_minutes: 20
@@ -110,7 +116,20 @@ observation:
     on_stuck_policy: "terminate_and_next"
     max_retries: 0
 
-# 5. 版本与更新契约
+# 5. 通用外部配置映射契约 (配置文件槽位声明)
+config_schema:
+  supports_schema_edit: false
+  config_files:
+    - key: "mxu_config"
+      label: "MXU 主配置"
+      path: "config/mxu-MaaFgo.json"
+      format: "json"
+    - key: "maa_option"
+      label: "MaaFgo 运行选项"
+      path: "config/maa_option.json"
+      format: "json"
+
+# 6. 版本与更新契约
 versioning:
   probe_order:
     - "file_field"
@@ -123,7 +142,7 @@ versioning:
   github_repo: "xlxyvergil/MaaFgo"
   branch: "main"
 
-# 6. 运行环境关联进程
+# 7. 运行环境关联进程
 runtime:
   associated_processes:
     - "MaaFgo.exe"
@@ -133,4 +152,3 @@ runtime:
   process_hints:
     - "MaaFgo"
     - "BattleEditor"
-

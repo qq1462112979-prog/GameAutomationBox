@@ -1735,7 +1735,7 @@ export async function killAllGamesDialog() {
     if (!ok) return;
 
     try {
-        const res = await apiCall("/api/system/kill-all-games", "POST");
+        const res = await apiCall("/api/system/kill-all-games", "POST", {});
         if (res.success) {
             showToast(res.message || "已清理残留进程", "#10b981");
             refreshProcessStatus();

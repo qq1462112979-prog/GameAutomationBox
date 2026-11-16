@@ -187,7 +187,18 @@ async function mApiCall(url, method = "GET", body = null) {
     }
     if (!resp.ok) {
         const err = await resp.json().catch(() => ({ detail: resp.statusText }));
-        throw new Error(err.detail || err.error || `请求失败 (${resp.status})`);
+        const rawDetail = err.detail ?? err.error ?? err.message;
+        let msg = `请求失败 (${resp.status})`;
+        if (typeof rawDetail === "string" && rawDetail.trim()) {
+            msg = rawDetail;
+        } else if (Array.isArray(rawDetail) && rawDetail.length > 0) {
+            msg = rawDetail
+                .map((item) => (typeof item === "string" ? item : item?.msg || JSON.stringify(item)))
+                .join("; ");
+        } else if (rawDetail && typeof rawDetail === "object") {
+            msg = rawDetail.msg || rawDetail.message || JSON.stringify(rawDetail);
+        }
+        throw new Error(msg);
     }
     return await resp.json();
 }

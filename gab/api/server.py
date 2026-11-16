@@ -12,7 +12,7 @@ import subprocess
 from contextlib import asynccontextmanager
 from typing import Dict, Any, List, Optional
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Request, Response
+from fastapi import Body, FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
@@ -568,9 +568,10 @@ def kill_single_process(req: KillProcessRequest):
 
 
 @app.post("/api/system/kill-all-games")
-def kill_all_game_processes(req: KillAllGamesRequest):
+def kill_all_game_processes(req: Optional[KillAllGamesRequest] = Body(default=None)):
     """一键清理并强行终止所有相关的游戏客户端与模拟器残余进程"""
-    res = process_monitor_service.kill_all_game_and_emulator_processes(req.additional_names)
+    additional_names = req.additional_names if req else None
+    res = process_monitor_service.kill_all_game_and_emulator_processes(additional_names)
     runner_service.emit_system_log(f"用户执行了一键清理游戏/模拟器进程: {res.get('message')}")
     return res
 

@@ -394,6 +394,25 @@ class TestEmulatorDriverAndAdb(unittest.TestCase):
                 self.assertEqual(resp.status_code, 200)
                 self.assertEqual(resp.headers.get("content-type"), "image/png")
 
+    def test_kill_all_games_accepts_empty_and_json_body(self):
+        from fastapi.testclient import TestClient
+        from gab.api.server import app
+
+        client = TestClient(app)
+        with patch(
+            "gab.services.process_monitor.process_monitor_service.kill_all_game_and_emulator_processes",
+            return_value={"success": True, "killed_count": 0, "killed_processes": [], "message": "未检测到需要清理的游戏或模拟器进程"},
+        ) as mock_kill:
+            resp_no_body = client.post("/api/system/kill-all-games")
+            self.assertEqual(resp_no_body.status_code, 200)
+            self.assertTrue(resp_no_body.json()["success"])
+            mock_kill.assert_called_with(None)
+
+            resp_empty_json = client.post("/api/system/kill-all-games", json={})
+            self.assertEqual(resp_empty_json.status_code, 200)
+            self.assertTrue(resp_empty_json.json()["success"])
+            mock_kill.assert_called_with(None)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -23,3 +23,17 @@
 * **YAML 扩展 (`gab/adapters/specs/*.yml`)**：在 GAB 顶部 **「适配器中心」** 新建或直接编辑 `.yml` 文件（参考 `specs/template_adapter.yml`），保存后**即时生效**：
   * 自动出现在每张脚本卡片「基础属性 → 适配器」下拉列表中；
   * 自动参与路径「探测」、CLI 参数对照表、运行期日志定位、Watchdog 关键词与本地版本探测。
+
+---
+
+## 三、适配器编写与参数核实红线
+
+1. **禁止凭记忆编造 CLI 参数与别名**：
+   * 仅当目标程序通过 `--help` 实测、上游官方源码/文档明确记载、或本地真实运行日志验证有效时，才可写入 `cli_parameters.flags` 与 `presets`。
+   * 严禁自行脑补未核实的短参数别名（如 `-a`、`-q`）。
+2. **GUI 程序严禁后台静默 `--help` 探测**：
+   * 探测前必须先通过 `gab.core.win_utils.is_gui_executable()` 校验 PE 头；对于纯 GUI 程序（`Subsystem == 2`），适配器必须显式设置 `supports_help_probe: false`，防止后台拉起图形窗口或阻塞。
+3. **`default_args` 保持最小通用原则**：
+   * 默认启动参数仅保留已验证通用的最小开关（如 `--autostart`），不得硬编码特定用户的私有预设/实例名或未确认生效的附加参数。
+4. **观测关键词以真实日志为准**：
+   * `complete_keywords` 与 `blocked_keywords` 须取材于目标工具的真实运行输出；对可自愈的瞬时告警（如单节点重试警告）不得误列入 `blocked_keywords`。
