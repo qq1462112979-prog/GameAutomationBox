@@ -5,6 +5,18 @@
 
 ---
 
+## [v0.2.2] - 2026-11-16 (MaaFgo 适配器校准与接口健壮性修复)
+
+### 1. 适配器规范与 MaaFgo 参数校准
+* **MaaFgo 适配器 (`gab/adapters/specs/maafgo.yml`)**：校准实测有效参数（`--autostart`）与上游 MXU 参数说明，禁用纯 GUI 程序的后台 `--help` 探测（`supports_help_probe: false`），完善 WebUI 12701 防漂移端口守护与真实日志关键词。
+* **适配器编写红线 (`gab/adapters/ADAPTER_SPEC.md` & `.agents/skills/gab-adapter-authoring`)**：补充 CLI 参数实测核实、PE 头 GUI 探测拦截与最小通用默认参数规范。
+
+### 2. 前后端健壮性与工程流程
+* **空请求体与错误解析修复**：`server.py` `/api/system/kill-all-games` 兼容空请求体调用；`api.js` / `mobile.js` 增强结构化错误详情解析，避免弹出 `[object Object]`；补充对应后端单元测试。
+* **开发闭环规范 (`AGENTS.md`)**：新增第 6 节「开发迭代与 Issue 闭环规范」。
+
+---
+
 ## [v0.2.1] - 2026-11-16 (多品牌模拟器统一驱动与 ADB 管控)
 
 ### 1. 多品牌模拟器统一驱动与 ADB 精准管控
