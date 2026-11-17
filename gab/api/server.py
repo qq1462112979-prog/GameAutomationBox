@@ -9,8 +9,10 @@ import json
 import asyncio
 import threading
 import subprocess
+import webbrowser
 from contextlib import asynccontextmanager
 from typing import Dict, Any, List, Optional
+from urllib.parse import urlparse
 
 from fastapi import Body, FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
@@ -831,6 +833,41 @@ def manually_trigger_schedule(sched_id: str):
 def stop_running_schedule(sched_id: str):
     """中止正在执行的定时计划及其关联的任务序列或单脚本"""
     return scheduler_service.stop_schedule(sched_id)
+
+
+class OpenExternalUrlRequest(BaseModel):
+    url: str = ""
+
+
+def _validate_github_external_url(raw_url: str) -> str:
+    """仅允许打开合法的 https://github.com/<owner>/<repo>... 页面地址"""
+    url = (raw_url or "").strip()
+    if not url or any(ch.isspace() or ord(ch) < 32 for ch in url):
+        raise HTTPException(status_code=400, detail="无效的 GitHub 页面地址")
+    parsed = urlparse(url)
+    if parsed.scheme.lower() != "https" or parsed.netloc.lower() != "github.com":
+        raise HTTPException(status_code=400, detail="仅允许跳转到 https://github.com 页面")
+    parts = [p for p in parsed.path.split("/") if p]
+    if len(parts) < 2:
+        raise HTTPException(status_code=400, detail="GitHub 地址缺少仓库路径 (owner/repo)")
+    return url
+
+
+@app.post("/api/system/open-url")
+def open_external_url(req: OpenExternalUrlRequest, request: Request):
+    """在本机系统默认浏览器中打开受信任的 GitHub 页面"""
+    client_host = request.client.host if request.client else None
+    if not is_local_request(request.headers, client_host):
+        raise HTTPException(status_code=403, detail="仅允许本机客户端调起桌面默认浏览器")
+
+    target_url = _validate_github_external_url(req.url)
+    try:
+        opened = webbrowser.open(target_url, new=2)
+        if not opened and os.name == "nt":
+            os.startfile(target_url)
+        return {"success": True, "url": target_url}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"唤起系统默认浏览器失败: {e}")
 
 
 @app.post("/api/system/cancel-shutdown")

@@ -607,6 +607,40 @@ class TestEmulatorDriverAndAdb(unittest.TestCase):
         self.assertEqual(stop_resp.status_code, 200)
         self.assertFalse(stop_resp.json()["success"])
 
+    def test_open_external_github_url_validation_and_local_guard(self):
+        from fastapi.testclient import TestClient
+        from gab.api.server import app
+
+        local_client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
+        with patch("gab.api.server.webbrowser.open", return_value=True) as mock_open:
+            resp_ok = local_client.post(
+                "/api/system/open-url",
+                json={"url": "https://github.com/xlxyvergil/MaaFgo/releases/tag/v1.0.0"},
+            )
+            self.assertEqual(resp_ok.status_code, 200)
+            self.assertTrue(resp_ok.json()["success"])
+            mock_open.assert_called_once_with(
+                "https://github.com/xlxyvergil/MaaFgo/releases/tag/v1.0.0",
+                new=2,
+            )
+
+        for bad_url in (
+            "",
+            "http://github.com/owner/repo",
+            "https://evil.example.com/owner/repo",
+            "https://github.com/onlyowner",
+            "file:///C:/Windows/System32/calc.exe",
+        ):
+            resp_bad = local_client.post("/api/system/open-url", json={"url": bad_url})
+            self.assertEqual(resp_bad.status_code, 400, f"Expected 400 for {bad_url!r}")
+
+        remote_client = TestClient(app, base_url="http://192.168.1.88", client=("192.168.1.88", 50000))
+        resp_remote = remote_client.post(
+            "/api/system/open-url",
+            json={"url": "https://github.com/xlxyvergil/MaaFgo/releases"},
+        )
+        self.assertEqual(resp_remote.status_code, 403)
+
 
 if __name__ == "__main__":
     unittest.main()

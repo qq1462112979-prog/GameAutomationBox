@@ -596,6 +596,11 @@ export function renderSingleToolCardHtml(tool) {
 
     const gameSelectHtml = renderGabSelectHtml(`tool_game_id_${tool.id}`, gameOptions, tool.game_id || "", (val) => onToolGameChange(tool.id, val), "width:100%;", "compact");
     const summaryText = buildEffectiveRuleSummary(tool, activeGame);
+    const latestVerText = up.latest_version || "未检测";
+    const hasGithubRepo = Boolean((up.github_repo || "").trim());
+    const remoteLinkTitle = hasGithubRepo
+        ? "点击用默认浏览器打开对应的 GitHub 页面"
+        : "请先在「基础属性」中填写 GitHub 仓库 (owner/repo)";
 
     return `
     <div id="${cardId}" class="collapsible-card tool-card ${isRunning ? 'is-running' : ''} ${cardCollapsed ? 'is-collapsed' : ''}" oncontextmenu="showToolContextMenu(event, '${tool.id}')">
@@ -934,7 +939,7 @@ export function renderSingleToolCardHtml(tool) {
                 </div>
                 <div class="collapsible-sub-body" style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
                     <div style="font-size:12px; color:var(--text-secondary); line-height:1.6;">
-                        <div>本地：<b id="tool_upd_body_ver_${tool.id}" style="color:var(--text-primary);">${escapeHtml(up.current_version || "未知")}</b> · 最新：<b style="color:var(--c-active);">${escapeHtml(up.latest_version || "未检测")}</b></div>
+                        <div>本地：<b id="tool_upd_body_ver_${tool.id}" class="tool-local-ver-text">${escapeHtml(up.current_version || "未知")}</b> · 最新：<button type="button" class="tool-remote-ver-link ${hasGithubRepo ? '' : 'is-unconfigured'}" onclick="openToolGithubVersion('${tool.id}')" title="${escapeHtml(remoteLinkTitle)}"><span>${escapeHtml(latestVerText)}</span>${ICONS.externalLink}</button></div>
                     </div>
                     <div style="display:flex; align-items:center; gap:8px;">
                         <span id="tool_upd_status_${tool.id}" style="font-size:12px; color:var(--c-active); font-weight:500; display:none;"></span>
@@ -2718,4 +2723,53 @@ export async function openAdapterSettings(toolId) {
 
     modal.classList.add("open");
     await previewSelectedAdapterInModal(toolAdapterId);
+}
+
+export function buildToolGithubVersionUrl(toolId) {
+    const tool = (appState.config.tools || []).find(t => t.id === toolId);
+    const repoInput = document.getElementById(`tool_repo_${toolId}`);
+    let repoRaw = (repoInput ? repoInput.value : (tool?.update?.github_repo || "")).trim();
+    if (!repoRaw) return "";
+
+    repoRaw = repoRaw
+        .replace(/^https?:\/\/(www\.)?github\.com\//i, "")
+        .replace(/\.git$/i, "")
+        .replace(/^\/+|\/+$/g, "");
+    const repoParts = repoRaw.split("/").filter(Boolean);
+    if (repoParts.length < 2) return "";
+    const ownerRepo = `${repoParts[0]}/${repoParts[1]}`;
+    if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(ownerRepo)) return "";
+
+    const latestVer = (tool?.update?.latest_version || "").trim();
+    if (!latestVer || latestVer === "未检测" || latestVer === "未知") {
+        return `https://github.com/${ownerRepo}/releases`;
+    }
+    if (latestVer.startsWith("git@")) {
+        const sha = latestVer.slice(4).split(/\s+/)[0].trim();
+        if (/^[0-9a-fA-F]{7,40}$/.test(sha)) {
+            return `https://github.com/${ownerRepo}/commit/${sha}`;
+        }
+        return `https://github.com/${ownerRepo}/commits`;
+    }
+    return `https://github.com/${ownerRepo}/releases/tag/${encodeURIComponent(latestVer)}`;
+}
+
+export async function openToolGithubVersion(toolId) {
+    const url = buildToolGithubVersionUrl(toolId);
+    if (!url) {
+        showToast("请先在「基础属性」中填写有效的 GitHub 仓库 (owner/repo)", "#f59e0b");
+        return;
+    }
+
+    const isLocalHost = ["127.0.0.1", "localhost", "::1", "[::1]"].includes(window.location.hostname);
+    if (!isLocalHost) {
+        window.open(url, "_blank", "noopener,noreferrer");
+        return;
+    }
+
+    try {
+        await apiCall("/api/system/open-url", "POST", { url });
+    } catch (e) {
+        showToast("打开浏览器失败: " + e.message, "#ef4444");
+    }
 }

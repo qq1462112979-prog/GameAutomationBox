@@ -3793,6 +3793,50 @@ th {
     font-size: 12px;
 }
 
+.tool-local-ver-text {
+    color: var(--text-primary);
+}
+
+.tool-remote-ver-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 5px;
+    margin: 0 -4px;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--c-active);
+    font-family: inherit;
+    font-size: inherit;
+    font-weight: 700;
+    line-height: 1.4;
+    cursor: pointer;
+    vertical-align: baseline;
+    transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.tool-remote-ver-link:hover {
+    background: var(--c-active-soft);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.tool-remote-ver-link .icon {
+    width: 12px;
+    height: 12px;
+    opacity: 0.85;
+}
+
+.tool-remote-ver-link.is-unconfigured {
+    color: var(--text-secondary);
+}
+
+.tool-remote-ver-link.is-unconfigured:hover {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-primary);
+}
+
 /* =========================================================================
    任务运行系统全栈联动样式 (序列步骤 / 定时计划 / 脚本卡片 / 驾驶舱)
    ========================================================================= */
