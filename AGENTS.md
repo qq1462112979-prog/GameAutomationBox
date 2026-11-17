@@ -20,7 +20,8 @@ GAB 采用 **「Python (FastAPI + Uvicorn) 后端引擎 + Web 前端 (PC 控制�
 * **适配器层 (`gab/adapters/`)**：
   * [`base.py`](./gab/adapters/base.py)、[`registry.py`](./gab/adapters/registry.py)、[`tool_inspector.py`](./gab/adapters/tool_inspector.py)、[`ADAPTER_SPEC.md`](./gab/adapters/ADAPTER_SPEC.md) 及 [`specs/*.yml`](./gab/adapters/specs/)。
 * **业务服务层 (`gab/services/`)**（按单一职责解耦，后续新增业务能力须独立成模块，禁止向 `runner.py` 或 `server.py` 堆砌）：
-  * [`runner.py`](./gab/services/runner.py)：轻量任务执行编排门面（占位防重入、命令/环境变量构造、WebUI 端口守卫、异常报告与事件广播）。
+  * [`runner.py`](./gab/services/runner.py)：轻量任务执行编排门面（占位防重入、命令/环境变量构造、异常报告与事件广播）。
+  * [`web_takeover.py`](./gab/services/web_takeover.py)：第三方工具本地 WebUI 端口预回收、HTTP/CSP 就绪探针、异步端口嗅探与服务接管。
   * [`game_env.py`](./gab/services/game_env.py)：游戏与模拟器环境生命周期管理（`ProcessControlPolicy` 策略解析、PC 客户端与模拟器统一拉起、任务前后置进程管控）。
   * [`emulator_driver.py`](./gab/services/emulator_driver.py)：多品牌模拟器 CLI 驱动抽象（雷电 / MuMu12 / 夜神 / 逍遥 / 通用回退）与通用 ADB 工具集（引导就绪探测、包名存活监控、单停游戏）。
   * [`log_watchdog.py`](./gab/services/log_watchdog.py)：`ActiveProcessContext`（线程安全缓冲日志句柄）、stdout + 外部文件双通道日志采集与 Watchdog 三阶段闭环守护（Monitor $\rightarrow$ Judge $\rightarrow$ Action）。
@@ -31,8 +32,8 @@ GAB 采用 **「Python (FastAPI + Uvicorn) 后端引擎 + Web 前端 (PC 控制�
   * [`icon_extractor.py`](./gab/services/icon_extractor.py)：`resolve_tool_icon_target()` 与 `.exe` / `.dll` / `.lnk` / `.ico` / 图片透明 PNG 图标提取（带线程安全 LRU 缓存）。
   * [`window_manager.py`](./gab/services/window_manager.py)：Win32 DPI / 工作区指标探测与 `SetWindowPos` 窗口尺寸居中控制。
   * [`updater.py`](./gab/services/updater.py)：内置更新 / `git_pull` / `github_release` 更新检查与执行。
-* **接口层 (`gab/api/server.py`)**：
-  * FastAPI REST API（`lifespan` 生命周期、动态读取 `package.json` 版本、异步文件选择 `asyncio.to_thread`）+ WebSocket (`/ws`) 实时推送 + 轮询兜底 (`/api/events/poll`) + 远程鉴权中间件；仅负责路由分发与参数校验，具体业务逻辑下沉至 `gab/services/`。
+* **接口层 (`gab/api/`)**：
+  * [`server.py`](./gab/api/server.py) + [`routers/`](./gab/api/routers/)（`system.py`、`games.py`、`tools.py`、`queues_schedules.py`、`adapters.py`、`remote.py`）：FastAPI 应用装配、`lifespan` 生命周期、WebSocket (`/ws`) 实时推送与远程鉴权中间件；路由按业务域拆解，具体业务逻辑下沉至 `gab/services/`。
 * **自动化测试 (`tests/`)**：
   * [`test_backend_core.py`](./tests/test_backend_core.py)、[`test_services_extended.py`](./tests/test_services_extended.py)：后端核心服务单元测试与 FastAPI 冒烟测试（`py -m unittest discover -s tests -v`）；后续新增后端模块或修复核心 Bug 时须同步补充对应独立测试用例。
 * **前端层 (`gab/web/`)**：
