@@ -5,6 +5,24 @@
 
 ---
 
+## [v0.3.0] - 2026-11-18 (原生 WebView 接管、全栈架构重构与工程防腐体系落地)
+
+### 1. WebUI 原生子视图接管与适配器体系升级 (Close #7, #8, #9, #10, #11, #12)
+* **Tauri 原生子 WebView (`add_child`)**：`src-tauri/src/lib.rs` 与 `gab/web/js/views/webui.js` 实现统一 WebUI 服务接管与几何同步，支持 HTTP/CSP 就绪探针及端口防漂移守护。
+* **适配器解耦与契约可视化**：移除遗留 `web_ui_start_cmd` 特化入口并新增 `maafgo_battle_editor.yml`；按新规范校准 `maafgo.yml`；抽离 `adapter_contract.js` 共享渲染组件展示 7 大 YAML 契约。
+* **三态运行管控与进程指纹评分**：拆分任务流 / Web 服务 / GUI 客户端三态模型，引入 `process_monitor.py` 最优评分匹配与双端状态联动。
+
+### 2. 后端模块化重构、安全加固与性能优化 (Close #14, #15)
+* **路由与服务拆解**：将 Web 服务接管逻辑从 `runner.py` 抽离至 `gab/services/web_takeover.py`；将 `gab/api/server.py` 拆分为 `gab/api/routers/`（`system`、`games`、`tools`、`queues_schedules`、`adapters`、`remote`）6 个业务域路由。
+* **安全与并发加固**：在 `win_utils.py` 抽取安全进程清理与命令拆分辅助函数，清零全库 12 处 `shell=True` 拼接调用；新增 `ConfigManager.patch_tool_fields()` 防止异步端口探测覆盖并发修改的配置。
+* **ADB 轮询缓存与扩展测试**：为 `process_monitor.py` 补充 8 秒线程安全 ADB TTL 缓存及启停失效机制；新增 `tests/test_services_extended.py`，单元测试扩充至 33 项。
+
+### 3. 前端模块化与工程防腐基建 (Close #13, #17)
+* **前端拆分与零内联样式**：将 `tools.js` 拆分为 `tools_cockpit.js`、`tool_cards.js`、`tool_actions.js`、`tool_modals.js`；将 `styles.css` 拆分为 `gab/web/css/` 5 个样式模块；清零全库 319 处存量静态内联样式，升级 `check_frontend.py --strict` 全量守卫。
+* **废弃资产清理与 CI 基建**：移除遗留 `gab/web/app.js` 与 Tailwind 残余构建链路；补齐 `pyproject.toml`、`requirements.txt`、`README.md`、`.github/workflows/ci.yml` 及 `gab-architecture-audit` 架构防腐审计技能。
+
+---
+
 ## [v0.2.3] - 2026-11-17 (任务运行态全栈联动重构与 GitHub 版本直达)
 
 ### 1. 任务运行系统全栈联动与运行态高亮 (Close #6)
