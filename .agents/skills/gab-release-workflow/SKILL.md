@@ -31,9 +31,10 @@ description: >-
 
 1. 检查 `git status -s`，确保 `dist/`、`build/`、`data/` 下私人运行时配置不会被意外提交。
 2. 若本轮迭代涉及模块增删、拆分或目录调整，确认根目录 `AGENTS.md` 第 1 节代码地图已同步更新。
-3. 运行后端编译与单元测试套件：
-   `py -m compileall -q gab run_gab.py tests && py -m unittest discover -s tests -v`
-4. 若修改了前端原生 ES Modules，执行语法检查：`D:\npminstallation\node.exe --check gab/web/js/main.js` 与 `gab/web/mobile.js`。
+3. 运行后端编译、单元测试与全局架构审计套件：
+   `py -m compileall -q gab run_gab.py tests && py -m unittest discover -s tests -v && py .agents/skills/gab-architecture-audit/scripts/audit_repo.py --scope global`
+4. 运行前端全量 ES Module 语法与样式规范检查：
+   `py .agents/skills/gab-frontend-guard/scripts/check_frontend.py --all-js`
 
 ## 4. Commit、Tag、打包与 GitHub Release 发布
 

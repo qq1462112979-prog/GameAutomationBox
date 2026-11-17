@@ -1,6 +1,6 @@
 # GameAutomationBox (GAB) - 统一脚本适配器架构规范
 
-> 本规范定义 GAB 的单一适配器契约（Single Source of Truth）。  
+> 本规范定义 GAB 的单一适配器契约（Single Source of Truth，对应源码模型 `gab/adapters/base.py` 中的 `AdapterSpec`）。  
 > 所有适配器（内置 `generic` 与 `gab/adapters/specs/*.yml` 扩展适配器）均遵循统一的目标、框架与实现逻辑，不存在私密黑箱或特化分支。
 
 ---
@@ -17,7 +17,98 @@
 
 ---
 
-## 二、内置基准与扩展方式
+## 二、YAML Schema 字段完整参考
+
+### 顶层元信息
+
+| 字段 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `adapter_id` | `str` | 必填 | 唯一英文标识（不可为 `generic`） |
+| `name` | `str` | 必填 | 前端展示名称 |
+| `version` | `str` | `"1.0.0"` | 适配器契约版本号 |
+| `author` | `str` | `"GAB"` | 维护者 |
+| `description` | `str` | `""` | 适配器说明 |
+
+### 1. `detection` (`AdapterDetectionSpec`)
+
+| 字段 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `signature_files` | `list[str]` | `[]` | 目录特征文件或子目录相对路径 |
+| `cli_candidates` | `list[str]` | `[]` | CLI 可执行入口候选（按优先级排序） |
+| `gui_candidates` | `list[str]` | `[]` | GUI 客户端入口候选 |
+| `script_extensions` | `list[str]` | `[".exe", ".py", ".bat", ".cmd", ".ahk"]` | 允许通用发现的脚本扩展名 |
+| `require_admin_hint` | `bool` | `false` | 是否提示需要管理员权限 |
+
+### 2. `cli_parameters` (`AdapterCliSpec`)
+
+| 字段 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `default_args` | `str` | `""` | 探测识别后默认填入的 CLI 参数 |
+| `gui_default_args` | `str` | `""` | GUI 模式默认参数 |
+| `supports_help_probe` | `bool` | `true` | 是否允许后台执行 `--help` 探测（纯 GUI 程序必须设为 `false`） |
+| `help_flags` | `list[str]` | `["--help", "-h"]` | 探测参数列表使用的帮助参数 |
+| `presets` | `list[object]` | `[]` | `{name, args, desc}` 一键参数预设组 |
+| `flags` | `list[object]` | `[]` | `{flag, alias, takes_value, value_hint, label, description, recommended, default}` |
+
+### 3. `observation` (`AdapterObservationSpec`)
+
+| 字段 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `default_external_log_path` | `str` | `""` | 默认外部日志路径（留空则走 stdout 管道） |
+| `candidate_log_paths` | `list[str]` | `[]` | 备选日志路径或通配符 |
+| `log_encoding` | `str` | `"auto"` | `auto` / `utf-8` / `gbk` |
+| `complete_keywords` | `list[str]` | `[]` | 任务完成关键词 |
+| `blocked_keywords` | `list[str]` | `[]` | 阻塞/致命异常关键词 |
+| `noise_keywords` | `list[str]` | `[]` | 降噪过滤关键词 |
+| `success_exit_codes` | `list[int]` | `[0]` | 视为正常结束的退出码 |
+| `default_watchdog` | `object` | `{45, 10, 5, "terminate_and_next", 1}` | `max_duration_minutes`, `log_idle_minutes`, `min_runtime_seconds`, `on_stuck_policy`, `max_retries` |
+
+### 4. `config_schema` (`AdapterConfigSchemaSpec`)
+
+| 字段 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `supports_schema_edit` | `bool` | `false` | 是否支持结构化表单编辑 |
+| `config_files` | `list[object]` | `[]` | `{key, label, path, format}`（`format`: `json`/`yaml`/`ini`/`text`） |
+
+### 5. `versioning` (`AdapterVersionSpec`)
+
+| 字段 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `probe_order` | `list[str]` | `["git_head", "file_field", "cli_version"]` | 本地版本探测顺序 |
+| `version_files` | `list[str]` | `["version.txt", "package.json"]` | 版本文件候选 |
+| `version_field` | `str` | `"version"` | JSON/YAML/TOML 中的版本字段名 |
+| `cli_version_flag` | `str` | `"--version"` | CLI 版本探测参数 |
+| `update_method` | `str` | `"github_release"` | `github_release` / `git_pull` / `builtin` |
+| `github_repo` | `str` | `""` | 上游仓库 `owner/repo` |
+| `branch` | `str` | `"main"` | Git 分支 |
+
+### 6. `runtime` (`AdapterRuntimeSpec`)
+
+| 字段 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `requires_game_env` | `bool` | `true` | 是否联动所属游戏/模拟器的启停与存活监控 |
+| `associated_processes` | `list[str]` | `[]` | 关联的原生进程名（如 `MaaFgo.exe`） |
+| `process_hints` | `list[str]` | `[]` | 解释器托管时命令行中的特征模块/路径关键词（小写） |
+| `env` | `dict[str, str]` | `{}` | 附加环境变量（支持 `{root_dir}` 占位符） |
+
+### 7. `web_service` (`AdapterWebServiceSpec`)
+
+| 字段 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `enabled` | `bool` | `false` | 是否带有本地 Web 服务 |
+| `default_port` | `int` | `0` | 默认监听端口 |
+| `launch_mode` | `str` | `"gui"` | `gui`（宿主 GUI 附带）或 `cli`（独立 CLI 服务） |
+| `port_config_path` | `str` | `""` | 外部配置文件相对路径 |
+| `port_config_field` | `str` | `""` | 端口点分字段路径（如 `settings.webServerPort`） |
+| `enabled_config_field` | `str` | `""` | Web 开关点分字段路径 |
+| `reclaim_ports` | `list[int]` | `[]` | 启动前排他性回收端口列表 |
+| `detect_ports` | `list[int]` | `[]` | 启动后动态嗅探端口列表 |
+| `auto_sync_url` | `bool` | `true` | 端口变化时是否自动同步写回 `web_ui_url` |
+| `default_web_url_template` | `str` | `""` | URL 模板（如 `http://127.0.0.1:{port}`） |
+
+---
+
+## 三、内置基准与扩展方式
 
 * **内置通用基准 (`generic`)**：零硬编码、开箱即用，适用于几乎任意 `.exe` / `.py` / `.bat` / `.cmd` / `.ahk` 脚本。
 * **YAML 扩展 (`gab/adapters/specs/*.yml`)**：在 GAB 顶部 **「适配器中心」** 新建或直接编辑 `.yml` 文件（参考 `specs/template_adapter.yml`），保存后**即时生效**：
@@ -26,7 +117,7 @@
 
 ---
 
-## 三、适配器编写与参数核实红线
+## 四、适配器编写与参数核实红线
 
 1. **禁止凭记忆编造 CLI 参数与别名**：
    * 仅当目标程序通过 `--help` 实测、上游官方源码/文档明确记载、或本地真实运行日志验证有效时，才可写入 `cli_parameters.flags` 与 `presets`。

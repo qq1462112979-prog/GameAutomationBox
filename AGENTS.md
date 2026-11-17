@@ -37,11 +37,12 @@ GAB 采用 **「Python (FastAPI + Uvicorn) 后端引擎 + Web 前端 (PC 控制�
   * [`test_backend_core.py`](./tests/test_backend_core.py)：后端核心服务单元测试与 FastAPI 冒烟测试（`py -m unittest discover -s tests -v`）；后续新增后端模块或修复核心 Bug 时须同步补充对应独立测试用例。
 * **前端层 (`gab/web/`)**：
   * **共享基础**：[`tokens.css`](./gab/web/tokens.css)（PC 与移动端唯一 Design Tokens 源）。
-  * **PC 控制台**：[`index.html`](./gab/web/index.html)、[`styles.css`](./gab/web/styles.css) 与原生 ES Modules [`js/`](./gab/web/js/)（[`main.js`](./gab/web/js/main.js) 入口，`core/`、`ui/`、`views/` 三层拆分；旧 `app.js` 已废弃不再加载）。
+  * **PC 控制台**：[`index.html`](./gab/web/index.html)、[`styles.css`](./gab/web/styles.css) 与原生 ES Modules [`js/`](./gab/web/js/)（[`main.js`](./gab/web/js/main.js) 入口，`core/`、`ui/`、`views/` 三层拆分）。
   * **移动端 PWA**：[`mobile.html`](./gab/web/mobile.html)（路由 `/m`、`/mobile`）、[`mobile.js`](./gab/web/mobile.js)、[`mobile.css`](./gab/web/mobile.css)、[`manifest.webmanifest`](./gab/web/manifest.webmanifest)、[`sw.js`](./gab/web/sw.js)。
-* **桌面壳与构建工具 (`src-tauri/`, `scripts/`)**：
+* **桌面壳、构建与工程基建 (`src-tauri/`, `scripts/`, `.github/`, `.agents/`)**：
   * [`src-tauri/`](./src-tauri/)：Tauri v2 无边框 WebView2 容器，编译产物输出至 `bin/GameAutomationBox.exe` 与 `bin/WebView2Loader.dll`。
-  * [`scripts/`](./scripts/)：[`build_css.bat`](./scripts/build_css.bat)、[`build_desktop.bat`](./scripts/build_desktop.bat)、[`build_desktop.py`](./scripts/build_desktop.py)、[`build_release.py`](./scripts/build_release.py)、[`bump_version.py`](./scripts/bump_version.py)。
+  * [`scripts/`](./scripts/)：[`build_desktop.bat`](./scripts/build_desktop.bat)、[`build_desktop.py`](./scripts/build_desktop.py)、[`build_release.py`](./scripts/build_release.py)、[`bump_version.py`](./scripts/bump_version.py)。
+  * **工程基建与守护技能**：[`README.md`](./README.md)、[`pyproject.toml`](./pyproject.toml)、[`requirements.txt`](./requirements.txt)、[`.github/workflows/ci.yml`](./.github/workflows/ci.yml)、[`gab-frontend-guard`](./.agents/skills/gab-frontend-guard/SKILL.md)、[`gab-adapter-authoring`](./.agents/skills/gab-adapter-authoring/SKILL.md)、[`gab-release-workflow`](./.agents/skills/gab-release-workflow/SKILL.md)、[`gab-architecture-audit`](./.agents/skills/gab-architecture-audit/SKILL.md)。
 
 ---
 
@@ -60,7 +61,7 @@ GAB 采用 **「Python (FastAPI + Uvicorn) 后端引擎 + Web 前端 (PC 控制�
 * **原生 ES Modules 与样式开发规范**：
   * **禁止新增静态内联样式或重复 `:root` 色板**：样式统一收敛至 `tokens.css` + `styles.css` / `mobile.css`（无需再运行 Tailwind 构建）；修改前端静态资源后同步更新 `index.html` / `mobile.html` 的 `?v=` 查询参数与 `sw.js` 外壳清单。
   * **前端交付硬性校验**：凡修改 `gab/web/` 代码，交付前必须运行 `py .agents/skills/gab-frontend-guard/scripts/check_frontend.py`（见工作区技能 [`gab-frontend-guard`](./.agents/skills/gab-frontend-guard/SKILL.md)）通过 ES Module 语法与增量样式规范检查。
-  * **严禁修改已废弃的旧 `app.js`**：所有 PC 前端逻辑按职责放入 [`js/core/`](./gab/web/js/core/)、[`js/ui/`](./gab/web/js/ui/)、[`js/views/`](./gab/web/js/views/)；共享状态通过 `state.js` 原地合并（`Object.assign`），禁止对导入绑定重新赋值；HTML 内联事件函数须经 [`main.js`](./gab/web/js/main.js) 暴露至 `window`，动态文本插入前须经过 `escapeHtml()`。
+  * **严禁保留或引入已废弃前端旧文件**：不得再创建或恢复 `app.js` 或 Tailwind 构建链路；所有 PC 前端逻辑按职责放入 [`js/core/`](./gab/web/js/core/)、[`js/ui/`](./gab/web/js/ui/)、[`js/views/`](./gab/web/js/views/)；共享状态通过 `state.js` 原地合并（`Object.assign`），禁止对导入绑定重新赋值；HTML 内联事件函数须经 [`main.js`](./gab/web/js/main.js) 暴露至 `window`，动态文本插入前须经过 `escapeHtml()`。
 * **控件规范**：
   * 全站下拉框统一使用定制扁平组件（`renderGabSelectHtml`），严禁使用浏览器原生未美化 `<select>`。
   * 脚本卡片上的客户端启动按钮（🖥）必须调用无参 CLI/GUI 入口（`args=""`）拉起原生客户端，严禁绕过启动器私自调用内部 Python 模块。
@@ -132,4 +133,12 @@ GAB 采用 **「Python (FastAPI + Uvicorn) 后端引擎 + Web 前端 (PC 控制�
 * **根因替换，严禁叠床架屋**：定位到 Bug 或设计缺陷后，必须直接修正或删除错误源头；严禁在保留旧错误逻辑的前提下，额外叠加兜底定时器、假状态、冗余兼容分支等补丁来掩盖症状。
 * **单一事实源驱动**：运行态、计时、事件契约与配置以唯一权威源为准（例如运行态与计时由后端推送权威驱动，前端不另造假计时器；协议端到端一致，不留不存在的幽灵事件分支）。
 * **先核对实际契约再修改**：涉及跨层通信或模块联动（如前端 WebSocket / HTTP 对接后端广播、适配器对接口径），动笔前必须先对照两端实际源码确认字段名、数据结构与时序，确保一次性精简准确对齐。
+
+---
+
+## 8. 架构防腐与进度巡检红线 (Anti-Rot Audit)
+
+* **局部快检（每个 Issue 收尾前）**：合并 Worktree 或提交前，执行 `py .agents/skills/gab-architecture-audit/scripts/audit_repo.py --scope local`，确认未引入废弃文件、非 ASCII `.bat`、未声明第三方依赖或文档失步。
+* **全局深度审计（每 3~5 个 Issue / 大型重构后 / 发版前）**：激活 [`gab-architecture-audit`](./.agents/skills/gab-architecture-audit/SKILL.md) 并运行 `--scope global`，主动识别体量超过 `800`/`1200` 行的膨胀模块、前端内联样式债务及 `shell=True` 残留；发现架构债务堆积时优先拆分治理 Issue，严禁在超长文件上继续堆砌补丁。
+
 

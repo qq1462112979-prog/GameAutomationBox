@@ -5,13 +5,10 @@ __pycache__/
 *.pyo
 
 # ===== 运行时数据（随软件运行不断变化，不入库）=====
-data/gab_browser_profile/
-data/icons/
-data/logs/
-data/reports/
-data/anomalies.json
-data/run_history.json
-data/gab_config.json
+data/
+
+# ===== 废弃或临时前端试验目录 =====
+frontend/
 
 # ===== 运行时动态库与二进制 =====
 WebView2Loader.dll
