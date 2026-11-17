@@ -33,7 +33,7 @@ export function getAdapterDisplayName(adapterId) {
 
 export function getToolAvatarHtml(tool) {
     if (!tool) {
-        return `<div class="stat-icon-box" style="width:28px; height:28px;">${ICONS.window}</div>`;
+        return `<div class="stat-icon-box u-pc-a69d0b">${ICONS.window}</div>`;
     }
     const iconUrl = `/api/tools/${encodeURIComponent(tool.id)}/icon?size=48`;
     return `<img class="game-avatar" src="${iconUrl}" alt="" onerror="this.style.display='none'">`;

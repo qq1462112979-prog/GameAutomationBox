@@ -225,7 +225,7 @@ export function renderAnomaliesOnly() {
     }
 
     if (anomalies.length === 0) {
-        anomContainer.innerHTML = `<div style="color:var(--text-secondary); font-size:12px; padding:8px;">运行平稳，暂无异常报告。</div>`;
+        anomContainer.innerHTML = `<div class="u-pc-17dc30">运行平稳，暂无异常报告。</div>`;
         return;
     }
 
@@ -234,23 +234,23 @@ export function renderAnomaliesOnly() {
         const anomCollapsed = isCollapsed(anomSubId, aIdx > 0);
 
         return `
-        <div id="${anomSubId}" class="collapsible-sub ${anomCollapsed ? 'is-collapsed' : ''}" style="border-color:rgba(239,68,68,0.4); margin-bottom:6px;">
+        <div id="${anomSubId}" class="collapsible-sub ${anomCollapsed ? 'is-collapsed' : ''} u-pc-cd7eb7">
             <div class="collapsible-sub-header" onclick="toggleCollapsible('${anomSubId}')">
-                <div style="display:flex; align-items:center; gap:6px; min-width:0;">
+                <div class="u-pc-1e67f2">
                     ${ICONS.chevron}
                     <span class="tag tag-danger">${escapeHtml(a.anomaly_type)}</span>
-                    <b style="color:var(--text-primary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(a.tool_name)}</b>
+                    <b class="u-pc-b8aec6">${escapeHtml(a.tool_name)}</b>
                 </div>
-                <span style="font-size:11px; color:var(--text-secondary); flex-shrink:0;">${escapeHtml(a.timestamp)}</span>
+                <span class="u-pc-2dc012">${escapeHtml(a.timestamp)}</span>
             </div>
-            <div class="collapsible-sub-body" style="font-size:12px;">
-                <div style="margin-bottom:6px; line-height:1.5;">
+            <div class="collapsible-sub-body u-pc-9bd93d">
+                <div class="u-pc-2d3446">
                     <b>诊断摘要</b>：${escapeHtml(a.summary)}<br>
-                    <span style="color:var(--text-secondary);">运行时长: ${a.runtime_seconds}s · 退出码: ${a.exit_code ?? "N/A"} · 处置: ${escapeHtml(a.policy_taken)}</span>
+                    <span class="u-pc-9155c9">运行时长: ${a.runtime_seconds}s · 退出码: ${a.exit_code ?? "N/A"} · 处置: ${escapeHtml(a.policy_taken)}</span>
                 </div>
-                <details style="font-size:11.5px; color:var(--text-secondary);">
-                    <summary style="cursor:pointer; color:var(--c-primary);">查看日志快照</summary>
-                    <pre style="background:#070a0f; padding:8px; border-radius:5px; margin-top:5px; overflow-x:auto; max-height:180px; overflow-y:auto; color:#fca5a5;">${escapeHtml((a.tail_logs || []).join("\n"))}</pre>
+                <details class="u-pc-7a4c4c">
+                    <summary class="u-pc-473599">查看日志快照</summary>
+                    <pre class="u-pc-832a23">${escapeHtml((a.tail_logs || []).join("\n"))}</pre>
                 </details>
             </div>
         </div>`;

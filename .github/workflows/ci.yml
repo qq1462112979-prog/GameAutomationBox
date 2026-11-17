@@ -31,7 +31,7 @@ jobs:
         run: py -m unittest discover -s tests -v
 
       - name: Run frontend syntax & style guard
-        run: py .agents/skills/gab-frontend-guard/scripts/check_frontend.py --all-js
+        run: py .agents/skills/gab-frontend-guard/scripts/check_frontend.py --strict
 
       - name: Run architecture audit (CI gate)
         run: py .agents/skills/gab-architecture-audit/scripts/audit_repo.py --scope global --ci

@@ -2,15 +2,14 @@
 """
 GAB 前端规范与增量守卫检查脚本 (Frontend Guard)
 职责：
-1. 对 gab/web/js/ (排除已废弃 app.js) 执行 ES Module 语法校验
-2. 基于 git diff 检查增量修改是否违反 AGENTS.md 第 2 节规范：
-   - 禁止在 .html / .js 中新增静态内联 style="..." (含动态插值 ${...} 的除外)
-   - 禁止新增裸 font-family (应使用 var(--font-sans) / var(--font-mono) / inherit)
-   - 修改 styles.css / tokens.css / js/ 时提醒同步更新 index.html 的 ?v= 缓存参数
+1. 对 gab/web/js/**/*.js 执行 ES Module 语法校验，并对 gab/web/mobile.js 执行 JS 语法校验
+2. 基于 git diff 检查增量修改（或 --strict 模式下检查全量前端文件）是否违反 AGENTS.md 第 2 节规范：
+   - 禁止在 .html / .js 中存在静态内联 style="..." (含动态插值 ${...} 的除外)
+   - 禁止存在裸 font-family (应使用 var(--font-sans) / var(--font-mono) / inherit)
+   - 修改 styles.css / css/ / tokens.css / js/ 时提醒同步更新 index.html 的 ?v= 缓存参数
 """
 
 import argparse
-import os
 import re
 import shutil
 import subprocess
@@ -21,12 +20,15 @@ from typing import List, Tuple
 ROOT_DIR = Path(__file__).resolve().parents[4]
 WEB_DIR = ROOT_DIR / "gab" / "web"
 
+STATIC_STYLE_RE = re.compile(r'\bstyle\s*=\s*"([^"]*)"')
+FONT_FAMILY_RE = re.compile(r"font-family\s*:\s*([^;\"']+)", re.IGNORECASE)
+
 
 def check_js_syntax() -> Tuple[bool, List[str]]:
-    """使用 Node.js 对 gab/web/js/ 下的所有原生 ES Module 进行语法校验"""
+    """使用 Node.js 对 gab/web/js/ (ES Module) 与 gab/web/mobile.js 执行语法校验"""
     node_exe = shutil.which("node")
     if not node_exe:
-        return True, ["[SKIP] 未检测到 node，跳过 ES Module 语法校验"]
+        return True, ["[SKIP] 未检测到 node，跳过 JS 语法校验"]
 
     errors: List[str] = []
     js_dir = WEB_DIR / "js"
@@ -40,6 +42,14 @@ def check_js_syntax() -> Tuple[bool, List[str]]:
         if proc.returncode != 0:
             err_msg = proc.stderr.decode("utf-8", errors="replace").strip()
             errors.append(f"[SYNTAX ERROR] {js_file.relative_to(ROOT_DIR)}:\n{err_msg}")
+
+    mobile_js = WEB_DIR / "mobile.js"
+    if mobile_js.is_file():
+        proc = subprocess.run([node_exe, "--check", str(mobile_js)], capture_output=True)
+        if proc.returncode != 0:
+            err_msg = proc.stderr.decode("utf-8", errors="replace").strip()
+            errors.append(f"[SYNTAX ERROR] gab/web/mobile.js:\n{err_msg}")
+
     return len(errors) == 0, errors
 
 
@@ -73,6 +83,27 @@ def _get_changed_web_files() -> List[str]:
     return sorted(changed)
 
 
+def _scan_lines_for_violations(rel: str, lines: List[str], errors: List[str]) -> None:
+    is_html_or_js = rel.endswith((".html", ".js"))
+    is_css_not_tokens = rel.endswith(".css") and not rel.endswith("tokens.css")
+
+    for line in lines:
+        if is_html_or_js:
+            for m in STATIC_STYLE_RE.finditer(line):
+                style_val = m.group(1)
+                if "${" not in style_val:
+                    errors.append(
+                        f'[INLINE STYLE] {rel} 存在静态内联样式 style="{style_val}"，请收敛至 CSS 类'
+                    )
+        if is_html_or_js or is_css_not_tokens:
+            for m in FONT_FAMILY_RE.finditer(line):
+                ff_val = m.group(1).strip()
+                if not (ff_val.startswith("var(--font-") or ff_val.lower() == "inherit"):
+                    errors.append(
+                        f"[RAW FONT] {rel} 存在裸字体定义 font-family: {ff_val}，请改用 var(--font-sans) 或 var(--font-mono)"
+                    )
+
+
 def check_diff_rules() -> Tuple[List[str], List[str]]:
     """检查增量前端改动是否违反 AGENTS.md 规范，返回 (errors, warnings)"""
     errors: List[str] = []
@@ -82,18 +113,15 @@ def check_diff_rules() -> Tuple[List[str], List[str]]:
     if not changed:
         return errors, warnings
 
-    static_style_re = re.compile(r'\bstyle\s*=\s*"([^"]*)"')
-    font_family_re = re.compile(r"font-family\s*:\s*([^;\"']+)", re.IGNORECASE)
-
     pc_asset_touched = False
     index_touched = False
 
     for rel in changed:
         if rel.endswith("/app.js") or rel == "gab/web/app.js":
-            errors.append(f"[FORBIDDEN] 禁止修改已废弃的旧文件: {rel}")
+            errors.append(f"[FORBIDDEN] 禁止修改或引入已废弃的旧文件: {rel}")
             continue
 
-        if rel in ("gab/web/styles.css", "gab/web/tokens.css") or rel.startswith("gab/web/js/"):
+        if rel in ("gab/web/styles.css", "gab/web/tokens.css") or rel.startswith(("gab/web/js/", "gab/web/css/")):
             pc_asset_touched = True
         if rel == "gab/web/index.html":
             index_touched = True
@@ -102,7 +130,6 @@ def check_diff_rules() -> Tuple[List[str], List[str]]:
         if not full_path.is_file():
             continue
 
-        # 未跟踪新文件则扫描全部行，已跟踪文件仅扫描新增行
         added_lines = _get_git_diff_added_lines(rel)
         if not added_lines:
             proc = subprocess.run(
@@ -113,44 +140,57 @@ def check_diff_rules() -> Tuple[List[str], List[str]]:
             if proc.returncode != 0:
                 added_lines = full_path.read_text(encoding="utf-8", errors="replace").splitlines()
 
-        is_html_or_js = rel.endswith((".html", ".js"))
-        is_css_not_tokens = rel.endswith(".css") and not rel.endswith("tokens.css")
-
-        for line in added_lines:
-            if is_html_or_js:
-                for m in static_style_re.finditer(line):
-                    style_val = m.group(1)
-                    if "${" not in style_val:
-                        errors.append(
-                            f"[INLINE STYLE] {rel} 新增静态内联样式 style=\"{style_val}\"，请收敛至 styles.css"
-                        )
-            if is_html_or_js or is_css_not_tokens:
-                for m in font_family_re.finditer(line):
-                    ff_val = m.group(1).strip()
-                    if not (ff_val.startswith("var(--font-") or ff_val.lower() == "inherit"):
-                        errors.append(
-                            f"[RAW FONT] {rel} 新增裸字体定义 font-family: {ff_val}，请改用 var(--font-sans) 或 var(--font-mono)"
-                        )
+        _scan_lines_for_violations(rel, added_lines, errors)
 
     if pc_asset_touched and not index_touched:
-        warnings.append("[CACHE BUST] 修改了 styles.css / tokens.css / js/，请记得同步更新 gab/web/index.html 的 ?v= 参数")
+        warnings.append("[CACHE BUST] 修改了 styles.css / css/ / tokens.css / js/，请同步更新 gab/web/index.html 的 ?v= 参数")
 
     return errors, warnings
 
 
+def check_strict_all() -> List[str]:
+    """全量扫描 gab/web/ 全部 HTML/JS/CSS 文件"""
+    errors: List[str] = []
+    targets: List[Path] = []
+    for ext in ("*.html", "*.js", "*.css"):
+        targets.extend(sorted(WEB_DIR.rglob(ext)))
+
+    for full_path in targets:
+        rel = full_path.relative_to(ROOT_DIR).as_posix()
+        if rel.endswith("/sw.js"):
+            continue
+        if rel == "gab/web/app.js":
+            errors.append(f"[FORBIDDEN] 存在已废弃的旧文件: {rel}")
+            continue
+        lines = full_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        _scan_lines_for_violations(rel, lines, errors)
+    return errors
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="GAB 前端规范与语法守卫")
-    parser.add_argument("--all-js", action="store_true", help="仅校验全部 ES Module 语法")
+    parser.add_argument("--all-js", action="store_true", help="仅校验全部 JS 语法")
+    parser.add_argument("--strict", action="store_true", help="全量扫描所有前端文件（阻断任何存量内联样式与裸字体）")
     args = parser.parse_args()
 
     ok_js, js_msgs = check_js_syntax()
     for msg in js_msgs:
         print(msg)
 
-    if args.all_js:
+    if args.all_js and not args.strict:
         if ok_js:
-            print("[OK] 前端 ES Module 语法校验通过")
+            print("[OK] 前端 JS / ES Module 语法校验通过")
         return 0 if ok_js else 1
+
+    if args.strict:
+        errors = check_strict_all()
+        for e in errors:
+            print(e)
+        if ok_js and not errors:
+            print("[OK] 前端全量严格规范与语法检查全部通过")
+            return 0
+        print(f"[FAIL] 前端严格检查发现 {len(errors)} 项规范违规")
+        return 1
 
     errors, warnings = check_diff_rules()
     for w in warnings:
@@ -166,4 +206,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
-

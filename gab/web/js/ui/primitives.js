@@ -8,8 +8,8 @@ export function renderTagBadge(text, variant = "neutral", extraClass = "") {
 export function renderEmptyDashedBox(titleHtml, descHtml = "", actionHtml = "") {
     return `
     <div class="empty-dashed-box">
-        <div style="font-size:13.5px; font-weight:600; color:var(--text-primary); margin-bottom:6px;">${titleHtml}</div>
-        ${descHtml ? `<div class="text-muted-sm" style="margin-bottom:14px;">${descHtml}</div>` : ""}
+        <div class="u-pc-151f81">${titleHtml}</div>
+        ${descHtml ? `<div class="text-muted-sm u-pc-157a9c">${descHtml}</div>` : ""}
         ${actionHtml}
     </div>`;
 }

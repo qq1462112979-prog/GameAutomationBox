@@ -450,8 +450,8 @@ export function renderPipeline() {
         );
         footerEl.innerHTML = `
         <div class="queue-footer-bar">
-            <span style="color:var(--text-secondary); font-weight:600;">序列结束后动作</span>
-            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="u-pc-fb85f9">序列结束后动作</span>
+            <div class="u-pc-8b3546">
                 ${postSelHtml}
                 ${condSelHtml}
             </div>
@@ -730,8 +730,9 @@ export function onCardDrawerClick(e, drawerKey) {
 export function toggleStepDrawer(drawerKey) {
     const el = document.getElementById(drawerKey);
     if (!el) return;
-    const isHidden = el.style.display === "none";
+    const isHidden = el.classList.contains("u-hidden") || el.style.display === "none";
     const openDisplay = el.dataset.display || "flex";
+    el.classList.remove("u-hidden");
     el.style.display = isHidden ? openDisplay : "none";
     collapseMemory[drawerKey] = !isHidden;
     saveCollapseMemory();
@@ -833,9 +834,9 @@ export async function onAddStepToolChange() {
     if (preview) {
         preview.innerHTML = `
             ${getToolAvatarHtml(tool)}
-            <div style="flex:1; min-width:0;">
-                <div style="font-weight:700; font-size:13px; color:var(--text-primary);">${escapeHtml(tool.name)}</div>
-                <div style="font-size:11.5px; color:var(--text-secondary); margin-top:2px;">
+            <div class="u-pc-e2cc31">
+                <div class="u-pc-f670d9">${escapeHtml(tool.name)}</div>
+                <div class="u-pc-6df1d6">
                     游戏：${escapeHtml(tool.game_name || "未指定")} · 适配器：${escapeHtml(getAdapterDisplayName(tool.adapter_id))} · 路径：${escapeHtml(tool.cli_exec_path ? '已配置' : '未配置')}
                 </div>
             </div>
@@ -1344,7 +1345,7 @@ export function renderHistoryTable() {
     if (histTag) histTag.textContent = `${list.length} 条记录`;
 
     if (list.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="7" style="color:var(--text-secondary); text-align:center; padding:14px;">暂无运行记录，可点击顶部【沙盒演练】或【一键启动日常序列】。</td></tr>`;
+        tbody.innerHTML = `<tr><td class="u-pc-9fad94" colspan="7">暂无运行记录，可点击顶部【沙盒演练】或【一键启动日常序列】。</td></tr>`;
         return;
     }
     tbody.innerHTML = list.slice(0, 20).map(item => {
@@ -1358,21 +1359,21 @@ export function renderHistoryTable() {
         const runId = item.run_id || "";
         return `
         <tr>
-            <td style="font-weight:600; cursor:pointer;" onclick="viewHistoryLog('${runId}')" title="点击查看终端留档日志">
-                <span style="color:var(--text-primary); border-bottom:1px dashed var(--border-color);">${escapeHtml(item.tool_name)}</span>
+            <td class="u-pc-dfdde1" onclick="viewHistoryLog('${runId}')" title="点击查看终端留档日志">
+                <span class="u-pc-519908">${escapeHtml(item.tool_name)}</span>
             </td>
             <td>${escapeHtml(item.start_time)}</td>
             <td>${escapeHtml(item.end_time || "-")}</td>
             <td>${item.duration_seconds ? item.duration_seconds + "s" : "-"}</td>
-            <td><code style="font-size:11.5px; color:var(--text-secondary); max-width:260px; display:inline-block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:middle;" title="${escapeHtml(item.command_line)}">${escapeHtml(item.command_line)}</code></td>
-            <td style="cursor:pointer;" onclick="viewHistoryLog('${runId}')" title="点击查看日志">${badge}</td>
+            <td><code class="u-pc-1ca006" title="${escapeHtml(item.command_line)}">${escapeHtml(item.command_line)}</code></td>
+            <td class="u-pointer" onclick="viewHistoryLog('${runId}')" title="点击查看日志">${badge}</td>
             <td>
-                <div style="display:flex; align-items:center; gap:5px;">
-                    <button class="btn btn-sm" onclick="viewHistoryLog('${runId}')" title="查看本次运行的监控终端完整留档" style="padding:2px 8px; font-size:11px; height:24px; gap:4px;">
+                <div class="u-pc-b3e546">
+                    <button class="btn btn-sm u-pc-d2016f" onclick="viewHistoryLog('${runId}')" title="查看本次运行的监控终端完整留档">
                         ${ICONS.fileText}
                         <span>查看日志</span>
                     </button>
-                    <button class="btn-icon" onclick="openHistoryLogInEditor('${runId}')" title="使用系统记事本打开本地 .log 留档文件" style="width:24px; height:24px;">
+                    <button class="btn-icon u-pc-83bfeb" onclick="openHistoryLogInEditor('${runId}')" title="使用系统记事本打开本地 .log 留档文件">
                         ${ICONS.externalLink}
                     </button>
                 </div>
