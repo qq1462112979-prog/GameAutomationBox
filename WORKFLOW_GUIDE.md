@@ -33,8 +33,9 @@
 
 | 场景 | 执行方式 | 作用说明 |
 | :--- | :--- | :--- |
-| **改了 Tailwind CSS 样式** | 运行 `scripts\build_css.bat` | 重新生成 `gab/web/tailwind.css` |
-| **改了桌面窗口外观/图标** | 运行 `F:\python\python.exe scripts/build_desktop.py` | 调用 Rust/Cargo 重新编译 `bin/GameAutomationBox.exe` |
+| **前端样式 / ES Module 修改后** | 运行 `py .agents/skills/gab-frontend-guard/scripts/check_frontend.py` | 校验原生 ES Module 语法与 Design Token / 零内联样式规范（不再使用 Tailwind 构建） |
+| **局部 / 全局架构体检** | 运行 `py .agents/skills/gab-architecture-audit/scripts/audit_repo.py --scope global` | 检查模块体量阈值、依赖对齐、版本号同步、废弃文件与文档一致性 |
+| **改了桌面窗口外观/图标/Tauri 壳** | 运行 `F:\python\python.exe scripts/build_desktop.py` | 调用 Rust/Cargo 重新编译 `bin/GameAutomationBox.exe` |
 | **正式出包（绿色便携版）** | 运行 `F:\python\python.exe scripts/build_release.py --zip` | 自动读取版本号，封装后端与资源至 `dist/GameAutomationBox_vX.Y.Z/` 并同步生成 `.zip` |
 
 > 注：`build/`、`dist/`、`*.spec` 均已加入 `.gitignore`，不会污染 Git 仓库。
@@ -68,23 +69,25 @@
    ```
 
 ### 阶段 B：阶段性发版（准备推出新版本如 `v0.2.0`）
-1. **统一更新版本号**：同步修改上述 4 个文件中的版本号，并补充 `CHANGELOG.md`。
-2. **提交定版代码**：
+1. **跑通全局架构与质量审计**：确认 `unittest`、`check_frontend.py --all-js`、`audit_repo.py --scope global` 全部通过。
+2. **统一更新版本号**：运行 `py scripts/bump_version.py X.Y.Z` 同步更新 4 个文件中的版本号，并补充 `CHANGELOG.md`。
+3. **精确暂存并提交定版代码**（严禁使用 `git add .` 误吞未确认改动）：
    ```bash
-   git add .
+   git status -s
+   git add package.json src-tauri/Cargo.toml src-tauri/tauri.conf.json gab/web/index.html CHANGELOG.md
    git commit -m "发布 v0.2.0"
    git push origin main
    ```
-3. **打上版本标签并推送**：
+4. **打上版本标签并推送**：
    ```bash
    git tag -a v0.2.0 -m "GameAutomationBox v0.2.0"
    git push origin v0.2.0
    ```
-4. **本地一键打包**：
+5. **本地一键打包**：
    ```bash
    F:\python\python.exe scripts/build_release.py --zip
    ```
-5. **发布 GitHub Release**：
+6. **发布 GitHub Release**：
    ```bash
    gh release create v0.2.0 "dist/GameAutomationBox_v0.2.0.zip" --title "GameAutomationBox v0.2.0" --notes "本次更新说明"
    ```

@@ -1,0 +1,54 @@
+name: GAB CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  python-and-frontend-checks:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Python dependencies
+        run: py -m pip install -r requirements.txt httpx pyinstaller ruff
+
+      - name: Compile Python sources
+        run: py -m compileall -q gab run_gab.py tests scripts
+
+      - name: Run backend unit tests
+        run: py -m unittest discover -s tests -v
+
+      - name: Run frontend syntax & style guard
+        run: py .agents/skills/gab-frontend-guard/scripts/check_frontend.py --all-js
+
+      - name: Run architecture audit (CI gate)
+        run: py .agents/skills/gab-architecture-audit/scripts/audit_repo.py --scope global --ci
+
+  tauri-rust-check:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: src-tauri
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Check Tauri Rust crate
+        run: cargo check
