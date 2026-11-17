@@ -10,8 +10,13 @@ const handlers = {
     onApplyGlobalSettings: () => {},
     onRenderAll: () => {},
     onRenderLiveCockpit: () => {},
+    onRenderPipeline: () => {},
+    onRenderSchedules: () => {},
+    onRenderHistoryTable: () => {},
     onRenderHeaderAndBadges: () => {},
     onRenderToolsGrid: () => {},
+    onSyncToolRunningStates: () => {},
+    onSyncScheduleRunningStates: () => {},
     onRenderAnomaliesOnly: () => {},
     onAppendLogLine: () => {},
     onRefreshProcessStatus: () => {}
@@ -67,6 +72,7 @@ export function startHttpPollFallback() {
             const data = await apiCall("/api/events/poll");
             if (data.running_tools !== undefined) appState.running_tools = data.running_tools;
             if (data.queue_state !== undefined) appState.queue_state = data.queue_state;
+            if (data.schedule_states !== undefined) appState.schedule_states = data.schedule_states;
             if (data.anomalies !== undefined) appState.anomalies = data.anomalies;
             if (data.logs && data.logs.length > 0) {
                 appState.logs = data.logs;
@@ -75,7 +81,11 @@ export function startHttpPollFallback() {
             const txt = document.getElementById("wsStatusText");
             if (badge) badge.className = "ws-badge";
             if (txt) txt.textContent = "服务在线 (轮询)";
-            handlers.onRenderAll();
+            handlers.onRenderLiveCockpit();
+            handlers.onRenderPipeline();
+            handlers.onSyncScheduleRunningStates();
+            handlers.onRenderHeaderAndBadges();
+            handlers.onSyncToolRunningStates();
         } catch (e) {
             const badge = document.getElementById("wsBadge");
             const txt = document.getElementById("wsStatusText");
@@ -125,38 +135,73 @@ export function connectWebSocket() {
 }
 
 export function handleWsMessage(msg) {
-    if (msg.type === "init_state") {
-        Object.assign(appState, msg.data);
-        handlers.onApplyGlobalSettings();
+    const data = msg?.data;
+    if (msg.type === "init_logs") {
+        if (data && typeof data === "object") {
+            if (Array.isArray(data.logs)) appState.logs = data.logs;
+            if (data.running_tools !== undefined) appState.running_tools = data.running_tools;
+            if (data.queue_state !== undefined) appState.queue_state = data.queue_state;
+            if (data.schedule_states !== undefined) appState.schedule_states = data.schedule_states;
+            if (data.shutdown_remaining_seconds !== undefined) {
+                appState.shutdown_remaining_seconds = data.shutdown_remaining_seconds;
+            }
+        }
         handlers.onRenderAll();
     } else if (msg.type === "log") {
-        appState.logs.push(msg.data);
+        const line = typeof data === "string" ? data : (data?.line || "");
+        if (!line) return;
+        appState.logs.push(line);
         if (appState.logs.length > 500) appState.logs.shift();
-        handlers.onAppendLogLine(msg.data);
+        handlers.onAppendLogLine(line);
     } else if (msg.type === "logs_cleared") {
         appState.logs = [];
         handlers.onRenderAll();
-    } else if (msg.type === "running_tools") {
-        appState.running_tools = msg.data;
+    } else if (msg.type === "monitor_tick") {
+        appState.running_tools = data || {};
         handlers.onRenderLiveCockpit();
         handlers.onRenderHeaderAndBadges();
-        handlers.onRenderToolsGrid();
-        handlers.onRefreshProcessStatus();
-    } else if (msg.type === "queue_state") {
-        appState.queue_state = msg.data;
+        handlers.onSyncToolRunningStates();
+    } else if (msg.type === "status_change") {
+        if (data && data.tool_id) {
+            const tools = appState.config?.tools || [];
+            const matched = tools.find(t => t.id === data.tool_id);
+            if (matched) {
+                if (data.status !== undefined) matched.last_status = data.status;
+                if (data.web_ui_url !== undefined) matched.web_ui_url = data.web_ui_url;
+            }
+            if (data.record && data.record.run_id) {
+                const hist = appState.history || [];
+                const idx = hist.findIndex(r => r.run_id === data.record.run_id);
+                if (idx >= 0) hist[idx] = data.record;
+                else hist.unshift(data.record);
+                appState.history = hist.slice(0, 40);
+            }
+            handlers.onRenderHistoryTable();
+            handlers.onRenderLiveCockpit();
+            handlers.onRenderHeaderAndBadges();
+            handlers.onSyncToolRunningStates();
+        } else {
+            refreshState();
+        }
+    } else if (msg.type === "queue_update") {
+        appState.queue_state = data || {};
+        handlers.onRenderLiveCockpit();
+        handlers.onRenderPipeline();
+        handlers.onSyncScheduleRunningStates();
+        handlers.onRenderHeaderAndBadges();
+    } else if (msg.type === "schedule_update") {
+        appState.schedule_states = data || {};
+        handlers.onSyncScheduleRunningStates();
         handlers.onRenderLiveCockpit();
         handlers.onRenderHeaderAndBadges();
-    } else if (msg.type === "anomalies_updated") {
-        appState.anomalies = msg.data;
+    } else if (msg.type === "anomaly") {
+        if (data) {
+            appState.anomalies = [data, ...(appState.anomalies || [])].slice(0, 30);
+        }
         handlers.onRenderAnomaliesOnly();
         handlers.onRenderHeaderAndBadges();
-    } else if (msg.type === "history_updated") {
-        appState.history = msg.data;
-        handlers.onRenderAll();
-    } else if (msg.type === "config_updated") {
-        appState.config = msg.data;
-        handlers.onApplyGlobalSettings();
-        handlers.onRenderAll();
+    } else if (msg.type === "process_refresh") {
+        handlers.onRefreshProcessStatus();
     }
 }
 

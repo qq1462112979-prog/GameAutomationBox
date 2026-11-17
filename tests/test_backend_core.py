@@ -413,6 +413,200 @@ class TestEmulatorDriverAndAdb(unittest.TestCase):
             self.assertTrue(resp_empty_json.json()["success"])
             mock_kill.assert_called_with(None)
 
+    def test_runner_summary_target_label_and_ws_contract(self):
+        from pathlib import Path
+        from gab.core.models import GameEntry, ToolConfig, TaskRunRecord
+        from gab.core.config import config_manager
+        from gab.services.runner import RunnerService
+        from gab.services.log_watchdog import ActiveProcessContext
+
+        runner = RunnerService()
+        game = GameEntry(
+            id="g_ws_test",
+            name="测试游戏",
+            platform="emulator",
+            emulator_index=2,
+        )
+        tool = ToolConfig(id="t_ws_test", name="测试脚本", game_id="g_ws_test", emulator_index_override=4)
+        orig_games = list(config_manager.config.games)
+        try:
+            config_manager.config.games = [game]
+            ctx = ActiveProcessContext(
+                tool=tool,
+                run_record=TaskRunRecord(tool_id=tool.id, tool_name=tool.name, start_time="2026-01-01 00:00:00", status="running"),
+                process=None,
+            )
+            runner.active_contexts[tool.id] = ctx
+            summary = runner.get_running_tools_summary()
+            self.assertIn(tool.id, summary)
+            self.assertEqual(summary[tool.id]["target_label"], "测试游戏 · 模拟器 #4")
+        finally:
+            config_manager.config.games = orig_games
+
+        api_js = Path("gab/web/js/core/api.js").read_text(encoding="utf-8")
+        for evt in ("init_logs", "log", "logs_cleared", "monitor_tick", "status_change", "queue_update", "schedule_update", "anomaly", "process_refresh"):
+            self.assertIn(f'"{evt}"', api_js)
+
+        ctx_src = ActiveProcessContext(
+            tool=tool,
+            run_record=TaskRunRecord(tool_id=tool.id, tool_name=tool.name, start_time="2026-01-01 00:00:00", status="running"),
+            process=None,
+            trigger_source="schedule",
+            source_id="sched_1",
+            source_label="定时 · 日常计划",
+        )
+        runner.active_contexts[tool.id] = ctx_src
+        try:
+            config_manager.config.games = [game]
+            summary2 = runner.get_running_tools_summary()
+            self.assertEqual(summary2[tool.id]["trigger_source"], "schedule")
+            self.assertEqual(summary2[tool.id]["source_id"], "sched_1")
+            self.assertEqual(summary2[tool.id]["source_label"], "定时 · 日常计划")
+        finally:
+            runner.active_contexts.pop(tool.id, None)
+            config_manager.config.games = orig_games
+
+    def test_schedule_runtime_state_and_stop_linkage(self):
+        import threading
+        import time as _time
+        from gab.core.models import SequenceStep, TaskQueueConfig
+        from gab.core.config import config_manager
+        from gab.services.runner import runner_service
+
+        svc = QueueSchedulerService()
+        t1 = ToolConfig(id="t_sched_1", name="脚本1")
+        t2 = ToolConfig(id="t_sched_2", name="脚本2")
+        q1 = TaskQueueConfig(
+            id="q_sched_test",
+            name="测试队列",
+            steps=[
+                SequenceStep(step_id="s1", tool_id=t1.id, enabled=True, wait_after_seconds=0),
+                SequenceStep(step_id="s2", tool_id=t2.id, enabled=True, wait_after_seconds=0),
+            ],
+        )
+        sched_tool = ScheduleItem(
+            id="sched_tool_1",
+            name="单脚本计划",
+            enabled=True,
+            target_type="tool",
+            target_id=t1.id,
+            post_action="close_games",
+            action_condition="always",
+        )
+        sched_queue = ScheduleItem(
+            id="sched_queue_1",
+            name="队列计划",
+            enabled=True,
+            target_type="queue",
+            target_id=q1.id,
+            post_action="close_games",
+            action_condition="always",
+        )
+
+        orig_tools = list(config_manager.config.tools)
+        orig_queues = list(config_manager.config.queues)
+        orig_scheds = list(config_manager.config.schedules)
+        try:
+            config_manager.config.tools = [t1, t2]
+            config_manager.config.queues = [q1]
+            config_manager.config.schedules = [sched_tool, sched_queue]
+
+            # 1) 单脚本定时：触发 -> 占用运行态 -> 拒绝重入 -> 完成清理 & 执行后置动作
+            done_evt = threading.Event()
+
+            def fake_run_ok(tool, override_args="", use_gui=False, dry_run=False, reserved_ctx=None, **kwargs):
+                if reserved_ctx:
+                    reserved_ctx.is_active = False
+                    with runner_service._lock:
+                        runner_service.active_contexts.pop(tool.id, None)
+                return TaskRunRecord(tool_id=tool.id, tool_name=tool.name, start_time="2026-01-01 00:00:00", status="completed")
+
+            with patch.object(runner_service, "run_tool_sync", side_effect=fake_run_ok), \
+                 patch.object(svc, "execute_termination_action", side_effect=lambda **kw: done_evt.set() or {"executed": True}) as mock_term:
+                res = svc.trigger_schedule_now(sched_tool, persist=False)
+                self.assertTrue(res["success"])
+                self.assertTrue(done_evt.wait(timeout=3.0))
+                _time.sleep(0.05)
+                self.assertEqual(svc.get_schedule_states(), {})
+                mock_term.assert_called_once()
+
+            # 2) 队列计划中某步骤被手动终止 (terminated)：应联动中止整个队列且不触发后置动作 (方案 A)
+            executed_tools = []
+
+            def fake_run_terminated(tool, override_args="", use_gui=False, dry_run=False, reserved_ctx=None, **kwargs):
+                executed_tools.append((tool.id, kwargs.get("trigger_source"), kwargs.get("source_id")))
+                return TaskRunRecord(tool_id=tool.id, tool_name=tool.name, start_time="2026-01-01 00:00:00", status="terminated")
+
+            with patch.object(runner_service, "run_tool_sync", side_effect=fake_run_terminated), \
+                 patch.object(svc, "execute_termination_action") as mock_term_abort:
+                res_q = svc.trigger_schedule_now(sched_queue, persist=False)
+                self.assertTrue(res_q["success"])
+                for _ in range(40):
+                    if not svc.get_queue_state().get("running") and not svc.get_schedule_states():
+                        break
+                    _time.sleep(0.05)
+                self.assertEqual(len(executed_tools), 1)
+                self.assertEqual(executed_tools[0], (t1.id, "schedule", sched_queue.id))
+                self.assertFalse(svc.get_queue_state().get("running"))
+                self.assertEqual(svc.get_schedule_states(), {})
+                mock_term_abort.assert_not_called()
+
+            # 3) stop_schedule 手动中止运行中的单脚本计划
+            started_evt = threading.Event()
+            release_evt = threading.Event()
+
+            def fake_run_blocking(tool, override_args="", use_gui=False, dry_run=False, reserved_ctx=None, **kwargs):
+                started_evt.set()
+                release_evt.wait(timeout=3.0)
+                if reserved_ctx:
+                    reserved_ctx.is_active = False
+                    with runner_service._lock:
+                        runner_service.active_contexts.pop(tool.id, None)
+                return TaskRunRecord(tool_id=tool.id, tool_name=tool.name, start_time="2026-01-01 00:00:00", status="terminated")
+
+            with patch.object(runner_service, "run_tool_sync", side_effect=fake_run_blocking), \
+                 patch.object(runner_service, "stop_tool", side_effect=lambda *a, **kw: release_evt.set() or {"success": True}) as mock_stop, \
+                 patch.object(svc, "execute_termination_action") as mock_term_stop:
+                res2 = svc.trigger_schedule_now(sched_tool, persist=False)
+                self.assertTrue(res2["success"])
+                self.assertTrue(started_evt.wait(timeout=2.0))
+                self.assertIn(sched_tool.id, svc.get_schedule_states())
+                dup_res = svc.trigger_schedule_now(sched_tool, persist=False)
+                self.assertFalse(dup_res["success"])
+                stop_res = svc.stop_schedule(sched_tool.id)
+                self.assertTrue(stop_res["success"])
+                for _ in range(40):
+                    if not svc.get_schedule_states():
+                        break
+                    _time.sleep(0.05)
+                mock_stop.assert_called_once()
+                mock_term_stop.assert_not_called()
+                self.assertEqual(svc.get_schedule_states(), {})
+        finally:
+            config_manager.config.tools = orig_tools
+            config_manager.config.queues = orig_queues
+            config_manager.config.schedules = orig_scheds
+            with runner_service._lock:
+                runner_service.active_contexts.pop(t1.id, None)
+                runner_service.active_contexts.pop(t2.id, None)
+
+    def test_api_state_poll_and_schedule_stop_endpoints(self):
+        from fastapi.testclient import TestClient
+        from gab.api.server import app
+
+        client = TestClient(app)
+        st_resp = client.get("/api/state")
+        self.assertEqual(st_resp.status_code, 200)
+        self.assertIn("schedule_states", st_resp.json())
+
+        poll_resp = client.get("/api/events/poll")
+        self.assertEqual(poll_resp.status_code, 200)
+        self.assertIn("schedule_states", poll_resp.json())
+
+        stop_resp = client.post("/api/schedules/non_existent_id/stop")
+        self.assertEqual(stop_resp.status_code, 200)
+        self.assertFalse(stop_resp.json()["success"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -129,6 +129,9 @@ class RunnerService:
         use_gui: bool = False,
         dry_run: bool = False,
         max_attempts: int = 1,
+        trigger_source: str = "manual",
+        source_id: str = "",
+        source_label: str = "",
     ) -> Optional[ActiveProcessContext]:
         """原子占用工具执行槽位，防止准备期并发重入，并允许在准备期随时响应终止"""
         with self._lock:
@@ -152,6 +155,9 @@ class RunnerService:
                 is_dry_run=dry_run,
                 attempt=1,
                 max_attempts=max_attempts,
+                trigger_source=trigger_source,
+                source_id=source_id,
+                source_label=source_label,
             )
             ctx.phase = "preparing"
             ctx.mode_label = "沙盒演练" if dry_run else "准备环境中"
@@ -164,10 +170,21 @@ class RunnerService:
         override_args: str = "",
         use_gui: bool = False,
         dry_run: bool = False,
+        trigger_source: str = "manual",
+        source_id: str = "",
+        source_label: str = "",
     ) -> Dict[str, Any]:
         """原子抢占槽位后异步拉起任务，彻底杜绝连点或定时并发重入"""
         max_attempts = self._compute_max_attempts(tool, dry_run)
-        reserved = self.try_reserve_tool(tool, use_gui=use_gui, dry_run=dry_run, max_attempts=max_attempts)
+        reserved = self.try_reserve_tool(
+            tool,
+            use_gui=use_gui,
+            dry_run=dry_run,
+            max_attempts=max_attempts,
+            trigger_source=trigger_source,
+            source_id=source_id,
+            source_label=source_label,
+        )
         if not reserved:
             return {"success": False, "error": f"{tool.name} 当前已在运行或准备中"}
 
@@ -188,10 +205,20 @@ class RunnerService:
                 elapsed = now - ctx.start_ts
                 idle_sec = now - ctx.last_output_ts
                 wd = ctx.tool.watchdog
+                game = config_manager.get_game(ctx.tool.game_id) if ctx.tool.game_id else None
+                if game:
+                    policy = game_env_manager.resolve_game_policy(game, ctx.tool)
+                    if policy.get("platform") == "emulator":
+                        target_label = f"{game.name} · 模拟器 #{policy.get('emu_index', 0)}"
+                    else:
+                        target_label = f"{game.name} · PC"
+                else:
+                    target_label = ctx.tool.game_name or "未绑定游戏"
                 res[tid] = {
                     "tool_id": tid,
                     "tool_name": ctx.tool.name,
-                    "game_name": ctx.tool.game_name,
+                    "game_name": game.name if game else ctx.tool.game_name,
+                    "target_label": target_label,
                     "run_id": ctx.run_record.run_id,
                     "phase": ctx.phase,
                     "pid": ctx.adopted_pid or (ctx.process.pid if ctx.process else 0),
@@ -203,6 +230,9 @@ class RunnerService:
                     "attempt": ctx.attempt,
                     "max_attempts": ctx.max_attempts,
                     "mode_label": ctx.mode_label,
+                    "trigger_source": ctx.trigger_source,
+                    "source_id": ctx.source_id,
+                    "source_label": ctx.source_label,
                     "log_channel_mode": ctx.log_channel_mode,
                     "game_alive": ctx.game_alive,
                     "game_status_label": ctx.game_status_label,
@@ -412,11 +442,15 @@ class RunnerService:
 
         pid = 0
         if ctx:
+            was_preparing = ctx.phase == "preparing"
             ctx.stop_requested = True
+            ctx.phase = "finishing"
+            ctx.mode_label = "正在停止..."
             line = ctx.append_log(
-                f"收到终止指令: {reason}，正在{'中止前置准备' if ctx.phase == 'preparing' else '清理脚本'}{'与关联游戏' if kill_game else ''}进程..."
+                f"收到终止指令: {reason}，正在{'中止前置准备' if was_preparing else '清理脚本'}{'与关联游戏' if kill_game else ''}进程..."
             )
             self.broadcast_event("log", {"tool_id": tool_id, "line": line})
+            self.broadcast_event("monitor_tick", self.get_running_tools_summary())
             if ctx.adopted_pid and psutil.pid_exists(ctx.adopted_pid):
                 pid = ctx.adopted_pid
             elif ctx.process and ctx.process.poll() is None:
@@ -510,10 +544,21 @@ class RunnerService:
         use_gui: bool = False,
         dry_run: bool = False,
         reserved_ctx: Optional[ActiveProcessContext] = None,
+        trigger_source: str = "manual",
+        source_id: str = "",
+        source_label: str = "",
     ) -> TaskRunRecord:
         """同步阻塞执行单个工具并全程挂载双层监控与自愈重试"""
         max_attempts = self._compute_max_attempts(tool, dry_run)
-        ctx = reserved_ctx or self.try_reserve_tool(tool, use_gui=use_gui, dry_run=dry_run, max_attempts=max_attempts)
+        ctx = reserved_ctx or self.try_reserve_tool(
+            tool,
+            use_gui=use_gui,
+            dry_run=dry_run,
+            max_attempts=max_attempts,
+            trigger_source=trigger_source,
+            source_id=source_id,
+            source_label=source_label,
+        )
         if ctx is None:
             rec = TaskRunRecord(
                 tool_id=tool.id,
@@ -639,6 +684,9 @@ class RunnerService:
                     break
 
             if last_record and not dry_run and game and last_record.status != "terminated":
+                ctx.phase = "finishing"
+                ctx.mode_label = "收尾清理中"
+                self.broadcast_event("monitor_tick", self.get_running_tools_summary())
                 try:
                     game_env_manager.apply_game_post_policy(
                         game, last_record.status, tool=tool,
@@ -656,6 +704,7 @@ class RunnerService:
                 if self.active_contexts.get(tool.id) is ctx:
                     self.active_contexts.pop(tool.id, None)
             self.broadcast_event("monitor_tick", self.get_running_tools_summary())
+            self.broadcast_event("process_refresh", {"tool_id": tool.id})
 
     def _reset_context_for_attempt(
         self,
@@ -963,10 +1012,14 @@ class RunnerService:
             ctx.close_log_file()
 
         config_manager.add_history_record(record)
+        will_retry = (not own_ctx) and (attempt < max_attempts) and (record.status not in ("completed", "terminated")) and (not ctx.stop_requested)
+        if will_retry:
+            tool.last_status = "running"
         config_manager.upsert_tool(tool)
         self.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "record": record.model_dump()})
-        self.broadcast_event("process_refresh", {"tool_id": tool.id, "status": tool.last_status})
-        self.broadcast_event("monitor_tick", self.get_running_tools_summary())
+        if own_ctx:
+            self.broadcast_event("process_refresh", {"tool_id": tool.id, "status": tool.last_status})
+            self.broadcast_event("monitor_tick", self.get_running_tools_summary())
         return record, {"game_crashed": ctx.game_crashed}
 
     def _trigger_stuck_handling(self, ctx: ActiveProcessContext, anomaly_type: str, summary: str):
@@ -1069,8 +1122,9 @@ class RunnerService:
         tool.last_status = "idle"
 
         self.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "record": record.model_dump()})
-        self.broadcast_event("process_refresh", {"tool_id": tool.id, "status": tool.last_status})
-        self.broadcast_event("monitor_tick", self.get_running_tools_summary())
+        if own_ctx:
+            self.broadcast_event("process_refresh", {"tool_id": tool.id, "status": tool.last_status})
+            self.broadcast_event("monitor_tick", self.get_running_tools_summary())
         return record
 
 

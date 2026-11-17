@@ -28,6 +28,9 @@ class ActiveProcessContext:
         is_dry_run: bool = False,
         attempt: int = 1,
         max_attempts: int = 1,
+        trigger_source: str = "manual",
+        source_id: str = "",
+        source_label: str = "",
     ):
         self.tool = tool
         self.run_record = run_record
@@ -36,6 +39,9 @@ class ActiveProcessContext:
         self.is_dry_run = is_dry_run
         self.attempt = attempt
         self.max_attempts = max_attempts
+        self.trigger_source = trigger_source or "manual"
+        self.source_id = source_id or ""
+        self.source_label = source_label or ""
         self.start_ts = time.time()
         self.last_output_ts = time.time()
         self.log_lines: List[str] = []
@@ -334,8 +340,7 @@ def monitor_active_context(
                 ctx.completed_early_by_watchdog = True
                 on_finish_resident_fn(ctx)
                 break
-            if tick % 2 == 0:
-                on_tick_fn()
+            on_tick_fn()
             time.sleep(1.0)
             continue
 
@@ -413,8 +418,7 @@ def monitor_active_context(
                 )
                 break
 
-        if tick % 2 == 0:
-            on_tick_fn()
+        on_tick_fn()
 
         time.sleep(1.0)
 

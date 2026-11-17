@@ -500,11 +500,56 @@ export function buildEffectiveRuleSummary(tool, game) {
     return `启动: ${preTxt} → 异常: ${retryTxt} → 最终: 成功[${succMap[meta.postSuccess]}] / 失败[${failMap[meta.postFail]}, ${qMap[queueAct]}]`;
 }
 
+export function buildToolRunningBadgeHtml(runInfo) {
+    if (!runInfo) return "";
+    const phaseText = runInfo.phase === "preparing"
+        ? "准备中"
+        : (runInfo.phase === "finishing" ? "收尾中" : "运行中");
+    const label = (runInfo.source_label && runInfo.trigger_source !== "manual")
+        ? `${runInfo.source_label} · ${phaseText}`
+        : phaseText;
+    return `<span class="tag tag-primary"><span class="live-dot-pulse"></span>${escapeHtml(label)}</span>`;
+}
+
+export function buildToolRunActionHtml(toolId, isRunning) {
+    const safeId = escapeHtml(toolId);
+    if (!isRunning) {
+        return `
+            <button class="btn-icon primary tool-action-icon" onclick="runSingleTool('${safeId}', false, false)" title="运行脚本" aria-label="运行脚本">${ICONS.play}</button>
+            <button class="btn-icon tool-action-icon" onclick="runSingleTool('${safeId}', false, true)" title="模拟演练（仅预览启动命令）" aria-label="模拟演练">${ICONS.flask}</button>
+        `;
+    }
+    return `<button class="btn-icon danger-active tool-action-icon" onclick="stopSingleTool('${safeId}')" title="终止正在运行的脚本" aria-label="终止脚本">${ICONS.stop}</button>`;
+}
+
+export function syncToolCardsRunningState() {
+    const runningMap = appState.running_tools || {};
+    const tools = appState.config?.tools || [];
+    tools.forEach(tool => {
+        const cardEl = document.getElementById(`tool_card_${tool.id}`);
+        if (!cardEl) return;
+        const runInfo = runningMap[tool.id] || null;
+        const isRunning = Boolean(runInfo);
+        cardEl.classList.toggle("is-running", isRunning);
+
+        const badgeSlot = document.getElementById(`tool_run_badge_${tool.id}`);
+        if (badgeSlot) {
+            badgeSlot.innerHTML = buildToolRunningBadgeHtml(runInfo);
+        }
+
+        const actionSlot = document.getElementById(`tool_run_action_${tool.id}`);
+        if (actionSlot) {
+            actionSlot.innerHTML = buildToolRunActionHtml(tool.id, isRunning);
+        }
+    });
+}
+
 export function renderSingleToolCardHtml(tool) {
     const runningMap = appState.running_tools || {};
 
     const activeGame = (appState.config.games || []).find(g => g.id === tool.game_id) || null;
-    const isRunning = Boolean(runningMap[tool.id]);
+    const runInfo = runningMap[tool.id] || null;
+    const isRunning = Boolean(runInfo);
     const up = tool.update || {};
     const cardId = `tool_card_${tool.id}`;
     const cardCollapsed = isCollapsed(cardId, false);
@@ -553,29 +598,26 @@ export function renderSingleToolCardHtml(tool) {
     const summaryText = buildEffectiveRuleSummary(tool, activeGame);
 
     return `
-    <div id="${cardId}" class="collapsible-card ${cardCollapsed ? 'is-collapsed' : ''}" oncontextmenu="showToolContextMenu(event, '${tool.id}')" style="border-color:${isRunning ? 'var(--c-active)' : 'var(--border-subtle)'}; background:var(--bg-surface);">
+    <div id="${cardId}" class="collapsible-card tool-card ${isRunning ? 'is-running' : ''} ${cardCollapsed ? 'is-collapsed' : ''}" oncontextmenu="showToolContextMenu(event, '${tool.id}')">
         <div class="collapsible-header" onclick="toggleCollapsible('${cardId}')">
             <div class="collapsible-title">
                 ${ICONS.chevron}
                 ${getToolAvatarHtml(tool)}
-                <div style="min-width:0;">
-                    <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
-                        <span style="font-size:13.5px; font-weight:700;">${escapeHtml(tool.name)}</span>
+                <div class="tool-card-min-w">
+                    <div class="tool-card-head-row">
+                        <span class="tool-card-title-text">${escapeHtml(tool.name)}</span>
                         ${adapterBadgeHtml}
-                        ${isRunning ? `<span class="tag tag-active">运行中</span>` : ""}
+                        <span id="tool_run_badge_${tool.id}">${buildToolRunningBadgeHtml(runInfo)}</span>
                     </div>
-                    <div style="font-size:11.5px; color:var(--text-secondary); font-weight:400; margin-top:2px;">
+                    <div class="tool-card-sub-row">
                         版本 <code id="tool_header_ver_${tool.id}">${escapeHtml(up.current_version || "未知")}</code> · ${tool.root_dir ? "已绑定" : "未绑定"}
                     </div>
                 </div>
             </div>
             <div class="collapsible-actions tool-card-actions" onclick="event.stopPropagation()">
-                ${!isRunning ? `
-                    <button class="btn-icon primary tool-action-icon" onclick="runSingleTool('${tool.id}', false, false)" title="运行脚本" aria-label="运行脚本">${ICONS.play}</button>
-                    <button class="btn-icon tool-action-icon" onclick="runSingleTool('${tool.id}', false, true)" title="模拟演练（仅预览启动命令）" aria-label="模拟演练">${ICONS.flask}</button>
-                ` : `
-                    <button class="btn-icon danger-active tool-action-icon" onclick="stopSingleTool('${tool.id}')" title="终止正在运行的脚本" aria-label="终止脚本">${ICONS.stop}</button>
-                `}
+                <span id="tool_run_action_${tool.id}" class="tool-run-action-slot">
+                    ${buildToolRunActionHtml(tool.id, isRunning)}
+                </span>
                 <button class="btn-icon tool-action-icon" onclick="launchToolGuiOnly('${tool.id}')" title="启动客户端 (GUI)" aria-label="启动客户端">${ICONS.window}</button>
                 <button class="btn-icon tool-action-icon" onclick="openAdapterSettings('${tool.id}')" title="适配器设置与目录探测" aria-label="适配器设置">${ICONS.sliders}</button>
                 ${(tool.web_ui_start_cmd || "").trim() ? `
@@ -1578,11 +1620,7 @@ export async function addToolToGame(gameId) {
         adapter_id: "generic",
         root_dir: "",
         cli_exec_path: "",
-        cli_args: "",
-        auto_start_emulator: game ? (game.process_policy === "standard" || game.process_policy === "pipeline") : true,
-        close_emulator_after: game ? (game.process_policy === "standard") : false,
-        emulator_dir: game ? (game.emulator_dir || "") : "",
-        process_policy: game ? (game.process_policy || "standard") : "standard"
+        cli_args: ""
     };
 
     try {
@@ -1762,7 +1800,11 @@ export async function launchToolGuiOnly(toolId) {
     }
 }
 
+const pendingToolActions = new Set();
+
 export async function runSingleTool(toolId, useGui = false, dryRun = false) {
+    if (pendingToolActions.has(toolId)) return;
+    pendingToolActions.add(toolId);
     try {
         if (appState.config.settings?.auto_clear_logs_on_run) {
             await clearTerminalLogs();
@@ -1781,10 +1823,14 @@ export async function runSingleTool(toolId, useGui = false, dryRun = false) {
         }
     } catch (e) {
         showToast(e.message, "#ef4444");
+    } finally {
+        pendingToolActions.delete(toolId);
     }
 }
 
 export async function stopSingleTool(toolId) {
+    if (pendingToolActions.has(toolId)) return;
+    pendingToolActions.add(toolId);
     try {
         showToast("正在强制终止脚本与关联游戏进程...", "#f59e0b");
         const res = await apiCall(`/api/tools/${toolId}/stop`, "POST");
@@ -1792,6 +1838,8 @@ export async function stopSingleTool(toolId) {
         refreshState();
     } catch (e) {
         showToast(e.message, "#ef4444");
+    } finally {
+        pendingToolActions.delete(toolId);
     }
 }
 
@@ -2420,6 +2468,36 @@ export function applyPresetToInput(inputId, argsVal, presetName) {
     if (!input) return;
     input.value = argsVal;
     showToast(`已应用参数预设: ${presetName}`, "#10b981");
+}
+
+export function renderCliOptionsForContainer(presetsElId, optionsElId, inputElId, res) {
+    const presetsEl = document.getElementById(presetsElId);
+    const optionsEl = document.getElementById(optionsElId);
+    const presets = res?.presets || [];
+    const options = res?.options || [];
+
+    if (presetsEl) {
+        presetsEl.innerHTML = presets.map(p => `
+            <button type="button" class="btn btn-sm add-step-preset-btn" title="${escapeHtml(p.desc || '')}" onclick="applyPresetToInput('${escapeHtml(inputElId)}', '${escapeHtml(p.args || '')}', '${escapeHtml(p.name || '')}')">
+                <span>+ ${escapeHtml(p.name || '')}</span>
+            </button>
+        `).join("");
+    }
+
+    if (optionsEl) {
+        if (options.length === 0) {
+            optionsEl.innerHTML = `<div class="add-step-empty-hint">暂无预声明 CLI 参数对照项，可直接手动输入。</div>`;
+            return;
+        }
+        optionsEl.innerHTML = options.map(opt => {
+            const flag = opt.long || opt.flag || opt.short || "";
+            return `
+            <div class="add-step-opt-item" onclick="applyPresetToInput('${escapeHtml(inputElId)}', '${escapeHtml(flag)}', '${escapeHtml(opt.display || flag)}')">
+                <span class="add-step-opt-code">${escapeHtml(opt.display || flag)}</span>
+                <span class="add-step-opt-desc">${escapeHtml(opt.desc || "")}</span>
+            </div>`;
+        }).join("");
+    }
 }
 
 

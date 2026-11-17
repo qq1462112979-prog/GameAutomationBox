@@ -601,6 +601,34 @@ input[type="number"]::-webkit-outer-spin-button {
     padding: 9px 10px;
 }
 
+.m-sched-item.is-running,
+.m-tool-item.is-running {
+    border-color: var(--c-primary);
+    background: var(--c-primary-soft);
+}
+
+.m-sched-head {
+    margin-bottom: 6px;
+}
+
+.m-sched-title-wrap {
+    min-width: 0;
+}
+
+.m-sched-title {
+    font-weight: 700;
+    font-size: 13px;
+}
+
+.m-sched-sub {
+    font-size: 11px;
+    margin-top: 2px;
+}
+
+.m-sched-tags {
+    flex-wrap: wrap;
+}
+
 .m-row-between {
     display: flex;
     align-items: center;

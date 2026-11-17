@@ -5,6 +5,7 @@ export const appState = {
     adapters: [],
     running_tools: {},
     queue_state: { running: false, step_results: [] },
+    schedule_states: {},
     history: [],
     anomalies: [],
     logs: []

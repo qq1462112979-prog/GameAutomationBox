@@ -37,8 +37,13 @@ apiMod.registerApiHandlers({
     onApplyGlobalSettings: settingsMod.applyGlobalSettingsToDOM,
     onRenderAll: dashboardMod.renderAll,
     onRenderLiveCockpit: dashboardMod.renderLiveCockpit,
+    onRenderPipeline: dashboardMod.renderPipeline,
+    onRenderSchedules: dashboardMod.renderSchedules,
+    onRenderHistoryTable: dashboardMod.renderHistoryTable,
     onRenderHeaderAndBadges: dashboardMod.renderHeaderAndBadges,
     onRenderToolsGrid: toolsMod.renderToolsGrid,
+    onSyncToolRunningStates: toolsMod.syncToolCardsRunningState,
+    onSyncScheduleRunningStates: dashboardMod.syncScheduleRunningStates,
     onRenderAnomaliesOnly: diagMod.renderAnomaliesOnly,
     onAppendLogLine: diagMod.appendSingleLogLine,
     onRefreshProcessStatus: toolsMod.refreshProcessStatus

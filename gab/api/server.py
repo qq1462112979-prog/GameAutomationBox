@@ -215,6 +215,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 "logs": runner_service.global_logs[-300:],
                 "running_tools": runner_service.get_running_tools_summary(),
                 "queue_state": scheduler_service.get_queue_state(),
+                "schedule_states": scheduler_service.get_schedule_states(),
                 "shutdown_remaining_seconds": scheduler_service.get_shutdown_remaining_seconds(),
             }
         })
@@ -244,12 +245,13 @@ def _sanitized_config_dump() -> Dict[str, Any]:
 
 @app.get("/api/state")
 def get_full_state():
-    """获取 GAB 全局配置、已注册适配器、运行状态、队列进度、历史记录与异常报告"""
+    """获取 GAB 全局配置、已注册适配器、运行状态、队列进度、定时计划运行态、历史记录与异常报告"""
     return {
         "config": _sanitized_config_dump(),
         "adapters": adapter_registry.list_adapters(),
         "running_tools": runner_service.get_running_tools_summary(),
         "queue_state": scheduler_service.get_queue_state(),
+        "schedule_states": scheduler_service.get_schedule_states(),
         "shutdown_remaining_seconds": scheduler_service.get_shutdown_remaining_seconds(),
         "history": config_manager.load_history(limit=40),
         "anomalies": config_manager.load_anomalies(limit=30),
@@ -264,6 +266,7 @@ def poll_realtime_events():
         "logs": runner_service.global_logs[-200:],
         "running_tools": runner_service.get_running_tools_summary(),
         "queue_state": scheduler_service.get_queue_state(),
+        "schedule_states": scheduler_service.get_schedule_states(),
         "shutdown_remaining_seconds": scheduler_service.get_shutdown_remaining_seconds(),
     }
 
@@ -821,8 +824,13 @@ def manually_trigger_schedule(sched_id: str):
             break
     if not target:
         raise HTTPException(status_code=404, detail="未找到定时计划")
-    scheduler_service._trigger_scheduled_item(target)
-    return {"success": True, "message": f"已立即触发计划 【{target.name}】"}
+    return scheduler_service.trigger_schedule_now(target)
+
+
+@app.post("/api/schedules/{sched_id}/stop")
+def stop_running_schedule(sched_id: str):
+    """中止正在执行的定时计划及其关联的任务序列或单脚本"""
+    return scheduler_service.stop_schedule(sched_id)
 
 
 @app.post("/api/system/cancel-shutdown")

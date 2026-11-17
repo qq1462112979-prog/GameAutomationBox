@@ -4,8 +4,8 @@ import { escapeHtml, fmtSecClock, showToast, showConfirmDialog, openModal, close
 import { mountGabSelect, getGabSelectVal, setGabSelectVal, renderGabSelectHtml } from "../ui/select.js";
 import { renderGabTimePickerHtml } from "../ui/timepicker.js";
 import { ICONS } from "../ui/icons.js";
-import { renderToolsGrid, refreshProcessStatus } from "./tools.js";
-import { renderTerminalSelectors, renderTerminalLogs, renderAnomaliesOnly } from "./diagnostics.js";
+import { renderToolsGrid, refreshProcessStatus, getCliInspectionFromStorage, renderCliOptionsForContainer, stopSingleTool } from "./tools.js";
+import { focusRightSection, renderTerminalSelectors, renderTerminalLogs, renderAnomaliesOnly, clearTerminalLogs } from "./diagnostics.js";
 import { renderSimpleWebuiView } from "./webui.js";
 import { renderGlobalSettingsForm } from "./settings_modals.js";
 
@@ -46,18 +46,71 @@ export function renderLiveCockpit() {
 
     const runningMap = appState.running_tools || {};
     const items = Object.values(runningMap);
+    const qState = appState.queue_state || {};
+    const schedStates = Object.values(appState.schedule_states || {});
+    const isQueueActive = Boolean(qState.running);
+    const isSchedActive = schedStates.length > 0;
 
     if (tag) {
-        tag.textContent = items.length > 0 ? `${items.length} 运行中` : "待命";
-        tag.className = items.length > 0 ? "tag tag-active" : "tag";
+        if (items.length > 0) {
+            tag.textContent = `${items.length} 运行中`;
+            tag.className = "tag tag-active";
+        } else if (isQueueActive || isSchedActive) {
+            tag.textContent = qState.wait_remaining_seconds > 0 ? `等待 ${qState.wait_remaining_seconds}s` : "调度中";
+            tag.className = "tag tag-primary";
+        } else {
+            tag.textContent = "待命";
+            tag.className = "tag";
+        }
     }
 
-    if (items.length === 0) {
-        container.innerHTML = `<div style="font-size:11.5px; color:var(--text-secondary); padding:4px 2px;">暂无运行中任务。</div>`;
-        return;
+    const cardsHtml = [];
+
+    if (isQueueActive && items.length === 0) {
+        const waitRem = Number(qState.wait_remaining_seconds || 0);
+        const waitTotal = Number(qState.wait_total_seconds || 0);
+        const waitPct = waitTotal > 0 ? Math.min(100, Math.round(((waitTotal - waitRem) / waitTotal) * 100)) : 0;
+        const stepNo = (qState.current_step_index ?? 0) + 1;
+        const totalSteps = qState.total_steps || 1;
+        const waitDesc = waitRem > 0
+            ? `步间等待 ${waitRem}s · 下一项: ${qState.next_tool_name || "下一步"}`
+            : `正在切换序列步骤 (${stepNo}/${totalSteps})...`;
+        cardsHtml.push(`
+        <div class="live-cockpit-item is-waiting">
+            <div class="live-cockpit-head">
+                <div class="live-cockpit-title">
+                    <span class="live-dot-pulse"></span>
+                    <span class="text-ellipsis">${escapeHtml(qState.queue_name || "任务序列")}</span>
+                    <span class="tag tag-primary">步间缓冲</span>
+                </div>
+                <button class="btn btn-sm btn-danger live-cockpit-stop-btn" onclick="stopActiveQueue()">终止</button>
+            </div>
+            ${qState.schedule_name ? `<div class="live-cockpit-source">来源: 定时计划 · ${escapeHtml(qState.schedule_name)}</div>` : ""}
+            <div class="live-cockpit-target">${escapeHtml(waitDesc)}</div>
+            ${waitTotal > 0 ? `
+            <div class="live-meter-row">
+                <div class="live-meter-label"><span>缓冲倒计时</span><span>${waitRem}s / ${waitTotal}s</span></div>
+                <div class="live-meter-track"><div class="live-meter-fill" style="width:${waitPct}%;"></div></div>
+            </div>` : ""}
+        </div>`);
+    } else if (!isQueueActive && items.length === 0 && isSchedActive) {
+        schedStates.forEach(st => {
+            cardsHtml.push(`
+            <div class="live-cockpit-item is-waiting">
+                <div class="live-cockpit-head">
+                    <div class="live-cockpit-title">
+                        <span class="live-dot-pulse"></span>
+                        <span class="text-ellipsis">${escapeHtml(st.schedule_name || "定时计划")}</span>
+                        <span class="tag tag-primary">${escapeHtml(st.phase_label || "执行中")}</span>
+                    </div>
+                    <button class="btn btn-sm btn-danger live-cockpit-stop-btn" onclick="stopRunningSchedule('${escapeHtml(st.schedule_id)}')">中止</button>
+                </div>
+                <div class="live-cockpit-target">目标: ${escapeHtml(st.current_tool_name || "计划收尾阶段")} · 启动于 ${escapeHtml(st.started_at || "-")}</div>
+            </div>`);
+        });
     }
 
-    container.innerHTML = items.map(item => {
+    items.forEach(item => {
         const elapsed = Number(item.elapsed_seconds || 0);
         const idle = Number(item.idle_seconds || 0);
         const maxDur = Number(item.max_duration_seconds || 0);
@@ -81,16 +134,30 @@ export function renderLiveCockpit() {
             ? `<span class="tag tag-primary">第 ${item.attempt}/${item.max_attempts} 轮</span>`
             : "";
 
-        return `
+        const phaseTagClass = item.phase === "preparing"
+            ? "tag tag-primary"
+            : (item.phase === "finishing" ? "tag tag-warn" : "tag tag-active");
+
+        const sourceHtml = (item.source_label && item.trigger_source !== "manual")
+            ? `<div class="live-cockpit-source" title="${escapeHtml(item.source_label)}">来源: ${escapeHtml(item.source_label)}</div>`
+            : "";
+
+        const targetHtml = item.target_label
+            ? `<div class="live-cockpit-target" title="${escapeHtml(item.target_label)}">目标: ${escapeHtml(item.target_label)}</div>`
+            : "";
+
+        cardsHtml.push(`
         <div class="live-cockpit-item">
             <div class="live-cockpit-head">
                 <div class="live-cockpit-title">
-                    <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(item.tool_name)}</span>
-                    <span class="tag tag-active">${escapeHtml(item.mode_label || "直连")}</span>
+                    <span class="text-ellipsis">${escapeHtml(item.tool_name)}</span>
+                    <span class="${phaseTagClass}">${escapeHtml(item.mode_label || "直连")}</span>
                     ${retryTag}
                 </div>
-                <button class="btn btn-sm btn-danger" style="height:22px; padding:0 7px; font-size:11px;" onclick="stopSingleTool('${escapeHtml(item.tool_id)}')">终止</button>
+                <button class="btn btn-sm btn-danger live-cockpit-stop-btn" onclick="stopSingleTool('${escapeHtml(item.tool_id)}')">终止</button>
             </div>
+            ${sourceHtml}
+            ${targetHtml}
             <div class="live-cockpit-signals">
                 ${gamePill}
                 <span class="live-signal-pill">日志: ${escapeHtml(item.log_channel_mode || "仅控制台")}</span>
@@ -109,13 +176,21 @@ export function renderLiveCockpit() {
                 <div class="live-meter-label"><span>日志静默</span><span>${fmtSecClock(idle)} / ${fmtSecClock(maxIdle)}</span></div>
                 <div class="live-meter-track"><div class="live-meter-fill ${idleClass}" style="width:${idlePct}%;"></div></div>
             </div>` : ""}
-        </div>`;
-    }).join("");
+        </div>`);
+    });
+
+    if (cardsHtml.length === 0) {
+        container.innerHTML = `<div class="live-cockpit-empty">暂无运行中任务。</div>`;
+        return;
+    }
+
+    container.innerHTML = cardsHtml.join("");
 }
 
 export function renderHeaderAndBadges() {
     const tools = appState.config.tools || [];
     const runningCount = Object.keys(appState.running_tools || {}).length;
+    const schedRunningCount = Object.keys(appState.schedule_states || {}).length;
     const activeScheds = (appState.config.schedules || []).filter(s => s.enabled).length;
     const anomalyCount = (appState.anomalies || []).length;
 
@@ -146,7 +221,8 @@ export function renderHeaderAndBadges() {
     statAnom.textContent = anomalyCount;
     statAnom.style.color = anomalyCount > 0 ? "var(--c-danger)" : "var(--text-primary)";
 
-    const qRunning = appState.queue_state && appState.queue_state.running;
+    const qState = appState.queue_state || {};
+    const qRunning = Boolean(qState.running);
     const bqq = document.getElementById("btnQuickQueue");
     const bsq = document.getElementById("btnStopQueue");
     if (bqq) bqq.style.display = qRunning ? "none" : "inline-flex";
@@ -157,19 +233,24 @@ export function renderHeaderAndBadges() {
     if (btnPipelineRun) btnPipelineRun.style.display = qRunning ? "none" : "inline-flex";
     if (btnPipelineStop) btnPipelineStop.style.display = qRunning ? "inline-flex" : "none";
 
-    const anyRunning = runningCount > 0 || qRunning;
+    const anyRunning = runningCount > 0 || qRunning || schedRunningCount > 0;
     const btnStopMonitor = document.getElementById("btnStopMonitorTask");
     if (btnStopMonitor) {
         btnStopMonitor.style.display = anyRunning ? "inline-flex" : "none";
     }
 
     const qTag = document.getElementById("queueStateTag");
-    if (qRunning) {
-        qTag.className = "tag tag-active";
-        qTag.textContent = `执行中 (${appState.queue_state.current_step_index + 1}/${appState.queue_state.total_steps}): ${appState.queue_state.current_tool_name}`;
-    } else {
-        qTag.className = "tag";
-        qTag.textContent = "空闲待命";
+    if (qTag) {
+        if (qRunning && Number(qState.wait_remaining_seconds || 0) > 0) {
+            qTag.className = "tag tag-primary";
+            qTag.textContent = `步间等待 (${qState.wait_remaining_seconds}s) → ${qState.next_tool_name || "下一步"}`;
+        } else if (qRunning) {
+            qTag.className = "tag tag-active";
+            qTag.textContent = `执行中 (${(qState.current_step_index || 0) + 1}/${qState.total_steps || 1}): ${qState.current_tool_name || ""}`;
+        } else {
+            qTag.className = "tag";
+            qTag.textContent = "空闲待命";
+        }
     }
 
     const remoteDot = document.getElementById("remoteTopDot");
@@ -230,8 +311,8 @@ export function renderPipeline() {
     stepResults.forEach(r => resultsByStepId[r.step_id] = r.status);
 
     const addStepFooterHtml = `
-    <div style="margin-top:10px;">
-        <button class="btn btn-block" style="border:1px dashed var(--border-color); background:rgba(255,255,255,0.02); height:32px; font-size:12px; color:var(--text-secondary); display:flex; align-items:center; justify-content:center; gap:6px;" onclick="openAddStepModal()" title="添加步骤">
+    <div class="step-add-footer">
+        <button class="btn btn-block step-add-btn" onclick="openAddStepModal()" title="添加步骤">
             <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
             <span>添加步骤</span>
         </button>
@@ -239,7 +320,7 @@ export function renderPipeline() {
 
     if (!queue.steps || queue.steps.length === 0) {
         container.innerHTML = `
-        <div style="color:var(--text-secondary); font-size:12px; padding:16px; text-align:center; background:rgba(255,255,255,0.01); border:1px dashed var(--border-color);">
+        <div class="step-empty-box">
             序列为空，请添加步骤。
         </div>` + addStepFooterHtml;
     } else {
@@ -248,15 +329,16 @@ export function renderPipeline() {
             const tool = toolsMap[step.tool_id] || { name: `未知工具(${step.tool_id})`, game_name: "", adapter_id: "generic" };
             const st = resultsByStepId[step.step_id] || "pending";
             let statusBadge = `<span class="tag">待执行</span>`;
-            if (st === "running") statusBadge = `<span class="tag tag-active">运行中</span>`;
+            if (st === "running") statusBadge = `<span class="tag tag-primary"><span class="live-dot-pulse"></span>运行中</span>`;
             else if (st === "completed") statusBadge = `<span class="tag tag-active">已完成</span>`;
             else if (st === "stuck" || st === "failed") statusBadge = `<span class="tag tag-danger">异常</span>`;
+            else if (st === "terminated") statusBadge = `<span class="tag tag-warn">已中止</span>`;
 
             const drawerKey = `step_drawer_${step.step_id || idx}`;
             const drawerCollapsed = isCollapsed(drawerKey, false);
             const stepParamMode = step.param_mode || "preset";
             const isPreset = (stepParamMode === "preset");
-            const liveToolArgs = (step.use_gui_mode ? (tool.gui_args || tool.cli_args) : (tool.cli_args || tool.gui_args)) || "";
+            const liveToolArgs = (step.use_gui_mode ? tool.gui_args : tool.cli_args) || "";
 
             const stepSelectHtml = renderGabSelectHtml(
                 `step_tool_sel_${idx}`,
@@ -274,41 +356,41 @@ export function renderPipeline() {
                  onpointerdown="onStepPointerDown(event, ${idx})"
                  ondragstart="return false;">
                 <div class="pipeline-step">
-                    <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
+                    <div class="step-row-left">
                         <span class="step-drag-handle" title="拖拽排序">${ICONS.drag}</span>
                         <span class="step-index">${idx + 1}</span>
                         ${getToolAvatarHtml(tool)}
-                        <div style="min-width:0; flex:1;">
-                            <div style="display:flex; align-items:center;">${stepSelectHtml}</div>
-                            <div style="font-size:11px; color:var(--text-secondary); margin-top:3px;">
-                                ${escapeHtml(tool.game_name || "未指定")} · <span style="color:${isPreset ? '#10b981' : '#38bdf8'}; font-weight:600;">${isPreset ? '预设参数' : '自定义参数'}</span> · 间隔 ${step.wait_after_seconds || 0}s
+                        <div class="step-row-info">
+                            <div class="step-select-row">${stepSelectHtml}</div>
+                            <div class="step-meta-row">
+                                ${escapeHtml(tool.game_name || "未指定")} · <span class="step-mode-label ${isPreset ? 'is-preset' : 'is-custom'}">${isPreset ? '预设参数' : '自定义参数'}</span> · 间隔 ${step.wait_after_seconds || 0}s
                             </div>
                         </div>
                     </div>
-                    <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+                    <div class="step-row-actions">
                         ${statusBadge}
                         <button class="btn-icon danger" onclick="removeStep(${idx})" title="移除">${ICONS.trash}</button>
                         <input type="checkbox" class="gab-switch" ${step.enabled ? "checked" : ""} onchange="toggleStepEnabled(${idx}, this.checked)" title="启用/跳过">
                     </div>
                 </div>
-                <div id="${drawerKey}" class="pipeline-step-drawer" style="display:${drawerCollapsed ? 'none' : 'flex'}; flex-wrap:wrap; gap:10px; align-items:center;" onclick="event.stopPropagation();">
-                    <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; user-select:none;" onclick="event.stopPropagation();" title="开启后启用右侧的覆盖参数，不开启则使用脚本预设的参数">
+                <div id="${drawerKey}" class="pipeline-step-drawer step-drawer-body" style="display:${drawerCollapsed ? 'none' : 'flex'};" onclick="event.stopPropagation();">
+                    <label class="step-drawer-check" onclick="event.stopPropagation();" title="开启后启用右侧的覆盖参数，不开启则使用脚本预设的参数">
                         <input type="checkbox" class="gab-switch" ${!isPreset ? "checked" : ""} onclick="event.stopPropagation();" onchange="setStepParamMode(${idx}, this.checked ? 'custom' : 'preset')">
-                        <span style="font-size:12px; color:${!isPreset ? 'var(--text-primary)' : 'var(--text-secondary)'}; white-space:nowrap;">覆盖参数</span>
+                        <span class="step-drawer-check-txt ${!isPreset ? 'is-custom' : ''}">覆盖参数</span>
                     </label>
-                    <div style="display:flex; align-items:center; gap:6px; flex:1; min-width:240px;">
+                    <div class="step-args-wrap">
                         ${isPreset ? `
-                            <span style="font-size:12px; color:var(--text-secondary); white-space:nowrap;">生效参数:</span>
+                            <span class="step-field-label">生效参数:</span>
                             <input class="input font-mono step-args-input is-preset" readonly value="${escapeHtml(liveToolArgs || '(未配置参数)')}" title="当前动态跟随脚本库配置。若在脚本库修改启动参数，任务序列将实时生效">
-                            <span class="tag" style="font-size:10.5px; height:20px; line-height:18px; padding:0 6px; background:rgba(16,185,129,0.12); color:#10b981; border:1px solid rgba(16,185,129,0.3); border-radius:0; flex-shrink:0;">跟随库中设置</span>
+                            <span class="tag step-preset-badge">跟随库中设置</span>
                         ` : `
-                            <span style="font-size:12px; color:var(--text-secondary); white-space:nowrap;">自定义参数:</span>
+                            <span class="step-field-label">自定义参数:</span>
                             <input id="step_custom_args_${idx}" class="input font-mono step-args-input" value="${escapeHtml(step.override_args || "")}" onchange="updateStepField(${idx}, 'override_args', this.value)" placeholder="输入自定义命令行参数，如 -o -c">
-                            <button type="button" class="btn btn-sm" style="font-size:11px; height:25px; padding:0 8px; flex-shrink:0; border-radius:0;" title="将当前脚本库设置的参数复制到此输入框" onclick="fillStepWithToolArgs(${idx})">复制库参数</button>
+                            <button type="button" class="btn btn-sm step-copy-btn" title="将当前脚本库设置的参数复制到此输入框" onclick="fillStepWithToolArgs(${idx})">复制库参数</button>
                         `}
                     </div>
-                    <div style="display:flex; align-items:center; gap:6px;">
-                        <span style="font-size:12px; color:var(--text-secondary); white-space:nowrap;">步间等待(秒):</span>
+                    <div class="step-wait-wrap">
+                        <span class="step-field-label">步间等待(秒):</span>
                         <input type="number" class="input input-sm input-w-xs" value="${step.wait_after_seconds}" onchange="updateStepField(${idx}, 'wait_after_seconds', parseInt(this.value||0))">
                     </div>
                 </div>
@@ -735,7 +817,7 @@ export async function onAddStepToolChange() {
     // 渲染该工具的启动参数对照表与快捷预设
     try {
         const cacheKey = `${tool.id}_${tool.cli_exec_path || ''}_${tool.adapter_id || ''}_${tool.root_dir || ''}`;
-        let res = (typeof getCliInspectionFromStorage === "function") ? getCliInspectionFromStorage(cacheKey) : null;
+        let res = getCliInspectionFromStorage(cacheKey);
         if (!res) {
             res = await apiCall("/api/tools/inspect-cli", "POST", {
                 exec_path: tool.cli_exec_path || "",
@@ -744,7 +826,7 @@ export async function onAddStepToolChange() {
                 run_probe: false
             });
         }
-        renderCliOptionsHelper("addStepPresetsBox", "addStepOptionsBox", "addStepOverrideArgs", res);
+        renderCliOptionsForContainer("addStepPresetsBox", "addStepOptionsBox", "addStepOverrideArgs", res);
     } catch (e) {
         // 静默
     }
@@ -844,9 +926,18 @@ export async function stopCurrentActiveTask() {
         for (const tid of runningToolIds) {
             await stopSingleTool(tid);
         }
-    } else {
-        showToast("当前没有正在运行的自动化任务", "#3b82f6");
+        return;
     }
+
+    const activeSchedIds = Object.keys(appState.schedule_states || {});
+    if (activeSchedIds.length > 0) {
+        for (const sid of activeSchedIds) {
+            await stopRunningSchedule(sid);
+        }
+        return;
+    }
+
+    showToast("当前没有正在运行的自动化任务", "#3b82f6");
 }
 
 export function setDashboardGridMode(mode) {
@@ -864,6 +955,61 @@ export function setDashboardGridMode(mode) {
     }
 }
 
+export function buildScheduleStatusTagsHtml(s, runState) {
+    const winSyncTag = s.sync_to_windows
+        ? `<span class="tag sched-win-tag" title="已托管至 Windows 任务计划">Win 托管</span>`
+        : "";
+    const statusTag = s.enabled
+        ? `<span class="tag tag-active">已启用</span>`
+        : `<span class="tag">已停用</span>`;
+    const runningTag = runState
+        ? `<span class="tag tag-primary"><span class="live-dot-pulse"></span>${escapeHtml(runState.phase_label || "运行中")}</span>`
+        : "";
+    return `${winSyncTag}${runningTag}${statusTag}`;
+}
+
+export function buildScheduleLiveMetaHtml(runState) {
+    if (!runState) return "";
+    const detail = runState.current_tool_name
+        ? `当前执行: ${runState.current_tool_name}`
+        : (runState.phase_label || "正在执行中");
+    return `<div class="sched-live-sub">● ${escapeHtml(detail)} (始于 ${escapeHtml(runState.started_at || "-")})</div>`;
+}
+
+export function buildScheduleRunActionHtml(schedId, runState) {
+    const safeId = escapeHtml(schedId);
+    if (runState) {
+        return `<button class="btn-icon danger-active" onclick="stopRunningSchedule('${safeId}')" title="中止当前计划">${ICONS.stop}</button>`;
+    }
+    return `<button class="btn-icon" onclick="manuallyTriggerSchedule('${safeId}')" title="立即执行">${ICONS.play}</button>`;
+}
+
+export function syncScheduleRunningStates() {
+    const schedules = appState.config.schedules || [];
+    const schedStates = appState.schedule_states || {};
+    schedules.forEach(s => {
+        const boxEl = document.getElementById(`sched_box_${s.id}`);
+        if (!boxEl) return;
+        const runState = schedStates[s.id] || null;
+        boxEl.classList.toggle("running", Boolean(runState));
+
+        const badgeSlot = document.getElementById(`sched_run_badge_${s.id}`);
+        if (badgeSlot) {
+            badgeSlot.innerHTML = buildScheduleStatusTagsHtml(s, runState);
+        }
+
+        const metaSlot = document.getElementById(`sched_run_meta_${s.id}`);
+        if (metaSlot) {
+            metaSlot.innerHTML = buildScheduleLiveMetaHtml(runState);
+        }
+
+        const actionSlot = document.getElementById(`sched_run_action_${s.id}`);
+        if (actionSlot) {
+            actionSlot.innerHTML = buildScheduleRunActionHtml(s.id, runState);
+        }
+    });
+}
+
 // 定时与周期规则 (与左列任务序列保持一致的紧凑主行 + 可折叠参数抽屉结构)
 export function renderSchedules() {
     const schedContainer = document.getElementById("schedulesContainer");
@@ -871,12 +1017,13 @@ export function renderSchedules() {
     const schedules = appState.config.schedules || [];
     const queues = appState.config.queues || [];
     const tools = appState.config.tools || [];
+    const schedStates = appState.schedule_states || {};
 
     const countTag = document.getElementById("scheduleCountTag");
     if (countTag) countTag.textContent = `${schedules.length} 项`;
 
     if (schedules.length === 0) {
-        schedContainer.innerHTML = `<div style="color:var(--text-secondary); font-size:12px; padding:8px;">暂无计划。</div>`;
+        schedContainer.innerHTML = `<div class="sched-empty-box">暂无计划。</div>`;
         return;
     }
 
@@ -913,11 +1060,8 @@ export function renderSchedules() {
     schedContainer.innerHTML = schedules.map((s, idx) => {
         const sDrawerKey = `sched_drawer_${s.id || idx}`;
         const sDrawerCollapsed = isCollapsed(sDrawerKey, false);
+        const runState = schedStates[s.id] || null;
         const modeSummary = s.schedule_mode === "daily" ? `每日 ${escapeHtml(s.daily_time)}` : `每 ${s.interval_minutes} 分`;
-        const statusTag = s.enabled ? `<span class="tag tag-active">启用</span>` : `<span class="tag">停用</span>`;
-        const winSyncTag = s.sync_to_windows
-            ? `<span class="tag" style="background:#064e3b; color:#34d399; border:1px solid #10b981; font-size:11px;" title="已托管至 Windows 任务计划">Win 托管</span>`
-            : ``;
 
         const actVal = s.post_action || "none";
         const condVal = s.action_condition || "always";
@@ -925,7 +1069,7 @@ export function renderSchedules() {
         const condText = condLabels[condVal] || "无论成败";
         const isDangerous = actVal === "system_shutdown" || actVal === "exit_gab";
         const actionPill = (actVal && actVal !== "none")
-            ? ` · 结束后：<b style="color:${isDangerous ? '#ef4444' : '#38bdf8'};">${actionText} [${condText}]</b>`
+            ? ` · 结束后：<b class="sched-action-accent ${isDangerous ? 'is-danger' : ''}">${actionText} [${condText}]</b>`
             : "";
 
         const currentTargetKey = `${s.target_type || "queue"}:${s.target_id || "queue_daily_main"}`;
@@ -960,42 +1104,38 @@ export function renderSchedules() {
         }, "width:100%;", "compact");
 
         return `
-        <div class="pipeline-step-box ${s.enabled ? 'completed' : ''}" onclick="onCardDrawerClick(event, '${sDrawerKey}')">
+        <div id="sched_box_${escapeHtml(s.id)}" class="pipeline-step-box ${runState ? 'running' : ''}" onclick="onCardDrawerClick(event, '${sDrawerKey}')">
             <div class="pipeline-step">
-                <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+                <div class="sched-main-left">
                     <input type="checkbox" class="gab-switch" ${s.enabled ? "checked" : ""} onchange="updateScheduleField(${idx}, 'enabled', this.checked); saveScheduleIdx(${idx});" title="启用/停用">
-                    <div style="min-width:0;">
-                        <div style="font-weight:700; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-                            ${escapeHtml(s.name)}
-                        </div>
-                        <div style="font-size:11px; color:var(--text-secondary);">
-                            ${modeSummary} · ${escapeHtml(targetDisplayName)}${actionPill}
-                        </div>
+                    <div class="sched-main-text">
+                        <div class="sched-title">${escapeHtml(s.name)}</div>
+                        <div class="sched-sub">${modeSummary} · ${escapeHtml(targetDisplayName)}${actionPill}</div>
+                        <div id="sched_run_meta_${escapeHtml(s.id)}">${buildScheduleLiveMetaHtml(runState)}</div>
                     </div>
                 </div>
-                <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
-                    ${winSyncTag}
-                    ${statusTag}
-                    <button class="btn-icon" onclick="manuallyTriggerSchedule('${s.id}')" title="立即执行">${ICONS.play}</button>
+                <div class="sched-actions">
+                    <span id="sched_run_badge_${escapeHtml(s.id)}" class="sched-actions">${buildScheduleStatusTagsHtml(s, runState)}</span>
+                    <span id="sched_run_action_${escapeHtml(s.id)}">${buildScheduleRunActionHtml(s.id, runState)}</span>
                     <button class="btn-icon primary" onclick="saveScheduleIdx(${idx})" title="保存">${ICONS.save}</button>
-                    <button class="btn-icon danger" onclick="deleteSchedule('${s.id}')" title="删除">${ICONS.trash}</button>
+                    <button class="btn-icon danger" onclick="deleteSchedule('${escapeHtml(s.id)}')" title="删除">${ICONS.trash}</button>
                 </div>
             </div>
-            <div id="${sDrawerKey}" data-display="grid" class="pipeline-step-drawer" style="padding-left:12px; display:${sDrawerCollapsed ? 'none' : 'grid'}; grid-template-columns: 1fr 1fr; gap:8px;">
+            <div id="${sDrawerKey}" data-display="grid" class="pipeline-step-drawer sched-drawer-grid" style="display:${sDrawerCollapsed ? 'none' : 'grid'};">
                 <div>
-                    <div style="font-size:11px; color:var(--text-secondary); margin-bottom:2px;">计划名称</div>
-                    <input class="input" style="height:26px; font-size:12px;" value="${escapeHtml(s.name)}" onchange="updateScheduleField(${idx}, 'name', this.value)">
+                    <div class="sched-field-label">计划名称</div>
+                    <input class="input sched-field-input" value="${escapeHtml(s.name)}" onchange="updateScheduleField(${idx}, 'name', this.value)">
                 </div>
                 <div>
-                    <div style="font-size:11px; color:var(--text-secondary); margin-bottom:2px;">执行目标</div>
+                    <div class="sched-field-label">执行目标</div>
                     ${targetSelHtml}
                 </div>
                 <div>
-                    <div style="font-size:11px; color:var(--text-secondary); margin-bottom:2px;">触发方式</div>
+                    <div class="sched-field-label">触发方式</div>
                     ${modeSelHtml}
                 </div>
                 <div>
-                    <div style="font-size:11px; color:var(--text-secondary); margin-bottom:2px;">${s.schedule_mode === "daily" ? "触发时间" : "间隔(分钟)"}</div>
+                    <div class="sched-field-label">${s.schedule_mode === "daily" ? "触发时间" : "间隔(分钟)"}</div>
                     ${s.schedule_mode === "daily" ? renderGabTimePickerHtml(
                         `sched_time_${s.id || idx}`,
                         s.daily_time,
@@ -1005,25 +1145,25 @@ export function renderSchedules() {
                     `}
                 </div>
                 <div>
-                    <div style="font-size:11px; color:var(--text-secondary); margin-bottom:2px;">结束后动作</div>
+                    <div class="sched-field-label">结束后动作</div>
                     ${postSelHtml}
                 </div>
                 <div>
-                    <div style="font-size:11px; color:var(--text-secondary); margin-bottom:2px;">触发条件</div>
+                    <div class="sched-field-label">触发条件</div>
                     ${condSelHtml}
                 </div>
-                <div style="grid-column: 1 / -1; background:#0f172a; border:1px solid #1e293b; padding:7px 10px; display:flex; flex-direction:column; gap:5px; margin-top:2px;">
-                    <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
-                        <label style="display:flex; align-items:center; gap:7px; font-size:12px; font-weight:600; cursor:pointer;">
+                <div class="sched-win-box">
+                    <div class="sched-win-top">
+                        <label class="sched-win-check">
                             <input type="checkbox" ${s.sync_to_windows ? "checked" : ""} onchange="updateScheduleField(${idx}, 'sync_to_windows', this.checked); saveScheduleIdx(${idx});">
-                            <span style="color:#38bdf8;">同步 Windows 任务计划</span>
+                            <span class="sched-win-label">同步 Windows 任务计划</span>
                         </label>
-                        <span style="font-size:11px; color:${s.sync_to_windows ? '#10b981' : 'var(--text-secondary)'};">
+                        <span class="sched-win-status ${s.sync_to_windows ? 'is-synced' : ''}">
                             ${s.sync_to_windows ? '● 系统底层已托管' : '○ 仅应用内定时'}
                         </span>
                     </div>
                     ${s.sync_to_windows ? `
-                        <label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-size:11px; color:var(--text-secondary); padding-left:20px;">
+                        <label class="sched-wake-check">
                             <input type="checkbox" ${s.wake_to_run !== false ? "checked" : ""} onchange="updateScheduleField(${idx}, 'wake_to_run', this.checked); saveScheduleIdx(${idx});">
                             <span>睡眠/待机时唤醒电脑 (WakeToRun)</span>
                         </label>
@@ -1069,12 +1209,32 @@ export async function saveScheduleIdx(idx) {
 
 export async function manuallyTriggerSchedule(schedId) {
     try {
-        showToast("正在手动触发定时计划...", "#3b82f6");
-        const res = await apiCall(`/api/schedules/${schedId}/trigger`, "POST");
-        showToast(res.message || "已成功触发计划", "#10b981");
-        refreshState();
+        showToast("正在触发定时计划...", "#3b82f6");
+        const res = await apiCall(`/api/schedules/${encodeURIComponent(schedId)}/trigger`, "POST");
+        if (res && res.success) {
+            showToast(res.message || "已成功触发计划", "#10b981");
+            focusRightSection("terminal");
+            refreshState();
+        } else {
+            showToast(res?.error || "触发计划失败", "#ef4444");
+        }
     } catch (e) {
         showToast("触发计划失败: " + e.message, "#ef4444");
+    }
+}
+
+export async function stopRunningSchedule(schedId) {
+    try {
+        showToast("正在中止定时计划...", "#f59e0b");
+        const res = await apiCall(`/api/schedules/${encodeURIComponent(schedId)}/stop`, "POST");
+        if (res && res.success) {
+            showToast(res.message || "已发送中止指令", "#ef4444");
+            refreshState();
+        } else {
+            showToast(res?.error || "中止计划失败", "#ef4444");
+        }
+    } catch (e) {
+        showToast("中止计划失败: " + e.message, "#ef4444");
     }
 }
 

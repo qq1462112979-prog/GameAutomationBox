@@ -963,6 +963,18 @@ body.density-compact .workspace {
     border-color: rgba(239, 68, 68, 0.35);
 }
 
+.tag-warn {
+    background: var(--c-warn-soft);
+    color: var(--c-warn);
+    border-color: rgba(245, 158, 11, 0.35);
+}
+
+.text-ellipsis {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 /* 表单输入 */
 .form-row {
     display: grid;
@@ -1202,6 +1214,7 @@ input[type="checkbox"].gab-switch:checked:hover:not(:disabled) {
 .pipeline-step-box.running {
     border-color: var(--c-primary);
     background: var(--c-primary-soft);
+    box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.25);
 }
 
 .pipeline-step-box.completed {
@@ -1962,6 +1975,13 @@ th {
 .game-mounted-scripts-section .collapsible-card:hover {
     border-color: rgba(59, 130, 246, 0.55) !important;
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6) !important;
+}
+
+.game-mounted-scripts-section .collapsible-card.is-running,
+.game-mounted-scripts-section .collapsible-card.is-running:hover {
+    border-color: var(--c-primary) !important;
+    background: linear-gradient(180deg, var(--c-primary-soft) 0%, #141b2c 110px) !important;
+    box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.28), 0 6px 20px rgba(0, 0, 0, 0.55) !important;
 }
 
 .game-mounted-scripts-section .collapsible-header {
@@ -3090,6 +3110,22 @@ th {
     min-width: 0;
 }
 
+.live-cockpit-target {
+    font-family: var(--font-sans);
+    font-size: 11px;
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.live-cockpit-stop-btn {
+    height: 22px;
+    padding: 0 7px;
+    font-size: 11px;
+    flex-shrink: 0;
+}
+
 .live-cockpit-signals {
     display: flex;
     align-items: center;
@@ -3756,6 +3792,399 @@ th {
     height: 29px;
     font-size: 12px;
 }
+
+/* =========================================================================
+   任务运行系统全栈联动样式 (序列步骤 / 定时计划 / 脚本卡片 / 驾驶舱)
+   ========================================================================= */
+@keyframes gabLivePulse {
+    0%, 100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+    50% {
+        opacity: 0.45;
+        transform: scale(0.82);
+    }
+}
+
+.live-dot-pulse {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--c-primary);
+    box-shadow: 0 0 6px rgba(59, 130, 246, 0.8);
+    animation: gabLivePulse 1.6s ease-in-out infinite;
+    flex-shrink: 0;
+}
+
+.tool-run-action-slot {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.tool-card-head-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+}
+
+.tool-card-sub-row {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    font-weight: 400;
+    margin-top: 2px;
+}
+
+.tool-card-title-text {
+    font-size: 13.5px;
+    font-weight: 700;
+}
+
+.tool-card-min-w {
+    min-width: 0;
+}
+
+.live-cockpit-empty {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    padding: 4px 2px;
+}
+
+.live-cockpit-item.is-waiting {
+    border-left-color: var(--c-primary);
+}
+
+.live-cockpit-source {
+    font-size: 11px;
+    color: #93c5fd;
+    background: var(--c-primary-soft);
+    border: 1px solid rgba(59, 130, 246, 0.3);
+    border-radius: var(--radius-sm);
+    padding: 1px 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* 序列步骤卡片语义化布局 */
+.step-row-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+}
+
+.step-row-info {
+    min-width: 0;
+    flex: 1;
+}
+
+.step-select-row {
+    display: flex;
+    align-items: center;
+}
+
+.step-meta-row {
+    font-size: 11px;
+    color: var(--text-secondary);
+    margin-top: 3px;
+}
+
+.step-mode-label {
+    font-weight: 600;
+}
+
+.step-mode-label.is-preset {
+    color: var(--c-active);
+}
+
+.step-mode-label.is-custom {
+    color: #38bdf8;
+}
+
+.step-row-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.step-drawer-body {
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+}
+
+.step-drawer-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.step-drawer-check-txt {
+    font-size: 12px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+
+.step-drawer-check-txt.is-custom {
+    color: var(--text-primary);
+}
+
+.step-args-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1;
+    min-width: 240px;
+}
+
+.step-field-label {
+    font-size: 12px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+
+.step-preset-badge {
+    font-size: 10.5px;
+    height: 20px;
+    line-height: 18px;
+    padding: 0 6px;
+    background: var(--c-active-soft);
+    color: var(--c-active);
+    border: 1px solid rgba(16, 185, 129, 0.3);
+    border-radius: var(--radius-sm);
+    flex-shrink: 0;
+}
+
+.step-copy-btn {
+    font-size: 11px;
+    height: 25px;
+    padding: 0 8px;
+    flex-shrink: 0;
+    border-radius: var(--radius-sm);
+}
+
+.step-wait-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.step-add-footer {
+    margin-top: 10px;
+}
+
+.step-add-btn {
+    border: 1px dashed var(--border-color);
+    background: rgba(255, 255, 255, 0.02);
+    height: 32px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+
+.step-empty-box {
+    color: var(--text-secondary);
+    font-size: 12px;
+    padding: 16px;
+    text-align: center;
+    background: rgba(255, 255, 255, 0.01);
+    border: 1px dashed var(--border-color);
+    border-radius: var(--radius-md);
+}
+
+/* 定时计划卡片语义化布局 */
+.sched-empty-box {
+    color: var(--text-secondary);
+    font-size: 12px;
+    padding: 8px;
+}
+
+.sched-main-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+}
+
+.sched-main-text {
+    min-width: 0;
+    flex: 1;
+}
+
+.sched-title {
+    font-weight: 700;
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sched-sub {
+    font-size: 11px;
+    color: var(--text-secondary);
+    margin-top: 2px;
+}
+
+.sched-live-sub {
+    font-size: 11px;
+    color: #93c5fd;
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sched-action-accent {
+    color: #38bdf8;
+}
+
+.sched-action-accent.is-danger {
+    color: var(--c-danger);
+}
+
+.sched-actions {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+}
+
+.sched-win-tag {
+    background: #064e3b;
+    color: #34d399;
+    border: 1px solid var(--c-active);
+    font-size: 11px;
+}
+
+.sched-drawer-grid {
+    padding-left: 12px;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.sched-field-label {
+    font-size: 11px;
+    color: var(--text-secondary);
+    margin-bottom: 2px;
+}
+
+.sched-field-input {
+    height: 26px;
+    font-size: 12px;
+}
+
+.sched-win-box {
+    grid-column: 1 / -1;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    padding: 7px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 2px;
+}
+
+.sched-win-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.sched-win-check {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.sched-win-label {
+    color: #38bdf8;
+}
+
+.sched-win-status {
+    font-size: 11px;
+    color: var(--text-secondary);
+}
+
+.sched-win-status.is-synced {
+    color: var(--c-active);
+}
+
+.sched-wake-check {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    font-size: 11px;
+    color: var(--text-secondary);
+    padding-left: 20px;
+}
+
+/* 添加步骤弹窗快捷参数对照区 */
+.add-step-preset-btn {
+    font-size: 10.5px;
+    padding: 1px 7px;
+    height: 22px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+}
+
+.add-step-opt-item {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 4px 2px;
+    border-bottom: 1px dashed var(--border-subtle);
+    cursor: pointer;
+}
+
+.add-step-opt-item:last-child {
+    border-bottom: none;
+}
+
+.add-step-opt-item:hover {
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.add-step-opt-code {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--c-active);
+    flex-shrink: 0;
+}
+
+.add-step-opt-desc {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+}
+
+.add-step-empty-hint {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    padding: 4px 0;
+}
+
 
 
 

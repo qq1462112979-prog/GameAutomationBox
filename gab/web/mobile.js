@@ -3,6 +3,7 @@ let mState = {
     config: { games: [], tools: [], queues: [], schedules: [], settings: {}, remote: {} },
     running_tools: {},
     queue_state: { running: false, step_results: [] },
+    schedule_states: {},
     shutdown_remaining_seconds: 0,
     history: [],
     anomalies: [],
@@ -405,9 +406,11 @@ function startMobileHttpPollFallback() {
             }
             mState.running_tools = data.running_tools || {};
             mState.queue_state = data.queue_state || { running: false };
+            mState.schedule_states = data.schedule_states || {};
             mState.shutdown_remaining_seconds = data.shutdown_remaining_seconds || 0;
             renderMobileOverviewDynamic();
             renderMobileCockpit();
+            renderMobileSchedules();
             renderShutdownBanner();
         } catch (e) {
             updateConnBadge(false, "连接中断");
@@ -421,15 +424,18 @@ function handleMobileWsMessage(msg) {
         mState.logs = msg.data.logs || [];
         mState.running_tools = msg.data.running_tools || {};
         mState.queue_state = msg.data.queue_state || { running: false };
+        mState.schedule_states = msg.data.schedule_states || {};
         mState.shutdown_remaining_seconds = msg.data.shutdown_remaining_seconds || 0;
         renderMobileLogs();
         renderMobileOverviewDynamic();
         renderMobileCockpit();
+        renderMobileSchedules();
         renderShutdownBanner();
     } else if (msg.type === "monitor_tick") {
         mState.running_tools = msg.data || {};
         renderMobileOverviewDynamic();
         renderMobileCockpit();
+        renderMobileGamesAndTools();
     } else if (msg.type === "log") {
         const line = msg.data.line;
         mState.logs.push(line);
@@ -442,6 +448,12 @@ function handleMobileWsMessage(msg) {
     } else if (msg.type === "queue_update") {
         mState.queue_state = msg.data || { running: false };
         renderMobileOverviewDynamic();
+        renderMobileCockpit();
+        renderMobileSchedules();
+    } else if (msg.type === "schedule_update") {
+        mState.schedule_states = msg.data || {};
+        renderMobileOverviewDynamic();
+        renderMobileSchedules();
     } else if (msg.type === "anomaly") {
         showMobileToast(`[异常告警] ${msg.data.tool_name}: ${msg.data.summary}`, "#ef4444");
         manualRefreshAll();
@@ -635,7 +647,10 @@ function renderMobileOverviewDynamic() {
 
     const qBadge = document.getElementById("mQueueBadge");
     if (qBadge) {
-        if (qState.running) {
+        if (qState.running && Number(qState.wait_remaining_seconds || 0) > 0) {
+            qBadge.className = "m-tag primary";
+            qBadge.textContent = `步间等待 ${qState.wait_remaining_seconds}s`;
+        } else if (qState.running) {
             qBadge.className = "m-tag active";
             qBadge.textContent = `执行中 ${(qState.current_step_index || 0) + 1}/${qState.total_steps || 1}`;
         } else {
@@ -805,7 +820,7 @@ function renderMobileGamesAndTools() {
                 : `<span class="m-tag">${escapeHtml(tool.last_status || "idle")}</span>`;
 
             return `
-            <div class="m-tool-item">
+            <div class="m-tool-item ${isRun ? "is-running" : ""}">
                 <div class="m-tool-head">
                     <span class="m-tool-name">${escapeHtml(tool.name)}</span>
                     ${statusTag}
@@ -1217,6 +1232,7 @@ function renderMobileSchedules() {
     const schedules = mState.config.schedules || [];
     const queues = mState.config.queues || [];
     const tools = mState.config.tools || [];
+    const schedStates = mState.schedule_states || {};
 
     if (countTag) countTag.textContent = `${schedules.length} 项`;
     if (schedules.length === 0) {
@@ -1225,6 +1241,7 @@ function renderMobileSchedules() {
     }
 
     container.innerHTML = schedules.map((s, idx) => {
+        const runState = schedStates[s.id] || null;
         const modeTxt = s.schedule_mode === "daily" ? `每日 ${escapeHtml(s.daily_time)}` : `每 ${s.interval_minutes} 分`;
         let targetName = "日常任务序列";
         if (s.target_type === "tool") {
@@ -1238,11 +1255,11 @@ function renderMobileSchedules() {
         const isDangerAct = s.post_action === "system_shutdown" || s.post_action === "exit_gab";
 
         return `
-        <div class="m-sched-item">
-            <div class="m-row-between" style="margin-bottom:6px;">
-                <div style="min-width:0;">
-                    <div style="font-weight:700; font-size:13px;">${escapeHtml(s.name)}</div>
-                    <div class="m-sub-text" style="font-size:11px; margin-top:2px;">
+        <div class="m-sched-item ${runState ? "is-running" : ""}">
+            <div class="m-row-between m-sched-head">
+                <div class="m-sched-title-wrap">
+                    <div class="m-sched-title">${escapeHtml(s.name)}</div>
+                    <div class="m-sub-text m-sched-sub">
                         ${modeTxt} · ${escapeHtml(targetName)}
                     </div>
                 </div>
@@ -1252,14 +1269,28 @@ function renderMobileSchedules() {
                 </label>
             </div>
             <div class="m-row-between">
-                <div class="m-inline-actions" style="flex-wrap:wrap;">
+                <div class="m-inline-actions m-sched-tags">
+                    ${runState ? `<span class="m-tag primary">${escapeHtml(runState.phase_label || "运行中")}</span>` : ""}
                     <span class="m-tag ${isDangerAct ? "danger" : ""}">结束后：${escapeHtml(postTxt)}</span>
                     ${s.sync_to_windows ? `<span class="m-tag active">Win 托管</span>` : ""}
                 </div>
-                <button class="m-btn m-btn-primary m-btn-xs" onclick="triggerMobileSchedule(${idx})">立即触发</button>
+                ${runState
+                    ? `<button class="m-btn m-btn-danger m-btn-xs" onclick="stopMobileSchedule('${escapeHtml(s.id)}')">中止计划</button>`
+                    : `<button class="m-btn m-btn-primary m-btn-xs" onclick="triggerMobileSchedule(${idx})">立即触发</button>`
+                }
             </div>
         </div>`;
     }).join("");
+}
+
+async function stopMobileSchedule(schedId) {
+    try {
+        const res = await mApiCall(`/api/schedules/${encodeURIComponent(schedId)}/stop`, "POST");
+        showMobileToast(res.message || "已发送中止指令", res.success ? "#ef4444" : "#f59e0b");
+        manualRefreshAll();
+    } catch (e) {
+        showMobileToast("中止失败: " + e.message, "#ef4444");
+    }
 }
 
 async function toggleMobileSchedule(idx, enabled) {
@@ -1289,8 +1320,12 @@ async function triggerMobileSchedule(idx) {
     if (!ok) return;
     try {
         const res = await mApiCall(`/api/schedules/${encodeURIComponent(sched.id)}/trigger`, "POST");
-        showMobileToast(res.message || "已触发定时计划", "#10b981");
-        manualRefreshAll();
+        if (res && res.success) {
+            showMobileToast(res.message || "已触发定时计划", "#10b981");
+            manualRefreshAll();
+        } else {
+            showMobileToast(res?.error || "触发失败", "#ef4444");
+        }
     } catch (e) {
         showMobileToast("触发失败: " + e.message, "#ef4444");
     }
