@@ -38,7 +38,7 @@ GAB 采用 **「Python (FastAPI + Uvicorn) 后端引擎 + Web 前端 (PC 控制�
   * [`test_backend_core.py`](./tests/test_backend_core.py)、[`test_services_extended.py`](./tests/test_services_extended.py)：后端核心服务单元测试与 FastAPI 冒烟测试（`py -m unittest discover -s tests -v`）；后续新增后端模块或修复核心 Bug 时须同步补充对应独立测试用例。
 * **前端层 (`gab/web/`)**：
   * **共享基础**：[`tokens.css`](./gab/web/tokens.css)（PC 与移动端唯一 Design Tokens 源）。
-  * **PC 控制台**：[`index.html`](./gab/web/index.html)、[`styles.css`](./gab/web/styles.css) 与原生 ES Modules [`js/`](./gab/web/js/)（[`main.js`](./gab/web/js/main.js) 入口，`core/`、`ui/`、`views/` 三层拆分）。
+  * **PC 控制台**：[`index.html`](./gab/web/index.html)、[`styles.css`](./gab/web/styles.css) + [`css/`](./gab/web/css/)（`base.css`、`controls.css`、`workspace.css`、`widgets.css`、`utilities.css`）与原生 ES Modules [`js/`](./gab/web/js/)（[`main.js`](./gab/web/js/main.js) 入口，`core/`、`ui/`、`views/` 三层拆分，其中脚本库视图已拆分为 `tools_cockpit.js`、`tool_cards.js`、`tool_actions.js`、`tool_modals.js` 经 `tools.js` 聚合导出）。
   * **移动端 PWA**：[`mobile.html`](./gab/web/mobile.html)（路由 `/m`、`/mobile`）、[`mobile.js`](./gab/web/mobile.js)、[`mobile.css`](./gab/web/mobile.css)、[`manifest.webmanifest`](./gab/web/manifest.webmanifest)、[`sw.js`](./gab/web/sw.js)。
 * **桌面壳、构建与工程基建 (`src-tauri/`, `scripts/`, `.github/`, `.agents/`)**：
   * [`src-tauri/`](./src-tauri/)：Tauri v2 无边框 WebView2 容器，编译产物输出至 `bin/GameAutomationBox.exe` 与 `bin/WebView2Loader.dll`。

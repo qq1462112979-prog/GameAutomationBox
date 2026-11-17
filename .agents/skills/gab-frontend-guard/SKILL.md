@@ -12,7 +12,11 @@ description: Use this skill whenever modifying or adding frontend UI in GameAuto
 运行以下命令校验所有 ES Module 语法与当前 `git diff` 增量前端规范：
 
 ```powershell
+# 增量校验（日常提交）
 py .agents/skills/gab-frontend-guard/scripts/check_frontend.py
+
+# 全量严格校验（CI 与全局审计，阻断任何存量静态内联样式）
+py .agents/skills/gab-frontend-guard/scripts/check_frontend.py --strict
 ```
 
 脚本会自动拦截以下违规项：

@@ -1,0 +1,1017 @@
+/* =========================================================================
+   扁平化工业级标签页栏 (Flat Industrial Tab Bar - 参考实拍图)
+========================================================================= */
+.game-workspace-shell {
+    display: flex;
+    flex-direction: column;
+    background: transparent;
+    margin-bottom: 20px;
+}
+
+/* 标签页顶轨 (Tab Strip Tray) - 紧密排布、扁平方角、底边贯穿线 */
+.game-tabs-header-tray {
+    display: flex;
+    align-items: stretch;
+    background: transparent;
+    border-bottom: 1px solid var(--border-color);
+    padding: 0;
+    margin: 0;
+    height: 36px;
+    min-height: 36px;
+    box-sizing: border-box;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+}
+
+.game-tabs-header-tray::-webkit-scrollbar {
+    display: none;
+}
+
+.game-tabs-track {
+    display: flex;
+    align-items: stretch;
+    gap: 1px;
+    min-width: 0;
+    height: 100%;
+}
+
+/* 单个游戏标签 (Game Tab Item) - shadcn/ui 顶部微圆角现代标签 */
+.game-tab-item {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 100%;
+    padding: 0 18px;
+    background: #1e293b;
+    border: none;
+    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.12s ease, color 0.12s ease;
+    white-space: nowrap;
+    position: relative;
+    color: var(--text-secondary);
+    font-size: 13px;
+    font-weight: 500;
+    box-sizing: border-box;
+    margin: 0;
+}
+
+.game-tab-item:hover {
+    background: #273549;
+    color: var(--text-primary);
+}
+
+/* 激活状态 (Active Tab) - 深黑背景，翠绿高亮，底部 2px 指示条 */
+.game-tab-item.active {
+    background: #0f172a;
+    color: #10b981;
+    font-weight: 700;
+    z-index: 2;
+}
+
+/* 激活标签底部的醒目横线 (完全契合用户参考图中的翠绿底边) */
+.game-tab-item.active::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: #10b981;
+    z-index: 3;
+}
+
+.game-tab-icon {
+    width: 16px;
+    height: 16px;
+    object-fit: contain;
+    border-radius: 2px;
+    flex-shrink: 0;
+}
+
+.game-tab-name {
+    max-width: 160px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.game-tab-badge {
+    padding: 0 5px;
+    border-radius: 3px;
+    font-size: 11px;
+    font-weight: 600;
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--text-secondary);
+}
+
+.game-tab-item.active .game-tab-badge {
+    background: rgba(16, 185, 129, 0.15);
+    color: #10b981;
+}
+
+/* 扁平快捷加号按钮 (参考图中的纯粹 +) */
+.game-tab-plus-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 100%;
+    margin: 0;
+    border-radius: 0 !important;
+    background: transparent;
+    border: none;
+    color: var(--text-secondary);
+    font-size: 18px;
+    font-weight: 300;
+    line-height: 1;
+    cursor: pointer;
+    transition: background 0.12s ease, color 0.12s ease;
+    flex-shrink: 0;
+    box-sizing: border-box;
+}
+
+.game-tab-plus-btn:hover {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-primary);
+}
+
+/* 标签页内嵌主工作区 (Tab Content Pane) */
+.game-tab-content-pane {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-top: none;
+    border-radius: 0 0 var(--radius-md) var(--radius-md);
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    position: relative;
+    z-index: 1;
+}
+
+/* =========================================================================
+   游戏环境与策略基础排版 (去外框，直接排版在标签页中)
+========================================================================= */
+.game-env-header-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: nowrap;
+    gap: 12px;
+    padding-bottom: 8px;
+}
+
+.game-env-info-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+    min-width: 0;
+}
+
+.game-env-meta-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+    flex-wrap: nowrap;
+}
+
+.game-env-avatar {
+    width: 30px;
+    height: 30px;
+    object-fit: contain;
+    border-radius: 6px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    padding: 2px;
+    flex-shrink: 0;
+}
+
+.game-env-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text-primary);
+    flex-shrink: 0;
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.game-env-actions-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.game-env-path-summary {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+}
+
+.game-env-path-chip {
+    display: inline-block;
+    max-width: 360px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+}
+
+.game-modal-icon-preview {
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #0b0f19;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    overflow: hidden;
+    color: var(--text-secondary);
+}
+
+.game-modal-icon-preview img {
+    width: 30px;
+    height: 30px;
+    object-fit: contain;
+    display: block;
+}
+
+/* =========================================================================
+   模块 B：自动化脚本管理区域 (强化脚本条目与背景的区分度)
+========================================================================= */
+.game-mounted-scripts-section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-subtle);
+}
+
+.game-scripts-header-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.game-scripts-title-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.game-scripts-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text-primary);
+    letter-spacing: 0.3px;
+}
+
+.game-scripts-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+/* 自动化脚本卡片：显著提升对比度与立体感，彻底解决与底色雷同问题 */
+.game-mounted-scripts-section .collapsible-card {
+    background: #141b2c !important; /* 明显提亮且带冷靛青质感的卡片底色，区别于外层 #111827 */
+    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+    border-radius: var(--radius-md) !important;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45) !important;
+    transition: all 0.15s ease !important;
+    margin-bottom: 12px;
+    overflow: hidden;
+}
+
+.game-mounted-scripts-section .collapsible-card:hover {
+    border-color: rgba(59, 130, 246, 0.55) !important;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6) !important;
+}
+
+.game-mounted-scripts-section .collapsible-card.is-running,
+.game-mounted-scripts-section .collapsible-card.is-running:hover {
+    border-color: var(--c-primary) !important;
+    background: linear-gradient(180deg, var(--c-primary-soft) 0%, #141b2c 110px) !important;
+    box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.28), 0 6px 20px rgba(0, 0, 0, 0.55) !important;
+}
+
+.game-mounted-scripts-section .collapsible-card.is-service-running,
+.game-mounted-scripts-section .collapsible-card.is-service-running:hover {
+    border-color: rgba(16, 185, 129, 0.55) !important;
+    background: linear-gradient(180deg, rgba(16, 185, 129, 0.09) 0%, #141b2c 110px) !important;
+    box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.2), 0 6px 18px rgba(0, 0, 0, 0.45) !important;
+}
+
+.game-mounted-scripts-section .collapsible-card.is-gui-running,
+.game-mounted-scripts-section .collapsible-card.is-gui-running:hover {
+    border-color: rgba(148, 163, 184, 0.45) !important;
+    background: linear-gradient(180deg, rgba(148, 163, 184, 0.08) 0%, #141b2c 110px) !important;
+}
+
+.btn-icon.is-active-service {
+    background: var(--c-active-soft);
+    color: #34d399;
+    border-color: rgba(16, 185, 129, 0.45);
+}
+
+.btn-icon.is-active-gui {
+    background: rgba(148, 163, 184, 0.16);
+    color: #e2e8f0;
+    border-color: rgba(148, 163, 184, 0.45);
+}
+
+.tag.tag-service {
+    background: var(--c-active-soft);
+    color: #34d399;
+    border-color: rgba(16, 185, 129, 0.35);
+}
+
+.tag.tag-gui {
+    background: rgba(148, 163, 184, 0.14);
+    color: #cbd5e1;
+    border-color: rgba(148, 163, 184, 0.35);
+}
+
+.proc-dot.is-emu { background: var(--c-primary); box-shadow: 0 0 6px var(--c-primary); }
+.proc-dot.is-game { background: #10b981; box-shadow: 0 0 6px #10b981; }
+.proc-dot.is-task { background: #3b82f6; box-shadow: 0 0 6px #3b82f6; }
+.proc-dot.is-service { background: #10b981; box-shadow: 0 0 6px #10b981; }
+.proc-dot.is-gui { background: #94a3b8; box-shadow: 0 0 6px #94a3b8; }
+.proc-dot.is-script { background: #f59e0b; box-shadow: 0 0 6px #f59e0b; }
+.proc-dot.is-other { background: var(--text-secondary); }
+
+.game-mounted-scripts-section .collapsible-header {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.015) 100%) !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+    padding: 9px 14px !important;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+}
+
+.game-mounted-scripts-section .collapsible-card.is-collapsed .collapsible-header {
+    border-bottom-color: transparent !important;
+}
+
+.game-mounted-scripts-section .collapsible-title {
+    flex: 1 1 210px;
+}
+
+.tool-card-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 5px;
+    margin-left: auto;
+}
+
+.tool-card-actions .icon {
+    width: 14px;
+    height: 14px;
+}
+
+.tool-card-actions .tool-action-icon {
+    width: 27px;
+    height: 27px;
+}
+
+.btn-icon.danger-active {
+    background: var(--c-danger-soft);
+    color: #fca5a5;
+    border-color: rgba(239, 68, 68, 0.4);
+}
+
+.btn-icon.danger-active:hover:not(:disabled) {
+    background: var(--c-danger);
+    border-color: var(--c-danger);
+    color: #ffffff;
+}
+
+.tool-header-divider {
+    width: 1px;
+    height: 16px;
+    background: var(--border-strong);
+    margin: 0 2px;
+    flex-shrink: 0;
+}
+
+.tool-card-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-subtle);
+    margin-top: 2px;
+}
+
+.game-mounted-scripts-section .collapsible-body {
+    background: #0f1523 !important; /* 内部略深一层，形成自然凹陷配置舱视觉 */
+    padding: 12px 14px !important;
+}
+
+/* 内部同级小板块 (启动参数、路径等) */
+.game-mounted-scripts-section .collapsible-sub {
+    background: #141b2c !important;
+    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+}
+
+/* =========================================================================
+   美观自定义策略下拉菜单 (非原生 HTML select) 与自定义触发条件舱
+========================================================================= */
+.policy-control-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 6px 0;
+}
+
+.policy-bar-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.policy-bar-label {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-secondary);
+    letter-spacing: 0.3px;
+    white-space: nowrap;
+}
+
+/* 美观自定义下拉菜单 (Custom Dropdown) */
+.custom-policy-dropdown {
+    position: relative;
+    display: inline-block;
+    min-width: 240px;
+}
+
+.custom-dropdown-trigger {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    height: 32px;
+    padding: 0 12px;
+    background: #131929;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: var(--radius-sm);
+    color: var(--text-primary);
+    cursor: pointer;
+    user-select: none;
+    transition: all 0.15s ease;
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+.custom-dropdown-trigger:hover {
+    border-color: var(--c-primary);
+    background: #172033;
+}
+
+.dropdown-trigger-content {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+}
+
+.policy-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.dropdown-chevron {
+    transition: transform 0.2s ease;
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+
+.custom-policy-dropdown.open .dropdown-chevron {
+    transform: rotate(180deg);
+}
+
+.custom-dropdown-menu {
+    display: none;
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    width: 100%;
+    box-sizing: border-box;
+    background: #131a2b;
+    border: 1px solid rgba(59, 130, 246, 0.35);
+    border-radius: var(--radius-md);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+    padding: 5px;
+    z-index: 100;
+}
+
+.custom-policy-dropdown.open .custom-dropdown-menu {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    animation: fadeIn 0.12s ease;
+}
+
+.dropdown-menu-item {
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: background 0.12s ease;
+    user-select: none;
+}
+
+.dropdown-menu-item:hover {
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.dropdown-menu-item.active {
+    background: rgba(59, 130, 246, 0.15);
+}
+
+.dropdown-menu-item-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 2px;
+}
+
+.dropdown-menu-item-name {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.dropdown-menu-item-desc {
+    font-size: 11px;
+    color: var(--text-secondary);
+    line-height: 1.35;
+}
+
+/* 自定义进程启动终止触发条件面板 (Trigger Rules Panel) */
+.trigger-rules-panel {
+    background: #0d1320;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: var(--radius-md);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 6px;
+}
+
+.trigger-rules-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+}
+
+@media (max-width: 860px) {
+    .trigger-rules-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.trigger-rule-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
+}
+
+.trigger-rule-box-title {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--c-primary);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 2px;
+}
+
+.trigger-rule-item {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.trigger-rule-item label {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    margin-bottom: 0;
+}
+
+/* 战术扁平单选按钮组 (Flat Industrial 单选控件) */
+.tactical-pill-group {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    background: #0b0f19;
+    border: 1px solid #1e293b;
+    border-radius: 4px;
+    padding: 3px;
+    gap: 3px;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.tactical-pill-group.cols-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.tactical-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    text-align: center;
+    padding: 6px 6px;
+    font-size: 11px;
+    font-weight: 500;
+    font-family: inherit;
+    color: #94a3b8;
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 3px;
+    cursor: pointer;
+    user-select: none;
+    transition: all 0.15s ease;
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    outline: none;
+}
+
+.tactical-pill:hover {
+    color: #f8fafc;
+    background: #26354d;
+    border-color: #475569;
+}
+
+.tactical-pill.active {
+    background: #0f172a;
+    color: #10b981;
+    border: 1px solid #10b981;
+    box-shadow: inset 0 -2px 0 #10b981;
+    font-weight: 700;
+}
+
+.tactical-pill.active::before {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    background: #10b981;
+    flex-shrink: 0;
+}
+
+/* 看门狗监控与自愈面板专用轻量布局 (Clean & Breathing Room, 适度圆角与极简层次) */
+.wd-master-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: #0f172a;
+    border: 1px solid #1e293b;
+    border-radius: 6px;
+    padding: 10px 16px;
+}
+
+.wd-master-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    color: #f8fafc;
+    user-select: none;
+}
+
+.wd-master-hint {
+    font-size: 11.5px;
+    color: #64748b;
+}
+
+.wd-sections-container {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 4px;
+    transition: opacity 0.2s ease, filter 0.2s ease;
+}
+
+.wd-sections-container.is-disabled {
+    opacity: 0.35;
+    pointer-events: none;
+    filter: grayscale(0.8);
+    user-select: none;
+}
+
+.wd-section-card {
+    background: #111827;
+    border: 1px solid #1f293d;
+    border-radius: 6px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.wd-section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.wd-section-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: #e2e8f0;
+    letter-spacing: 0.5px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.wd-section-title .badge-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    background: #1e293b;
+    color: #38bdf8;
+    font-size: 11px;
+    font-family: var(--font-mono);
+    font-weight: 700;
+    border-radius: 4px;
+}
+
+.wd-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.wd-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.wd-field-label {
+    font-size: 11.5px;
+    color: #94a3b8;
+    margin-bottom: 5px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.wd-field-unit {
+    font-size: 10.5px;
+    color: #64748b;
+    font-weight: normal;
+}
+
+.wd-switch-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    font-size: 12px;
+    color: #cbd5e1;
+    user-select: none;
+}
+
+.wd-mode-card {
+    background: #0b0f19;
+    border: 1px solid #1e293b;
+    border-radius: 4px;
+    padding: 8px 12px;
+    display: flex;
+    align-items: center;
+    min-height: 34px;
+    box-sizing: border-box;
+}
+
+.wd-row-divider {
+    height: 1px;
+    background: rgba(255, 255, 255, 0.04);
+    margin: 2px 0;
+}
+
+.wd-section-lead {
+    font-size: 11px;
+    font-weight: 600;
+    color: #64748b;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 2px;
+}
+
+.wd-section-lead.red {
+    color: #f87171;
+}
+
+.wd-section-lead.green {
+    color: #34d399;
+}
+
+.tactical-pill-group.is-disabled {
+    opacity: 0.35;
+    pointer-events: none;
+    filter: grayscale(0.5);
+}
+
+.policy-card-item:hover {
+    border-color: rgba(59, 130, 246, 0.5);
+    background: rgba(59, 130, 246, 0.04);
+}
+
+.policy-card-item.active {
+    border-color: var(--c-primary);
+    background: rgba(59, 130, 246, 0.1);
+    box-shadow: 0 0 0 1px var(--c-primary);
+}
+
+.policy-item-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 5px;
+}
+
+.policy-item-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.policy-item-tag {
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-weight: 600;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-secondary);
+}
+
+.policy-card-item.active .policy-item-tag {
+    background: var(--c-primary);
+    color: #fff;
+}
+
+.policy-item-flow {
+    font-size: 11px;
+    color: var(--text-secondary);
+    line-height: 1.45;
+}
+
+/* 游戏名下的内嵌脚本卡片容器 */
+.game-tools-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+/* =========================================================================
+   右侧边栏：游戏与进程运行状态模块 (Process Monitor)
+========================================================================= */
+.proc-group {
+    margin-bottom: 10px;
+}
+
+.proc-group-title {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 5px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.proc-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    padding: 6px 10px;
+    margin-bottom: 4px;
+    transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.proc-row:hover {
+    background: var(--bg-card-elevated);
+    border-color: var(--border-strong);
+}
+
+.proc-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+}
+
+.proc-left > div {
+    min-width: 0;
+}
+
+.proc-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #10b981;
+    box-shadow: 0 0 6px rgba(16, 185, 129, 0.6);
+    flex-shrink: 0;
+}
+
+.proc-dot.offline {
+    background: #64748b;
+    box-shadow: none;
+}
+
+.proc-name {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.proc-sub {
+    font-size: 10.5px;
+    color: var(--text-secondary);
+    margin-left: 2px;
+}
+
+.proc-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.proc-mem-badge {
+    font-size: 11px;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    color: var(--text-secondary);
+    background: var(--bg-base);
+    padding: 2px 6px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+}
+
+.proc-empty-box {
+    text-align: center;
+    color: var(--text-secondary);
+    font-size: 12px;
+    padding: 16px 8px;
+    background: rgba(255, 255, 255, 0.015);
+    border: 1px dashed var(--border-subtle);
+    border-radius: var(--radius-md);
+}

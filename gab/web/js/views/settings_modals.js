@@ -203,14 +203,14 @@ export function renderAdapterNavList() {
     const container = document.getElementById("adapterNavList");
     if (!container) return;
     if (uiState.currentAdapters.length === 0) {
-        container.innerHTML = `<div style="text-align:center; padding:20px; font-size:12px; color:var(--text-muted);">暂无已注册适配器</div>`;
+        container.innerHTML = `<div class="u-pc-a1c68c">暂无已注册适配器</div>`;
         return;
     }
     container.innerHTML = uiState.currentAdapters.map(ad => `
         <div class="adapter-nav-item ${ad.adapter_id === uiState.activeAdapterId ? 'active' : ''}" onclick="selectAdapter('${escapeHtml(ad.adapter_id)}')">
             <div class="adapter-nav-title">
-                <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:160px;">${escapeHtml(ad.name)}</span>
-                <span class="tag" style="font-size:10px; padding:1px 5px;">${ad.is_builtin ? '内置基准' : 'YAML扩展'}</span>
+                <span class="u-pc-3fa4a6">${escapeHtml(ad.name)}</span>
+                <span class="tag u-pc-5cd342">${ad.is_builtin ? '内置基准' : 'YAML扩展'}</span>
             </div>
             <div class="adapter-nav-sub">
                 <span>ID: ${escapeHtml(ad.adapter_id)}</span> · <span>v${escapeHtml(ad.version)}</span>
@@ -362,9 +362,9 @@ export async function runAdapterDirectoryTest() {
         details.innerHTML = `
             <div><strong>测试路径：</strong> <code>${escapeHtml(res.root_dir)}</code></div>
             <div><strong>诊断总结：</strong> ${escapeHtml(res.diagnostics || '')}</div>
-            <div style="margin-top:6px;"><strong>命中特征文件 (${res.matched_signatures.length}/${res.total_signatures.length})：</strong> ${res.matched_signatures.map(s => `<span class="tag tag-success" style="font-size:11px;">${escapeHtml(s)}</span>`).join(" ") || '无'}</div>
-            <div style="margin-top:6px;"><strong>发现的 CLI 程序：</strong> ${res.found_cli_executables.map(e => `<code>${escapeHtml(e)}</code>`).join(" ") || '无'}</div>
-            <div style="margin-top:4px;"><strong>发现的 GUI 程序：</strong> ${res.found_gui_executables.map(e => `<code>${escapeHtml(e)}</code>`).join(" ") || '无'}</div>
+            <div class="u-pc-ff6eee"><strong>命中特征文件 (${res.matched_signatures.length}/${res.total_signatures.length})：</strong> ${res.matched_signatures.map(s => `<span class="tag tag-success u-pc-643a7c">${escapeHtml(s)}</span>`).join(" ") || '无'}</div>
+            <div class="u-pc-ff6eee"><strong>发现的 CLI 程序：</strong> ${res.found_cli_executables.map(e => `<code>${escapeHtml(e)}</code>`).join(" ") || '无'}</div>
+            <div class="u-pc-bb680e"><strong>发现的 GUI 程序：</strong> ${res.found_gui_executables.map(e => `<code>${escapeHtml(e)}</code>`).join(" ") || '无'}</div>
         `;
     } catch (e) {
         title.textContent = "测试出错: " + e.message;
@@ -470,7 +470,7 @@ export async function refreshSelectedRemoteQr() {
                 : uiState.currentQrTargetUrl;
         }
     } catch (e) {
-        qrBox.innerHTML = `<span style="font-size:12px; color:#ef4444; padding:12px; text-align:center;">${escapeHtml(e.message)}</span>`;
+        qrBox.innerHTML = `<span class="u-pc-88f8d3">${escapeHtml(e.message)}</span>`;
     }
 }
 

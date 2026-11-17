@@ -154,16 +154,16 @@ function openInstallGuideSheet() {
     if (!titleEl || !bodyEl || !bd) return;
     titleEl.textContent = "添加 GAB 到安卓桌面";
     bodyEl.innerHTML = `
-        <div class="m-card" style="background:var(--bg-input);">
-            <div class="m-card-title" style="font-size:13px; margin-bottom:6px;">方式一：Chrome / Edge 浏览器 (推荐)</div>
+        <div class="m-card u-mob-bcbea1">
+            <div class="m-card-title u-mob-0ab292">方式一：Chrome / Edge 浏览器 (推荐)</div>
             <div class="m-sub-text">
                 1. 点击浏览器右上角 <b>⋮ 菜单</b><br>
                 2. 选择 <b>「添加到主屏幕」</b> 或 <b>「安装应用」</b><br>
                 3. 确认名称为 <b>GAB</b> 后添加，桌面即出现独立图标，打开后全屏无地址栏运行。
             </div>
         </div>
-        <div class="m-card" style="background:var(--bg-input);">
-            <div class="m-card-title" style="font-size:13px; margin-bottom:6px;">方式二：外出远程访问 (Tailscale / Radmin / FRP)</div>
+        <div class="m-card u-mob-bcbea1">
+            <div class="m-card-title u-mob-0ab292">方式二：外出远程访问 (Tailscale / Radmin / FRP)</div>
             <div class="m-sub-text">
                 若外出使用蜂窝流量控制家中电脑，只需打开手机上的异地组网客户端，再从本页「常用连接地址书签」保存对应的远程地址即可一键直达。
             </div>
@@ -626,9 +626,9 @@ function renderMobileOverviewDynamic() {
             activeCard.style.display = "block";
             activeCard.innerHTML = `
                 <div class="m-row-between">
-                    <div style="min-width:0;">
-                        <div class="m-card-title" style="font-size:13px; color:var(--c-active);">任务正在执行</div>
-                        <div class="m-sub-text" style="margin-top:2px;">${escapeHtml(names || qState.queue_name || "序列运行中")}</div>
+                    <div class="u-min-w-0">
+                        <div class="m-card-title u-mob-8de408">任务正在执行</div>
+                        <div class="m-sub-text u-mob-53425f">${escapeHtml(names || qState.queue_name || "序列运行中")}</div>
                     </div>
                     <div class="m-inline-actions">
                         <button class="m-btn m-btn-xs" onclick="switchMobilePage('terminal')">看日志</button>
@@ -698,9 +698,9 @@ function renderMobileOverviewDynamic() {
                 const argsLabel = isPreset ? "脚本库预设" : (st.override_args ? `自定义: ${st.override_args}` : "自定义(空)");
                 return `
                 <div class="m-step-edit-row">
-                    <div style="min-width:0;">
-                        <div style="font-size:12.5px; font-weight:600;">${idx + 1}. ${escapeHtml(tName)}</div>
-                        <div class="m-sub-text" style="font-size:11px;">
+                    <div class="u-min-w-0">
+                        <div class="u-mob-ecda71">${idx + 1}. ${escapeHtml(tName)}</div>
+                        <div class="m-sub-text u-mob-643a7c">
                             <span style="color:${isPreset ? '#10b981' : '#38bdf8'}; font-weight:600;">${argsLabel}</span> · 等待 ${st.wait_after_seconds || 0}s
                         </div>
                     </div>
@@ -841,7 +841,7 @@ function renderMobileGamesAndTools() {
             <div class="m-game-header">
                 <div class="m-game-title-group">
                     ${avatarHtml}
-                    <span style="font-weight:700; font-size:13.5px;">${escapeHtml(game.name)}</span>
+                    <span class="u-mob-deab99">${escapeHtml(game.name)}</span>
                 </div>
                 <span class="m-tag">${platTag}</span>
             </div>
@@ -934,7 +934,7 @@ function renderMobileCockpit() {
         const idleCls = idlePct >= 80 ? "danger" : (idlePct >= 50 ? "warn" : "");
         let gameTag = `<span class="m-tag">${escapeHtml(item.game_status_label || "未绑进程")}</span>`;
         if (item.game_status_label === "重启/重连中" || item.game_status_label === "收尾确认中") {
-            gameTag = `<span class="m-tag" style="color:#f59e0b;border-color:#f59e0b;">${escapeHtml(item.game_status_label)}</span>`;
+            gameTag = `<span class="m-tag u-mob-6b6cf8">${escapeHtml(item.game_status_label)}</span>`;
         } else if (item.game_alive === true || item.game_status_label === "已完成" || item.game_status_label === "收尾中") {
             gameTag = `<span class="m-tag active">${escapeHtml(item.game_status_label || "游戏在线")}</span>`;
         } else if (item.game_alive === false) {
@@ -943,19 +943,19 @@ function renderMobileCockpit() {
 
         return `
         <div class="m-cockpit-item">
-            <div class="m-row-between" style="margin-bottom:6px;">
-                <div style="display:flex; align-items:center; gap:6px; min-width:0; flex-wrap:wrap;">
-                    <span style="font-weight:700; font-size:13px;">${escapeHtml(item.tool_name)}</span>
+            <div class="m-row-between u-mob-25aea1">
+                <div class="u-mob-80e1b0">
+                    <span class="u-mob-749fa8">${escapeHtml(item.tool_name)}</span>
                     ${gameTag}
                 </div>
                 <button class="m-btn m-btn-danger m-btn-xs" onclick="mobileStopTool('${escapeHtml(item.tool_id)}')">终止</button>
             </div>
-            <div class="m-sub-text" style="font-size:11px;">
+            <div class="m-sub-text u-mob-643a7c">
                 PID: ${item.pid || "-"} · 模式: ${escapeHtml(item.mode_label || "直连")} · 已跑 ${fmtClock(elapsed)}${maxDur > 0 ? " / " + fmtClock(maxDur) : ""}
             </div>
             ${maxDur > 0 ? `<div class="m-meter-track"><div class="m-meter-fill ${durCls}" style="width:${durPct}%;"></div></div>` : ""}
             ${maxIdle > 0 ? `
-                <div class="m-sub-text" style="font-size:11px; margin-top:5px;">日志静默: ${fmtClock(idle)} / ${fmtClock(maxIdle)}</div>
+                <div class="m-sub-text u-mob-5da45b">日志静默: ${fmtClock(idle)} / ${fmtClock(maxIdle)}</div>
                 <div class="m-meter-track"><div class="m-meter-fill ${idleCls}" style="width:${idlePct}%;"></div></div>
             ` : ""}
         </div>`;
@@ -990,12 +990,12 @@ function renderMobileProcessList() {
     container.innerHTML = all.map(p => `
         <div class="m-proc-item">
             <div class="m-row-between">
-                <div style="min-width:0;">
-                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                        <span style="font-weight:700; font-size:12.5px;">${escapeHtml(p.display_name || p.name)}</span>
+                <div class="u-min-w-0">
+                    <div class="u-mob-a2a862">
+                        <span class="u-mob-eb3a68">${escapeHtml(p.display_name || p.name)}</span>
                         <span class="m-tag primary">${escapeHtml(p.cat)}</span>
                     </div>
-                    <div class="m-sub-text" style="font-size:11px; margin-top:2px;">
+                    <div class="m-sub-text u-mob-327897">
                         ${escapeHtml(p.name)} · PID ${p.pid} · ${p.memory_mb || 0} MB · 运行 ${escapeHtml(p.uptime || "-")}
                     </div>
                 </div>
@@ -1148,12 +1148,12 @@ function renderMobileAnomalies() {
     }
     container.innerHTML = list.map(a => `
         <div class="m-anom-item">
-            <div class="m-row-between" style="margin-bottom:4px;">
-                <span style="font-weight:700; color:#fca5a5;">${escapeHtml(a.tool_name)}</span>
+            <div class="m-row-between u-mob-29cb11">
+                <span class="u-mob-796899">${escapeHtml(a.tool_name)}</span>
                 <span class="m-tag danger">${escapeHtml(a.anomaly_type)}</span>
             </div>
             <div class="m-sub-text">${escapeHtml(a.summary)}</div>
-            <div class="m-sub-text" style="font-size:10.5px; margin-top:4px; color:var(--text-muted);">
+            <div class="m-sub-text u-mob-44ba6e">
                 ${escapeHtml(a.timestamp)} · 耗时 ${Math.round(a.runtime_seconds || 0)}s
             </div>
         </div>
@@ -1188,12 +1188,12 @@ function renderMobileHistory() {
         return `
         <div class="m-hist-item">
             <div class="m-row-between">
-                <div style="min-width:0;">
-                    <div style="display:flex; align-items:center; gap:6px;">
-                        <span style="font-weight:700; font-size:12.5px;">${escapeHtml(h.tool_name)}</span>
+                <div class="u-min-w-0">
+                    <div class="u-mob-8834a2">
+                        <span class="u-mob-eb3a68">${escapeHtml(h.tool_name)}</span>
                         <span class="m-tag ${tagCls}">${escapeHtml(st)}</span>
                     </div>
-                    <div class="m-sub-text" style="font-size:11px; margin-top:2px;">
+                    <div class="m-sub-text u-mob-327897">
                         ${escapeHtml(h.start_time || "-")} · 耗时 ${Math.round(h.duration_seconds || 0)}s
                     </div>
                 </div>
@@ -1367,12 +1367,12 @@ function renderBookmarks() {
         return `
         <div class="m-sched-item">
             <div class="m-row-between">
-                <div style="min-width:0;">
-                    <div style="display:flex; align-items:center; gap:6px;">
-                        <span style="font-weight:700; font-size:12.5px;">${escapeHtml(b.label)}</span>
+                <div class="u-min-w-0">
+                    <div class="u-mob-8834a2">
+                        <span class="u-mob-eb3a68">${escapeHtml(b.label)}</span>
                         ${isCurrent ? `<span class="m-tag active">当前</span>` : ""}
                     </div>
-                    <div class="m-sub-text" style="font-size:11px; word-break:break-all;">${escapeHtml(b.url)}/m</div>
+                    <div class="m-sub-text u-mob-5121c3">${escapeHtml(b.url)}/m</div>
                 </div>
                 <div class="m-inline-actions">
                     ${isCurrent ? "" : `<button class="m-btn m-btn-primary m-btn-xs" onclick="jumpToBookmark('${escapeHtml(b.url)}')">切换</button>`}
