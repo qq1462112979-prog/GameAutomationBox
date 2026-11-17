@@ -27,4 +27,5 @@ py .agents/skills/gab-frontend-guard/scripts/check_frontend.py
 - 新增列表/下拉选项禁止使用 `.btn` 实心按钮堆砌，应参考 `.gab-select-option` / `.emu-pkg-item` 采用扁平无边框 + `hover` 高亮。
 - 状态提示优先使用 6px 圆点或 `--c-active-soft` 等柔和微标签，禁止大面积高饱和色块或多余边框。
 - 同行表单控件高度遵循 `--control-h-sm (28px)` / `--control-h-md (32px)` / `--control-h-lg (36px)`。
+- 修改 WebSocket / API 状态同步逻辑（如 `api.js`）时，必须先核对 `gab/api/server.py` 与 `gab/services/runner.py` 实际发送的事件名与数据结构，直接替换失配分支，禁止在错误逻辑上叠加定时轮询或假状态补丁。
 
