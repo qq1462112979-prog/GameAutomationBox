@@ -123,6 +123,7 @@ GAB 采用 **「Python (FastAPI + Uvicorn) 后端引擎 + Web 前端 (PC 控制�
 ## 6. 开发迭代与 Issue 闭环规范
 
 * **先对齐 Issue 再开发**：当用户提出新的功能迭代或缺陷修复需求时，Agent 应先提醒并确认是否关联已有 GitHub Issue（如 `#1`）或需要先新建 Issue 明确验收标准，再动手改代码；日常小步以 `Issue → Commit (带 Close #N / Fix #N)` 推进，攒够一轮迭代后再统一执行 `Bump → Tag → Release`（完整发版步骤见 [`.agents/skills/gab-release-workflow/SKILL.md`](./.agents/skills/gab-release-workflow/SKILL.md)）。
+* **多窗口并行隔离与精确提交**：多窗口并行推进不同 Issue 时，使用 `git worktree` 为各窗口分配独立隔离目录与分支（避免共目录互覆与 `server.py` / `index.html` / `styles.css` / `tools.js` / `test_backend_core.py` 等热点文件串包）；提交时按精确文件路径 `git add <files>`，严禁在存在未确认外部改动时使用 `git add -A`。
 
 ---
 

@@ -29,3 +29,4 @@ archive/*.json
 Thumbs.db
 .idea/
 .vscode/
+.worktrees/

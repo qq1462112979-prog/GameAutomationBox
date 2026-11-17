@@ -46,12 +46,25 @@
 ### 阶段 A：日常小步迭代（改完一个小功能就做一次）
 1. 修改代码并本地启动测试确认正常。
 2. 更新 `CHANGELOG.md`（若为重要变更）。
-3. 提交并推送到 GitHub：
+3. 核对变更并精确暂存提交（避免误把其他未完成改动一并提交）：
    ```bash
    git status -s
-   git add .
+   git add <本次改动的文件路径>
    git commit -m "简明描述本次改动（如：Fix #12 修复某脚本日志判定）"
    git push origin main
+   ```
+
+### 阶段 A+：多窗口并行开发（Git Worktree 隔离模式）
+当需要同时开多个对话窗口开发不同 Issue / 模块时，严禁共用同一个主仓库目录直接改码，统一采用「一窗口一目录一分支」：
+1. **为新窗口创建独立 Worktree**（默认隔离在仓库外部的 `../_worktrees/<仓库名>/<任务名>`）：
+   ```powershell
+   py "$env:USERPROFILE\.gemini\config\skills\git-worktree-workflow\scripts\wt.py" new issue-7
+   ```
+2. **在新窗口中打开隔离目录**（例如 `j:\_worktrees\二游自动化日常\issue-7`）独立编辑、运行 `py -m unittest discover -s tests -v` 与 `py .agents/skills/gab-frontend-guard/scripts/check_frontend.py` 并提交。
+   * 注：`bin/`、`data/` 等 `.gitignore` 忽略的本地运行产物不会自动进入 Worktree，跑单元测试无影响；如需启动桌面壳可按需参考主目录配置。
+3. **合并回主分支并清理**：回到主仓库目录 `j:\二游自动化日常` 执行合并收尾，并在 `main` 复跑完整校验后再 `git push origin main`：
+   ```powershell
+   py "$env:USERPROFILE\.gemini\config\skills\git-worktree-workflow\scripts\wt.py" finish issue-7
    ```
 
 ### 阶段 B：阶段性发版（准备推出新版本如 `v0.2.0`）
