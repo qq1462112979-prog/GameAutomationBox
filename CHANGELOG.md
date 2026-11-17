@@ -5,6 +5,21 @@
 
 ---
 
+## [v0.2.3] - 2026-11-17 (任务运行态全栈联动重构与 GitHub 版本直达)
+
+### 1. 任务运行系统全栈联动与运行态高亮 (Close #6)
+* **后端运行态与定时计划闭环**：`runner.py`、`log_watchdog.py` 与 `scheduler.py` 补充任务触发来源（`trigger_source` / `source_id` / `source_label`）及每秒监控心跳推送，`scheduler.py` 新增 `schedule_states` 实时态同步、`trigger_schedule_now()` 与 `stop_schedule()`（`/api/schedules/{sched_id}/stop`），并在 `server.py` `/api/state`、`/api/events/poll` 与 `/ws` 初始化消息中统一透出。
+* **PC / 移动端运行态精确联动**：重构 `gab/web/js/core/api.js` WebSocket 事件分发以精确对齐后端契约（`init_logs` / `monitor_tick` / `status_change` / `queue_update` / `schedule_update` 等），为脚本卡片与定时计划卡片增加运行态高亮、阶段微标签与就地中止操作（同步更新 `mobile.js` / `mobile.css` 与 `sw.js` 缓存清单）。
+
+### 2. 脚本卡片远端版本号点击跳转 GitHub (Close #5)
+* **展开区版本直达与安全唤起**：脚本卡片「版本更新」展开区远端版本号改为可点击链接按钮，智能拼接 Release Tag（`/releases/tag/<tag>`）、Commit（`/commit/<sha>`）或 `/releases` 地址；新增受本机回环守卫与 `https://github.com/<owner>/<repo>...` 校验保护的 `POST /api/system/open-url` 接口在系统默认浏览器中打开页面（远程访问回退 `window.open`）。
+
+### 3. 工程规范与单元测试补充
+* `AGENTS.md` 新增第 7 节「代码修复与重构底层准则 (Root-Cause First)」，`gab-frontend-guard` Skill 补充前端状态同步契约核对规范。
+* `tests/test_backend_core.py` 扩充至 20 项单元测试（涵盖定时计划运行态/中止联动与 `/api/system/open-url` 本机守卫及域名校验）。
+
+---
+
 ## [v0.2.2] - 2026-11-16 (MaaFgo 适配器校准与接口健壮性修复)
 
 ### 1. 适配器规范与 MaaFgo 参数校准
