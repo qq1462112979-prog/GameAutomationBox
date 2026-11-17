@@ -26,7 +26,7 @@ import psutil
 
 from gab.core.models import ToolConfig, UpdateMethod
 from gab.core.config import config_manager
-from gab.core.win_utils import NO_WINDOW_FLAGS, decode_console_bytes
+from gab.core.win_utils import NO_WINDOW_FLAGS, decode_console_bytes, split_safe_command
 from gab.services.runner import runner_service
 
 
@@ -466,7 +466,7 @@ class UpdaterService:
                 elif cm.get("error"):
                     release_info["error"] = f"连接 GitHub 检测更新失败: {cm['error']}"
 
-        config_manager.upsert_tool(tool)
+        config_manager.patch_tool_fields(tool.id, update=tool.update)
         return {
             "success": True,
             "tool_id": tool.id,
@@ -508,7 +508,10 @@ class UpdaterService:
             cmd = tool.update.builtin_updater_cmd
             cwd = tool.root_dir if (tool.root_dir and os.path.exists(tool.root_dir)) else None
             try:
-                proc = subprocess.Popen(cmd, cwd=cwd, shell=True)
+                cmd_parts = split_safe_command(cmd)
+                if not cmd_parts:
+                    return {"success": False, "error": "内置更新命令为空"}
+                proc = subprocess.Popen(cmd_parts, cwd=cwd, shell=False)
                 runner_service.emit_system_log(f"已启动 [{tool.name}] 内置更新程序 (PID={proc.pid}): {cmd}", tool.id)
                 return {"success": True, "message": f"已启动第三方内置更新程序: {cmd}"}
             except Exception as e:
@@ -761,7 +764,7 @@ class UpdaterService:
             except Exception:
                 pass
 
-            config_manager.upsert_tool(tool)
+            config_manager.patch_tool_fields(tool.id, update=tool.update)
 
             success_msg = f"[{tool_name}] 自动更新安装完成！当前版本已成功升级至: {tool.update.current_version}"
             runner_service.emit_system_log(success_msg, tool_id)

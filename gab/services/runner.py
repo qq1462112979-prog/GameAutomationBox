@@ -40,6 +40,8 @@ from gab.core.win_utils import (
     resolve_tool_executable_path,
     resolve_ahk_executable,
     resolve_shortcut_target,
+    taskkill_by_image,
+    taskkill_by_pid,
 )
 from gab.services.game_env import game_env_manager
 from gab.services.log_watchdog import (
@@ -273,11 +275,7 @@ class RunnerService:
     def terminate_process_tree(self, pid: int, also_kill_names: Optional[List[str]] = None):
         """强制递归清理进程树及其派生的所有子进程，以及关联的游戏/模拟器进程"""
         if pid and pid > 0:
-            if os.name == "nt":
-                try:
-                    subprocess.run(f"taskkill /F /T /PID {pid}", shell=True, capture_output=True, creationflags=NO_WINDOW_FLAGS)
-                except Exception:
-                    pass
+            taskkill_by_pid(pid, tree=True)
 
             try:
                 parent = psutil.Process(pid)
@@ -295,11 +293,7 @@ class RunnerService:
         if also_kill_names:
             target_clean = [n.strip() for n in also_kill_names if n and n.strip()]
             for name in target_clean:
-                if os.name == "nt":
-                    try:
-                        subprocess.run(f'taskkill /F /IM "{name}"', shell=True, capture_output=True, creationflags=NO_WINDOW_FLAGS)
-                    except Exception:
-                        pass
+                taskkill_by_image(name)
 
             target_lower = {n.lower() for n in target_clean}
             for proc in psutil.process_iter(["pid", "name"]):
@@ -386,7 +380,7 @@ class RunnerService:
                             if old_port != active_port:
                                 new_url = re.sub(r":\d+", f":{active_port}", tool.web_ui_url)
                                 tool.web_ui_url = new_url
-                                config_manager.upsert_tool(tool)
+                                config_manager.patch_tool_fields(tool.id, web_ui_url=new_url)
                                 self.emit_system_log(
                                     f"[{tool.name}] 适配器自愈探测到实际 WebUI 端口为 {active_port} (原 {old_port})，已自动同步更新",
                                     tool.id,
@@ -396,7 +390,7 @@ class RunnerService:
                         tmpl = (adapter.spec.web_service.default_web_url_template if adapter.spec.web_service else "") or "http://127.0.0.1:{port}"
                         new_url = tmpl.replace("{port}", str(active_port))
                         tool.web_ui_url = new_url
-                        config_manager.upsert_tool(tool)
+                        config_manager.patch_tool_fields(tool.id, web_ui_url=new_url)
                         self.emit_system_log(
                             f"[{tool.name}] 探测到实际 WebUI 端口 {active_port}，已自动填充 Web 地址: {new_url}",
                             tool.id,
@@ -601,7 +595,7 @@ class RunnerService:
                 tool.last_run_time = now_str
                 tool.last_status = "error"
                 config_manager.add_history_record(rec)
-                config_manager.upsert_tool(tool)
+                config_manager.patch_tool_fields(tool.id, last_run_time=now_str, last_status="error")
                 self.emit_system_log(f"[启动前体检拦截] {preflight_err}", tool.id)
                 self._handle_anomaly(
                     tool=tool,
@@ -636,7 +630,7 @@ class RunnerService:
                     )
                     tool.last_status = "idle"
                     config_manager.add_history_record(rec)
-                    config_manager.upsert_tool(tool)
+                    config_manager.patch_tool_fields(tool.id, last_status="idle")
                     self.emit_system_log(f"[{tool.name}] 在准备环境阶段已手动取消启动。", tool.id)
                     self.broadcast_event("status_change", {"tool_id": tool.id, "status": "idle", "record": rec.model_dump()})
                     return rec
@@ -793,7 +787,7 @@ class RunnerService:
 
         tool.last_run_time = record.start_time
         tool.last_status = "running"
-        config_manager.upsert_tool(tool)
+        config_manager.patch_tool_fields(tool.id, last_run_time=record.start_time, last_status="running")
         self.broadcast_event("status_change", {"tool_id": tool.id, "status": "running", "record": record.model_dump()})
 
         if is_simulated:
@@ -835,7 +829,7 @@ class RunnerService:
             record.end_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             tool.last_status = "error"
             config_manager.add_history_record(record)
-            config_manager.upsert_tool(tool)
+            config_manager.patch_tool_fields(tool.id, last_status="error")
             self._handle_anomaly(
                 tool=tool,
                 record=record,
@@ -1041,7 +1035,7 @@ class RunnerService:
         will_retry = (not own_ctx) and (attempt < max_attempts) and (record.status not in ("completed", "terminated")) and (not ctx.stop_requested)
         if will_retry:
             tool.last_status = "running"
-        config_manager.upsert_tool(tool)
+        config_manager.patch_tool_fields(tool.id, last_status=tool.last_status)
         self.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "record": record.model_dump()})
         if own_ctx:
             self.broadcast_event("process_refresh", {"tool_id": tool.id, "status": tool.last_status})
@@ -1321,7 +1315,7 @@ class RunnerService:
             if resolved_url:
                 url = resolved_url
                 tool.web_ui_url = resolved_url
-                config_manager.upsert_tool(tool)
+                config_manager.patch_tool_fields(tool.id, web_ui_url=resolved_url)
                 self.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "web_ui_url": resolved_url})
 
         if not url:
@@ -1346,7 +1340,7 @@ class RunnerService:
         if probe["ready"]:
             if active_url != url and adapter.spec.web_service and adapter.spec.web_service.auto_sync_url:
                 tool.web_ui_url = active_url
-                config_manager.upsert_tool(tool)
+                config_manager.patch_tool_fields(tool.id, web_ui_url=active_url)
                 self.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "web_ui_url": active_url})
             return {
                 "success": True,
@@ -1399,7 +1393,7 @@ class RunnerService:
             if probe["ready"]:
                 if active_url != url and adapter.spec.web_service and adapter.spec.web_service.auto_sync_url:
                     tool.web_ui_url = active_url
-                    config_manager.upsert_tool(tool)
+                    config_manager.patch_tool_fields(tool.id, web_ui_url=active_url)
                     self.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "web_ui_url": active_url})
                 return {
                     "success": True,

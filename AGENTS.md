@@ -34,7 +34,7 @@ GAB 采用 **「Python (FastAPI + Uvicorn) 后端引擎 + Web 前端 (PC 控制�
 * **接口层 (`gab/api/server.py`)**：
   * FastAPI REST API（`lifespan` 生命周期、动态读取 `package.json` 版本、异步文件选择 `asyncio.to_thread`）+ WebSocket (`/ws`) 实时推送 + 轮询兜底 (`/api/events/poll`) + 远程鉴权中间件；仅负责路由分发与参数校验，具体业务逻辑下沉至 `gab/services/`。
 * **自动化测试 (`tests/`)**：
-  * [`test_backend_core.py`](./tests/test_backend_core.py)：后端核心服务单元测试与 FastAPI 冒烟测试（`py -m unittest discover -s tests -v`）；后续新增后端模块或修复核心 Bug 时须同步补充对应独立测试用例。
+  * [`test_backend_core.py`](./tests/test_backend_core.py)、[`test_services_extended.py`](./tests/test_services_extended.py)：后端核心服务单元测试与 FastAPI 冒烟测试（`py -m unittest discover -s tests -v`）；后续新增后端模块或修复核心 Bug 时须同步补充对应独立测试用例。
 * **前端层 (`gab/web/`)**：
   * **共享基础**：[`tokens.css`](./gab/web/tokens.css)（PC 与移动端唯一 Design Tokens 源）。
   * **PC 控制台**：[`index.html`](./gab/web/index.html)、[`styles.css`](./gab/web/styles.css) 与原生 ES Modules [`js/`](./gab/web/js/)（[`main.js`](./gab/web/js/main.js) 入口，`core/`、`ui/`、`views/` 三层拆分）。

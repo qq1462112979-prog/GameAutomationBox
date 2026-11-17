@@ -846,7 +846,7 @@ def cancel_system_shutdown():
     """取消已触发的 Windows 系统关机倒计时 (shutdown /a)"""
     scheduler_service.clear_shutdown_pending()
     if os.name == "nt":
-        subprocess.run("shutdown /a", shell=True, creationflags=NO_WINDOW_FLAGS)
+        subprocess.run(["shutdown", "/a"], shell=False, creationflags=NO_WINDOW_FLAGS)
     runner_service.emit_system_log("已执行取消 Windows 自动关机指令 (shutdown /a)")
     return {"success": True, "message": "已执行取消系统关机"}
 

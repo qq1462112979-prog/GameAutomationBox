@@ -516,7 +516,11 @@ class QueueSchedulerService:
                     try:
                         ctypes.windll.PowrProf.SetSuspendState(0, 1, 0)
                     except Exception:
-                        subprocess.run("rundll32.exe powrprof.dll,SetSuspendState 0,1,0", shell=True, creationflags=NO_WINDOW_FLAGS)
+                        subprocess.run(
+                            ["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"],
+                            shell=False,
+                            creationflags=NO_WINDOW_FLAGS,
+                        )
 
             threading.Thread(target=_sleep_delayed, daemon=True).start()
             return {"success": True, "action": action, "executed": True}
@@ -529,9 +533,16 @@ class QueueSchedulerService:
             )
             if os.name == "nt":
                 subprocess.run(
-                    'shutdown /s /t 60 /c "GAB 定时计划已完成，将在 60 秒后自动关机。运行 shutdown /a 可取消。"',
-                    shell=True,
-                    creationflags=NO_WINDOW_FLAGS
+                    [
+                        "shutdown",
+                        "/s",
+                        "/t",
+                        "60",
+                        "/c",
+                        "GAB 定时计划已完成，将在 60 秒后自动关机。运行 shutdown /a 可取消。",
+                    ],
+                    shell=False,
+                    creationflags=NO_WINDOW_FLAGS,
                 )
             return {"success": True, "action": action, "executed": True}
 

@@ -8,10 +8,16 @@
 import os
 import re
 import time
+import threading
 import subprocess
 from typing import List, Dict, Any, Optional, Tuple
 
-from gab.core.win_utils import GENERIC_SHELL_EXES, NO_WINDOW_FLAGS
+from gab.core.win_utils import (
+    GENERIC_SHELL_EXES,
+    NO_WINDOW_FLAGS,
+    taskkill_by_image,
+    taskkill_by_pid,
+)
 
 GENERIC_INTERPRETER_EXES = {"python.exe", "pythonw.exe", "py.exe", "node.exe", "uv.exe"}
 
@@ -56,6 +62,22 @@ KNOWN_TOOL_EXES: Dict[str, str] = {}
 
 class ProcessMonitorService:
     """监控当前系统中与二游及自动化相关的进程"""
+
+    _ADB_CACHE_TTL_SEC = 8.0
+    _adb_cache_lock = threading.Lock()
+    # key: (adb_addr, pkg) -> (timestamp, pid_or_none)
+    _adb_cache: Dict[Tuple[str, str], Tuple[float, Optional[int]]] = {}
+
+    @classmethod
+    def invalidate_adb_cache(cls, android_package: str = "") -> None:
+        """使指定包名或全部 ADB 进程缓存失效（在游戏启停后立即同步）"""
+        pkg = (android_package or "").strip()
+        with cls._adb_cache_lock:
+            if not pkg:
+                cls._adb_cache.clear()
+            else:
+                for key in [k for k in cls._adb_cache if k[1] == pkg]:
+                    cls._adb_cache.pop(key, None)
 
     @staticmethod
     def extract_script_signatures(configured_tools: list = None) -> List[Dict[str, Any]]:
@@ -474,12 +496,17 @@ class ProcessMonitorService:
         return results
 
     @staticmethod
-    def _append_adb_game_processes(results: Dict[str, Any], configured_games: list) -> None:
-        """通过 ADB 探测已运行模拟器实例内部的目标游戏进程并混入 games 分类"""
+    def _append_adb_game_processes(
+        results: Dict[str, Any],
+        configured_games: list,
+        use_cache: bool = True,
+    ) -> None:
+        """通过 ADB 探测已运行模拟器实例内部的目标游戏进程并混入 games 分类（带短 TTL 缓存防高频轮询风暴）"""
         from gab.services.emulator_driver import AdbHelper, emulator_driver_manager
 
         has_host_emu = len(results.get("emulators", [])) > 0
         seen_adb_pkg = set()
+        now = time.monotonic()
 
         for g in configured_games:
             platform = getattr(g, "platform", "emulator") if hasattr(g, "platform") else g.get("platform", "emulator")
@@ -497,11 +524,6 @@ class ProcessMonitorService:
             if not has_host_emu and not custom_adb:
                 continue
 
-            if emu_dir:
-                inst_state = emulator_driver_manager.is_instance_running(emu_dir, emu_idx)
-                if inst_state is False:
-                    continue
-
             adb_addr = emulator_driver_manager.resolve_adb_address(emu_dir, emu_idx, custom_adb)
             if not adb_addr:
                 continue
@@ -510,7 +532,26 @@ class ProcessMonitorService:
                 continue
             seen_adb_pkg.add(dedup_key)
 
-            android_pid = AdbHelper.get_package_pid(adb_addr, pkg, emu_dir)
+            android_pid: Optional[int] = None
+            cache_hit = False
+            if use_cache:
+                with ProcessMonitorService._adb_cache_lock:
+                    cached = ProcessMonitorService._adb_cache.get(dedup_key)
+                    if cached and (now - cached[0]) < ProcessMonitorService._ADB_CACHE_TTL_SEC:
+                        android_pid = cached[1]
+                        cache_hit = True
+
+            if not cache_hit:
+                if emu_dir:
+                    inst_state = emulator_driver_manager.is_instance_running(emu_dir, emu_idx)
+                    if inst_state is False:
+                        with ProcessMonitorService._adb_cache_lock:
+                            ProcessMonitorService._adb_cache[dedup_key] = (now, None)
+                        continue
+                android_pid = AdbHelper.get_package_pid(adb_addr, pkg, emu_dir)
+                with ProcessMonitorService._adb_cache_lock:
+                    ProcessMonitorService._adb_cache[dedup_key] = (now, android_pid)
+
             if android_pid is not None:
                 results["games"].append({
                     "pid": android_pid,
@@ -541,6 +582,7 @@ class ProcessMonitorService:
             if adb_address and android_package:
                 from gab.services.emulator_driver import AdbHelper
                 ok = AdbHelper.force_stop_package(adb_address, android_package, emu_dir or "")
+                ProcessMonitorService.invalidate_adb_cache(android_package)
                 if ok:
                     return {"success": True, "message": f"已通过 ADB 终止模拟器内应用 {android_package} ({adb_address})"}
                 return {"success": False, "error": f"通过 ADB 终止 {android_package} 失败，请检查 ADB 连接 ({adb_address})"}
@@ -553,13 +595,14 @@ class ProcessMonitorService:
                     except psutil.NoSuchProcess:
                         return {"success": True, "message": f"进程 PID={pid} 已不存在"}
                 else:
-                    subprocess.run(f"taskkill /F /PID {pid}", shell=True, creationflags=0x08000000)
+                    taskkill_by_pid(pid, tree=False)
                     return {"success": True, "message": f"已终止进程 PID={pid}"}
 
             if process_name:
                 clean_name = os.path.basename(process_name)
-                subprocess.run(f'taskkill /F /IM "{clean_name}"', shell=True, creationflags=0x08000000)
-                return {"success": True, "message": f"已终止进程 {clean_name}"}
+                if taskkill_by_image(clean_name):
+                    return {"success": True, "message": f"已终止进程 {clean_name}"}
+                return {"success": False, "error": f"未能终止进程 {clean_name}（可能已退出或进程名无效）"}
 
             return {"success": False, "error": "必须提供 pid 或 process_name"}
         except Exception as e:
@@ -639,16 +682,11 @@ class ProcessMonitorService:
         killed = []
         for name in to_kill:
             try:
-                res = subprocess.run(
-                    f'taskkill /F /IM "{name}"',
-                    shell=True,
-                    capture_output=True,
-                    creationflags=NO_WINDOW_FLAGS,
-                )
-                if res.returncode == 0:
+                if taskkill_by_image(name):
                     killed.append(name)
             except Exception:
                 pass
+        ProcessMonitorService.invalidate_adb_cache()
 
         return {
             "success": True,

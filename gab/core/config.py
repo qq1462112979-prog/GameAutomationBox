@@ -6,7 +6,7 @@
 import json
 import hashlib
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, List, Optional
 import threading
 
 from gab.core.win_utils import get_app_base_dir
@@ -184,6 +184,17 @@ class ConfigManager:
                     return
             self.config.tools.append(tool)
             self.save()
+
+    def patch_tool_fields(self, tool_id: str, **fields: Any) -> Optional[ToolConfig]:
+        """线程安全的字段级原子局部更新，避免后台异步任务使用旧快照覆盖用户并发修改的配置"""
+        with self._lock:
+            for idx, existing in enumerate(self.config.tools):
+                if existing.id == tool_id:
+                    updated = existing.model_copy(update=fields)
+                    self.config.tools[idx] = updated
+                    self.save()
+                    return updated
+            return None
 
     def delete_tool(self, tool_id: str) -> bool:
         with self._lock:

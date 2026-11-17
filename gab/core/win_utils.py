@@ -7,6 +7,8 @@ Windows 静默进程与 Python 解释器探测工具 (Windows Process Utilities)
 """
 
 import os
+import re
+import shlex
 import sys
 import ctypes
 import shutil
@@ -316,5 +318,66 @@ def request_graceful_shutdown(delay_sec: float = 0.5, force_fallback_sec: float 
         os._exit(0)
 
     threading.Thread(target=_worker, daemon=True).start()
+
+
+_SAFE_IMAGE_NAME_RE = re.compile(r"^[A-Za-z0-9._\- ]+$")
+
+
+def taskkill_by_pid(pid: int, tree: bool = False) -> bool:
+    """使用无 shell 列表参数强杀指定 PID（可选进程树），避免命令拼接风险"""
+    if os.name != "nt":
+        return False
+    try:
+        pid_int = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid_int <= 0:
+        return False
+    cmd = ["taskkill", "/F"]
+    if tree:
+        cmd.append("/T")
+    cmd.extend(["/PID", str(pid_int)])
+    try:
+        res = subprocess.run(cmd, shell=False, capture_output=True, creationflags=NO_WINDOW_FLAGS)
+        return res.returncode == 0
+    except Exception:
+        return False
+
+
+def taskkill_by_image(image_name: str) -> bool:
+    """使用无 shell 列表参数按镜像名强杀进程，严格校验文件名避免注入"""
+    if os.name != "nt":
+        return False
+    clean_name = os.path.basename((image_name or "").strip())
+    if not clean_name or not _SAFE_IMAGE_NAME_RE.match(clean_name):
+        return False
+    try:
+        res = subprocess.run(
+            ["taskkill", "/F", "/IM", clean_name],
+            shell=False,
+            capture_output=True,
+            creationflags=NO_WINDOW_FLAGS,
+        )
+        return res.returncode == 0
+    except Exception:
+        return False
+
+
+def split_safe_command(raw_cmd: str) -> List[str]:
+    """将用户配置的命令行拆分为安全的参数列表，避免通过系统命令壳拼接执行"""
+    text = (raw_cmd or "").strip()
+    if not text:
+        return []
+    tokens = shlex.split(text, posix=(os.name != "nt"))
+    cleaned: List[str] = []
+    for tok in tokens:
+        if len(tok) >= 2 and ((tok[0] == '"' and tok[-1] == '"') or (tok[0] == "'" and tok[-1] == "'")):
+            cleaned.append(tok[1:-1])
+        else:
+            cleaned.append(tok)
+    if cleaned and os.name == "nt" and cleaned[0].lower().endswith((".bat", ".cmd")):
+        return ["cmd.exe", "/d", "/c", *cleaned]
+    return cleaned
+
 
 
