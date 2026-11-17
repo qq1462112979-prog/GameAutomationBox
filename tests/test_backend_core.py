@@ -642,6 +642,265 @@ class TestEmulatorDriverAndAdb(unittest.TestCase):
         self.assertEqual(resp_remote.status_code, 403)
 
 
+class TestBattleEditorAdapterAndCleanup(unittest.TestCase):
+    def test_legacy_web_ui_start_cmd_ignored_and_removed(self):
+        legacy = ToolConfig(name="LegacyTool", web_ui_start_cmd="old.cmd")
+        self.assertFalse(hasattr(legacy, "web_ui_start_cmd"))
+
+        from gab.adapters.registry import adapter_registry
+        adapter_registry.reload()
+        maafgo = adapter_registry.get_adapter_exact("maafgo")
+        self.assertIsNotNone(maafgo)
+        self.assertNotIn(18765, maafgo.get_detect_ports())
+        self.assertNotIn("BattleEditor", maafgo.get_process_hints())
+        self.assertNotIn("dnplayer.exe", maafgo.get_associated_processes())
+        self.assertFalse(hasattr(maafgo.spec.web_service, "default_start_cmd"))
+        self.assertEqual(maafgo.get_web_launch_mode(), "gui")
+        self.assertTrue(maafgo.requires_game_env())
+
+    def test_maafgo_config_port_resolution_and_battle_editor_contract(self):
+        from gab.adapters.registry import adapter_registry
+
+        adapter_registry.reload()
+        maafgo = adapter_registry.get_adapter_exact("maafgo")
+        editor = adapter_registry.get_adapter_exact("maafgo_battle_editor")
+        self.assertIsNotNone(maafgo)
+        self.assertIsNotNone(editor)
+        self.assertEqual(editor.spec.web_service.default_port, 18765)
+        self.assertEqual(editor.get_reclaim_ports(), [18765])
+        self.assertEqual(editor.get_web_launch_mode(), "cli")
+        self.assertFalse(editor.requires_game_env())
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            for rel in (
+                "MaaFgo.exe",
+                "config/maa_option.json",
+                "agent/battle_editor/main.py",
+                "agent/battle_editor/server.py",
+                "打开编队编辑器.cmd",
+            ):
+                p = os.path.join(tmpdir, rel)
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write("")
+
+            mxu_cfg = os.path.join(tmpdir, "config", "mxu-MaaFgo.json")
+            with open(mxu_cfg, "w", encoding="utf-8") as f:
+                f.write('{"settings": {"webServerEnabled": true, "webServerPort": 12709}}')
+
+            best = adapter_registry.match_best_adapter(tmpdir)
+            self.assertEqual(best.adapter_id, "maafgo")
+
+            inspected_maafgo = maafgo.inspect_directory(tmpdir)
+            self.assertEqual(inspected_maafgo["web_ui_url"], "http://127.0.0.1:12709")
+
+            with open(mxu_cfg, "w", encoding="utf-8") as f:
+                f.write('{"settings": {"webServerEnabled": false, "webServerPort": 12709}}')
+            inspected_disabled = maafgo.inspect_directory(tmpdir)
+            self.assertEqual(inspected_disabled["web_ui_url"], "")
+
+            inspected_editor = editor.inspect_directory(tmpdir)
+            self.assertTrue(inspected_editor["valid"])
+            self.assertEqual(inspected_editor["adapter_id"], "maafgo_battle_editor")
+            self.assertEqual(inspected_editor["cli_args"], "--project-root . --port 18765")
+            self.assertEqual(inspected_editor["web_ui_url"], "http://127.0.0.1:18765")
+            self.assertNotIn("web_ui_start_cmd", inspected_editor)
+
+    def test_web_takeover_probe_and_csp_detection(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import threading
+        from fastapi.testclient import TestClient
+        from gab.api.server import app
+        from gab.core.config import config_manager
+        from gab.services.runner import runner_service
+
+        class _CspHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"ok")
+
+            def log_message(self, fmt, *args):
+                pass
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), _CspHandler)
+        port = srv.server_address[1]
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+
+        orig_tools = list(config_manager.config.tools)
+        tool = ToolConfig(
+            id="tool_test_web_takeover",
+            name="TestEditor",
+            adapter_id="maafgo_battle_editor",
+            web_ui_url=f"http://127.0.0.1:{port}",
+        )
+        config_manager.config.tools.append(tool)
+        try:
+            res = runner_service.takeover_web_service(tool, auto_start=False)
+            self.assertTrue(res["success"])
+            self.assertTrue(res["ready"])
+            self.assertFalse(res["embeddable"])
+            self.assertIn("frame-ancestors", res["block_reason"])
+
+            client = TestClient(app)
+            api_resp = client.post(f"/api/tools/{tool.id}/web-takeover?auto_start=false")
+            self.assertEqual(api_resp.status_code, 200)
+            body = api_resp.json()
+            self.assertTrue(body["ready"])
+            self.assertFalse(body["embeddable"])
+        finally:
+            config_manager.config.tools = orig_tools
+            srv.shutdown()
+            srv.server_close()
+
+    def test_probe_http_requires_http_response_not_tcp_only(self):
+        import socket
+        from gab.services.runner import runner_service
+
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.bind(("127.0.0.1", 0))
+        sock.listen(1)
+        port = sock.getsockname()[1]
+        try:
+            # 仅完成 TCP listen 但未返回合法 HTTP 响应时，不应误判为 Web 服务已就绪
+            probe = runner_service._probe_http_web_endpoint(f"http://127.0.0.1:{port}", port, timeout=0.3)
+            self.assertFalse(probe["ready"])
+        finally:
+            sock.close()
+
+    def test_same_root_dir_scoring_distinguishes_battle_editor_from_maafgo(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import psutil
+        from gab.services.process_monitor import ProcessMonitorService
+
+        maafgo_tool = ToolConfig(
+            id="tool_maafgo_test",
+            name="MaaFgo",
+            adapter_id="maafgo",
+            root_dir=r"J:\leidian\MaaFgo",
+            cli_exec_path="MaaFgo.exe",
+            gui_exec_path="MaaFgo.exe",
+            web_ui_url="http://127.0.0.1:12701",
+        )
+        editor_tool = ToolConfig(
+            id="tool_editor_test",
+            name="MaaFgo 战斗编辑器",
+            adapter_id="maafgo_battle_editor",
+            root_dir=r"J:\leidian\MaaFgo",
+            cli_exec_path="agent/battle_editor/main.py",
+            gui_exec_path="打开编队编辑器.cmd",
+            web_ui_url="http://127.0.0.1:18765",
+        )
+
+        fake_procs = [
+            SimpleNamespace(info={
+                "pid": 31884,
+                "name": "python.exe",
+                "exe": r"J:\python\python.exe",
+                "cmdline": ["python.exe", r"J:\leidian\MaaFgo\agent\battle_editor\main.py", "--project-root", ".", "--port", "18765"],
+                "memory_info": SimpleNamespace(rss=26 * 1024 * 1024),
+                "create_time": 1000.0,
+            }),
+            SimpleNamespace(info={
+                "pid": 33208,
+                "name": "MaaFgo.exe",
+                "exe": r"J:\leidian\MaaFgo\MaaFgo.exe",
+                "cmdline": [r"J:\leidian\MaaFgo\MaaFgo.exe"],
+                "memory_info": SimpleNamespace(rss=120 * 1024 * 1024),
+                "create_time": 900.0,
+            }),
+            SimpleNamespace(info={
+                "pid": 44556,
+                "name": "BBchannel.exe",
+                "exe": r"J:\bbc\BBchannel.exe",
+                "cmdline": [r"J:\bbc\BBchannel.exe"],
+                "memory_info": SimpleNamespace(rss=40 * 1024 * 1024),
+                "create_time": 950.0,
+            }),
+        ]
+        fake_conns = [
+            SimpleNamespace(status=psutil.CONN_LISTEN, pid=31884, laddr=SimpleNamespace(port=18765)),
+            SimpleNamespace(status=psutil.CONN_LISTEN, pid=33208, laddr=SimpleNamespace(port=12701)),
+        ]
+
+        tools = [maafgo_tool, editor_tool]
+        targets = ProcessMonitorService.get_target_process_names(configured_tools=tools)
+        self.assertNotIn("maafgo.exe", targets)
+        self.assertIn("bbchannel.exe", targets)
+
+        with patch("psutil.process_iter", return_value=fake_procs), \
+             patch("psutil.net_connections", return_value=fake_conns), \
+             patch("time.time", return_value=1100.0):
+            res = ProcessMonitorService.scan_active_processes(
+                target_names=targets,
+                configured_tools=tools,
+                configured_games=[],
+                running_tools_summary={},
+            )
+
+        tool_items = {it["pid"]: it for it in res["tools"]}
+        self.assertIn(31884, tool_items)
+        self.assertIn(33208, tool_items)
+        self.assertEqual(tool_items[31884]["tool_id"], "tool_editor_test")
+        self.assertEqual(tool_items[31884]["role"], "web_service")
+        self.assertEqual(tool_items[31884]["entry_label"], "main.py")
+        self.assertEqual(tool_items[31884]["ports"], [18765])
+        self.assertIn("Web 服务后端", tool_items[31884]["display_name"])
+
+        self.assertEqual(tool_items[33208]["tool_id"], "tool_maafgo_test")
+        self.assertEqual(tool_items[33208]["role"], "gui")
+        self.assertEqual(tool_items[33208]["ports"], [12701])
+        self.assertIn("客户端 (GUI)", tool_items[33208]["display_name"])
+
+        other_pids = [it["pid"] for it in res["others"]]
+        self.assertEqual(other_pids, [44556])
+
+        presence = res["tool_presence"]
+        self.assertTrue(presence["tool_editor_test"]["web_running"])
+        self.assertFalse(presence["tool_editor_test"]["task_running"])
+        self.assertFalse(presence["tool_editor_test"]["gui_running"])
+        self.assertEqual(presence["tool_editor_test"]["web_ports"], [18765])
+
+        self.assertTrue(presence["tool_maafgo_test"]["gui_running"])
+        self.assertTrue(presence["tool_maafgo_test"]["web_running"])
+        self.assertFalse(presence["tool_maafgo_test"]["task_running"])
+        self.assertEqual(presence["tool_maafgo_test"]["web_ports"], [12701])
+
+    def test_runner_run_kind_separates_service_from_task(self):
+        from gab.services.runner import runner_service
+
+        svc_tool = ToolConfig(
+            id="tool_test_svc_kind",
+            name="ServiceOnly",
+            adapter_id="maafgo_battle_editor",
+            web_ui_url="http://127.0.0.1:18765",
+        )
+        task_tool = ToolConfig(
+            id="tool_test_task_kind",
+            name="TaskRun",
+            adapter_id="generic",
+        )
+        try:
+            ctx_svc = runner_service.try_reserve_tool(svc_tool, trigger_source="webui_takeover", source_label="WebUI 接管")
+            ctx_task = runner_service.try_reserve_tool(task_tool, trigger_source="manual")
+            self.assertIsNotNone(ctx_svc)
+            self.assertIsNotNone(ctx_task)
+            self.assertEqual(ctx_svc.run_kind, "service")
+            self.assertEqual(ctx_task.run_kind, "task")
+            summary = runner_service.get_running_tools_summary()
+            self.assertEqual(summary[svc_tool.id]["run_kind"], "service")
+            self.assertEqual(summary[svc_tool.id]["web_port"], 18765)
+            self.assertEqual(summary[task_tool.id]["run_kind"], "task")
+        finally:
+            runner_service.active_contexts.pop(svc_tool.id, None)
+            runner_service.active_contexts.pop(task_tool.id, None)
+
+
 if __name__ == "__main__":
     unittest.main()
 

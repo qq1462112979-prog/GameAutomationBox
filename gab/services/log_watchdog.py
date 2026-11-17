@@ -31,6 +31,7 @@ class ActiveProcessContext:
         trigger_source: str = "manual",
         source_id: str = "",
         source_label: str = "",
+        run_kind: str = "task",
     ):
         self.tool = tool
         self.run_record = run_record
@@ -42,6 +43,7 @@ class ActiveProcessContext:
         self.trigger_source = trigger_source or "manual"
         self.source_id = source_id or ""
         self.source_label = source_label or ""
+        self.run_kind = run_kind if run_kind in ("task", "service") else "task"
         self.start_ts = time.time()
         self.last_output_ts = time.time()
         self.log_lines: List[str] = []
@@ -313,6 +315,13 @@ def monitor_active_context(
     3. 日志降级为心跳 + 可选停滞后介入，总超时与静默超时兜底
     """
     wd = ctx.tool.watchdog
+    if getattr(ctx, "run_kind", "task") == "service":
+        ctx.game_status_label = "服务托管"
+        while is_proc_alive_fn() and not ctx.stop_requested:
+            on_tick_fn()
+            time.sleep(1.0)
+        return
+
     tick = 0
     while is_proc_alive_fn() and not ctx.stop_requested:
         tick += 1

@@ -1,0 +1,174 @@
+# ==============================================================================
+# GameAutomationBox (GAB) - MaaFgo 编队与战斗编辑器适配器
+# ==============================================================================
+# 适配 MaaFgo 内置本地 Web 编队与战斗编辑器 (agent/battle_editor/main.py):
+# 1. `agent/battle_editor/main.py` 为标准 Python argparse CLI 入口 (非 GUI PE)，
+#    已实测 `--help` 确认 `--project-root` 为必填参数；利用工作目录 (root_dir)
+#    传入 `.` 并绑定默认端口 `18765`。
+# 2. 特征匹配权重 (2 项 signature_files，总分 24) 刻意低于主程序 `maafgo.yml`
+#    (34 分)，确保自动扫描 MaaFgo 根目录时仍优先匹配主程序，不发生抢占；
+#    用户可在新建/编辑脚本卡片时手动切换为本适配器并点击「探测」。
+# 3. 声明 WebUI 端口 18765 预回收与嗅探：注意编辑器后端下发了 CSP
+#    `frame-ancestors 'none'`，请通过「外部打开」或系统浏览器访问。
+# 4. 运行日志写入 `config/BattleEditor/service.log` (UTF-8)，而非 stdout。
+# ==============================================================================
+
+adapter_id: "maafgo_battle_editor"
+name: "MaaFgo 编队编辑器"
+version: "1.0.0"
+author: "GAB"
+description: "适配 MaaFgo 本地编队与战斗编辑服务 (main.py)：支持端口 18765 防多开回收、service.log 日志观测与进程纳管。"
+
+# 1. 目录识别与入口绑定
+detection:
+  signature_files:
+    - "agent/battle_editor/main.py"
+    - "agent/battle_editor/server.py"
+  cli_candidates:
+    - "agent/battle_editor/main.py"
+  gui_candidates:
+    - "打开编队编辑器.cmd"
+  script_extensions:
+    - ".py"
+    - ".cmd"
+    - ".bat"
+    - ".exe"
+  require_admin_hint: false
+
+# 2. 启动契约与 CLI 参数白盒化 (源自 `python agent/battle_editor/main.py --help` 实测输出)
+cli_parameters:
+  default_args: "--project-root . --port 18765"
+  gui_default_args: ""
+  supports_help_probe: true
+  help_flags:
+    - "--help"
+    - "-h"
+  presets:
+    - name: "默认本地服务 (端口 18765)"
+      args: "--project-root . --port 18765"
+      desc: "以当前绑定根目录启动编队编辑器 HTTP 服务并监听 127.0.0.1:18765（默认空闲 3600 秒自动退出）"
+    - name: "长驻编辑服务 (24 小时空闲超时)"
+      args: "--project-root . --port 18765 --idle-timeout 86400"
+      desc: "延长 --idle-timeout 至 86400 秒，避免长时间未操作网页时后端自动停止"
+    - name: "目录严格绑定模式"
+      args: "--project-root . --port 18765 --require-project-binding"
+      desc: "开启 --require-project-binding，要求请求头携带 X-Editor-Project（与官方启动器一致）"
+  flags:
+    - flag: "--project-root"
+      alias: ""
+      takes_value: true
+      value_hint: "<项目根目录>"
+      label: "MaaFgo 安装根目录 (必填)"
+      description: "指定 MaaFgo 根目录路径；在 GAB 中以工作目录启动时固定填 `.` 即可"
+      recommended: true
+      default: "."
+
+    - flag: "--port"
+      alias: ""
+      takes_value: true
+      value_hint: "<端口号>"
+      label: "本地监听端口"
+      description: "绑定 127.0.0.1 监听端口（main.py 默认 18765）"
+      recommended: true
+      default: "18765"
+
+    - flag: "--idle-timeout"
+      alias: ""
+      takes_value: true
+      value_hint: "<秒数>"
+      label: "独立模式空闲超时 (秒)"
+      description: "无页面心跳后的自动退出秒数（main.py 默认 3600）"
+      recommended: false
+      default: false
+
+    - flag: "--require-project-binding"
+      alias: ""
+      takes_value: false
+      label: "强制项目目录绑定校验"
+      description: "要求 /api/* 请求携带匹配当前安装目录的 X-Editor-Project 请求头"
+      recommended: false
+      default: false
+
+    - flag: "--owner-pid"
+      alias: ""
+      takes_value: true
+      value_hint: "<宿主PID>"
+      label: "宿主进程 PID"
+      description: "绑定宿主进程 PID，宿主退出时服务自动停止（需与 --owner-created 同用）"
+      recommended: false
+      default: false
+
+    - flag: "--owner-created"
+      alias: ""
+      takes_value: true
+      value_hint: "<时间戳>"
+      label: "宿主进程创建时间"
+      description: "配合 --owner-pid 校验宿主进程创建时间，防止 PID 复用误判"
+      recommended: false
+      default: false
+
+# 3. Web 服务与端口防漂移守护契约
+web_service:
+  enabled: true
+  default_port: 18765
+  launch_mode: "cli"
+  reclaim_ports:
+    - 18765
+  detect_ports:
+    - 18765
+  auto_sync_url: true
+  default_web_url_template: "http://127.0.0.1:{port}"
+
+# 4. 状态感知、日志观测与看门狗契约
+observation:
+  default_external_log_path: "config/BattleEditor/service.log"
+  candidate_log_paths:
+    - "config/BattleEditor/service.log"
+  log_encoding: "utf-8"
+  complete_keywords:
+    - "编队编辑器服务已正常停止"
+    - "独立模式空闲超时，停止编队编辑服务"
+  blocked_keywords:
+    - "无法启动编队编辑器服务"
+    - "编队编辑器静态产物缺失"
+  noise_keywords:
+    - "POST /api/heartbeat"
+  success_exit_codes:
+    - 0
+  default_watchdog:
+    max_duration_minutes: 480
+    log_idle_minutes: 120
+    min_runtime_seconds: 3
+    on_stuck_policy: "ignore"
+    max_retries: 0
+
+# 5. 通用外部配置映射契约
+config_schema:
+  supports_schema_edit: false
+  config_files:
+    - key: "library_meta"
+      label: "方案库收藏与创建时间索引"
+      path: "config/BattleEditor/library.json"
+      format: "json"
+
+# 6. 版本与更新契约
+versioning:
+  probe_order:
+    - "file_field"
+    - "git_head"
+  version_files:
+    - "interface.json"
+    - "package.json"
+  version_field: "version"
+  update_method: "github_release"
+  github_repo: "xlxyvergil/MaaFgo"
+  branch: "main"
+
+# 7. 运行环境关联进程与特征词 (均采用小写以匹配扫描器 cmdline)
+runtime:
+  requires_game_env: false
+  associated_processes: []
+  process_hints:
+    - "battle_editor"
+    - "battleeditor"
+

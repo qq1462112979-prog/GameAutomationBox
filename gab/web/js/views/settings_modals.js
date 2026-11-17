@@ -3,6 +3,7 @@ import { apiCall, refreshState } from "../core/api.js";
 import { escapeHtml, showToast, showConfirmDialog, openModal, closeModal } from "../core/utils.js";
 import { mountGabSelect, getGabSelectVal, setGabSelectVal } from "../ui/select.js";
 import { ICONS } from "../ui/icons.js";
+import { renderAdapterContractHtml } from "../ui/adapter_contract.js";
 
 export function applyGlobalSettingsToDOM() {
     const s = appState.config.settings || {};
@@ -50,10 +51,18 @@ export async function applyWindowSizeNow() {
     }
 }
 
+function getTauriWindowLabel() {
+    return window.__TAURI_INTERNALS__?.metadata?.currentWindow?.label || "main";
+}
+
 export async function minimizeDesktopWindow() {
     try {
         if (window.__TAURI__?.window) {
             await window.__TAURI__.window.getCurrentWindow().minimize();
+            return;
+        }
+        if (typeof window.__TAURI_INTERNALS__?.invoke === "function") {
+            await window.__TAURI_INTERNALS__.invoke("plugin:window|minimize", { label: getTauriWindowLabel() });
             return;
         }
         await apiCall("/api/window/minimize", "POST");
@@ -66,6 +75,10 @@ export async function toggleMaximizeDesktopWindow() {
     try {
         if (window.__TAURI__?.window) {
             await window.__TAURI__.window.getCurrentWindow().toggleMaximize();
+            return;
+        }
+        if (typeof window.__TAURI_INTERNALS__?.invoke === "function") {
+            await window.__TAURI_INTERNALS__.invoke("plugin:window|toggle_maximize", { label: getTauriWindowLabel() });
             return;
         }
         await apiCall("/api/window/maximize", "POST");
@@ -96,6 +109,10 @@ export async function closeDesktopWindow() {
     try {
         if (window.__TAURI__?.window) {
             await window.__TAURI__.window.getCurrentWindow().close();
+            return;
+        }
+        if (typeof window.__TAURI_INTERNALS__?.invoke === "function") {
+            await window.__TAURI_INTERNALS__.invoke("plugin:window|close", { label: getTauriWindowLabel() });
             return;
         }
         await apiCall("/api/window/close", "POST");
@@ -250,77 +267,7 @@ export function switchAdapterTab(tabName) {
 export function renderAdapterVisualPreview(ad) {
     const container = document.getElementById("adapterVisualContent");
     if (!container) return;
-
-    const det = ad.detection || {};
-    const obs = ad.observation || {};
-    const ver = ad.versioning || {};
-    const wd = obs.default_watchdog || {};
-    const flags = ad.cli_parameters?.flags || [];
-
-    const sigs = (det.signature_files || []).map(s => `<code style="background:#070a10; padding:2px 6px; border:1px solid #1e293b; color:#38bdf8;">${escapeHtml(s)}</code>`).join(" ");
-    const cliExes = (det.cli_candidates || []).join(", ") || "自动扫描 (.exe / .py / .bat / .cmd)";
-    const guiExes = (det.gui_candidates || []).join(", ") || "可选";
-    const killProcs = (ad.runtime?.associated_processes || []).map(p => `<span class="tag tag-danger" style="font-size:11px;">${escapeHtml(p)}</span>`).join(" ");
-    const logCands = (obs.candidate_log_paths || []).map(p => `<code>${escapeHtml(p)}</code>`).join(" ");
-    const doneKws = (obs.complete_keywords || []).map(k => `<span class="tag tag-active" style="font-size:11px;">${escapeHtml(k)}</span>`).join(" ");
-    const blockedKws = (obs.blocked_keywords || []).map(k => `<span class="tag tag-danger" style="font-size:11px;">${escapeHtml(k)}</span>`).join(" ");
-
-    const flagsHtml = flags.length === 0
-        ? `<div style="color:var(--text-muted); font-size:12px;">未显式声明固定参数（运行时将自动通过 <code>--help</code> 动态探测程序参数）。</div>`
-        : `<table class="table" style="font-size:12px; margin-top:6px;">
-            <thead>
-                <tr>
-                    <th style="width:140px;">参数 Flag</th>
-                    <th style="width:160px;">控件标签</th>
-                    <th>说明</th>
-                    <th style="width:80px;">默认值</th>
-                </tr>
-            </thead>
-            <tbody>
-                ${flags.map(f => `
-                    <tr>
-                        <td><code style="color:#10b981;">${escapeHtml(f.flag)} ${escapeHtml(f.alias || '')}</code></td>
-                        <td><strong>${escapeHtml(f.label || '')}</strong></td>
-                        <td style="color:var(--text-secondary);">${escapeHtml(f.description || '')}</td>
-                        <td>${f.default ? '<span style="color:#10b981;">开</span>' : '<span style="color:#64748b;">关</span>'}</td>
-                    </tr>
-                `).join("")}
-            </tbody>
-        </table>`;
-
-    container.innerHTML = `
-        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:14px; margin-bottom:14px;">
-            <div style="background:#141b2c; border:1px solid #1e293b; padding:12px;">
-                <div style="font-size:11px; font-weight:700; color:#3b82f6; margin-bottom:6px;">[1] 识别与入口绑定 (Detection)</div>
-                <div style="font-size:12px; margin-bottom:4px;"><strong>特征文件：</strong> ${sigs || '通用全目录扫描'}</div>
-                <div style="font-size:12px; margin-bottom:4px;"><strong>CLI 入口候选：</strong> <code style="color:#10b981;">${escapeHtml(cliExes)}</code></div>
-                <div style="font-size:12px;"><strong>GUI 入口候选：</strong> <code style="color:#94a3b8;">${escapeHtml(guiExes)}</code></div>
-            </div>
-
-            <div style="background:#141b2c; border:1px solid #1e293b; padding:12px;">
-                <div style="font-size:11px; font-weight:700; color:#10b981; margin-bottom:6px;">[2] 状态感知与看门狗契约 (Observation)</div>
-                <div style="font-size:12px; margin-bottom:4px;"><strong>候选外部日志：</strong> ${logCands || '仅控制台管道'}</div>
-                <div style="font-size:12px; margin-bottom:4px;"><strong>完成词：</strong> ${doneKws || '无'} · <strong>阻塞词：</strong> ${blockedKws || '无'}</div>
-                <div style="font-size:12px; color:var(--text-secondary);">
-                    超时: ${wd.max_duration_minutes || 45}m · 静默: ${wd.log_idle_minutes || 10}m · 关联进程: ${killProcs || '无'}
-                </div>
-            </div>
-        </div>
-
-        <div style="background:#141b2c; border:1px solid #1e293b; padding:12px; margin-bottom:14px;">
-            <div style="font-size:11px; font-weight:700; color:#10b981; margin-bottom:4px;">[3] 启动契约与 CLI 参数映射表 (支持 --help 补充探测)</div>
-            ${flagsHtml}
-        </div>
-
-        <div style="background:#141b2c; border:1px solid #1e293b; padding:12px;">
-            <div style="font-size:11px; font-weight:700; color:#94a3b8; margin-bottom:4px;">[4] 版本与配置契约 (Versioning & Schema)</div>
-            <div style="font-size:12px; color:var(--text-secondary);">
-                版本探测序: <code>${escapeHtml((ver.probe_order || []).join(" → ") || "git_head")}</code> ·
-                更新方式: <code>${escapeHtml(ver.update_method || "github_release")}</code> ·
-                结构化配置槽位: ${ad.config_schema?.supports_schema_edit ? "已启用" : "未声明 (纯命令行契约)"}
-            </div>
-        </div>
-    `;
+    container.innerHTML = renderAdapterContractHtml(ad, { showHeader: false, compact: false });
 }
 
 export async function saveActiveAdapterYaml() {

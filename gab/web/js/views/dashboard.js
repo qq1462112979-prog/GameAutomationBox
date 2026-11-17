@@ -6,7 +6,7 @@ import { renderGabTimePickerHtml } from "../ui/timepicker.js";
 import { ICONS } from "../ui/icons.js";
 import { renderToolsGrid, refreshProcessStatus, getCliInspectionFromStorage, renderCliOptionsForContainer, stopSingleTool } from "./tools.js";
 import { focusRightSection, renderTerminalSelectors, renderTerminalLogs, renderAnomaliesOnly, clearTerminalLogs } from "./diagnostics.js";
-import { renderSimpleWebuiView } from "./webui.js";
+import { renderSimpleWebuiView, stopToolWebServiceFromWebui } from "./webui.js";
 import { renderGlobalSettingsForm } from "./settings_modals.js";
 
 export function switchView(viewName) {
@@ -46,15 +46,20 @@ export function renderLiveCockpit() {
 
     const runningMap = appState.running_tools || {};
     const items = Object.values(runningMap);
+    const taskItems = items.filter(it => it?.run_kind !== "service");
+    const serviceItems = items.filter(it => it?.run_kind === "service");
     const qState = appState.queue_state || {};
     const schedStates = Object.values(appState.schedule_states || {});
     const isQueueActive = Boolean(qState.running);
     const isSchedActive = schedStates.length > 0;
 
     if (tag) {
-        if (items.length > 0) {
-            tag.textContent = `${items.length} 运行中`;
+        if (taskItems.length > 0) {
+            tag.textContent = `${taskItems.length} 任务运行`;
             tag.className = "tag tag-active";
+        } else if (serviceItems.length > 0) {
+            tag.textContent = `${serviceItems.length} 服务托管`;
+            tag.className = "tag tag-service";
         } else if (isQueueActive || isSchedActive) {
             tag.textContent = qState.wait_remaining_seconds > 0 ? `等待 ${qState.wait_remaining_seconds}s` : "调度中";
             tag.className = "tag tag-primary";
@@ -112,6 +117,29 @@ export function renderLiveCockpit() {
 
     items.forEach(item => {
         const elapsed = Number(item.elapsed_seconds || 0);
+        if (item.run_kind === "service") {
+            const portPill = item.web_port ? `<span class="live-signal-pill ok">● 端口 :${item.web_port}</span>` : "";
+            cardsHtml.push(`
+            <div class="live-cockpit-item">
+                <div class="live-cockpit-head">
+                    <div class="live-cockpit-title">
+                        <span class="text-ellipsis">${escapeHtml(item.tool_name)}</span>
+                        <span class="tag tag-service">${escapeHtml(item.mode_label || "Web 服务托管")}</span>
+                    </div>
+                    <button class="btn btn-sm btn-danger live-cockpit-stop-btn" onclick="stopToolWebServiceFromWebui('${escapeHtml(item.tool_id)}')">停服</button>
+                </div>
+                <div class="live-cockpit-signals">
+                    ${portPill}
+                    <span class="live-signal-pill">日志: ${escapeHtml(item.log_channel_mode || "仅控制台")}</span>
+                    <span class="live-signal-pill">PID: ${item.pid || "-"}</span>
+                </div>
+                <div class="live-meter-row">
+                    <div class="live-meter-label"><span>服务已运行</span><span>${fmtSecClock(elapsed)}</span></div>
+                </div>
+            </div>`);
+            return;
+        }
+
         const idle = Number(item.idle_seconds || 0);
         const maxDur = Number(item.max_duration_seconds || 0);
         const maxIdle = Number(item.log_idle_limit_seconds || 0);
@@ -189,7 +217,7 @@ export function renderLiveCockpit() {
 
 export function renderHeaderAndBadges() {
     const tools = appState.config.tools || [];
-    const runningCount = Object.keys(appState.running_tools || {}).length;
+    const runningCount = Object.values(appState.running_tools || {}).filter(it => it?.run_kind !== "service").length;
     const schedRunningCount = Object.keys(appState.schedule_states || {}).length;
     const activeScheds = (appState.config.schedules || []).filter(s => s.enabled).length;
     const anomalyCount = (appState.anomalies || []).length;
@@ -912,7 +940,9 @@ export async function stopCurrentActiveTask() {
         return;
     }
 
-    const runningToolIds = Object.keys(appState.running_tools || {});
+    const runningToolIds = Object.entries(appState.running_tools || {})
+        .filter(([, info]) => info?.run_kind !== "service")
+        .map(([id]) => id);
     const currentFilter = getGabSelectVal("terminalFilterSelect") || "all";
     if (currentFilter !== "all") {
         const matched = (appState.config.tools || []).find(t => t.name === currentFilter || t.id === currentFilter);

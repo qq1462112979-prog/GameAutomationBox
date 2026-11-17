@@ -63,6 +63,7 @@ window.addEventListener("DOMContentLoaded", () => {
     toolsMod.initStaticGabSelects();
     diagMod.initRightSidebarState();
     toolsMod.initToolsViewMode();
+    webuiMod.initWebuiViewportSync();
     apiMod.connectWebSocket();
     toolsMod.startProcessMonitorAutoPolling();
 });

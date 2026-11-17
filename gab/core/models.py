@@ -126,7 +126,6 @@ class ToolConfig(BaseModel):
     
     # Web 界面接入与日志文件路径
     web_ui_url: str = Field(default="", description="若工具带有本地 Web 前端，可配置其 URL 直接内嵌到 GAB")
-    web_ui_start_cmd: str = Field(default="", description="启动本地 Web 前端的脚本或命令路径")
     external_log_path: str = Field(default="", description="第三方工具自身的日志文件路径 (选填，留空则完全走控制台流)")
     
     # 模拟器联动控制与进程管控预设

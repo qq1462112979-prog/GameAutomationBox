@@ -90,6 +90,7 @@ versioning:
 
 # 6. 运行环境关联进程 (Runtime)
 runtime:
+  requires_game_env: true                     # 是否联动所属游戏/模拟器的启停策略 (辅助编辑类工具可设 false)
   associated_processes: []                    # 额外需纳入监控/清理的进程名 (如 MyScript.exe, UnityCrashHandler64.exe)
   process_hints: []                           # 当由 python/pythonw 解释器托管时，命令行中出现的模块或特征关键字 (如 myscript_core)
 
@@ -97,8 +98,11 @@ runtime:
 web_service:
   enabled: false                              # 是否带有本地 Web 前端服务
   default_port: 0                             # 默认本地监听端口 (如 12701)
+  launch_mode: "gui"                          # Web 服务拉起模式: gui (宿主客户端附带) | cli (cli_exec_path + cli_args 直起服务)
+  port_config_path: ""                        # 可选：从工具配置文件读取实际端口的相对路径
+  port_config_field: ""                       # 可选：配置文件中的端口字段点分路径
+  enabled_config_field: ""                    # 可选：配置文件中的 Web 服务开关字段点分路径
   reclaim_ports: []                           # 启动前强制检查并释放的端口列表 (防止多开冲突与端口递增漂移)
   detect_ports: []                            # 启动后探测其实际监听端口的候选范围 (如 [12701, 12702])
   auto_sync_url: true                         # 端口变动时是否自动更新配置
   default_web_url_template: "http://127.0.0.1:{port}"
-  default_start_cmd: ""                       # 独立 Web 服务启动脚本相对路径

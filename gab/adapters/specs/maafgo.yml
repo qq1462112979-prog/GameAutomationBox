@@ -1,20 +1,23 @@
 # ==============================================================================
 # GameAutomationBox (GAB) - MaaFgo (FGO 自动化助手) 官方标准适配器
 # ==============================================================================
-# 适配 MaaFgo / MXU (MaaFramework Avalonia):
-# 1. MaaFgo.exe 为 GUI 程序 (PE Subsystem=2)，禁用后台 --help 探测 (supports_help_probe: false)
+# 适配 MaaFgo / MXU 主程序 (Tauri + MaaFramework)：
+# 1. MaaFgo.exe 为纯 GUI 程序 (PE Subsystem=2)，禁用后台 --help 探测
+#    (supports_help_probe: false)，防止在探测期弹出主窗口。
 # 2. 启动参数来源核实：
-#    - `--autostart`: 已在本机实测生效，启动后自动运行当前任务配置
-#    - `-i`/`--instance` 与 `--quit-after-run`: 源自上游 MaaXYZ/MXU 文档，当前 MaaFgo 实测未依赖其退出或切换实例
-# 3. 声明 WebUI 守护契约：强固 12701 端口防漂移预回收，嗅探 12701/12702/12703/18765 端口
-# 4. 观测关键词与关联进程基于本机运行日志与目录结构校准
+#    - `--autostart`: 已在本机运行日志 (data/logs/*_tool_maafgo.log) 实测生效
+#    - `-i`/`--instance` 与 `--quit-after-run`: 源自上游 MXU CLI 规范
+# 3. Web 服务契约对齐 `config/mxu-MaaFgo.json` (`webServerEnabled` / `webServerPort: 12701`)，
+#    与独立编队编辑器 (`maafgo_battle_editor.yml`, 18765) 彻底解耦。
+# 4. 观测关键词与进程指纹基于真实运行日志与 `debug/mxu-tauri*.log` 校准，
+#    不硬编码特定品牌模拟器进程（模拟器生命周期交由 GameEntry 统一管控）。
 # ==============================================================================
 
 adapter_id: "maafgo"
-name: "MaaFgo (FGO 自动化助手)"
-version: "1.1.0"
+name: "MaaFgo"
+version: "1.2.0"
 author: "GAB"
-description: "适配 MaaFgo / MXU：支持 --autostart 自动运行、WebUI 12701 端口防漂移守护与真实日志完成态识别。"
+description: "适配 MaaFgo / MXU 主程序：支持 --autostart 自动运行、内置 WebUI 12701 端口防漂移守护与真实日志完成态识别。"
 
 # 1. 目录识别与入口绑定
 detection:
@@ -40,19 +43,19 @@ cli_parameters:
   presets:
     - name: "自动运行当前配置 (推荐)"
       args: "--autostart"
-      desc: "启动 MaaFgo 后立即按当前软件内激活的任务配置自动执行（实测有效）"
+      desc: "启动 MaaFgo 后立即按当前激活实例配置自动执行（实测有效）"
     - name: "自动运行 + 完成后退出 (MXU 上游参数)"
       args: "--autostart --quit-after-run"
-      desc: "尝试在任务完成后自动退出（源自上游 MXU 规范，MaaFgo 当前版本可能依赖任务流自带『停止任务/结束进程』退出）"
-    - name: "指定 MXU 实例自动运行"
-      args: "--autostart -i \"默认设置\" --quit-after-run"
-      desc: "仅当 MaaFgo 内存在对应名称的配置实例时使用（源自上游 MXU 规范）"
+      desc: "自动执行并在任务完成后退出程序（源自上游 MXU 规范；实际通常配合任务流内『结束进程/停止任务』节点）"
+    - name: "指定实例自动运行 (MXU 上游参数)"
+      args: "--autostart -i \"<实例名称>\" --quit-after-run"
+      desc: "按名称指定 MXU 配置实例运行（需将 <实例名称> 替换为 config/mxu-MaaFgo.json 中存在的实例名）"
   flags:
     - flag: "--autostart"
       alias: ""
       takes_value: false
       label: "启动即运行"
-      description: "启动 MaaFgo 后立即执行当前任务配置（已实测生效）"
+      description: "启动 MaaFgo 后立即执行当前激活的任务实例（已实测生效）"
       recommended: true
       default: true
 
@@ -61,7 +64,7 @@ cli_parameters:
       takes_value: true
       value_hint: "<实例名称>"
       label: "指定运行实例 (MXU 上游参数)"
-      description: "指定 MXU 配置实例名称；若软件内无对应实例名则无效（源自上游 MXU 规范）"
+      description: "指定 MXU 配置实例名称；若软件内无对应实例名则不生效（源自上游 MXU 规范）"
       recommended: false
       default: false
 
@@ -69,14 +72,18 @@ cli_parameters:
       alias: ""
       takes_value: false
       label: "完成后自动退出 (MXU 上游参数)"
-      description: "任务完成后自动关闭程序（源自上游 MXU 规范，MaaFgo 实际通常由任务流内置『结束进程/停止任务』收尾）"
+      description: "任务完成后自动关闭程序（源自上游 MXU 规范）"
       recommended: false
       default: false
 
-# 3. Web 服务与端口防漂移守护契约 (彻底根治 12702 自动递增与端口抢占)
+# 3. Web 服务与端口防漂移守护契约 (对应 MXU 内置 WebServer，默认 12701)
 web_service:
   enabled: true
   default_port: 12701
+  launch_mode: "gui"
+  port_config_path: "config/mxu-MaaFgo.json"
+  port_config_field: "settings.webServerPort"
+  enabled_config_field: "settings.webServerEnabled"
   reclaim_ports:
     - 12701
     - 12702
@@ -84,28 +91,27 @@ web_service:
     - 12701
     - 12702
     - 12703
-    - 18765
   auto_sync_url: true
   default_web_url_template: "http://127.0.0.1:{port}"
-  default_start_cmd: "打开编队编辑器.cmd"
 
 # 4. 状态感知、日志观测与看门狗契约
+# 注：MaaFgo.exe --autostart 实时将任务与 MaaFramework 日志输出到 stdout，留空外部日志避免重复采集
 observation:
   default_external_log_path: ""
   candidate_log_paths: []
   log_encoding: "utf-8"
   complete_keywords:
     - "任务完成: 停止任务"
+    - "任务完成: ⛔ 结束进程"
     - "All tasks completed"
     - "全部任务执行完毕"
-    - "任务已全部完成"
-    - "自动化任务序列全部执行完毕"
   blocked_keywords:
     - "ConnectFailed"
     - "Device disconnected"
     - "连接设备失败"
     - "连接安卓设备失败"
   noise_keywords:
+    - "failed to get target rect for wait_freezes"
     - "heartbeat"
   success_exit_codes:
     - 0
@@ -121,12 +127,16 @@ config_schema:
   supports_schema_edit: false
   config_files:
     - key: "mxu_config"
-      label: "MXU 主配置"
+      label: "MXU 主配置（含实例与 WebServer 端口）"
       path: "config/mxu-MaaFgo.json"
       format: "json"
     - key: "maa_option"
-      label: "MaaFgo 运行选项"
+      label: "MaaFramework 全局运行选项"
       path: "config/maa_option.json"
+      format: "json"
+    - key: "default_preset"
+      label: "默认预设任务序列"
+      path: "tasks/preset/default.json"
       format: "json"
 
 # 6. 版本与更新契约
@@ -142,13 +152,11 @@ versioning:
   github_repo: "xlxyvergil/MaaFgo"
   branch: "main"
 
-# 7. 运行环境关联进程
+# 7. 运行环境关联进程与特征词 (均采用小写以匹配扫描器 cmdline)
 runtime:
   associated_processes:
     - "MaaFgo.exe"
-    - "dnplayer.exe"
-    - "LdVBoxHeadless.exe"
     - "BBchannel.exe"
   process_hints:
-    - "MaaFgo"
-    - "BattleEditor"
+    - "maafgo"
+    - "agent/main.py"

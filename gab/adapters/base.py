@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import yaml
 from pydantic import BaseModel, Field
 
-from gab.core.win_utils import NO_WINDOW_FLAGS, decode_console_bytes
+from gab.core.win_utils import GENERIC_SHELL_EXES, NO_WINDOW_FLAGS, decode_console_bytes
 
 
 # -------------------------------------------------------------------------
@@ -117,17 +117,21 @@ class AdapterRuntimeSpec(BaseModel):
     associated_processes: List[str] = Field(default_factory=list, description="该工具运行期间关联的所有进程可执行文件名列表 (如 tool_launcher.exe, game.exe)")
     process_hints: List[str] = Field(default_factory=list, description="当该工具以通用解释器 (python/pythonw) 运行时，cmdline 中出现的特征模块或关键字")
     env: Dict[str, str] = Field(default_factory=dict, description="启动时附加的环境变量（支持 {root_dir} 占位符）")
+    requires_game_env: bool = Field(default=True, description="运行该工具时是否联动所属游戏/模拟器的前置启动、存活监控与后置关闭策略")
 
 
 class AdapterWebServiceSpec(BaseModel):
     """目标[6] Web 服务与网络端口守护契约 (防重复启动与端口递增漂移)"""
     enabled: bool = False
     default_port: int = 0
+    launch_mode: str = Field(default="gui", description="Web 服务拉起模式: gui (无参/gui_args 拉起宿主 GUI) | cli (使用 cli_exec_path + cli_args 拉起独立服务)")
+    port_config_path: str = Field(default="", description="可选：从工具配置文件读取实际 Web 端口的相对路径")
+    port_config_field: str = Field(default="", description="可选：配置文件中端口字段的点分路径，如 settings.webServerPort")
+    enabled_config_field: str = Field(default="", description="可选：配置文件中 Web 服务开关字段的点分路径，如 settings.webServerEnabled")
     reclaim_ports: List[int] = Field(default_factory=list, description="启动前强制排他性检查并释放的端口列表 (防止多开冲突与端口递增漂移)")
     detect_ports: List[int] = Field(default_factory=list, description="启动后探测其实际监听端口的候选范围")
     auto_sync_url: bool = True
     default_web_url_template: str = Field(default="", description="默认 WebUI 地址模板，如 http://127.0.0.1:{port}")
-    default_start_cmd: str = Field(default="", description="独立 Web 服务启动脚本相对路径，如 打开编队与战斗编辑器.cmd")
 
 
 class AdapterSpec(BaseModel):
@@ -261,6 +265,56 @@ class BaseAdapter(ABC):
             return list(self.spec.web_service.detect_ports)
         return []
 
+    def get_web_launch_mode(self) -> str:
+        """获取 Web 服务拉起模式: cli | gui"""
+        mode = (self.spec.web_service.launch_mode if self.spec.web_service else "gui") or "gui"
+        return "cli" if mode.strip().lower() == "cli" else "gui"
+
+    def requires_game_env(self) -> bool:
+        """运行该工具时是否联动所属游戏/模拟器的前置启动与后置清理"""
+        return bool(self.spec.runtime.requires_game_env) if self.spec.runtime else True
+
+    @staticmethod
+    def _read_dotted_field(data: Any, dotted_key: str) -> Any:
+        """按点分路径安全读取嵌套字典字段"""
+        cur = data
+        for part in (dotted_key or "").split("."):
+            if not part or not isinstance(cur, dict) or part not in cur:
+                return None
+            cur = cur[part]
+        return cur
+
+    def resolve_web_service_endpoint(self, root_dir: str = "") -> Tuple[str, Optional[int]]:
+        """结合适配器契约与目标工具配置文件解析本机 WebUI 地址与端口"""
+        ws = self.spec.web_service
+        if not ws or not ws.enabled:
+            return "", None
+
+        port: Optional[int] = ws.default_port if 1 <= int(ws.default_port or 0) <= 65535 else None
+        if ws.port_config_path and root_dir:
+            cfg_path = os.path.normpath(os.path.join(root_dir, ws.port_config_path))
+            if os.path.isfile(cfg_path):
+                try:
+                    with open(cfg_path, "r", encoding="utf-8-sig") as f:
+                        cfg_data = yaml.safe_load(f) if cfg_path.lower().endswith((".yml", ".yaml")) else json.load(f)
+                    if ws.enabled_config_field:
+                        enabled_val = self._read_dotted_field(cfg_data, ws.enabled_config_field)
+                        if enabled_val is False:
+                            return "", None
+                    if ws.port_config_field:
+                        raw_port = self._read_dotted_field(cfg_data, ws.port_config_field)
+                        if isinstance(raw_port, (int, str)) and not isinstance(raw_port, bool):
+                            parsed = int(str(raw_port).strip())
+                            if 1 <= parsed <= 65535:
+                                port = parsed
+                except Exception:
+                    pass
+
+        if not port:
+            return "", None
+        tmpl = ws.default_web_url_template or "http://127.0.0.1:{port}"
+        return tmpl.replace("{port}", str(port)), port
+
     # --- 目标 1：目录识别与绑定 ---
     def match_directory(self, root_dir: str) -> Dict[str, Any]:
         """检验本地目录是否符合本适配器特征并返回可解释的诊断结果"""
@@ -350,18 +404,11 @@ class BaseAdapter(ABC):
         if ext_log:
             features.append(f"检测到外部日志: {ext_log}")
 
-        web_url = ""
-        web_start_cmd = ""
-        ws = self.spec.web_service
-        if ws and ws.enabled:
-            if ws.default_port:
-                tmpl = ws.default_web_url_template or "http://127.0.0.1:{port}"
-                web_url = tmpl.replace("{port}", str(ws.default_port))
-            if ws.default_start_cmd:
-                cmd_p = os.path.join(norm_dir, ws.default_start_cmd)
-                if os.path.exists(cmd_p):
-                    web_start_cmd = cmd_p
-            features.append(f"Web 服务 (默认端口 {ws.default_port})")
+        web_url, resolved_port = self.resolve_web_service_endpoint(norm_dir)
+        if web_url:
+            features.append(f"Web 服务 ({web_url})")
+        elif self.spec.web_service and self.spec.web_service.enabled:
+            features.append("Web 服务 (配置中未启用)")
 
         return {
             "valid": True,
@@ -374,7 +421,6 @@ class BaseAdapter(ABC):
             "gui_exec_path": gui_exec,
             "gui_args": self.spec.cli_parameters.gui_default_args,
             "web_ui_url": web_url,
-            "web_ui_start_cmd": web_start_cmd,
             "external_log_path": ext_log,
             "github_repo": self.spec.versioning.github_repo,
             "update_method": self.spec.versioning.update_method,
@@ -615,13 +661,72 @@ class BaseAdapter(ABC):
 
     def extract_process_signature(self, tool: Any) -> Dict[str, Any]:
         """提取该工具面向全局系统进程扫描器的完整指纹特征 (Single Source of Truth)"""
+        t_id = getattr(tool, "id", "") if hasattr(tool, "id") else (tool.get("id", "") if isinstance(tool, dict) else "")
         t_name = getattr(tool, "name", "脚本") if hasattr(tool, "name") else (tool.get("name", "脚本") if isinstance(tool, dict) else "脚本")
+        adapter_id = getattr(tool, "adapter_id", "generic") if hasattr(tool, "adapter_id") else (tool.get("adapter_id", "generic") if isinstance(tool, dict) else "generic")
         root_dir = getattr(tool, "root_dir", "") if hasattr(tool, "root_dir") else (tool.get("root_dir", "") if isinstance(tool, dict) else "")
         root_norm = os.path.normcase(os.path.abspath(root_dir)) if root_dir else ""
+        root_posix = root_norm.replace("\\", "/") if root_norm else ""
+
+        entry_paths_norm: List[str] = []
+        entry_rel_posix: List[str] = []
+        primary_exe_names: List[str] = []
+
+        for attr in ("cli_exec_path", "gui_exec_path"):
+            raw = getattr(tool, attr, "") if hasattr(tool, attr) else (tool.get(attr, "") if isinstance(tool, dict) else "")
+            raw = (raw or "").strip()
+            if not raw:
+                continue
+            resolved = raw if os.path.isabs(raw) else (os.path.join(root_dir, raw) if root_dir else raw)
+            resolved_posix = os.path.normcase(os.path.abspath(resolved)).replace("\\", "/")
+            if resolved_posix not in entry_paths_norm:
+                entry_paths_norm.append(resolved_posix)
+
+            rel_posix = raw.replace("\\", "/").lstrip("./").lower()
+            if root_dir and os.path.isabs(raw):
+                try:
+                    rel_posix = os.path.relpath(raw, root_dir).replace("\\", "/").lstrip("./").lower()
+                except ValueError:
+                    pass
+            if rel_posix and not rel_posix.startswith("..") and rel_posix not in entry_rel_posix:
+                entry_rel_posix.append(rel_posix)
+
+            bname = os.path.basename(raw).lower()
+            if bname and bname.endswith(".exe") and bname not in GENERIC_SHELL_EXES and bname not in primary_exe_names:
+                primary_exe_names.append(bname)
+
+        web_ports: List[int] = []
+        raw_web_url = getattr(tool, "web_ui_url", "") if hasattr(tool, "web_ui_url") else (tool.get("web_ui_url", "") if isinstance(tool, dict) else "")
+        if raw_web_url:
+            m = re.search(r":(\d+)", str(raw_web_url))
+            if m:
+                try:
+                    p = int(m.group(1))
+                    if p > 0 and p not in web_ports:
+                        web_ports.append(p)
+                except ValueError:
+                    pass
+        for dp in self.get_detect_ports():
+            if dp > 0 and dp not in web_ports:
+                web_ports.append(dp)
+        if self.spec.web_service and self.spec.web_service.default_port > 0:
+            dp = int(self.spec.web_service.default_port)
+            if dp not in web_ports:
+                web_ports.append(dp)
+
         return {
+            "tool_id": t_id,
             "tool_name": t_name,
+            "adapter_id": adapter_id,
             "root_norm": root_norm,
+            "root_posix": root_posix,
             "hints": self.get_process_hints(tool),
+            "entry_paths_norm": entry_paths_norm,
+            "entry_rel_posix": entry_rel_posix,
+            "primary_exe_names": primary_exe_names,
+            "web_ports": web_ports,
+            "web_enabled": bool(self.spec.web_service and self.spec.web_service.enabled) or bool(web_ports),
+            "web_launch_mode": self.get_web_launch_mode(),
             "associated_processes": [p.lower() for p in self.get_associated_processes(tool)],
         }
 

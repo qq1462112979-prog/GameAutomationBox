@@ -11,8 +11,12 @@
 import os
 import re
 import time
+import socket
 import subprocess
 import threading
+import urllib.request
+import urllib.parse
+import urllib.error
 from datetime import datetime
 from typing import Dict, List, Optional, Callable, Any, Tuple
 import psutil
@@ -27,6 +31,7 @@ from gab.core.models import (
 )
 from gab.core.config import config_manager, LOGS_DIR
 from gab.core.win_utils import (
+    DETACHED_FLAGS,
     GENERIC_SHELL_EXES,
     NO_WINDOW_FLAGS,
     decode_console_bytes,
@@ -53,7 +58,6 @@ class RunnerService:
 
     def __init__(self):
         self.active_contexts: Dict[str, ActiveProcessContext] = {}
-        self.web_helper_procs: Dict[str, subprocess.Popen] = {}
         self.global_logs: List[str] = []
         self._listeners: List[Callable[[dict], None]] = []
         self._lock = threading.RLock()
@@ -158,9 +162,12 @@ class RunnerService:
                 trigger_source=trigger_source,
                 source_id=source_id,
                 source_label=source_label,
+                run_kind=("service" if trigger_source == "webui_takeover" else "task"),
             )
             ctx.phase = "preparing"
-            ctx.mode_label = "沙盒演练" if dry_run else "准备环境中"
+            ctx.mode_label = (
+                "沙盒演练" if dry_run else ("Web 服务托管" if ctx.run_kind == "service" else "准备环境中")
+            )
             self.active_contexts[tool.id] = ctx
             return ctx
 
@@ -214,6 +221,7 @@ class RunnerService:
                         target_label = f"{game.name} · PC"
                 else:
                     target_label = ctx.tool.game_name or "未绑定游戏"
+                _, web_port = self._extract_host_port(self._normalize_web_url(ctx.tool.web_ui_url))
                 res[tid] = {
                     "tool_id": tid,
                     "tool_name": ctx.tool.name,
@@ -225,11 +233,13 @@ class RunnerService:
                     "adopted_pid": ctx.adopted_pid,
                     "elapsed_seconds": round(elapsed, 1),
                     "idle_seconds": round(idle_sec, 1),
-                    "max_duration_seconds": (wd.max_duration_minutes * 60) if (wd.enabled and wd.max_duration_minutes > 0) else 0,
-                    "log_idle_limit_seconds": (wd.log_idle_minutes * 60) if (wd.enabled and wd.log_idle_minutes > 0) else 0,
+                    "max_duration_seconds": (wd.max_duration_minutes * 60) if (ctx.run_kind != "service" and wd.enabled and wd.max_duration_minutes > 0) else 0,
+                    "log_idle_limit_seconds": (wd.log_idle_minutes * 60) if (ctx.run_kind != "service" and wd.enabled and wd.log_idle_minutes > 0) else 0,
                     "attempt": ctx.attempt,
                     "max_attempts": ctx.max_attempts,
                     "mode_label": ctx.mode_label,
+                    "run_kind": ctx.run_kind,
+                    "web_port": web_port,
                     "trigger_source": ctx.trigger_source,
                     "source_id": ctx.source_id,
                     "source_label": ctx.source_label,
@@ -257,31 +267,6 @@ class RunnerService:
                 self.broadcast_event("log", {"tool_id": tool_id, "line": line})
                 return {"success": True}
             return {"success": False, "error": "当前进程未开放标准输入流"}
-        except Exception as e:
-            return {"success": False, "error": str(e)}
-
-    def start_tool_web_editor(self, tool: ToolConfig) -> Dict[str, Any]:
-        """启动第三方工具配置的独立 Web 服务命令/脚本"""
-        if not tool.web_ui_start_cmd or not os.path.exists(tool.web_ui_start_cmd):
-            return {"success": False, "error": "未配置或找不到 Web 服务启动脚本"}
-
-        existing = self.web_helper_procs.get(tool.id)
-        if existing and existing.poll() is None:
-            return {"success": True, "message": "Web 服务已在运行中", "url": tool.web_ui_url}
-
-        try:
-            cwd = tool.root_dir or os.path.dirname(tool.web_ui_start_cmd)
-            proc = subprocess.Popen(
-                tool.web_ui_start_cmd,
-                cwd=cwd,
-                shell=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                creationflags=NO_WINDOW_FLAGS,
-            )
-            self.web_helper_procs[tool.id] = proc
-            self.emit_system_log(f"已启动 [{tool.name}] 独立 Web 服务进程 (PID: {proc.pid})", tool.id)
-            return {"success": True, "pid": proc.pid, "url": tool.web_ui_url}
         except Exception as e:
             return {"success": False, "error": str(e)}
 
@@ -393,19 +378,30 @@ class RunnerService:
                 if not active_port and ports_found:
                     active_port = ports_found[0]
 
-                if active_port and tool.web_ui_url:
-                    m = re.search(r":(\d+)", tool.web_ui_url)
-                    if m:
-                        old_port = int(m.group(1))
-                        if old_port != active_port:
-                            new_url = re.sub(r":\d+", f":{active_port}", tool.web_ui_url)
-                            tool.web_ui_url = new_url
-                            config_manager.upsert_tool(tool)
-                            self.emit_system_log(
-                                f"[{tool.name}] 适配器自愈探测到实际 WebUI 端口为 {active_port} (原 {old_port})，已自动同步更新",
-                                tool.id,
-                            )
-                            self.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "web_ui_url": new_url})
+                if active_port and (tool.web_ui_url or (adapter.spec.web_service and adapter.spec.web_service.enabled and adapter.spec.web_service.auto_sync_url)):
+                    if tool.web_ui_url:
+                        m = re.search(r":(\d+)", tool.web_ui_url)
+                        if m:
+                            old_port = int(m.group(1))
+                            if old_port != active_port:
+                                new_url = re.sub(r":\d+", f":{active_port}", tool.web_ui_url)
+                                tool.web_ui_url = new_url
+                                config_manager.upsert_tool(tool)
+                                self.emit_system_log(
+                                    f"[{tool.name}] 适配器自愈探测到实际 WebUI 端口为 {active_port} (原 {old_port})，已自动同步更新",
+                                    tool.id,
+                                )
+                                self.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "web_ui_url": new_url})
+                    else:
+                        tmpl = (adapter.spec.web_service.default_web_url_template if adapter.spec.web_service else "") or "http://127.0.0.1:{port}"
+                        new_url = tmpl.replace("{port}", str(active_port))
+                        tool.web_ui_url = new_url
+                        config_manager.upsert_tool(tool)
+                        self.emit_system_log(
+                            f"[{tool.name}] 探测到实际 WebUI 端口 {active_port}，已自动填充 Web 地址: {new_url}",
+                            tool.id,
+                        )
+                        self.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "web_ui_url": new_url})
             except Exception:
                 pass
 
@@ -419,6 +415,11 @@ class RunnerService:
         tool = ctx.tool if ctx else config_manager.get_tool(tool_id)
         if not tool:
             return {"success": False, "error": f"未找到工具配置: {tool_id}"}
+
+        from gab.adapters.registry import adapter_registry
+        adapter = adapter_registry.get_adapter(tool.adapter_id)
+        if not adapter.requires_game_env() or (ctx and ctx.run_kind == "service"):
+            kill_game = False
 
         game = config_manager.get_game(tool.game_id) if tool.game_id else None
         policy = game_env_manager.resolve_game_policy(game, tool)
@@ -574,7 +575,12 @@ class RunnerService:
 
         raw_exec_path = tool.gui_exec_path if (use_gui and tool.gui_exec_path) else (tool.cli_exec_path or tool.gui_exec_path)
         exec_path = resolve_tool_executable_path(raw_exec_path, tool.root_dir, prefer_windowless=use_gui)
-        game = config_manager.get_game(tool.game_id) if tool.game_id else None
+        from gab.adapters.registry import adapter_registry
+        requires_game_env = (
+            adapter_registry.get_adapter(tool.adapter_id).requires_game_env()
+            and ctx.run_kind != "service"
+        )
+        game = config_manager.get_game(tool.game_id) if (tool.game_id and requires_game_env) else None
         wd = tool.watchdog
         last_record: Optional[TaskRunRecord] = None
         last_meta: Dict[str, Any] = {}
@@ -609,7 +615,7 @@ class RunnerService:
                 self.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "record": rec.model_dump()})
                 return rec
 
-            if not dry_run:
+            if not dry_run and requires_game_env:
                 self.broadcast_event("monitor_tick", self.get_running_tools_summary())
                 ok = game_env_manager.prepare_game_environment(
                     game, tool, force_restart=False, ctx=ctx,
@@ -639,18 +645,18 @@ class RunnerService:
             while attempt < max_attempts:
                 attempt += 1
                 if attempt > 1:
-                    if ctx.stop_requested:
+                    if ctx.stop_requested or ctx.run_kind == "service":
                         break
                     ctx.phase = "preparing"
                     ctx.mode_label = f"准备重试 ({attempt - 1}/{max_attempts - 1})"
                     self.broadcast_event("monitor_tick", self.get_running_tools_summary())
 
                     game_crashed = bool(last_meta.get("game_crashed"))
-                    game_alive = game_env_manager.check_game_alive(game, tool)
+                    game_alive = game_env_manager.check_game_alive(game, tool) if requires_game_env else None
                     policy = game_env_manager.resolve_game_policy(game, tool)
                     retry_action = wd.on_retry_game_action.value if hasattr(wd.on_retry_game_action, "value") else str(wd.on_retry_game_action)
 
-                    if game_crashed or retry_action == OnRetryGameAction.RESTART_GAME.value or (game_alive is False and policy["pre_start"]):
+                    if requires_game_env and (game_crashed or retry_action == OnRetryGameAction.RESTART_GAME.value or (game_alive is False and policy["pre_start"])):
                         self.emit_system_log(
                             f"[{tool.name}] 第 {attempt - 1}/{max_attempts - 1} 次重试：重建游戏环境后重启脚本...",
                             tool.id,
@@ -683,7 +689,7 @@ class RunnerService:
                 if last_record.status in ("completed", "terminated"):
                     break
 
-            if last_record and not dry_run and game and last_record.status != "terminated":
+            if last_record and not dry_run and game and requires_game_env and last_record.status != "terminated":
                 ctx.phase = "finishing"
                 ctx.mode_label = "收尾清理中"
                 self.broadcast_event("monitor_tick", self.get_running_tools_summary())
@@ -731,7 +737,11 @@ class RunnerService:
             ctx.is_active = True
             ctx.phase = "running"
             ctx.adopted_pid = None
-            ctx.mode_label = "沙盒演练" if is_dry_run else ("GUI模式" if use_gui else "直连")
+            ctx.mode_label = (
+                "沙盒演练" if is_dry_run else (
+                    "Web 服务托管" if ctx.run_kind == "service" else ("GUI模式" if use_gui else "直连")
+                )
+            )
             ctx.log_channel_mode = "仅控制台"
             ctx.game_ever_alive = False
             ctx.game_alive = None
@@ -789,7 +799,7 @@ class RunnerService:
         if is_simulated:
             return self._run_simulated_process(tool, record, exec_path, ctx=ctx), {"game_crashed": False}
 
-        if game is None and tool.game_id:
+        if game is None and tool.game_id and (not ctx or ctx.run_kind != "service"):
             game = config_manager.get_game(tool.game_id)
 
         default_cwd = tool.root_dir if (tool.root_dir and os.path.exists(tool.root_dir)) else os.path.dirname(exec_path)
@@ -950,7 +960,23 @@ class RunnerService:
         contract = adapter_registry.get_adapter(tool.adapter_id).get_log_contract()
         success_codes = set(getattr(wd, "success_exit_codes", None) or [0]) | set(contract.get("success_exit_codes") or [0])
 
-        if ctx.stop_requested:
+        if ctx.run_kind == "service":
+            if ctx.stop_requested:
+                record.status = "terminated"
+                tool.last_status = "idle"
+                end_line = ctx.append_log(f"[Web服务] 服务已停止 (运行时长 {runtime_sec}s)")
+                self.broadcast_event("log", {"tool_id": tool.id, "line": end_line})
+            elif exit_code is not None and exit_code not in success_codes:
+                record.status = "failed"
+                tool.last_status = "error"
+                err_line = ctx.append_log(f"[Web服务] 服务进程退出 (ExitCode={exit_code}, 运行时长 {runtime_sec}s)")
+                self.broadcast_event("log", {"tool_id": tool.id, "line": err_line})
+            else:
+                record.status = "completed"
+                tool.last_status = "idle"
+                ok_line = ctx.append_log(f"[Web服务] 服务已正常结束 (ExitCode={exit_code if exit_code is not None else 0}, 运行时长 {runtime_sec}s)")
+                self.broadcast_event("log", {"tool_id": tool.id, "line": ok_line})
+        elif ctx.stop_requested:
             record.status = "terminated"
             tool.last_status = "idle"
             end_line = ctx.append_log(f"任务已手动停止 (耗时 {runtime_sec}s)")
@@ -1126,6 +1152,298 @@ class RunnerService:
             self.broadcast_event("process_refresh", {"tool_id": tool.id, "status": tool.last_status})
             self.broadcast_event("monitor_tick", self.get_running_tools_summary())
         return record
+
+    @staticmethod
+    def _normalize_web_url(raw_url: str) -> str:
+        val = (raw_url or "").strip()
+        if not val:
+            return ""
+        if not re.match(r"^https?://", val, flags=re.IGNORECASE):
+            val = f"http://{val}"
+        return val
+
+    @staticmethod
+    def _extract_host_port(url: str) -> Tuple[str, Optional[int]]:
+        if not url:
+            return "127.0.0.1", None
+        parsed = urllib.parse.urlsplit(url)
+        host = parsed.hostname or "127.0.0.1"
+        port = parsed.port
+        if port is None:
+            port = 443 if parsed.scheme.lower() == "https" else 80
+        return host, port
+
+    @staticmethod
+    def _find_listening_pid_on_port(port: int) -> Optional[int]:
+        if not port:
+            return None
+        curr_pid = os.getpid()
+        try:
+            for conn in psutil.net_connections(kind="tcp"):
+                if conn.laddr and conn.laddr.port == port and conn.status == psutil.CONN_LISTEN:
+                    if conn.pid and conn.pid != curr_pid:
+                        return int(conn.pid)
+        except Exception:
+            pass
+        return None
+
+    @staticmethod
+    def _is_tcp_port_open(host: str, port: int, timeout: float = 0.4) -> bool:
+        if not port:
+            return False
+        probe_host = "127.0.0.1" if host in ("", "0.0.0.0", "::") else host
+        try:
+            with socket.create_connection((probe_host, int(port)), timeout=timeout):
+                return True
+        except OSError:
+            return False
+
+    @classmethod
+    def _probe_http_web_endpoint(cls, url: str, port: Optional[int], timeout: float = 1.2) -> Dict[str, Any]:
+        host, parsed_port = cls._extract_host_port(url)
+        effective_port = port or parsed_port
+        reachable = cls._is_tcp_port_open(host, effective_port or 0, timeout=min(0.6, timeout))
+        listening_pid = cls._find_listening_pid_on_port(effective_port) if effective_port else None
+
+        embeddable = True
+        block_reason = ""
+        http_responded = False
+        if reachable and url:
+            try:
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                req = urllib.request.Request(url, method="GET", headers={"User-Agent": "GAB-WebProbe/1.0"})
+                with opener.open(req, timeout=timeout) as resp:
+                    if int(getattr(resp, "status", 200)) < 500:
+                        http_responded = True
+                    xfo = (resp.headers.get("X-Frame-Options") or "").strip().upper()
+                    csp = (resp.headers.get("Content-Security-Policy") or "").strip()
+                    if xfo in ("DENY", "SAMEORIGIN"):
+                        embeddable = False
+                        block_reason = f"目标服务响应头 X-Frame-Options={xfo} 禁止 iframe 内嵌"
+                    elif csp:
+                        m = re.search(r"frame-ancestors\s+([^;]+)", csp, flags=re.IGNORECASE)
+                        if m:
+                            ancestors = m.group(1).strip().lower()
+                            if "'none'" in ancestors or "'self'" in ancestors:
+                                embeddable = False
+                                block_reason = "目标服务 CSP (frame-ancestors) 禁止跨源 iframe 内嵌"
+            except urllib.error.HTTPError as he:
+                if int(getattr(he, "code", 500)) < 500:
+                    http_responded = True
+                xfo = (he.headers.get("X-Frame-Options") or "").strip().upper() if he.headers else ""
+                csp = (he.headers.get("Content-Security-Policy") or "").strip() if he.headers else ""
+                if xfo in ("DENY", "SAMEORIGIN"):
+                    embeddable = False
+                    block_reason = f"目标服务响应头 X-Frame-Options={xfo} 禁止 iframe 内嵌"
+                elif csp and re.search(r"frame-ancestors\s+[^;]*('none'|'self')", csp, flags=re.IGNORECASE):
+                    embeddable = False
+                    block_reason = "目标服务 CSP (frame-ancestors) 禁止跨源 iframe 内嵌"
+            except Exception:
+                pass
+
+        return {
+            "ready": bool(http_responded),
+            "pid": listening_pid,
+            "embeddable": embeddable,
+            "block_reason": block_reason,
+        }
+
+    def launch_tool_client(self, tool: ToolConfig, background: bool = False) -> Dict[str, Any]:
+        """无参拉起第三方工具前端/客户端（供脚本卡片桌面按钮与 GUI 型 Web 服务复用）"""
+        from gab.adapters.registry import adapter_registry
+
+        adapter = adapter_registry.get_adapter(tool.adapter_id)
+        if adapter.get_web_launch_mode() == "cli" and tool.gui_exec_path:
+            raw_gui_path = tool.gui_exec_path
+        else:
+            raw_gui_path = tool.cli_exec_path or tool.gui_exec_path
+
+        gui_path = resolve_tool_executable_path(raw_gui_path, tool.root_dir, prefer_windowless=False)
+        if not gui_path or not os.path.exists(gui_path):
+            return {"success": False, "error": f"未找到可执行程序: {raw_gui_path or '未填写'}", "status_code": 400}
+
+        if gui_path.lower().endswith((".exe", ".py")):
+            existing_pid = process_monitor_service.find_existing_instance_pid(gui_path, tool=tool)
+            if existing_pid:
+                return {
+                    "success": True,
+                    "already_running": True,
+                    "pid": existing_pid,
+                    "message": f"{tool.name} 客户端已在运行中",
+                }
+
+        proc_env = adapter.build_runtime_env(tool.root_dir, os.environ.copy())
+        proc_env.pop("__PYVENV_LAUNCHER__", None)
+        cwd = tool.root_dir if (tool.root_dir and os.path.exists(tool.root_dir)) else os.path.dirname(gui_path)
+        popen_kwargs: Dict[str, Any] = {
+            "cwd": cwd,
+            "env": proc_env,
+            "creationflags": DETACHED_FLAGS,
+            "close_fds": True,
+        }
+        if background and os.name == "nt":
+            si = subprocess.STARTUPINFO()
+            si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            si.wShowWindow = 7  # SW_SHOWMINNOACTIVE
+            popen_kwargs["startupinfo"] = si
+
+        try:
+            ext = os.path.splitext(gui_path)[1].lower()
+            if ext == ".py":
+                py_exe = resolve_tool_python(tool.root_dir, prefer_windowless=True)
+                cmd: Any = [py_exe, gui_path]
+            elif ext in (".bat", ".cmd"):
+                cmd = ["cmd.exe", "/d", "/c", gui_path]
+            else:
+                cmd = [gui_path]
+            proc = subprocess.Popen(cmd, **popen_kwargs)
+            mode_text = "后台最小化拉起" if background else "拉起"
+            self.emit_system_log(f"已{mode_text} [{tool.name}] 客户端程序 (PID: {proc.pid})", tool.id)
+            self.broadcast_event("process_refresh", {"tool_id": tool.id, "pid": proc.pid})
+            return {
+                "success": True,
+                "already_running": False,
+                "pid": proc.pid,
+                "message": f"已{mode_text} {tool.name} 客户端",
+            }
+        except Exception as e:
+            return {"success": False, "error": f"打开客户端失败: {e}", "status_code": 500}
+
+    def takeover_web_service(self, tool: ToolConfig, auto_start: bool = True) -> Dict[str, Any]:
+        """探测、一键拉起并接管脚本卡片配置的本地 Web 服务"""
+        from gab.adapters.registry import adapter_registry
+
+        adapter = adapter_registry.get_adapter(tool.adapter_id)
+        launch_mode = adapter.get_web_launch_mode()
+        url = self._normalize_web_url(tool.web_ui_url)
+        if not url:
+            resolved_url, _ = adapter.resolve_web_service_endpoint(tool.root_dir)
+            if resolved_url:
+                url = resolved_url
+                tool.web_ui_url = resolved_url
+                config_manager.upsert_tool(tool)
+                self.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "web_ui_url": resolved_url})
+
+        if not url:
+            return {"success": False, "error": "该工具未配置 Web 地址或端口，请先在适配器探测或基础属性中设置"}
+
+        host, port = self._extract_host_port(url)
+        detect_ports = adapter.get_detect_ports()
+        candidate_ports: List[int] = []
+        for p in ([port] if port else []) + list(detect_ports):
+            if p and p not in candidate_ports:
+                candidate_ports.append(p)
+
+        def _check_any_port() -> Tuple[str, Optional[int], Dict[str, Any]]:
+            for cand_port in candidate_ports:
+                cand_url = re.sub(r":\d+", f":{cand_port}", url, count=1) if re.search(r":\d+", url) else f"{url}:{cand_port}"
+                info = self._probe_http_web_endpoint(cand_url, cand_port)
+                if info["ready"]:
+                    return cand_url, cand_port, info
+            return url, port, self._probe_http_web_endpoint(url, port)
+
+        active_url, active_port, probe = _check_any_port()
+        if probe["ready"]:
+            if active_url != url and adapter.spec.web_service and adapter.spec.web_service.auto_sync_url:
+                tool.web_ui_url = active_url
+                config_manager.upsert_tool(tool)
+                self.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "web_ui_url": active_url})
+            return {
+                "success": True,
+                "ready": True,
+                "already_running": True,
+                "managed_by_gab": self.is_tool_running(tool.id),
+                "launch_mode": launch_mode,
+                "url": active_url,
+                "port": active_port,
+                "pid": probe["pid"],
+                "embeddable": probe["embeddable"],
+                "block_reason": probe["block_reason"],
+                "message": f"{tool.name} Web 服务已在线并接管" + (f" (PID={probe['pid']})" if probe["pid"] else ""),
+            }
+
+        if not auto_start:
+            return {
+                "success": True,
+                "ready": False,
+                "already_running": False,
+                "managed_by_gab": self.is_tool_running(tool.id),
+                "launch_mode": launch_mode,
+                "url": url,
+                "port": port,
+                "pid": None,
+                "embeddable": True,
+                "block_reason": "",
+                "message": f"{tool.name} Web 服务尚未启动",
+            }
+
+        if launch_mode == "cli":
+            if not self.is_tool_running(tool.id):
+                start_res = self.start_tool_async(
+                    tool,
+                    use_gui=False,
+                    trigger_source="webui_takeover",
+                    source_label="WebUI 接管",
+                )
+                if not start_res.get("success"):
+                    return {"success": False, "error": start_res.get("error", "拉起 Web 后端服务失败")}
+        else:
+            launch_res = self.launch_tool_client(tool, background=True)
+            if not launch_res.get("success"):
+                return {"success": False, "error": launch_res.get("error", "拉起客户端失败")}
+
+        deadline = time.time() + 8.0
+        while time.time() < deadline:
+            time.sleep(0.3)
+            active_url, active_port, probe = _check_any_port()
+            if probe["ready"]:
+                if active_url != url and adapter.spec.web_service and adapter.spec.web_service.auto_sync_url:
+                    tool.web_ui_url = active_url
+                    config_manager.upsert_tool(tool)
+                    self.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "web_ui_url": active_url})
+                return {
+                    "success": True,
+                    "ready": True,
+                    "already_running": False,
+                    "managed_by_gab": self.is_tool_running(tool.id),
+                    "launch_mode": launch_mode,
+                    "url": active_url,
+                    "port": active_port,
+                    "pid": probe["pid"],
+                    "embeddable": probe["embeddable"],
+                    "block_reason": probe["block_reason"],
+                    "message": f"已拉起并接管 {tool.name} Web 服务" + (f" (PID={probe['pid']})" if probe["pid"] else ""),
+                }
+
+        return {
+            "success": True,
+            "ready": False,
+            "already_running": False,
+            "managed_by_gab": self.is_tool_running(tool.id),
+            "launch_mode": launch_mode,
+            "url": url,
+            "port": port,
+            "pid": None,
+            "embeddable": True,
+            "block_reason": "",
+            "message": f"已触发启动 {tool.name}，服务仍在初始化中，请稍候点击刷新",
+        }
+
+    def stop_web_service(self, tool: ToolConfig) -> Dict[str, Any]:
+        """停止由 GAB 托管或监听在对应端口上的工具 Web 服务（绝不误杀关联游戏/模拟器）"""
+        if self.is_tool_running(tool.id):
+            return self.stop_tool(tool.id, reason="用户在 WebUI 面板点击停止服务", kill_game=False)
+
+        url = self._normalize_web_url(tool.web_ui_url)
+        _, port = self._extract_host_port(url)
+        pid = self._find_listening_pid_on_port(port) if port else None
+        if pid:
+            self.terminate_process_tree(pid)
+            self.emit_system_log(f"已从 WebUI 面板停止 [{tool.name}] 监听端口 {port} 的服务进程 (PID={pid})", tool.id)
+            self.broadcast_event("process_refresh", {"tool_id": tool.id})
+            return {"success": True, "message": f"已停止 {tool.name} Web 服务 (PID={pid})"}
+
+        return {"success": False, "error": f"{tool.name} 当前未检测到活跃 Web 服务进程"}
 
 
 runner_service = RunnerService()

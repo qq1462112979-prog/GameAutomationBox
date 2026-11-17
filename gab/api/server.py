@@ -30,8 +30,6 @@ from gab.core.win_utils import (
     is_frozen_app,
     is_user_admin,
     request_graceful_shutdown,
-    resolve_tool_executable_path,
-    resolve_tool_python,
 )
 from gab.adapters.tool_inspector import ToolInspector
 from gab.adapters.registry import adapter_registry
@@ -637,47 +635,28 @@ def launch_tool_gui(tool_id: str, background: bool = False):
     if not tool:
         raise HTTPException(status_code=404, detail="未找到指定工具")
 
-    # 优先使用不带参数的 CLI 路径启动（通用自动化工具在不带参数启动时即为原生客户端 GUI）
-    raw_gui_path = tool.cli_exec_path or tool.gui_exec_path
-    gui_path = resolve_tool_executable_path(raw_gui_path, tool.root_dir, prefer_windowless=False)
-    if not gui_path or not os.path.exists(gui_path):
-        raise HTTPException(status_code=400, detail=f"未找到可执行程序: {raw_gui_path or '未填写'}")
+    res = runner_service.launch_tool_client(tool, background=background)
+    if not res.get("success"):
+        raise HTTPException(status_code=int(res.get("status_code") or 400), detail=res.get("error") or "启动客户端失败")
+    return res
 
-    # 若客户端进程已在运行，直接复用/确认已运行，避免重复多开导致端口冲突（绝对排除 GAB 自身）
-    if gui_path.lower().endswith((".exe", ".py")):
-        existing_pid = process_monitor_service.find_existing_instance_pid(gui_path, tool=tool)
-        if existing_pid:
-            return {"success": True, "already_running": True, "pid": existing_pid, "message": f"{tool.name} 客户端已在运行中"}
 
-    adapter = adapter_registry.get_adapter(tool.adapter_id)
-    proc_env = adapter.build_runtime_env(tool.root_dir, os.environ.copy())
-    proc_env.pop("__PYVENV_LAUNCHER__", None)
+@app.post("/api/tools/{tool_id}/web-takeover")
+def takeover_tool_web_service(tool_id: str, auto_start: bool = True):
+    """探测、按适配器契约拉起并接管工具本地 Web 服务"""
+    tool = config_manager.get_tool(tool_id)
+    if not tool:
+        raise HTTPException(status_code=404, detail="未找到指定工具")
+    return runner_service.takeover_web_service(tool, auto_start=auto_start)
 
-    cwd = tool.root_dir if (tool.root_dir and os.path.exists(tool.root_dir)) else os.path.dirname(gui_path)
-    popen_kwargs: Dict[str, Any] = {
-        "cwd": cwd,
-        "env": proc_env,
-        "creationflags": DETACHED_FLAGS,
-        "close_fds": True,
-    }
-    if background and os.name == "nt":
-        si = subprocess.STARTUPINFO()
-        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-        si.wShowWindow = 7  # SW_SHOWMINNOACTIVE: 最小化且不抢占当前窗口焦点
-        popen_kwargs["startupinfo"] = si
 
-    try:
-        if gui_path.lower().endswith(".py"):
-            py_exe = resolve_tool_python(tool.root_dir, prefer_windowless=True)
-            cmd: Any = [py_exe, gui_path]
-        else:
-            cmd = [gui_path]
-        proc = subprocess.Popen(cmd, **popen_kwargs)
-        mode_text = "后台最小化拉起" if background else "拉起"
-        runner_service.emit_system_log(f"已{mode_text} [{tool.name}] 客户端程序 (PID: {proc.pid})", tool.id)
-        return {"success": True, "already_running": False, "pid": proc.pid, "message": f"已{mode_text} {tool.name} 客户端"}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"打开客户端失败: {e}")
+@app.post("/api/tools/{tool_id}/stop-web-service")
+def stop_tool_web_service(tool_id: str):
+    """从 WebUI 面板停止目标工具的 Web 服务"""
+    tool = config_manager.get_tool(tool_id)
+    if not tool:
+        raise HTTPException(status_code=404, detail="未找到指定工具")
+    return runner_service.stop_web_service(tool)
 
 
 @app.post("/api/tools/{tool_id}/stop")
@@ -688,14 +667,6 @@ def stop_single_tool(tool_id: str, kill_game: bool = True):
 @app.post("/api/tools/{tool_id}/stdin")
 def send_tool_stdin(tool_id: str, req: StdinRequest):
     return runner_service.send_stdin(tool_id, req.text)
-
-
-@app.post("/api/tools/{tool_id}/start-web-editor")
-def start_tool_web_editor(tool_id: str):
-    tool = config_manager.get_tool(tool_id)
-    if not tool:
-        raise HTTPException(status_code=404, detail="未找到工具")
-    return runner_service.start_tool_web_editor(tool)
 
 
 # -------------------------------------------------------------------------

@@ -4,9 +4,10 @@ import { escapeHtml, escapeRegex, showToast, showConfirmDialog, openModal, close
 import { mountGabSelect, getGabSelectVal, setGabSelectVal, renderGabSelectHtml, closeAllGabSelects } from "../ui/select.js";
 import { ICONS } from "../ui/icons.js";
 import { renderEmptyDashedBox } from "../ui/primitives.js";
+import { renderAdapterContractHtml } from "../ui/adapter_contract.js";
 import { renderPipeline, renderSchedules, renderHeaderAndBadges, renderLiveCockpit } from "./dashboard.js";
 import { switchRightFilter, checkSingleToolUpdate } from "./diagnostics.js";
-import { openToolWebUiInGab, startAndOpenToolWebService } from "./webui.js";
+import { openToolWebUiInGab, stopToolWebServiceFromWebui } from "./webui.js";
 
 export function initStaticGabSelects() {
     mountGabSelect("setUiDensity", [
@@ -500,56 +501,104 @@ export function buildEffectiveRuleSummary(tool, game) {
     return `启动: ${preTxt} → 异常: ${retryTxt} → 最终: 成功[${succMap[meta.postSuccess]}] / 失败[${failMap[meta.postFail]}, ${qMap[queueAct]}]`;
 }
 
-export function buildToolRunningBadgeHtml(runInfo) {
-    if (!runInfo) return "";
-    const phaseText = runInfo.phase === "preparing"
-        ? "准备中"
-        : (runInfo.phase === "finishing" ? "收尾中" : "运行中");
-    const label = (runInfo.source_label && runInfo.trigger_source !== "manual")
-        ? `${runInfo.source_label} · ${phaseText}`
-        : phaseText;
-    return `<span class="tag tag-primary"><span class="live-dot-pulse"></span>${escapeHtml(label)}</span>`;
+export function resolveToolCardRuntimeState(runInfo, presence) {
+    const isServiceContext = Boolean(runInfo && runInfo.run_kind === "service");
+    const isTaskRunning = Boolean(runInfo && !isServiceContext);
+    const webPorts = Array.isArray(presence?.web_ports) && presence.web_ports.length > 0
+        ? presence.web_ports
+        : (runInfo?.web_port ? [runInfo.web_port] : []);
+    const isWebRunning = Boolean(isServiceContext || presence?.web_running);
+    const isGuiRunning = Boolean(!isTaskRunning && presence?.gui_running);
+    return {
+        isTaskRunning,
+        isWebRunning,
+        isGuiRunning,
+        webPorts,
+        cardStateClass: isTaskRunning ? "is-running" : (isWebRunning ? "is-service-running" : (isGuiRunning ? "is-gui-running" : ""))
+    };
 }
 
-export function buildToolRunActionHtml(toolId, isRunning) {
+export function buildToolRunningBadgeHtml(runInfo, presence = null) {
+    const rt = resolveToolCardRuntimeState(runInfo, presence);
+    if (rt.isTaskRunning) {
+        const phaseText = runInfo.phase === "preparing"
+            ? "准备中"
+            : (runInfo.phase === "finishing" ? "收尾中" : "运行中");
+        const label = (runInfo.source_label && runInfo.trigger_source !== "manual")
+            ? `${runInfo.source_label} · ${phaseText}`
+            : phaseText;
+        return `<span class="tag tag-primary"><span class="live-dot-pulse"></span>${escapeHtml(label)}</span>`;
+    }
+
+    const badges = [];
+    if (rt.isGuiRunning) {
+        badges.push(`<span class="tag tag-gui"><span class="live-dot-pulse"></span>客户端运行中</span>`);
+    }
+    if (rt.isWebRunning) {
+        const portSuffix = rt.webPorts.length > 0 ? ` :${rt.webPorts[0]}` : "";
+        badges.push(`<span class="tag tag-service"><span class="live-dot-pulse"></span>Web服务${escapeHtml(portSuffix)}</span>`);
+    }
+    return badges.join("");
+}
+
+export function buildToolRunActionHtml(toolId, isTaskRunning) {
     const safeId = escapeHtml(toolId);
-    if (!isRunning) {
+    if (!isTaskRunning) {
         return `
             <button class="btn-icon primary tool-action-icon" onclick="runSingleTool('${safeId}', false, false)" title="运行脚本" aria-label="运行脚本">${ICONS.play}</button>
             <button class="btn-icon tool-action-icon" onclick="runSingleTool('${safeId}', false, true)" title="模拟演练（仅预览启动命令）" aria-label="模拟演练">${ICONS.flask}</button>
         `;
     }
-    return `<button class="btn-icon danger-active tool-action-icon" onclick="stopSingleTool('${safeId}')" title="终止正在运行的脚本" aria-label="终止脚本">${ICONS.stop}</button>`;
+    return `<button class="btn-icon danger-active tool-action-icon" onclick="stopSingleTool('${safeId}')" title="终止正在运行的自动化任务" aria-label="终止脚本">${ICONS.stop}</button>`;
 }
 
 export function syncToolCardsRunningState() {
     const runningMap = appState.running_tools || {};
+    const presenceMap = uiState.toolPresence || {};
     const tools = appState.config?.tools || [];
     tools.forEach(tool => {
         const cardEl = document.getElementById(`tool_card_${tool.id}`);
         if (!cardEl) return;
         const runInfo = runningMap[tool.id] || null;
-        const isRunning = Boolean(runInfo);
-        cardEl.classList.toggle("is-running", isRunning);
+        const presence = presenceMap[tool.id] || null;
+        const rt = resolveToolCardRuntimeState(runInfo, presence);
+
+        cardEl.classList.toggle("is-running", rt.isTaskRunning);
+        cardEl.classList.toggle("is-service-running", !rt.isTaskRunning && rt.isWebRunning);
+        cardEl.classList.toggle("is-gui-running", !rt.isTaskRunning && !rt.isWebRunning && rt.isGuiRunning);
 
         const badgeSlot = document.getElementById(`tool_run_badge_${tool.id}`);
         if (badgeSlot) {
-            badgeSlot.innerHTML = buildToolRunningBadgeHtml(runInfo);
+            badgeSlot.innerHTML = buildToolRunningBadgeHtml(runInfo, presence);
         }
 
         const actionSlot = document.getElementById(`tool_run_action_${tool.id}`);
         if (actionSlot) {
-            actionSlot.innerHTML = buildToolRunActionHtml(tool.id, isRunning);
+            actionSlot.innerHTML = buildToolRunActionHtml(tool.id, rt.isTaskRunning);
+        }
+
+        const guiBtn = document.getElementById(`tool_gui_btn_${tool.id}`);
+        if (guiBtn) {
+            guiBtn.classList.toggle("is-active-gui", rt.isGuiRunning);
+            guiBtn.title = rt.isGuiRunning ? "客户端已在运行中" : "启动客户端 (GUI)";
+        }
+
+        const webBtn = document.getElementById(`tool_web_btn_${tool.id}`);
+        if (webBtn) {
+            webBtn.classList.toggle("is-active-service", rt.isWebRunning);
+            webBtn.title = rt.isWebRunning ? "Web 服务在线（点击进入 WebUI 接管面板）" : "拉起并接管 WebUI";
         }
     });
 }
 
 export function renderSingleToolCardHtml(tool) {
     const runningMap = appState.running_tools || {};
+    const presenceMap = uiState.toolPresence || {};
 
     const activeGame = (appState.config.games || []).find(g => g.id === tool.game_id) || null;
     const runInfo = runningMap[tool.id] || null;
-    const isRunning = Boolean(runInfo);
+    const presence = presenceMap[tool.id] || null;
+    const rt = resolveToolCardRuntimeState(runInfo, presence);
     const up = tool.update || {};
     const cardId = `tool_card_${tool.id}`;
     const cardCollapsed = isCollapsed(cardId, false);
@@ -603,7 +652,7 @@ export function renderSingleToolCardHtml(tool) {
         : "请先在「基础属性」中填写 GitHub 仓库 (owner/repo)";
 
     return `
-    <div id="${cardId}" class="collapsible-card tool-card ${isRunning ? 'is-running' : ''} ${cardCollapsed ? 'is-collapsed' : ''}" oncontextmenu="showToolContextMenu(event, '${tool.id}')">
+    <div id="${cardId}" class="collapsible-card tool-card ${rt.cardStateClass} ${cardCollapsed ? 'is-collapsed' : ''}" oncontextmenu="showToolContextMenu(event, '${tool.id}')">
         <div class="collapsible-header" onclick="toggleCollapsible('${cardId}')">
             <div class="collapsible-title">
                 ${ICONS.chevron}
@@ -612,7 +661,7 @@ export function renderSingleToolCardHtml(tool) {
                     <div class="tool-card-head-row">
                         <span class="tool-card-title-text">${escapeHtml(tool.name)}</span>
                         ${adapterBadgeHtml}
-                        <span id="tool_run_badge_${tool.id}">${buildToolRunningBadgeHtml(runInfo)}</span>
+                        <span id="tool_run_badge_${tool.id}">${buildToolRunningBadgeHtml(runInfo, presence)}</span>
                     </div>
                     <div class="tool-card-sub-row">
                         版本 <code id="tool_header_ver_${tool.id}">${escapeHtml(up.current_version || "未知")}</code> · ${tool.root_dir ? "已绑定" : "未绑定"}
@@ -621,15 +670,12 @@ export function renderSingleToolCardHtml(tool) {
             </div>
             <div class="collapsible-actions tool-card-actions" onclick="event.stopPropagation()">
                 <span id="tool_run_action_${tool.id}" class="tool-run-action-slot">
-                    ${buildToolRunActionHtml(tool.id, isRunning)}
+                    ${buildToolRunActionHtml(tool.id, rt.isTaskRunning)}
                 </span>
-                <button class="btn-icon tool-action-icon" onclick="launchToolGuiOnly('${tool.id}')" title="启动客户端 (GUI)" aria-label="启动客户端">${ICONS.window}</button>
+                <button id="tool_gui_btn_${tool.id}" class="btn-icon tool-action-icon ${rt.isGuiRunning ? 'is-active-gui' : ''}" onclick="launchToolGuiOnly('${tool.id}')" title="${rt.isGuiRunning ? '客户端已在运行中' : '启动客户端 (GUI)'}" aria-label="启动客户端">${ICONS.window}</button>
                 <button class="btn-icon tool-action-icon" onclick="openAdapterSettings('${tool.id}')" title="适配器设置与目录探测" aria-label="适配器设置">${ICONS.sliders}</button>
-                ${(tool.web_ui_start_cmd || "").trim() ? `
-                    <button class="btn-icon tool-action-icon" onclick="startAndOpenToolWebService('${tool.id}')" title="一键启动独立 Web 服务并在 GAB 内嵌打开" aria-label="启动 Web 服务">${ICONS.zap}</button>
-                ` : ""}
                 ${(tool.web_ui_url || "").trim() ? `
-                    <button class="btn-icon tool-action-icon" onclick="openToolWebUiInGab('${tool.id}')" title="在 GAB 内嵌打开 WebUI (BETA)" aria-label="打开 WebUI">${ICONS.externalLink}</button>
+                    <button id="tool_web_btn_${tool.id}" class="btn-icon tool-action-icon ${rt.isWebRunning ? 'is-active-service' : ''}" onclick="openToolWebUiInGab('${tool.id}')" title="${rt.isWebRunning ? 'Web 服务在线（点击进入 WebUI 接管面板）' : '拉起并接管 WebUI'}" aria-label="接管 WebUI">${ICONS.externalLink}</button>
                 ` : ""}
                 <span class="tool-header-divider"></span>
                 <button class="btn-icon tool-action-icon" onclick="cloneToolConfig('${tool.id}')" title="复制脚本流程 (生成副本)" aria-label="复制脚本">${ICONS.copy}</button>
@@ -912,14 +958,7 @@ export function renderSingleToolCardHtml(tool) {
                     </div>
                     <div style="grid-column: 1 / -1;">
                         <label style="font-size:11.5px; color:var(--text-secondary); margin-bottom:3px; display:block;">Web 地址 (可选)</label>
-                        <input id="tool_web_url_${tool.id}" class="input" style="height:26px; font-size:12px;" value="${escapeHtml(tool.web_ui_url || '')}" placeholder="http://127.0.0.1:18765">
-                    </div>
-                    <div style="grid-column: 1 / -1;">
-                        <label style="font-size:11.5px; color:var(--text-secondary); margin-bottom:3px; display:block;">Web 服务启动命令/脚本 (可选)</label>
-                        <div class="input-group">
-                            <input id="tool_web_cmd_${tool.id}" class="input" style="height:26px; font-size:12px;" value="${escapeHtml(tool.web_ui_start_cmd || '')}" placeholder="如 打开编队编辑器.cmd 或 python -m ...">
-                            <button class="btn-icon" style="height:26px; width:26px;" onclick="pickFileForField('tool_web_cmd_${tool.id}', '${escapeHtml(tool.root_dir || '')}')" title="浏览">${ICONS.folder}</button>
-                        </div>
+                        <input id="tool_web_url_${tool.id}" class="input input-sm" value="${escapeHtml(tool.web_ui_url || '')}" placeholder="http://127.0.0.1:8080">
                     </div>
                 </div>
             </div>
@@ -1655,6 +1694,9 @@ export async function refreshProcessStatus() {
         uiState.lastProcessList = res;
 
         const data = res.data || res;
+        uiState.toolPresence = data.tool_presence || {};
+        syncToolCardsRunningState();
+
         const summary = data.summary || {};
         const activeCount = summary.total_running !== undefined ? summary.total_running : (res.active_count || 0);
         const totalMem = summary.total_memory_mb !== undefined ? summary.total_memory_mb : (res.total_memory_mb || 0);
@@ -1681,7 +1723,7 @@ export async function refreshProcessStatus() {
 
         let html = "";
 
-        const renderGroup = (title, list, typeClass, dotColor) => {
+        const renderGroup = (title, list, typeClass) => {
             if (!list || list.length === 0) return "";
             return `
             <div style="margin-bottom:10px;">
@@ -1690,9 +1732,33 @@ export async function refreshProcessStatus() {
                 </div>
                 <div style="display:flex; flex-direction:column; gap:5px;">
                     ${list.map(p => {
-                        const subText = p.is_adb
-                            ? `${p.name ? `<code>${escapeHtml(p.name)}</code> · ` : ""}Android PID: ${p.pid} · ADB ${escapeHtml(p.adb_address || '')}`
-                            : `${p.name ? `<code>${escapeHtml(p.name)}</code> · ` : ""}PID: ${p.pid} · 运行时长 ${escapeHtml(p.uptime_str || p.running_duration || '0m')}`;
+                        let subText = "";
+                        if (p.is_adb) {
+                            subText = `${p.name ? `<code>${escapeHtml(p.name)}</code> · ` : ""}Android PID: ${p.pid} · ADB ${escapeHtml(p.adb_address || '')}`;
+                        } else {
+                            const metaParts = [];
+                            if (p.name) metaParts.push(`<code>${escapeHtml(p.name)}</code>`);
+                            if (p.entry_label && p.entry_label.toLowerCase() !== (p.name || "").toLowerCase()) {
+                                metaParts.push(`<code>${escapeHtml(p.entry_label)}</code>`);
+                            }
+                            if (Array.isArray(p.ports) && p.ports.length > 0) {
+                                metaParts.push(p.ports.map(pt => `<code>:${escapeHtml(String(pt))}</code>`).join(" "));
+                            }
+                            metaParts.push(`PID: ${p.pid}`);
+                            metaParts.push(`运行时长 ${escapeHtml(p.uptime_str || p.running_duration || '0m')}`);
+                            subText = metaParts.join(" · ");
+                        }
+                        const dotCls = p.role === "web_service"
+                            ? "is-service"
+                            : (p.role === "task"
+                                ? "is-task"
+                                : (p.role === "gui"
+                                    ? "is-gui"
+                                    : (typeClass === "emu"
+                                        ? "is-emu"
+                                        : (typeClass === "game"
+                                            ? "is-game"
+                                            : (typeClass === "script" ? "is-script" : "is-other")))));
                         const memLabel = p.is_adb ? "ADB" : `${p.memory_mb || 0} MB`;
                         const killCall = p.is_adb
                             ? `killProcess(${p.pid}, '${encodeURIComponent(p.name || '')}', '${encodeURIComponent(p.adb_address || '')}', '${encodeURIComponent(p.android_package || '')}', '${encodeURIComponent(p.emu_dir || '')}')`
@@ -1700,7 +1766,7 @@ export async function refreshProcessStatus() {
                         return `
                     <div class="proc-row">
                         <div class="proc-left">
-                            <span class="proc-dot" style="background:${dotColor || 'var(--c-active)'}; box-shadow:0 0 6px ${dotColor || 'var(--c-active)'};"></span>
+                            <span class="proc-dot ${dotCls}"></span>
                             <div>
                                 <div class="proc-name" title="${escapeHtml(p.name || p.display_name || '')}">${escapeHtml(p.display_name || p.name)}</div>
                                 <div class="proc-sub">${subText}</div>
@@ -1716,11 +1782,11 @@ export async function refreshProcessStatus() {
             </div>`;
         };
 
-        html += renderGroup("模拟器核心进程", data.emulators, "emu", "var(--c-primary)");
-        html += renderGroup("游戏客户端进程", data.games, "game", "#10b981");
-        html += renderGroup("自动化脚本与引擎", data.tools || data.scripts, "script", "#f59e0b");
+        html += renderGroup("模拟器核心进程", data.emulators, "emu");
+        html += renderGroup("游戏客户端进程", data.games, "game");
+        html += renderGroup("自动化脚本与引擎", data.tools || data.scripts, "script");
         if (data.others && data.others.length > 0) {
-            html += renderGroup("相关联进程", data.others, "other", "var(--text-secondary)");
+            html += renderGroup("相关联进程", data.others, "other");
         }
 
         container.innerHTML = html;
@@ -1797,6 +1863,7 @@ export async function launchToolGuiOnly(toolId) {
         const res = await apiCall(`/api/tools/${toolId}/launch-gui`, "POST");
         if (res.success) {
             showToast(res.message, "#10b981");
+            setTimeout(() => refreshProcessStatus(), 600);
         } else {
             showToast(res.error || "启动客户端失败", "#ef4444");
         }
@@ -1987,7 +2054,8 @@ export function showToolContextMenu(event, toolId) {
 
     uiState.activeContextMenuToolId = toolId;
     const runningMap = appState.running_tools || {};
-    const isRunning = Boolean(runningMap[tool.id]);
+    const presence = (uiState.toolPresence || {})[tool.id] || null;
+    const rt = resolveToolCardRuntimeState(runningMap[tool.id] || null, presence);
 
     menuEl.innerHTML = `
         <div class="gab-context-menu-header">
@@ -2002,7 +2070,7 @@ export function showToolContextMenu(event, toolId) {
             <span>复制脚本流程 (生成副本)</span>
         </button>
         <div class="gab-context-menu-divider"></div>
-        ${!isRunning ? `
+        ${!rt.isTaskRunning ? `
             <button type="button" class="gab-context-menu-item" onclick="closeContextMenu(); runSingleTool('${tool.id}', false, false)">
                 ${ICONS.play}
                 <span>运行脚本</span>
@@ -2019,23 +2087,23 @@ export function showToolContextMenu(event, toolId) {
         `}
         <button type="button" class="gab-context-menu-item" onclick="closeContextMenu(); launchToolGuiOnly('${tool.id}')">
             ${ICONS.window}
-            <span>启动客户端 (GUI)</span>
+            <span>${rt.isGuiRunning ? '客户端 (GUI 运行中)' : '启动客户端 (GUI)'}</span>
         </button>
         <button type="button" class="gab-context-menu-item" onclick="closeContextMenu(); openAdapterSettings('${tool.id}')">
             ${ICONS.sliders}
             <span>适配器设置</span>
         </button>
-        ${(tool.web_ui_start_cmd || "").trim() ? `
-            <button type="button" class="gab-context-menu-item" onclick="closeContextMenu(); startAndOpenToolWebService('${tool.id}')">
-                ${ICONS.zap}
-                <span>启动 Web 服务</span>
-            </button>
-        ` : ""}
         ${(tool.web_ui_url || "").trim() ? `
             <button type="button" class="gab-context-menu-item" onclick="closeContextMenu(); openToolWebUiInGab('${tool.id}')">
                 ${ICONS.externalLink}
-                <span>打开 WebUI</span>
+                <span>${rt.isWebRunning ? '打开 WebUI 接管面板' : '拉起并接管 WebUI'}</span>
             </button>
+            ${rt.isWebRunning ? `
+                <button type="button" class="gab-context-menu-item danger" onclick="closeContextMenu(); stopToolWebServiceFromWebui('${tool.id}')">
+                    ${ICONS.stop}
+                    <span>停止 Web 服务</span>
+                </button>
+            ` : ""}
         ` : ""}
         <div class="gab-context-menu-divider"></div>
         <button type="button" class="gab-context-menu-item danger" onclick="closeContextMenu(); deleteTool('${tool.id}')">
@@ -2245,9 +2313,6 @@ export function buildToolPayloadFromCard(toolId) {
 
     const webUrlEl = document.getElementById(`tool_web_url_${toolId}`);
     if (webUrlEl) payload.web_ui_url = webUrlEl.value.trim();
-
-    const webCmdEl = document.getElementById(`tool_web_cmd_${toolId}`);
-    if (webCmdEl) payload.web_ui_start_cmd = webCmdEl.value.trim();
 
     return payload;
 }
@@ -2507,51 +2572,7 @@ export function renderCliOptionsForContainer(presetsElId, optionsElId, inputElId
 
 
 export function renderModalAdapterContractHtml(ad) {
-    const obs = ad.observation || {};
-    const cli = ad.cli_parameters || {};
-    const cfg = ad.config_schema || {};
-    const completeKws = (obs.complete_keywords || []).map(k => `<code>${escapeHtml(k)}</code>`).join(" ") || "无";
-    const blockedKws = (obs.blocked_keywords || []).map(k => `<code>${escapeHtml(k)}</code>`).join(" ") || "无";
-    const candLogs = (obs.candidate_log_paths || []).map(p => `<code>${escapeHtml(p)}</code>`).join(" ") || "优先使用标准控制台 stdout 管道";
-
-    return `
-    <div class="card" style="background:var(--bg-surface); padding:14px 16px; margin-bottom:12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
-            <div style="font-weight:700; font-size:14px;">${escapeHtml(ad.name || ad.adapter_id || "generic")}</div>
-            <span class="tag tag-primary">ID: ${escapeHtml(ad.adapter_id || "generic")} · v${escapeHtml(ad.version || "1.0.0")}</span>
-        </div>
-        <div style="font-size:12.5px; color:var(--text-secondary); line-height:1.6;">
-            ${escapeHtml(ad.description || "通用标准脚本适配器：按统一契约调度进程、探测参数与采集日志。")}
-        </div>
-    </div>
-
-    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:12px;">
-        <div class="card" style="background:var(--bg-surface); padding:12px 14px; margin-bottom:0;">
-            <div style="font-weight:700; font-size:12.5px; color:var(--c-primary); margin-bottom:8px;">启动与 CLI 契约</div>
-            <div style="font-size:12px; color:var(--text-secondary); line-height:1.7;">
-                <div><b>默认参数：</b> <code>${escapeHtml(cli.default_args || "无")}</code></div>
-                <div><b>--help 自动探测：</b> ${cli.supports_help_probe !== false ? "启用" : "禁用"}</div>
-                <div><b>声明参数项：</b> ${(cli.flags || []).length} 项</div>
-            </div>
-        </div>
-        <div class="card" style="background:var(--bg-surface); padding:12px 14px; margin-bottom:0;">
-            <div style="font-weight:700; font-size:12.5px; color:#10b981; margin-bottom:8px;">日志与状态感知契约</div>
-            <div style="font-size:12px; color:var(--text-secondary); line-height:1.7;">
-                <div><b>日志通道：</b> ${candLogs}</div>
-                <div><b>完成关键词：</b> ${completeKws}</div>
-                <div><b>阻塞关键词：</b> ${blockedKws}</div>
-            </div>
-        </div>
-    </div>
-
-    <div class="card" style="background:var(--bg-surface); padding:12px 14px; margin-bottom:0;">
-        <div style="font-weight:700; font-size:12.5px; margin-bottom:4px;">外部配置映射状态</div>
-        <div style="font-size:12px; color:var(--text-secondary); line-height:1.6;">
-            ${cfg.supports_schema_edit
-            ? `已声明 ${(cfg.config_files || []).length} 个外部配置文件映射槽位。`
-            : `当前适配器未绑定专用内部配置文件，直接通过工具卡片「启动参数」与「看门狗」运行；如需针对特定脚本扩展，可在「适配器中心」通过 YAML 声明规则。`}
-        </div>
-    </div>`;
+    return renderAdapterContractHtml(ad, { showHeader: true, compact: true });
 }
 
 export async function previewSelectedAdapterInModal(adapterId) {
@@ -2559,23 +2580,23 @@ export async function previewSelectedAdapterInModal(adapterId) {
     if (!box) return;
     if (adapterId === "__auto__") {
         box.innerHTML = `
-        <div class="card" style="background:var(--bg-surface); padding:14px 16px; margin-bottom:0;">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
-                <div style="font-weight:700; font-size:14px;">自动识别匹配适配器</div>
+        <div class="card adapter-modal-auto-card">
+            <div class="adapter-contract-header-top">
+                <div class="adapter-contract-title">自动识别匹配适配器</div>
                 <span class="tag tag-primary">AUTO MATCH</span>
             </div>
-            <div style="font-size:12.5px; color:var(--text-secondary); line-height:1.6;">
-                点击「保存并探测」后，系统将根据上方探测根目录中的特征文件自动匹配评分最高的已注册适配器（未命中专属特征时自动回退至通用标准适配器），并立即探测回填 CLI/GUI 入口、默认参数与版本号。
+            <div class="adapter-contract-desc">
+                点击「保存并探测」后，系统将根据上方探测根目录中的特征文件自动匹配评分最高的已注册适配器（未命中专属特征时自动回退至通用标准适配器），并立即探测回填 CLI/GUI 入口、默认参数、Web 地址与版本号。
             </div>
         </div>`;
         return;
     }
-    box.innerHTML = `<div style="padding:18px; text-align:center; color:var(--text-secondary);">正在加载适配器详情...</div>`;
+    box.innerHTML = `<div class="adapter-modal-loading">正在加载适配器详情...</div>`;
     try {
         const res = await apiCall(`/api/adapters/${encodeURIComponent(adapterId || "generic")}`);
         box.innerHTML = renderModalAdapterContractHtml(res.adapter || {});
     } catch (e) {
-        box.innerHTML = `<div style="color:var(--c-danger); font-size:12px;">读取适配器详情失败: ${escapeHtml(e.message)}</div>`;
+        box.innerHTML = `<div class="adapter-modal-error">读取适配器详情失败: ${escapeHtml(e.message)}</div>`;
     }
 }
 
@@ -2616,6 +2637,7 @@ export async function applyAdapterSelectionFromModal(toolId) {
             return;
         }
 
+        const prevAdapterId = payload.adapter_id || "generic";
         payload.root_dir = info.root_dir || rootDir;
         payload.adapter_id = info.adapter_id || (chosenVal === "__auto__" ? "generic" : chosenVal);
 
@@ -2631,6 +2653,11 @@ export async function applyAdapterSelectionFromModal(toolId) {
         if (info.gui_exec_path) payload.gui_exec_path = info.gui_exec_path;
         if (info.gui_args !== undefined) payload.gui_args = info.gui_args;
         if (info.external_log_path !== undefined) payload.external_log_path = info.external_log_path;
+        if (info.web_ui_url) {
+            payload.web_ui_url = info.web_ui_url;
+        } else if (prevAdapterId !== payload.adapter_id && payload.adapter_id !== "generic") {
+            payload.web_ui_url = "";
+        }
         if (info.require_admin !== undefined) payload.require_admin = Boolean(info.require_admin);
 
         if (!payload.update) payload.update = {};
