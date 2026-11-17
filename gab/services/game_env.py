@@ -24,6 +24,7 @@ from gab.core.win_utils import (
     NO_WINDOW_FLAGS,
     decode_console_bytes,
     resolve_shortcut_target,
+    split_safe_command,
 )
 from gab.services.emulator_driver import (
     GENERIC_EMULATOR_EXES,
@@ -258,6 +259,7 @@ class GameEnvironmentManager:
                 launched = False
 
             if launched:
+                process_monitor_service.invalidate_adb_cache(pkg)
                 for _ in range(3):
                     time.sleep(1.5)
                     if adb_addr and AdbHelper.is_package_running(adb_addr, pkg, emu_dir):
@@ -553,12 +555,14 @@ class GameEnvironmentManager:
 
         if policy["pre_launch_cmd"] and not force_restart:
             try:
-                emit_log(f"[{game_label}] 执行前置命令: {policy['pre_launch_cmd']}", tool.id)
-                pre_proc = subprocess.Popen(policy["pre_launch_cmd"], shell=True, creationflags=NO_WINDOW_FLAGS)
-                wait_limit = time.time() + 15.0
-                while pre_proc.poll() is None and time.time() < wait_limit:
-                    if not interruptible_sleep(ctx, 0.5):
-                        return False
+                cmd_parts = split_safe_command(policy["pre_launch_cmd"])
+                if cmd_parts:
+                    emit_log(f"[{game_label}] 执行前置命令: {policy['pre_launch_cmd']}", tool.id)
+                    pre_proc = subprocess.Popen(cmd_parts, shell=False, creationflags=NO_WINDOW_FLAGS)
+                    wait_limit = time.time() + 15.0
+                    while pre_proc.poll() is None and time.time() < wait_limit:
+                        if not interruptible_sleep(ctx, 0.5):
+                            return False
             except Exception as e:
                 emit_log(f"执行前置命令失败: {e}", tool.id)
 

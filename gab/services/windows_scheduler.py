@@ -291,8 +291,14 @@ class WindowsSchedulerService:
                 pass
 
         # 2. 尝试 schtasks 普通删除
-        cmd = f'schtasks /delete /tn "{task_name}" /f'
-        proc = subprocess.run(cmd, shell=True, capture_output=True, text=True, errors="replace", creationflags=NO_WINDOW_FLAGS)
+        proc = subprocess.run(
+            ["schtasks", "/delete", "/tn", task_name, "/f"],
+            shell=False,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            creationflags=NO_WINDOW_FLAGS,
+        )
         if proc.returncode == 0:
             return {"success": True, "message": f"已移除 Windows 系统任务: {task_name}"}
 
@@ -353,8 +359,14 @@ class WindowsSchedulerService:
 
         # 命令行查询兜底
         try:
-            cmd = f'schtasks /query /tn "{task_name}" /fo CSV /nh'
-            proc = subprocess.run(cmd, shell=True, capture_output=True, text=True, errors="replace", creationflags=NO_WINDOW_FLAGS)
+            proc = subprocess.run(
+                ["schtasks", "/query", "/tn", task_name, "/fo", "CSV", "/nh"],
+                shell=False,
+                capture_output=True,
+                text=True,
+                errors="replace",
+                creationflags=NO_WINDOW_FLAGS,
+            )
             if proc.returncode == 0 and task_name in proc.stdout:
                 return {
                     "registered": True,
