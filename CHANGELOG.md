@@ -5,6 +5,28 @@
 
 ---
 
+## [v0.3.1] - 2026-11-19 (Adapter 执行模式体系、原生窗口接管、config_schema 任务序列与单实例守护加固)
+
+### 1. Adapter 执行模式区分与 CLI 参数探测升级 (Close #2)
+* **四态执行模式与单卡覆盖**：在 `AdapterSpec.runtime.execution_mode` 引入 `cli` / `config_driven` / `gui_observe` / `auto` 区分，并在 `ToolConfig` 新增 `execution_mode_override`（在卡片「适配器设置弹窗」按需覆盖），由 `/api/state` 与 `POST /api/tools` 统一注入 `effective_execution_mode` 作为前后端唯一权威源。
+* **多框架 `--help` 解析与 PE 安全拦截**：重构 `parse_cli_help_text()`，兼容 argparse、Click/Typer Rich、Cobra/Clap 及子命令提取；探测与版本检测前通过 `is_gui_executable()` 检查 Windows PE 头，严防后台拉起纯 GUI 窗口（同步将 `zzzauto.yml` 升级为 `supports_help_probe: true`，并在 `ADAPTER_SPEC.md` 与 `AGENTS.md` 固化典型搭配范式及三元职责边界）。
+* **前端模式引导适配**：`tool_cards.js` / `tool_modals.js` / `dashboard.js` 按执行模式动态切换引导提示与参数表单，彻底消除纯 GUI 工具误导性展示 CLI 参数框的问题。
+
+### 2. 原生 GUI 窗口接管与进程级端口绑定 (Close #1)
+* **窗口探测与接管控制**：新增 `gab/services/window_manager.py` 及 `/api/tools/{tool_id}/window-takeover` 端点，支持 `native_window` 适配器关联窗口前置唤起与最小化，并支持工作区 DPI/分辨率自适应居中调整。
+* **多实例进程级端口防漂移**：`web_takeover.py` 与 `process_monitor.py` 支持 `single_instance: false` 下的进程指纹精准匹配与 PID 级动态监听端口绑定，避免多开互杀与端口错配。
+
+### 3. 第三方工具更新检测校准与单实例守护加固 (Close #18)
+* **更新检测优先级修复**：`updater.py` 调整为本地优先探测 `git_tag`、远端优先爬取最新 GitHub Release，并在本地版本领先于陈旧 Release 或仓库 Tag 滞后时给出明确回退提示；同步校准官方 YAML `probe_order`。
+* **单实例后端守护与僵死进程清理**：抽离 `gab/core/instance_guard.py` 与 `tests/test_instance_guard.py`（单元测试总数扩充至 40+ 项），修复残留或后台 GAB 后端进程阻塞启动入口及单实例窗口无法唤起的问题。
+
+### 4. Adapter `config_schema` 任务序列探测与运行前快照还原 (Close #3)
+* **通用配置读写与任务序列引擎**：新增 `gab/adapters/config_engine.py`，支持 JSON / YAML / INI / TEXT 相对路径安全校验、二次回读解析校验与原子写回；在 `AdapterConfigSchemaSpec` 定义声明式 `task_sequences` 契约，统一覆盖 `single` / `index_file`（ZZZAuto `_group.yml` 及旧版 `one_dragon_app.yml` 回退）与 `embedded_list`（MaaFgo `mxu-MaaFgo.json`）多实例任务序列。
+* **运行前配置快照备份与崩溃自愈**：新增 `gab/services/config_snapshot.py` 并集成至 `runner.py`、`scheduler.py` 与 `server.py` 启动生命周期；支持流水线步骤临时任务序列覆写，在运行前按原始字节持久化快照并在结束/异常/强退后自动无损还原。
+* **前端任务序列编辑器与槽位体检**：新增 `gab/web/js/views/tool_config.js`，支持在脚本卡片与流水线步骤中查看实例列表、勾选/调整任务顺序、编辑校验配置槽位及一键回滚备份快照；新增 `tests/test_config_schema_engine.py`（全量测试扩充至 55 项）。
+
+---
+
 ## [v0.3.0] - 2026-11-18 (原生 WebView 接管、全栈架构重构与工程防腐体系落地)
 
 ### 1. WebUI 原生子视图接管与适配器体系升级 (Close #7, #8, #9, #10, #11, #12)
