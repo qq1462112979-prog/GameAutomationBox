@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>GameAutomationBox (GAB) - 二游自动化日常控制台</title>
     <link rel="stylesheet" href="/static/tokens.css?v=1.0.1">
-    <link rel="stylesheet" href="/static/styles.css?v=3.8.6">
+    <link rel="stylesheet" href="/static/styles.css?v=3.8.7">
 </head>
 <body>
     <!-- 顶部全局控制栏 (兼容 Tauri 与标准桌面无边框拖拽) -->
@@ -20,7 +20,7 @@
             </div>
             <div class="flex-row gap-2">
                 <span class="brand-title">GameAutomationBox</span>
-                <span class="badge-version">v0.3.0</span>
+                <span class="badge-version">v0.3.1</span>
                 <span class="brand-sub">二游自动化日常控制台</span>
             </div>
         </div>
@@ -910,6 +910,24 @@
         </div>
     </div>
 
+    <!-- 工具内部任务序列与外部配置编辑模态框 -->
+    <div id="toolConfigModal" class="modal-backdrop" onclick="if(event.target === this) closeModal('toolConfigModal')">
+        <div class="modal-content cfg-modal-shell">
+            <div class="card-header cfg-modal-header">
+                <div class="card-title cfg-modal-title-wrap">
+                    <svg class="icon" viewBox="0 0 24 24"><path d="M10 6h11"></path><path d="M10 12h11"></path><path d="M10 18h11"></path><polyline points="3 6 4 7 6 5"></polyline><polyline points="3 12 4 13 6 11"></polyline><polyline points="3 18 4 19 6 17"></polyline></svg>
+                    <span id="toolConfigModalTitle">任务序列与配置</span>
+                </div>
+                <button class="btn-icon" onclick="closeModal('toolConfigModal')" title="关闭">
+                    <svg class="icon" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
+            <div class="cfg-modal-body" id="toolConfigModalBody">
+                <!-- 动态内容渲染 -->
+            </div>
+        </div>
+    </div>
+
     <!-- 确认操作弹窗 -->
     <div id="confirmModal" class="modal-backdrop">
         <div class="modal-content confirm-modal-content">
@@ -1074,6 +1092,6 @@
     <div id="gabSelectPortalMenu" class="gab-select-portal-menu"></div>
     <div id="gabTimePickerPortalMenu" class="gab-timepicker-portal-menu"></div>
     <div id="toastContainer" class="toast-container"></div>
-    <script type="module" src="/static/js/main.js?v=1.0.27"></script>
+    <script type="module" src="/static/js/main.js?v=1.0.28"></script>
 </body>
 </html>

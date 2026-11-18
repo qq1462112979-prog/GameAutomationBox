@@ -258,6 +258,16 @@ class QueueSchedulerService:
                     else f"序列 ({idx + 1}/{len(enabled_steps)})"
                 )
 
+                step_config_override = None
+                if getattr(step, "config_override_enabled", False) and getattr(step, "task_overrides", None):
+                    step_config_override = {
+                        "enabled": True,
+                        "sequence_key": getattr(step, "config_sequence_key", "") or "",
+                        "instance_id": getattr(step, "config_instance_id", "") or "",
+                        "tasks": list(step.task_overrides or []),
+                        "set_active": bool(getattr(step, "config_instance_id", "")),
+                    }
+
                 record = runner_service.run_tool_sync(
                     tool=tool,
                     override_args=effective_args,
@@ -266,6 +276,7 @@ class QueueSchedulerService:
                     trigger_source=src_type,
                     source_id=src_id,
                     source_label=src_label,
+                    config_override=step_config_override,
                 )
 
                 self._update_step_status(idx, record.status)

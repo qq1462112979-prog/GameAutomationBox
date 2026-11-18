@@ -67,8 +67,9 @@
 
 | 字段 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `supports_schema_edit` | `bool` | `false` | 是否支持结构化表单编辑 |
+| `supports_schema_edit` | `bool` | `false` | 是否允许读写外部配置文件与任务序列 |
 | `config_files` | `list[object]` | `[]` | `{key, label, path, format}`（`format`: `json`/`yaml`/`ini`/`text`） |
+| `task_sequences` | `list[object]` | `[]` | 声明式任务序列与多实例映射契约（支持 `instance_mode`: `single`/`index_file`/`embedded_list`，`storage_mode`: `object_list`/`split_order_and_enabled`） |
 
 ### 5. `versioning` (`AdapterVersionSpec`)
 

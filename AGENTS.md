@@ -19,9 +19,10 @@ GAB 采用 **「Python (FastAPI + Uvicorn) 后端引擎 + Web 前端 (PC 控制�
   * [`instance_guard.py`](./gab/core/instance_guard.py)：Windows 全局单实例互斥锁控制、同源窗口激活与残留/卡死/跨目录 GAB 后端进程自动清理接管。
   * [`win_utils.py`](./gab/core/win_utils.py)：Windows 底层公共工具单一事实源（`get_app_base_dir()`、`NO_WINDOW_FLAGS` / `DETACHED_FLAGS`、`GENERIC_SHELL_EXES`、`decode_console_bytes()`、`is_gui_executable()` PE 头校验、`is_user_admin()`、解释器与 `.lnk` 快捷方式解析、以及 Uvicorn 优雅退出回调注册 `register_shutdown_callback()` / `request_graceful_shutdown()`）。
 * **适配器层 (`gab/adapters/`)**：
-  * [`base.py`](./gab/adapters/base.py)、[`registry.py`](./gab/adapters/registry.py)、[`tool_inspector.py`](./gab/adapters/tool_inspector.py)、[`ADAPTER_SPEC.md`](./gab/adapters/ADAPTER_SPEC.md) 及 [`specs/*.yml`](./gab/adapters/specs/)。
+  * [`base.py`](./gab/adapters/base.py)、[`config_engine.py`](./gab/adapters/config_engine.py)（通用 JSON/YAML/INI 配置读写与多实例任务序列探测引擎）、[`registry.py`](./gab/adapters/registry.py)、[`tool_inspector.py`](./gab/adapters/tool_inspector.py)、[`ADAPTER_SPEC.md`](./gab/adapters/ADAPTER_SPEC.md) 及 [`specs/*.yml`](./gab/adapters/specs/)。
 * **业务服务层 (`gab/services/`)**（按单一职责解耦，后续新增业务能力须独立成模块，禁止向 `runner.py` 或 `server.py` 堆砌）：
   * [`runner.py`](./gab/services/runner.py)：轻量任务执行编排门面（占位防重入、命令/环境变量构造、异常报告与事件广播）。
+  * [`config_snapshot.py`](./gab/services/config_snapshot.py)：第三方工具运行前配置快照备份、临时序列覆写、保证还原与启动崩溃自愈恢复。
   * [`web_takeover.py`](./gab/services/web_takeover.py)：第三方工具本地 WebUI 端口预回收、HTTP/CSP 就绪探针、异步端口嗅探与服务接管。
   * [`game_env.py`](./gab/services/game_env.py)：游戏与模拟器环境生命周期管理（`ProcessControlPolicy` 策略解析、PC 客户端与模拟器统一拉起、任务前后置进程管控）。
   * [`emulator_driver.py`](./gab/services/emulator_driver.py)：多品牌模拟器 CLI 驱动抽象（雷电 / MuMu12 / 夜神 / 逍遥 / 通用回退）与通用 ADB 工具集（引导就绪探测、包名存活监控、单停游戏）。
@@ -36,10 +37,10 @@ GAB 采用 **「Python (FastAPI + Uvicorn) 后端引擎 + Web 前端 (PC 控制�
 * **接口层 (`gab/api/`)**：
   * [`server.py`](./gab/api/server.py) + [`routers/`](./gab/api/routers/)（`system.py`、`games.py`、`tools.py`、`queues_schedules.py`、`adapters.py`、`remote.py`）：FastAPI 应用装配、`lifespan` 生命周期、WebSocket (`/ws`) 实时推送与远程鉴权中间件；路由按业务域拆解，具体业务逻辑下沉至 `gab/services/`。
 * **自动化测试 (`tests/`)**：
-  * [`test_backend_core.py`](./tests/test_backend_core.py)、[`test_services_extended.py`](./tests/test_services_extended.py)：后端核心服务单元测试与 FastAPI 冒烟测试（`py -m unittest discover -s tests -v`）；后续新增后端模块或修复核心 Bug 时须同步补充对应独立测试用例。
+  * [`test_backend_core.py`](./tests/test_backend_core.py)、[`test_services_extended.py`](./tests/test_services_extended.py)、[`test_config_schema_engine.py`](./tests/test_config_schema_engine.py)：后端核心服务单元测试与 FastAPI 冒烟测试（`py -m unittest discover -s tests -v`）；后续新增后端模块或修复核心 Bug 时须同步补充对应独立测试用例。
 * **前端层 (`gab/web/`)**：
   * **共享基础**：[`tokens.css`](./gab/web/tokens.css)（PC 与移动端唯一 Design Tokens 源）。
-  * **PC 控制台**：[`index.html`](./gab/web/index.html)、[`styles.css`](./gab/web/styles.css) + [`css/`](./gab/web/css/)（`base.css`、`controls.css`、`workspace.css`、`widgets.css`、`utilities.css`）与原生 ES Modules [`js/`](./gab/web/js/)（[`main.js`](./gab/web/js/main.js) 入口，`core/`、`ui/`、`views/` 三层拆分，其中脚本库视图已拆分为 `tools_cockpit.js`、`tool_cards.js`、`tool_actions.js`、`tool_modals.js` 经 `tools.js` 聚合导出）。
+  * **PC 控制台**：[`index.html`](./gab/web/index.html)、[`styles.css`](./gab/web/styles.css) + [`css/`](./gab/web/css/)（`base.css`、`controls.css`、`workspace.css`、`widgets.css`、`utilities.css`）与原生 ES Modules [`js/`](./gab/web/js/)（[`main.js`](./gab/web/js/main.js) 入口，`core/`、`ui/`、`views/` 三层拆分，其中脚本库视图已拆分为 `tools_cockpit.js`、`tool_cards.js`、`tool_actions.js`、`tool_modals.js`、`tool_config.js` 经 `tools.js` 聚合导出）。
   * **移动端 PWA**：[`mobile.html`](./gab/web/mobile.html)（路由 `/m`、`/mobile`）、[`mobile.js`](./gab/web/mobile.js)、[`mobile.css`](./gab/web/mobile.css)、[`manifest.webmanifest`](./gab/web/manifest.webmanifest)、[`sw.js`](./gab/web/sw.js)。
 * **桌面壳、构建与工程基建 (`src-tauri/`, `scripts/`, `.github/`, `.agents/`)**：
   * [`src-tauri/`](./src-tauri/)：Tauri v2 无边框 WebView2 容器，编译产物输出至 `bin/GameAutomationBox.exe` 与 `bin/WebView2Loader.dll`。

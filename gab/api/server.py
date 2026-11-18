@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 
 from gab.api.routers import ALL_ROUTERS
 from gab.core.win_utils import get_resource_root
+from gab.services.config_snapshot import config_snapshot_service
 from gab.services.remote_access import remote_auth_manager
 from gab.services.runner import runner_service
 from gab.services.scheduler import scheduler_service
@@ -77,6 +78,7 @@ ws_manager = WSConnectionManager()
 async def _app_lifespan(_app: FastAPI):
     ws_manager.loop = asyncio.get_running_loop()
     runner_service.add_ws_listener(ws_manager.broadcast_from_thread)
+    config_snapshot_service.restore_all_stale_snapshots(emit_log=runner_service.emit_system_log)
     scheduler_service.start_background_scheduler()
     windows_scheduler_service.sync_all_configured_schedules()
     runner_service.emit_system_log("GameAutomationBox (GAB) 核心服务已就绪。")

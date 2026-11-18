@@ -123,9 +123,9 @@ observation:
     on_stuck_policy: "terminate_and_next"
     max_retries: 0
 
-# 5. 通用外部配置映射契约 (配置文件槽位声明)
+# 5. 通用外部配置映射与任务序列契约
 config_schema:
-  supports_schema_edit: false
+  supports_schema_edit: true
   config_files:
     - key: "mxu_config"
       label: "MXU 主配置（含实例与 WebServer 端口）"
@@ -139,6 +139,32 @@ config_schema:
       label: "默认预设任务序列"
       path: "tasks/preset/default.json"
       format: "json"
+  task_sequences:
+    - key: "mxu_instances"
+      label: "MXU 实例任务流"
+      instance_mode: "embedded_list"
+      format: "json"
+      path_template: "config/mxu-MaaFgo.json"
+      instances_path: "instances"
+      instance_id_field: "id"
+      instance_label_field: "name"
+      active_instance_id_path: "settings.autoStartInstanceId"
+      fallback_active_id_path: "lastActiveInstanceId"
+      cli_instance_flag: '--autostart -i "{instance_label}"'
+      storage_mode: "object_list"
+      items_path: "tasks"
+      id_field: "id"
+      name_field: "taskName"
+      enabled_field: "enabled"
+      extra_enabled_map_field: "enabledByController"
+      controller_field: "controllerName"
+      meta_field: "optionValues"
+      label_sources:
+        - path: "tasks/preset/default.json"
+          format: "json"
+          items_path: "task"
+          id_field: "name"
+          label_field: "label"
 
 # 6. 版本与更新契约
 versioning:

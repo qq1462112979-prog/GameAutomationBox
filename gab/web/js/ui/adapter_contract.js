@@ -48,6 +48,7 @@ export function renderAdapterContractHtml(ad, options = {}) {
     const flags = cli.flags || [];
     const presets = cli.presets || [];
     const configFiles = cfg.config_files || [];
+    const taskSequences = cfg.task_sequences || [];
     const envEntries = Object.entries(rt.env || {}).map(([k, v]) => `${k}=${v}`);
 
     const headerHtml = showHeader ? `
@@ -173,6 +174,22 @@ export function renderAdapterContractHtml(ad, options = {}) {
             未声明外部配置文件槽位；直接通过工具卡片「启动参数」与「看门狗」运行。
         </div>
     `;
+
+    const taskSequencesHtml = taskSequences.length ? `
+        <div class="adapter-subsection">
+            <div class="adapter-subsection-title">声明式任务序列映射 (${taskSequences.length})</div>
+            <div class="adapter-config-list">
+                ${taskSequences.map(ts => `
+                    <div class="adapter-config-item">
+                        <span class="tag tag-primary adapter-tag-sm">${escapeHtml(ts.instance_mode || "single")}</span>
+                        <span class="tag adapter-tag-sm">${escapeHtml(ts.storage_mode || "object_list")}</span>
+                        <strong>${escapeHtml(ts.label || ts.key || "")}</strong>
+                        ${renderCodeChip(ts.path_template || "")}
+                    </div>
+                `).join("")}
+            </div>
+        </div>
+    ` : "";
 
     const wrapClass = compact ? "adapter-contract-root is-compact" : "adapter-contract-root";
 
@@ -307,6 +324,7 @@ export function renderAdapterContractHtml(ad, options = {}) {
                     </span>
                 </div>
                 ${configFilesHtml}
+                ${taskSequencesHtml}
             </div>
 
             <div class="adapter-contract-card">

@@ -102,10 +102,42 @@ class AdapterConfigFileSpec(BaseModel):
     format: str = "json"  # json / yaml / ini / text
 
 
+class AdapterTaskSequenceSpec(BaseModel):
+    """目标[4] 声明式任务序列与多实例映射契约（支持 ZZZAuto / MaaFgo 等异构配置）"""
+    key: str = "default"
+    label: str = "任务序列"
+    instance_mode: str = "single"        # single | index_file | embedded_list
+    format: str = "yaml"                 # yaml | json | ini
+    index_path: str = ""                 # index_file 模式的索引文件路径
+    instances_path: str = ""             # 实例数组字段路径 (点分)
+    instance_id_field: str = "id"
+    instance_label_field: str = "name"
+    instance_active_field: str = ""
+    active_instance_id_path: str = ""
+    fallback_active_id_path: str = ""
+    instance_dir_format: str = "{id}"
+    cli_instance_flag: str = ""
+    path_template: str = ""              # 目标配置文件路径模板 (支持 {instance_id}/{instance_dir}/{instance_label})
+    storage_mode: str = "object_list"    # object_list | split_order_and_enabled
+    items_path: str = "tasks"
+    id_field: str = "id"
+    name_field: str = ""
+    label_field: str = ""
+    enabled_field: str = "enabled"
+    extra_enabled_map_field: str = ""
+    controller_field: str = ""
+    meta_field: str = ""
+    order_path: str = ""
+    enabled_list_path: str = ""
+    label_map: Dict[str, str] = Field(default_factory=dict)
+    label_sources: List[Dict[str, str]] = Field(default_factory=list)
+
+
 class AdapterConfigSchemaSpec(BaseModel):
     """目标[4] 通用配置映射契约"""
     supports_schema_edit: bool = False
     config_files: List[AdapterConfigFileSpec] = Field(default_factory=list)
+    task_sequences: List[AdapterTaskSequenceSpec] = Field(default_factory=list)
 
 
 class AdapterVersionSpec(BaseModel):
@@ -537,6 +569,7 @@ class BaseAdapter(ABC):
             "has_cli_flags": len(self.spec.cli_parameters.flags) > 0,
             "supports_help_probe": bool(self.spec.cli_parameters.supports_help_probe),
             "supports_schema_edit": self.spec.config_schema.supports_schema_edit,
+            "has_task_sequence": len(self.spec.config_schema.task_sequences) > 0,
             "execution_mode": self.get_execution_mode(),
             "takeover_mode": self.get_takeover_mode(),
             "web_enabled": bool(self.spec.web_service and self.spec.web_service.enabled),
@@ -1230,24 +1263,65 @@ class BaseAdapter(ABC):
         }
 
     # --- 目标 4：通用配置映射契约 ---
-    def read_config(self, tool: Any) -> Dict[str, Any]:
-        """读取适配器关联配置或返回标准契约摘要"""
+    def read_config(
+        self,
+        tool: Any,
+        instance_id: str = "",
+        sequence_key: str = "",
+    ) -> Dict[str, Any]:
+        """读取适配器关联配置契约、文件槽位体检结果与标准化任务序列"""
+        from gab.adapters.config_engine import probe_config_files, probe_task_sequence
+
+        root_dir = str(self._tool_field(tool, "root_dir", "") or "").strip()
+        config_files_status = probe_config_files(self.spec, root_dir) if root_dir else [
+            cf.model_dump() for cf in self.spec.config_schema.config_files
+        ]
+        task_seq = (
+            probe_task_sequence(self.spec, root_dir, instance_id=instance_id, sequence_key=sequence_key)
+            if self.spec.config_schema.task_sequences
+            else {"supported": False, "found": False, "instances": [], "tasks": []}
+        )
         return {
             "adapter_id": self.adapter_id,
             "adapter_name": self.name,
             "adapter_version": self.spec.version,
             "schema_supported": self.spec.config_schema.supports_schema_edit,
+            "has_task_sequence": len(self.spec.config_schema.task_sequences) > 0,
             "description": self.spec.description,
-            "config_files": [cf.model_dump() for cf in self.spec.config_schema.config_files],
+            "config_files": config_files_status,
+            "task_sequence": task_seq,
             "observation": self.spec.observation.model_dump(),
             "cli_parameters": self.spec.cli_parameters.model_dump(),
         }
 
     def write_config(self, tool: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
-        return {
-            "success": False,
-            "error": f"适配器 [{self.name}] 当前未启用结构化配置文件写入能力",
-        }
+        """通用配置写回入口（支持任务序列写回与声明式配置文件槽位写回）"""
+        if not self.spec.config_schema.supports_schema_edit:
+            return {
+                "success": False,
+                "error": f"适配器 [{self.name}] 当前未启用结构化配置文件写入能力",
+            }
+        from gab.adapters.config_engine import apply_task_sequence_update, write_config_file_slot
+
+        root_dir = str(self._tool_field(tool, "root_dir", "") or "").strip()
+        if isinstance(payload, dict) and "tasks" in payload:
+            return apply_task_sequence_update(
+                self.spec,
+                root_dir,
+                tasks_payload=list(payload.get("tasks") or []),
+                instance_id=str(payload.get("instance_id") or ""),
+                sequence_key=str(payload.get("sequence_key") or ""),
+                set_active=bool(payload.get("set_active", False)),
+            )
+        if isinstance(payload, dict) and payload.get("key"):
+            return write_config_file_slot(
+                self.spec,
+                root_dir,
+                key=str(payload["key"]),
+                content=payload.get("content"),
+                raw_text=payload.get("raw_text"),
+            )
+        return {"success": False, "error": "无效的配置写入载荷，请提供 tasks 或 key 字段"}
 
     # --- 目标 5：通用本地版本探测 ---
     def probe_version(self, root_dir: str = "", exec_path: str = "") -> str:

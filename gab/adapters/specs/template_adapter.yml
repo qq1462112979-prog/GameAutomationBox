@@ -68,10 +68,11 @@ observation:
     on_stuck_policy: "terminate_and_next"
     max_retries: 1
 
-# 4. 通用外部配置映射契约 (Config Schema - 预留扩展槽位)
+# 4. 通用外部配置映射契约 (Config Schema - 配置文件槽位与任务序列声明)
 config_schema:
   supports_schema_edit: false
   config_files: []
+  task_sequences: []
 
 # 5. 版本与更新契约 (Versioning)
 versioning:

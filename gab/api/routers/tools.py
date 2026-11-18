@@ -1,15 +1,22 @@
 # -*- coding: utf-8 -*-
 """第三方脚本工具库管理、图标提取、运行控制、WebUI 接管与更新路由"""
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from gab.adapters.config_engine import (
+    apply_task_sequence_update,
+    read_config_file_slot,
+    resolve_touched_files_for_sequence,
+    write_config_file_slot,
+)
 from gab.adapters.registry import adapter_registry
 from gab.adapters.tool_inspector import ToolInspector
 from gab.core.config import config_manager
 from gab.core.models import ToolConfig
+from gab.services.config_snapshot import config_snapshot_service
 from gab.services.icon_extractor import extract_tool_icon_png, load_cached_package_icon
 from gab.services.runner import runner_service
 from gab.services.updater import updater_service
@@ -34,6 +41,22 @@ class RunToolRequest(BaseModel):
     override_args: str = ""
     use_gui: bool = False
     dry_run: bool = False
+    config_override: Optional[Dict[str, Any]] = None
+
+
+class TaskSequenceWriteRequest(BaseModel):
+    instance_id: str = ""
+    sequence_key: str = ""
+    tasks: List[Dict[str, Any]] = Field(default_factory=list)
+    set_active: bool = False
+    create_backup: bool = True
+
+
+class ConfigFileWriteRequest(BaseModel):
+    key: str
+    content: Any = None
+    raw_text: Optional[str] = None
+    create_backup: bool = True
 
 
 class StdinRequest(BaseModel):
@@ -123,11 +146,14 @@ def remove_tool_config(tool_id: str):
 
 
 @router.get("/api/tools/{tool_id}/adapter-settings")
-def get_tool_adapter_settings(tool_id: str):
+def get_tool_adapter_settings(tool_id: str, instance_id: str = "", sequence_key: str = ""):
     tool = config_manager.get_tool(tool_id)
     if not tool:
         raise HTTPException(status_code=404, detail="未找到该工具")
-    return {"success": True, "data": ToolInspector.read_tool_config(tool)}
+    return {
+        "success": True,
+        "data": ToolInspector.read_tool_config(tool, instance_id=instance_id, sequence_key=sequence_key),
+    }
 
 
 @router.post("/api/tools/{tool_id}/adapter-settings")
@@ -138,12 +164,141 @@ def save_tool_adapter_settings(tool_id: str, payload: Dict[str, Any]):
     return ToolInspector.write_tool_config(tool, payload)
 
 
+@router.get("/api/tools/{tool_id}/config-schema")
+def probe_tool_config_schema(tool_id: str, instance_id: str = "", sequence_key: str = ""):
+    tool = config_manager.get_tool(tool_id)
+    if not tool:
+        raise HTTPException(status_code=404, detail="未找到该工具")
+    return {
+        "success": True,
+        "data": ToolInspector.read_tool_config(tool, instance_id=instance_id, sequence_key=sequence_key),
+    }
+
+
+@router.post("/api/tools/{tool_id}/task-sequence")
+def save_tool_task_sequence(tool_id: str, req: TaskSequenceWriteRequest):
+    tool = config_manager.get_tool(tool_id)
+    if not tool:
+        raise HTTPException(status_code=404, detail="未找到该工具")
+    if runner_service.is_tool_running(tool_id):
+        raise HTTPException(status_code=400, detail="工具正在运行中，请先停止后再修改其本地任务序列")
+
+    adapter = adapter_registry.get_adapter(tool.adapter_id)
+    if not adapter.spec.config_schema.supports_schema_edit:
+        raise HTTPException(status_code=400, detail=f"适配器 [{adapter.name}] 未开启结构化配置写入")
+
+    backup_id = ""
+    if req.create_backup and tool.root_dir:
+        touched = resolve_touched_files_for_sequence(
+            adapter.spec,
+            tool.root_dir,
+            instance_id=req.instance_id,
+            sequence_key=req.sequence_key,
+            set_active=req.set_active,
+        )
+        if touched:
+            snap = config_snapshot_service.create_snapshot(
+                tool_id=tool.id,
+                root_dir=tool.root_dir,
+                rel_paths=touched,
+                kind="manual_backup",
+                note=f"任务序列写回前备份 (实例: {req.instance_id or '默认'})",
+            )
+            if snap.get("success"):
+                backup_id = snap.get("snapshot_id", "")
+
+    res = apply_task_sequence_update(
+        adapter.spec,
+        tool.root_dir,
+        tasks_payload=req.tasks,
+        instance_id=req.instance_id,
+        sequence_key=req.sequence_key,
+        set_active=req.set_active,
+    )
+    if not res.get("success"):
+        raise HTTPException(status_code=400, detail=res.get("error", "写回任务序列失败"))
+    if backup_id:
+        res["backup_snapshot_id"] = backup_id
+    return res
+
+
+@router.get("/api/tools/{tool_id}/config-file")
+def read_tool_config_file_slot(tool_id: str, key: str):
+    tool = config_manager.get_tool(tool_id)
+    if not tool:
+        raise HTTPException(status_code=404, detail="未找到该工具")
+    adapter = adapter_registry.get_adapter(tool.adapter_id)
+    res = read_config_file_slot(adapter.spec, tool.root_dir, key)
+    if not res.get("success"):
+        raise HTTPException(status_code=400, detail=res.get("error", "读取配置文件失败"))
+    return res
+
+
+@router.post("/api/tools/{tool_id}/config-file")
+def write_tool_config_file_slot(tool_id: str, req: ConfigFileWriteRequest):
+    tool = config_manager.get_tool(tool_id)
+    if not tool:
+        raise HTTPException(status_code=404, detail="未找到该工具")
+    if runner_service.is_tool_running(tool_id):
+        raise HTTPException(status_code=400, detail="工具正在运行中，请先停止后再修改配置文件")
+    adapter = adapter_registry.get_adapter(tool.adapter_id)
+
+    cf = next((c for c in (adapter.spec.config_schema.config_files or []) if c.key == req.key), None)
+    backup_id = ""
+    if req.create_backup and cf and tool.root_dir:
+        snap = config_snapshot_service.create_snapshot(
+            tool_id=tool.id,
+            root_dir=tool.root_dir,
+            rel_paths=[cf.path],
+            kind="manual_backup",
+            note=f"编辑配置文件 [{cf.label or cf.key}] 前备份",
+        )
+        if snap.get("success"):
+            backup_id = snap.get("snapshot_id", "")
+
+    res = write_config_file_slot(
+        adapter.spec,
+        tool.root_dir,
+        key=req.key,
+        content=req.content,
+        raw_text=req.raw_text,
+    )
+    if not res.get("success"):
+        raise HTTPException(status_code=400, detail=res.get("error", "写回配置文件失败"))
+    if backup_id:
+        res["backup_snapshot_id"] = backup_id
+    return res
+
+
+@router.get("/api/tools/{tool_id}/config-snapshots")
+def list_tool_config_snapshots(tool_id: str):
+    tool = config_manager.get_tool(tool_id)
+    if not tool:
+        raise HTTPException(status_code=404, detail="未找到该工具")
+    return {"success": True, "snapshots": config_snapshot_service.list_snapshots(tool_id)}
+
+
+@router.post("/api/tools/{tool_id}/config-snapshots/{snapshot_id}/restore")
+def restore_tool_config_snapshot(tool_id: str, snapshot_id: str):
+    tool = config_manager.get_tool(tool_id)
+    if not tool:
+        raise HTTPException(status_code=404, detail="未找到该工具")
+    if runner_service.is_tool_running(tool_id):
+        raise HTTPException(status_code=400, detail="工具正在运行中，请先停止后再还原快照")
+    res = config_snapshot_service.restore_snapshot(snapshot_id, delete_after=False)
+    if not res.get("success"):
+        raise HTTPException(status_code=400, detail=res.get("error", "还原配置快照失败"))
+    return res
+
+
 @router.post("/api/tools/{tool_id}/run")
 def run_single_tool(tool_id: str, req: RunToolRequest):
     tool = config_manager.get_tool(tool_id)
     if not tool:
         raise HTTPException(status_code=404, detail="未找到指定工具")
-    return runner_service.start_tool_async(tool, req.override_args, req.use_gui, req.dry_run)
+    return runner_service.start_tool_async(
+        tool, req.override_args, req.use_gui, req.dry_run, config_override=req.config_override
+    )
 
 
 @router.post("/api/tools/{tool_id}/launch-gui")

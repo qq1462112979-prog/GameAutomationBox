@@ -1,6 +1,6 @@
 import { appState, uiState, collapseMemory, saveCollapseMemory, isCollapsed, toggleCollapsible, setCollapsibleState } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
-import { escapeHtml, fmtSecClock, showToast, showConfirmDialog, openModal, closeModal, getToolAvatarHtml, getAdapterDisplayName, resolveToolExecutionMode, getExecutionModeMeta, buildCliCacheKey } from "../core/utils.js";
+import { escapeHtml, fmtSecClock, showToast, showConfirmDialog, openModal, closeModal, getToolAvatarHtml, getAdapterDisplayName, getAdapterSummary, resolveToolExecutionMode, getExecutionModeMeta, buildCliCacheKey } from "../core/utils.js";
 import { mountGabSelect, getGabSelectVal, setGabSelectVal, renderGabSelectHtml } from "../ui/select.js";
 import { renderGabTimePickerHtml } from "../ui/timepicker.js";
 import { ICONS } from "../ui/icons.js";
@@ -368,6 +368,9 @@ export function renderPipeline() {
             const isPreset = (stepParamMode === "preset");
             const execMode = resolveToolExecutionMode(tool);
             const execModeMeta = getExecutionModeMeta(execMode);
+            const adSummary = getAdapterSummary(tool.adapter_id || "generic");
+            const hasTaskOverride = Boolean(step.config_override_enabled && Array.isArray(step.task_overrides) && step.task_overrides.length > 0);
+            const overrideOnCount = hasTaskOverride ? step.task_overrides.filter(t => t && t.enabled).length : 0;
             const liveToolArgs = ((step.use_gui_mode || execMode === "gui_observe") ? (tool.gui_args || tool.cli_args) : tool.cli_args) || "";
 
             const stepSelectHtml = renderGabSelectHtml(
@@ -393,7 +396,7 @@ export function renderPipeline() {
                         <div class="step-row-info">
                             <div class="step-select-row">${stepSelectHtml}</div>
                             <div class="step-meta-row">
-                                ${escapeHtml(tool.game_name || "未指定")} · <span class="step-mode-label ${isPreset ? 'is-preset' : 'is-custom'}">${isPreset ? '预设参数' : '自定义参数'}</span> · 间隔 ${step.wait_after_seconds || 0}s
+                                ${escapeHtml(tool.game_name || "未指定")} · <span class="step-mode-label ${isPreset ? 'is-preset' : 'is-custom'}">${isPreset ? '预设参数' : '自定义参数'}</span>${hasTaskOverride ? ` · <span class="step-seq-override-tag">序列覆写 ${overrideOnCount}/${step.task_overrides.length}</span>` : ""} · 间隔 ${step.wait_after_seconds || 0}s
                             </div>
                         </div>
                     </div>
@@ -423,6 +426,14 @@ export function renderPipeline() {
                         <span class="step-field-label">步间等待(秒):</span>
                         <input type="number" class="input input-sm input-w-xs" value="${step.wait_after_seconds}" onchange="updateStepField(${idx}, 'wait_after_seconds', parseInt(this.value||0))">
                     </div>
+                    ${adSummary?.has_task_sequence ? `
+                    <div class="step-seq-override-wrap">
+                        <button type="button" class="btn btn-sm ${hasTaskOverride ? 'btn-primary' : ''}" onclick="openStepTaskOverrideModal(${idx}, getMainQueue)" title="配置本步骤运行前的临时任务序列覆写（运行前快照备份，结束后自动还原）">
+                            ${ICONS.listChecks}
+                            <span>${hasTaskOverride ? `序列覆写 (${overrideOnCount}/${step.task_overrides.length})` : "临时覆写序列"}</span>
+                        </button>
+                        ${hasTaskOverride ? `<button type="button" class="btn btn-sm" onclick="clearStepTaskOverrideDirect(${idx})" title="清除覆写，恢复跟随工具本地配置">还原</button>` : ""}
+                    </div>` : ""}
                 </div>
             </div>`;
         }).join("");

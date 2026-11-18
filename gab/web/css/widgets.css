@@ -1184,3 +1184,421 @@
     background: rgba(255, 255, 255, 0.07);
     margin: 3px 2px;
 }
+
+/* ==============================================================================
+   第三方工具内部任务序列探测、编辑与步骤临时覆写 (Issue #3)
+   ============================================================================== */
+.tool-cfg-seq-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+}
+.tool-cfg-seq-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+.tool-cfg-seq-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+.tool-cfg-seq-hint {
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+.step-seq-override-tag {
+    color: var(--c-primary);
+    font-weight: 600;
+}
+.step-seq-override-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.cfg-modal-shell {
+    width: min(760px, 92vw);
+    max-height: 86vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+.cfg-modal-header {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border-subtle);
+    margin-bottom: 0;
+}
+.cfg-modal-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.cfg-modal-body {
+    padding: 14px 18px 18px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.cfg-meta-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 12px;
+}
+.cfg-muted-inline {
+    color: var(--text-muted);
+    font-size: 12px;
+}
+.cfg-err-inline {
+    color: var(--c-danger);
+    font-size: 12px;
+}
+.cfg-mode-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+.cfg-mode-banner.is-step {
+    border-color: rgba(59, 130, 246, 0.35);
+    background: rgba(59, 130, 246, 0.08);
+}
+.cfg-mode-banner.is-tool {
+    border-color: rgba(16, 185, 129, 0.28);
+    background: rgba(16, 185, 129, 0.06);
+}
+.cfg-banner-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    margin-top: 5px;
+    flex-shrink: 0;
+    background: var(--c-active);
+}
+.cfg-mode-banner.is-step .cfg-banner-dot {
+    background: var(--c-primary);
+}
+.cfg-banner-text code {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-primary);
+}
+
+.cfg-subtabs-bar {
+    display: flex;
+    gap: 4px;
+    border-bottom: 1px solid var(--border-subtle);
+    padding-bottom: 6px;
+}
+.cfg-subtab-btn {
+    height: var(--control-h-sm);
+    padding: 0 12px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.cfg-subtab-btn:hover {
+    background: var(--bg-card);
+    color: var(--text-primary);
+}
+.cfg-subtab-btn.active {
+    background: var(--bg-card);
+    border-color: var(--border-subtle);
+    color: var(--text-primary);
+}
+
+.cfg-instance-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 8px 10px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+}
+.cfg-instance-label {
+    font-size: 12px;
+    color: var(--text-secondary);
+    font-weight: 500;
+}
+.cfg-instance-tabs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    flex: 1;
+}
+.cfg-instance-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: var(--control-h-sm);
+    padding: 0 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-card);
+    color: var(--text-secondary);
+    font-size: 12px;
+    cursor: pointer;
+    transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.cfg-instance-tab:hover {
+    color: var(--text-primary);
+    border-color: #334155;
+}
+.cfg-instance-tab.active {
+    color: var(--text-primary);
+    border-color: var(--c-active);
+    background: rgba(16, 185, 129, 0.12);
+}
+.cfg-active-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--c-active);
+}
+.cfg-cli-hint {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 3px 7px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-base);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
+}
+
+.cfg-seq-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.cfg-btn-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.cfg-source-chip {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-secondary);
+    background: var(--bg-surface);
+    padding: 3px 8px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+}
+
+.cfg-seq-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 360px;
+    overflow-y: auto;
+    padding-right: 4px;
+}
+.cfg-seq-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    transition: border-color 0.15s ease, opacity 0.15s ease;
+}
+.cfg-seq-item:hover {
+    border-color: #334155;
+}
+.cfg-seq-item.is-disabled {
+    opacity: 0.65;
+}
+.cfg-seq-order-controls {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+.cfg-move-btn {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+}
+.cfg-move-btn:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+}
+.cfg-seq-idx {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-muted);
+    min-width: 18px;
+    text-align: center;
+}
+.cfg-seq-switch-wrap {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+}
+.cfg-seq-content {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.cfg-seq-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.cfg-seq-title {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-primary);
+}
+.cfg-seq-id-chip {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-muted);
+}
+.cfg-seq-meta {
+    font-size: 11px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.cfg-modal-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-subtle);
+    flex-wrap: wrap;
+}
+.cfg-active-inst-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+
+.cfg-loading-box,
+.cfg-empty-box,
+.cfg-error-box {
+    padding: 18px;
+    border-radius: var(--radius-md);
+    border: 1px dashed var(--border-subtle);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    font-size: 12px;
+    text-align: center;
+}
+.cfg-error-box {
+    color: var(--c-danger);
+    border-color: rgba(239, 68, 68, 0.35);
+}
+
+.cfg-files-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.cfg-section-subtitle {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+.cfg-section-mt {
+    margin-top: 8px;
+}
+.cfg-file-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.cfg-file-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+}
+.cfg-file-info {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+.cfg-file-title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 12px;
+}
+.cfg-file-path-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 11px;
+    color: var(--text-secondary);
+}
+.cfg-raw-editor-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+}
+.cfg-raw-editor-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+.cfg-raw-textarea {
+    width: 100%;
+    min-height: 220px;
+    resize: vertical;
+    font-size: 12px;
+    line-height: 1.5;
+}

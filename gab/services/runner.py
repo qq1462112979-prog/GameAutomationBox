@@ -178,6 +178,7 @@ class RunnerService:
         trigger_source: str = "manual",
         source_id: str = "",
         source_label: str = "",
+        config_override: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """原子抢占槽位后异步拉起任务，彻底杜绝连点或定时并发重入"""
         max_attempts = self._compute_max_attempts(tool, dry_run)
@@ -197,6 +198,7 @@ class RunnerService:
         t = threading.Thread(
             target=self.run_tool_sync,
             args=(tool, override_args, use_gui, dry_run, reserved),
+            kwargs={"config_override": config_override},
             daemon=True,
         )
         t.start()
@@ -448,6 +450,7 @@ class RunnerService:
         trigger_source: str = "manual",
         source_id: str = "",
         source_label: str = "",
+        config_override: Optional[Dict[str, Any]] = None,
     ) -> TaskRunRecord:
         """同步阻塞执行单个工具并全程挂载双层监控与自愈重试"""
         max_attempts = self._compute_max_attempts(tool, dry_run)
@@ -484,6 +487,7 @@ class RunnerService:
         wd = tool.watchdog
         last_record: Optional[TaskRunRecord] = None
         last_meta: Dict[str, Any] = {}
+        active_snapshot_id: Optional[str] = None
 
         try:
             preflight_err = self._preflight_check(tool, exec_path, dry_run)
@@ -514,6 +518,54 @@ class RunnerService:
                 )
                 self.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "record": rec.model_dump()})
                 return rec
+
+            if config_override and config_override.get("enabled"):
+                ov_tasks = list(config_override.get("tasks") or [])
+                ov_inst = str(config_override.get("instance_id") or "")
+                enabled_cnt = sum(1 for t in ov_tasks if isinstance(t, dict) and t.get("enabled"))
+                if dry_run:
+                    self.emit_system_log(
+                        f"[{tool.name}] [模拟演练] 将临时快照并覆写任务序列 (实例: {ov_inst or '默认'}, 启用 {enabled_cnt}/{len(ov_tasks)} 项)，结束后自动还原。",
+                        tool.id,
+                    )
+                else:
+                    from gab.services.config_snapshot import config_snapshot_service
+
+                    snap_res = config_snapshot_service.apply_temporary_override(adapter.spec, tool, config_override)
+                    if not snap_res.get("success"):
+                        err_msg = f"临时任务序列覆写失败: {snap_res.get('error', '未知错误')}"
+                        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                        rec = TaskRunRecord(
+                            tool_id=tool.id,
+                            tool_name=tool.name,
+                            start_time=now_str,
+                            end_time=now_str,
+                            status="failed",
+                            command_line=f'"{exec_path}"'.strip(),
+                            log_file="",
+                        )
+                        tool.last_run_time = now_str
+                        tool.last_status = "error"
+                        config_manager.add_history_record(rec)
+                        config_manager.patch_tool_fields(tool.id, last_run_time=now_str, last_status="error")
+                        self.emit_system_log(f"[配置快照拦截] {err_msg}", tool.id)
+                        self._handle_anomaly(
+                            tool=tool,
+                            record=rec,
+                            anomaly_type="start_failed",
+                            summary=err_msg,
+                            runtime_sec=0.0,
+                            exit_code=-1,
+                            tail_logs=[err_msg],
+                        )
+                        self.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "record": rec.model_dump()})
+                        return rec
+                    active_snapshot_id = snap_res["snapshot_id"]
+                    touched_txt = ", ".join(snap_res.get("touched_files", []))
+                    self.emit_system_log(
+                        f"[{tool.name}] 已创建运行前配置快照 ({active_snapshot_id}) 并写入临时序列 ({enabled_cnt}/{len(ov_tasks)} 项启用): {touched_txt}",
+                        tool.id,
+                    )
 
             if not dry_run and requires_game_env:
                 self.broadcast_event("monitor_tick", self.get_running_tools_summary())
@@ -604,6 +656,24 @@ class RunnerService:
 
             return last_record or ctx.run_record
         finally:
+            if active_snapshot_id:
+                try:
+                    from gab.services.config_snapshot import config_snapshot_service
+
+                    rest_res = config_snapshot_service.restore_snapshot(active_snapshot_id, delete_after=True)
+                    if rest_res.get("success"):
+                        files_txt = ", ".join(rest_res.get("restored_files", []))
+                        self.emit_system_log(
+                            f"[{tool.name}] 已从快照 ({active_snapshot_id}) 无损还原本地默认配置: {files_txt}",
+                            tool.id,
+                        )
+                    else:
+                        self.emit_system_log(
+                            f"[{tool.name}] 警告：还原配置快照 ({active_snapshot_id}) 失败: {rest_res.get('error')}",
+                            tool.id,
+                        )
+                except Exception as exc:
+                    self.emit_system_log(f"[{tool.name}] 还原配置快照异常: {exc}", tool.id)
             ctx.is_active = False
             ctx.close_log_file()
             with self._lock:

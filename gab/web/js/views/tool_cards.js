@@ -239,6 +239,7 @@ export function renderSingleToolCardHtml(tool) {
                     ${buildToolRunActionHtml(tool.id, rt.isTaskRunning)}
                 </span>
                 ${buildToolTakeoverActionsHtml(tool, rt)}
+                ${(adSummary?.has_task_sequence || adSummary?.supports_schema_edit) ? `<button class="btn-icon tool-action-icon" onclick="openToolConfigModal('${escapeHtml(tool.id)}')" title="内部任务序列与配置文件" aria-label="任务序列配置">${ICONS.listChecks}</button>` : ""}
                 <button class="btn-icon tool-action-icon" onclick="openAdapterSettings('${tool.id}')" title="适配器设置与目录探测" aria-label="适配器设置">${ICONS.sliders}</button>
                 <span class="tool-header-divider"></span>
                 <button class="btn-icon tool-action-icon" onclick="cloneToolConfig('${tool.id}')" title="复制脚本流程 (生成副本)" aria-label="复制脚本">${ICONS.copy}</button>
@@ -312,6 +313,15 @@ export function renderSingleToolCardHtml(tool) {
                         <div id="tool_cli_checklist_${tool.id}" class="cli-options-checklist">
                             <div class="u-pc-cd4144">载入中...</div>
                         </div>
+                    </div>` : ""}
+
+                    ${(adSummary?.has_task_sequence || adSummary?.supports_schema_edit) ? `
+                    <div class="tool-cfg-seq-strip">
+                        <div class="tool-cfg-seq-info">
+                            <span class="tool-cfg-seq-label">工具内部任务序列与配置</span>
+                            <span class="tool-cfg-seq-hint">支持探测账号实例、勾选启用项、调整内部执行顺序及槽位体检</span>
+                        </div>
+                        <button type="button" class="btn btn-sm" onclick="openToolConfigModal('${escapeHtml(tool.id)}')">${ICONS.listChecks}<span>配置任务序列</span></button>
                     </div>` : ""}
                 </div>
             </div>

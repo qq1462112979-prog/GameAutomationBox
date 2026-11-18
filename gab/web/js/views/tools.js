@@ -3,3 +3,4 @@ export * from "./tools_cockpit.js";
 export * from "./tool_cards.js";
 export * from "./tool_actions.js";
 export * from "./tool_modals.js";
+export * from "./tool_config.js";

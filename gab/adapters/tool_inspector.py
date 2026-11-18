@@ -136,13 +136,15 @@ class ToolInspector:
         return discovered
 
     @staticmethod
-    def read_tool_config(tool: Any) -> Dict[str, Any]:
+    def read_tool_config(tool: Any, instance_id: str = "", sequence_key: str = "") -> Dict[str, Any]:
         """通过工具绑定的适配器读取其统一配置契约/配置数据"""
-        adapter = adapter_registry.get_adapter(getattr(tool, "adapter_id", "generic"))
-        return adapter.read_config(tool)
+        aid = tool.get("adapter_id", "generic") if isinstance(tool, dict) else getattr(tool, "adapter_id", "generic")
+        adapter = adapter_registry.get_adapter(aid)
+        return adapter.read_config(tool, instance_id=instance_id, sequence_key=sequence_key)
 
     @staticmethod
     def write_tool_config(tool: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
         """通过工具绑定的适配器写回配置"""
-        adapter = adapter_registry.get_adapter(getattr(tool, "adapter_id", "generic"))
+        aid = tool.get("adapter_id", "generic") if isinstance(tool, dict) else getattr(tool, "adapter_id", "generic")
+        adapter = adapter_registry.get_adapter(aid)
         return adapter.write_config(tool, payload)

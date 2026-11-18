@@ -170,6 +170,14 @@ class SequenceStep(BaseModel):
     override_args: str = Field(default="", description="自定义覆盖启动参数 (仅在 param_mode='custom' 时生效)")
     use_gui_mode: bool = Field(default=False, description="是否使用 GUI 程序配合自启动参数运行")
     wait_after_seconds: int = Field(default=10, description="该任务完成后等待多少秒再启动下一个任务")
+    # 第三方工具内部任务序列临时覆写 (运行前快照备份，结束后无损还原)
+    config_override_enabled: bool = Field(default=False, description="是否启用工具内部任务序列临时覆写")
+    config_sequence_key: str = Field(default="", description="目标任务序列契约 key (留空使用默认)")
+    config_instance_id: str = Field(default="", description="目标账号/配置实例 ID (留空跟随工具默认)")
+    task_overrides: List[Dict[str, Any]] = Field(
+        default_factory=list,
+        description="临时覆写的任务顺序与启用清单 [{id, name?, label?, enabled}]"
+    )
 
     @model_validator(mode="before")
     @classmethod
