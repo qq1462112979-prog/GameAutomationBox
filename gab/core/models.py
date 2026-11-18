@@ -146,6 +146,15 @@ class ToolConfig(BaseModel):
     close_emulator_after: bool = Field(default=False, description="任务完成后是否自动关闭模拟器释放内存")
     process_policy: str = Field(default="standard", description="进程管控策略预设 (standard/pipeline/keep_alive/night_idle/custom)")
 
+    # 卡片级运行流程预设：非破坏性任务序列覆写（运行前快照 -> 临时覆写 -> 结束后自动还原）
+    config_override_enabled: bool = Field(default=False, description="是否启用卡片级工具内部任务序列预设（运行前临时覆写，跑完还原）")
+    config_sequence_key: str = Field(default="", description="目标任务序列契约 key (留空使用默认)")
+    config_instance_id: str = Field(default="", description="目标账号/配置实例 ID (留空跟随工具默认)")
+    task_overrides: List[Dict[str, Any]] = Field(
+        default_factory=list,
+        description="卡片预设的任务顺序与启用清单 [{id, name?, label?, enabled}]"
+    )
+
     # 监控与更新配置
     watchdog: WatchdogConfig = Field(default_factory=WatchdogConfig)
     update: UpdateConfig = Field(default_factory=UpdateConfig)

@@ -203,6 +203,8 @@ export function renderSingleToolCardHtml(tool) {
     const execModeMeta = getExecutionModeMeta(execMode);
     const adSummary = getAdapterSummary(toolAdapterId);
     const showCliChecklist = execMode === "cli" || (execMode === "config_driven" && (adSummary?.has_cli_flags || adSummary?.supports_help_probe !== false));
+    const hasCardSeqPreset = Boolean(tool.config_override_enabled && Array.isArray(tool.task_overrides) && tool.task_overrides.length > 0);
+    const cardSeqEnabledCnt = hasCardSeqPreset ? tool.task_overrides.filter(t => t && t.enabled).length : 0;
 
     const gameOptions = [
         { value: "", label: "未归类" },
@@ -316,12 +318,20 @@ export function renderSingleToolCardHtml(tool) {
                     </div>` : ""}
 
                     ${(adSummary?.has_task_sequence || adSummary?.supports_schema_edit) ? `
-                    <div class="tool-cfg-seq-strip">
+                    <div class="tool-cfg-seq-strip ${hasCardSeqPreset ? 'is-preset-active' : ''}">
                         <div class="tool-cfg-seq-info">
-                            <span class="tool-cfg-seq-label">工具内部任务序列与配置</span>
-                            <span class="tool-cfg-seq-hint">支持探测账号实例、勾选启用项、调整内部执行顺序及槽位体检</span>
+                            <div class="tool-cfg-seq-title-row">
+                                <span class="tool-cfg-seq-label">工具内部任务序列预设</span>
+                                ${hasCardSeqPreset ? `<span class="tag tag-primary adapter-tag-sm">本卡预设 ${cardSeqEnabledCnt}/${tool.task_overrides.length}</span>` : `<span class="tag adapter-tag-sm">跟随工具配置</span>`}
+                            </div>
+                            <span class="tool-cfg-seq-hint">${hasCardSeqPreset
+                                ? `运行本卡前自动拍照快照并临时覆写${tool.config_instance_id ? ` (实例: ${escapeHtml(tool.config_instance_id)})` : ""}，结束后无损还原`
+                                : "可单独预设本卡的任务勾选与顺序（不动磁盘源文件），或探测文件槽位"}</span>
                         </div>
-                        <button type="button" class="btn btn-sm" onclick="openToolConfigModal('${escapeHtml(tool.id)}')">${ICONS.listChecks}<span>配置任务序列</span></button>
+                        <div class="tool-cfg-seq-actions">
+                            ${hasCardSeqPreset ? `<button type="button" class="btn btn-sm" onclick="clearToolCardPresetOverride('${escapeHtml(tool.id)}', false)" title="清除本卡预设，恢复跟随工具本地配置">还原</button>` : ""}
+                            <button type="button" class="btn btn-sm ${hasCardSeqPreset ? 'btn-primary' : ''}" onclick="openToolConfigModal('${escapeHtml(tool.id)}')">${ICONS.listChecks}<span>${hasCardSeqPreset ? '编辑序列预设' : '配置任务序列'}</span></button>
+                        </div>
                     </div>` : ""}
                 </div>
             </div>

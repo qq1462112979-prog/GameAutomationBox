@@ -427,3 +427,107 @@ class TestConfigSchemaApiEndpoints(unittest.TestCase):
                 self.assertTrue(restored["app_list"][0]["enabled"])
                 self.assertFalse(restored["app_list"][1]["enabled"])
 
+    def test_card_preset_sequence_api_and_non_destructive_runner(self):
+        from gab.services.runner import runner_service
+
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as snap_dir:
+            grp_dir = Path(tmp) / "config" / "01" / "one_dragon"
+            grp_dir.mkdir(parents=True)
+            (Path(tmp) / "config" / "one_dragon.yml").write_text(
+                "instance_list:\n- idx: 1\n  name: '01'\n  active: true\n",
+                encoding="utf-8",
+            )
+            orig_text = "app_list:\n- app_id: daily_signin\n  enabled: true\n- app_id: coffee\n  enabled: true\n"
+            grp_file = grp_dir / "_group.yml"
+            grp_file.write_text(orig_text, encoding="utf-8")
+
+            fake_exe = Path(tmp) / "OneDragon-Launcher.exe"
+            fake_exe.write_bytes(b"MZ")
+
+            tool = ToolConfig(
+                id="t_card_preset",
+                name="ZZZFlow2",
+                adapter_id="zzzauto",
+                root_dir=tmp,
+                cli_exec_path=str(fake_exe),
+                cli_args="-o",
+            )
+            tool.watchdog.enabled = False
+            snap_svc = ConfigSnapshotService(snapshot_dir=Path(snap_dir))
+
+            client = TestClient(app)
+            with patch.object(config_manager, "get_tool", return_value=tool), \
+                 patch.object(config_manager, "patch_tool_fields", side_effect=lambda tid, **kw: tool.model_copy(update=kw)):
+                r_preset = client.post(
+                    "/api/tools/t_card_preset/preset-sequence",
+                    json={
+                        "config_override_enabled": True,
+                        "instance_id": "1",
+                        "tasks": [{"id": "daily_signin", "enabled": False}, {"id": "coffee", "enabled": True}],
+                    },
+                )
+                self.assertEqual(r_preset.status_code, 200)
+                saved_tool_dict = r_preset.json()["tool"]
+                self.assertTrue(saved_tool_dict["config_override_enabled"])
+                self.assertEqual(len(saved_tool_dict["task_overrides"]), 2)
+                # 保存卡片预设绝不触碰工具磁盘源文件
+                self.assertEqual(grp_file.read_text(encoding="utf-8"), orig_text)
+
+            tool_with_preset = ToolConfig(**saved_tool_dict)
+            observed_during_run = []
+
+            def _fake_popen(*args, **kwargs):
+                observed_during_run.append(yaml.safe_load(grp_file.read_text(encoding="utf-8")))
+                raise RuntimeError("stop after checking override")
+
+            with patch("gab.services.config_snapshot.config_snapshot_service", snap_svc), \
+                 patch("gab.services.runner.subprocess.Popen", side_effect=_fake_popen), \
+                 patch.object(config_manager, "add_history_record"), \
+                 patch.object(config_manager, "patch_tool_fields"):
+                runner_service.run_tool_sync(tool_with_preset)
+
+            self.assertEqual(len(observed_during_run), 1)
+            self.assertFalse(observed_during_run[0]["app_list"][0]["enabled"])
+            self.assertTrue(observed_during_run[0]["app_list"][1]["enabled"])
+            self.assertEqual(grp_file.read_text(encoding="utf-8"), orig_text)
+
+    def test_sibling_cards_same_root_conflict_and_execution_arg_edges(self):
+        from gab.services.runner import RunnerService, runner_service
+
+        with tempfile.TemporaryDirectory() as tmp:
+            flow1 = ToolConfig(id="t_flow1", name="MaaFgo (流程 1)", adapter_id="maafgo", root_dir=tmp, cli_args="--autostart")
+            flow2 = ToolConfig(id="t_flow2", name="MaaFgo (流程 2)", adapter_id="maafgo", root_dir=tmp, cli_args="--autostart -i 配置1")
+
+            ctx = runner_service.try_reserve_tool(flow1, dry_run=False)
+            self.assertIsNotNone(ctx)
+            try:
+                res2 = runner_service.start_tool_async(flow2, dry_run=False)
+                self.assertFalse(res2["success"])
+                self.assertIn("MaaFgo (流程 1)", res2["error"])
+
+                client = TestClient(app)
+                with patch.object(config_manager, "get_tool", return_value=flow2):
+                    r_write = client.post(
+                        "/api/tools/t_flow2/task-sequence",
+                        json={"instance_id": "default", "tasks": [], "create_backup": False},
+                    )
+                    self.assertEqual(r_write.status_code, 400)
+                    self.assertIn("MaaFgo (流程 1)", r_write.json()["detail"])
+            finally:
+                with runner_service._lock:
+                    runner_service.active_contexts.pop("t_flow1", None)
+
+            # param_mode=custom 且自定义参数显式留空时，不应错误回退到 tool.cli_args
+            _, forced_empty_args, _, _ = RunnerService._resolve_execution_target(
+                flow1, override_args="", use_gui=False, force_override_args=True
+            )
+            self.assertEqual(forced_empty_args, "")
+
+            # use_gui=True 且 gui_args 留空时，应继承卡片预设 cli_args
+            _, gui_inherited_args, _, eff_gui = RunnerService._resolve_execution_target(
+                flow1, override_args="", use_gui=True, force_override_args=False
+            )
+            self.assertTrue(eff_gui)
+            self.assertEqual(gui_inherited_args, "--autostart")
+
+

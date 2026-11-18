@@ -103,6 +103,60 @@ class RunnerService:
             if ctx and ctx.run_record and ctx.run_record.log_file:
                 ctx.write_raw_log_line(line)
 
+    @staticmethod
+    def _normalize_root_dir(root_dir: str) -> str:
+        raw = str(root_dir or "").strip()
+        if not raw:
+            return ""
+        try:
+            return os.path.normcase(os.path.normpath(os.path.abspath(raw)))
+        except Exception:
+            return os.path.normcase(raw)
+
+    @staticmethod
+    def resolve_effective_config_override(
+        tool: ToolConfig,
+        config_override: Optional[Dict[str, Any]] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """解析实际生效的运行前临时序列覆写：显式入参 > 卡片级预设 > 无覆写"""
+        if config_override is not None:
+            return config_override if config_override.get("enabled") else None
+        if getattr(tool, "config_override_enabled", False) and getattr(tool, "task_overrides", None):
+            inst_id = str(getattr(tool, "config_instance_id", "") or "")
+            return {
+                "enabled": True,
+                "sequence_key": str(getattr(tool, "config_sequence_key", "") or ""),
+                "instance_id": inst_id,
+                "tasks": list(getattr(tool, "task_overrides", None) or []),
+                "set_active": bool(inst_id),
+            }
+        return None
+
+    def _find_root_conflict_locked(self, tool: ToolConfig) -> Optional[ActiveProcessContext]:
+        target_root = self._normalize_root_dir(getattr(tool, "root_dir", ""))
+        if not target_root:
+            return None
+        for tid, ctx in self.active_contexts.items():
+            if tid == tool.id or not ctx or not ctx.is_active or ctx.stop_requested:
+                continue
+            if ctx.is_dry_run or ctx.run_kind == "service":
+                continue
+            if ctx.phase != "preparing" and ctx.process and ctx.process.poll() is not None and not (
+                ctx.adopted_pid and psutil.pid_exists(ctx.adopted_pid)
+            ):
+                continue
+            if self._normalize_root_dir(getattr(ctx.tool, "root_dir", "")) == target_root:
+                return ctx
+        return None
+
+    def find_root_conflict(self, tool: ToolConfig) -> Optional[Dict[str, str]]:
+        """检查同工具根目录是否有其他兄弟流程卡正在执行真实任务"""
+        with self._lock:
+            ctx = self._find_root_conflict_locked(tool)
+            if not ctx:
+                return None
+            return {"tool_id": ctx.tool.id, "tool_name": ctx.tool.name}
+
     def is_tool_running(self, tool_id: str) -> bool:
         with self._lock:
             ctx = self.active_contexts.get(tool_id)
@@ -135,10 +189,12 @@ class RunnerService:
         source_id: str = "",
         source_label: str = "",
     ) -> Optional[ActiveProcessContext]:
-        """原子占用工具执行槽位，防止准备期并发重入，并允许在准备期随时响应终止"""
+        """原子占用工具执行槽位，防止准备期并发重入及同目录兄弟流程卡并发冲突"""
         with self._lock:
             existing = self.active_contexts.get(tool.id)
             if existing and existing.is_active and not existing.stop_requested:
+                return None
+            if not dry_run and trigger_source != "webui_takeover" and self._find_root_conflict_locked(tool):
                 return None
 
             placeholder_rec = TaskRunRecord(
@@ -179,9 +235,17 @@ class RunnerService:
         source_id: str = "",
         source_label: str = "",
         config_override: Optional[Dict[str, Any]] = None,
+        force_override_args: bool = False,
     ) -> Dict[str, Any]:
         """原子抢占槽位后异步拉起任务，彻底杜绝连点或定时并发重入"""
         max_attempts = self._compute_max_attempts(tool, dry_run)
+        if not dry_run and trigger_source != "webui_takeover":
+            conflict = self.find_root_conflict(tool)
+            if conflict:
+                return {
+                    "success": False,
+                    "error": f"同工具目录的流程卡 [{conflict['tool_name']}] 正在运行中，为防止共享配置快照与进程冲突，请等待其结束后再启动",
+                }
         reserved = self.try_reserve_tool(
             tool,
             use_gui=use_gui,
@@ -192,13 +256,20 @@ class RunnerService:
             source_label=source_label,
         )
         if not reserved:
+            if not dry_run and trigger_source != "webui_takeover":
+                conflict = self.find_root_conflict(tool)
+                if conflict:
+                    return {
+                        "success": False,
+                        "error": f"同工具目录的流程卡 [{conflict['tool_name']}] 正在运行中，为防止共享配置快照与进程冲突，请等待其结束后再启动",
+                    }
             return {"success": False, "error": f"{tool.name} 当前已在运行或准备中"}
 
         self.broadcast_event("monitor_tick", self.get_running_tools_summary())
         t = threading.Thread(
             target=self.run_tool_sync,
             args=(tool, override_args, use_gui, dry_run, reserved),
-            kwargs={"config_override": config_override},
+            kwargs={"config_override": config_override, "force_override_args": force_override_args},
             daemon=True,
         )
         t.start()
@@ -451,6 +522,7 @@ class RunnerService:
         source_id: str = "",
         source_label: str = "",
         config_override: Optional[Dict[str, Any]] = None,
+        force_override_args: bool = False,
     ) -> TaskRunRecord:
         """同步阻塞执行单个工具并全程挂载双层监控与自愈重试"""
         max_attempts = self._compute_max_attempts(tool, dry_run)
@@ -464,6 +536,12 @@ class RunnerService:
             source_label=source_label,
         )
         if ctx is None:
+            conflict = None if dry_run else self.find_root_conflict(tool)
+            err_detail = (
+                f"同工具目录的流程卡 [{conflict['tool_name']}] 正在运行中，为防止配置快照与进程冲突已跳过本次启动。"
+                if conflict
+                else f"[{tool.name}] 跳过重复启动：该工具当前已在运行或准备中。"
+            )
             rec = TaskRunRecord(
                 tool_id=tool.id,
                 tool_name=tool.name,
@@ -473,7 +551,7 @@ class RunnerService:
                 command_line="",
                 log_file="",
             )
-            self.emit_system_log(f"[{tool.name}] 跳过重复启动：该工具当前已在运行或准备中。", tool.id)
+            self.emit_system_log(err_detail, tool.id)
             return rec
 
         from gab.adapters.registry import adapter_registry
@@ -519,9 +597,10 @@ class RunnerService:
                 self.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "record": rec.model_dump()})
                 return rec
 
-            if config_override and config_override.get("enabled"):
-                ov_tasks = list(config_override.get("tasks") or [])
-                ov_inst = str(config_override.get("instance_id") or "")
+            effective_override = self.resolve_effective_config_override(tool, config_override)
+            if effective_override and effective_override.get("enabled"):
+                ov_tasks = list(effective_override.get("tasks") or [])
+                ov_inst = str(effective_override.get("instance_id") or "")
                 enabled_cnt = sum(1 for t in ov_tasks if isinstance(t, dict) and t.get("enabled"))
                 if dry_run:
                     self.emit_system_log(
@@ -531,7 +610,7 @@ class RunnerService:
                 else:
                     from gab.services.config_snapshot import config_snapshot_service
 
-                    snap_res = config_snapshot_service.apply_temporary_override(adapter.spec, tool, config_override)
+                    snap_res = config_snapshot_service.apply_temporary_override(adapter.spec, tool, effective_override)
                     if not snap_res.get("success"):
                         err_msg = f"临时任务序列覆写失败: {snap_res.get('error', '未知错误')}"
                         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -637,6 +716,7 @@ class RunnerService:
                     max_attempts=max_attempts,
                     game=game,
                     ctx=ctx,
+                    force_override_args=force_override_args,
                 )
                 if last_record.status in ("completed", "terminated"):
                     break
@@ -687,6 +767,7 @@ class RunnerService:
         tool: ToolConfig,
         override_args: str = "",
         use_gui: bool = False,
+        force_override_args: bool = False,
     ) -> Tuple[str, str, str, bool]:
         """按适配器执行模式解析实际入口程序、参数与是否保留 GUI 窗口"""
         from gab.adapters.registry import adapter_registry
@@ -704,11 +785,9 @@ class RunnerService:
             tool.root_dir,
             prefer_windowless=effective_use_gui,
         )
-        if override_args != "":
-            args_str = override_args
-        elif use_gui:
-            args_str = tool.gui_args
-        elif exec_mode == "gui_observe":
+        if force_override_args or override_args != "":
+            args_str = override_args or ""
+        elif use_gui or exec_mode == "gui_observe":
             args_str = tool.gui_args or tool.cli_args
         else:
             args_str = tool.cli_args
@@ -779,17 +858,18 @@ class RunnerService:
         max_attempts: int = 1,
         game: Optional[GameEntry] = None,
         ctx: Optional[ActiveProcessContext] = None,
+        force_override_args: bool = False,
     ) -> Tuple[TaskRunRecord, Dict[str, Any]]:
         start_dt = datetime.now()
         log_filename = f"{start_dt.strftime('%Y%m%d_%H%M%S')}_{tool.id}.log"
 
         exec_path, args_str, exec_mode, effective_use_gui = self._resolve_execution_target(
-            tool, override_args=override_args, use_gui=use_gui
+            tool, override_args=override_args, use_gui=use_gui, force_override_args=force_override_args
         )
 
         is_simulated = bool(dry_run)
         log_filepath = str(LOGS_DIR / log_filename) if not is_simulated else ""
-        cmd_display = f'"{exec_path}" {args_str}'.strip() if not is_simulated else f"[模拟演练模式] {tool.name} {args_str}"
+        cmd_display = f'"{exec_path}" {args_str}'.strip() if not is_simulated else f"[模拟演练模式] {tool.name} {args_str}".strip()
 
         record = TaskRunRecord(
             tool_id=tool.id,
@@ -808,7 +888,7 @@ class RunnerService:
         self.broadcast_event("status_change", {"tool_id": tool.id, "status": "running", "record": record.model_dump()})
 
         if is_simulated:
-            return self._run_simulated_process(tool, record, exec_path, ctx=ctx), {"game_crashed": False}
+            return self._run_simulated_process(tool, record, exec_path, args_str=args_str, ctx=ctx), {"game_crashed": False}
 
         if game is None and tool.game_id and (not ctx or ctx.run_kind != "service"):
             game = config_manager.get_game(tool.game_id)
@@ -1113,6 +1193,7 @@ class RunnerService:
         tool: ToolConfig,
         record: TaskRunRecord,
         configured_path: str,
+        args_str: str = "",
         ctx: Optional[ActiveProcessContext] = None,
     ) -> TaskRunRecord:
         """点击【模拟演练】时提供逼真的任务执行流，方便测试序列调度与实时终端监控"""
@@ -1125,9 +1206,10 @@ class RunnerService:
         else:
             self._reset_context_for_attempt(ctx, record, None, False, True, 1, 1)
 
+        eff_args_text = args_str if args_str != "" else (tool.cli_args or "(无参数)")
         steps = [
             f"提示：正在以【GAB 沙盒演练模式】运行 [{tool.name}] (配置路径: {configured_path or '未填写'})...",
-            f"正在初始化 {tool.game_name} 自动化环境与配置参数 ({tool.cli_args})...",
+            f"正在初始化 {tool.game_name} 自动化环境与配置参数 ({eff_args_text})...",
             "正在检测模拟器 / 游戏窗口句柄与 ADB / 图像捕获通道...",
             f"正在读取 [{tool.name}] 预设任务序列：第 1 阶段 - 自动登录与每日签到...",
             f"正在执行 [{tool.name}] 核心任务：第 2 阶段 - 自动清理日常体力与关卡周回...",

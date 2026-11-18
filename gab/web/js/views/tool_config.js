@@ -1,6 +1,6 @@
 // GameAutomationBox (GAB) - 第三方工具内部任务序列探测、编辑与步骤临时覆写弹窗
 import { appState } from "../core/state.js";
-import { apiCall } from "../core/api.js";
+import { apiCall, refreshState } from "../core/api.js";
 import { escapeHtml, showToast, closeModal, showConfirmDialog, getAdapterDisplayName } from "../core/utils.js";
 import { ICONS } from "../ui/icons.js";
 
@@ -21,9 +21,9 @@ const cfgModalState = {
     editingFilePath: ""
 };
 
-function _overlayStepTasks(probedTasks, step) {
-    const saved = Array.isArray(step?.task_overrides) ? step.task_overrides : [];
-    if (!step?.config_override_enabled || saved.length === 0) {
+function _overlayTasksFromSource(probedTasks, source) {
+    const saved = Array.isArray(source?.task_overrides) ? source.task_overrides : [];
+    if (!source?.config_override_enabled || saved.length === 0) {
         return probedTasks.map(t => ({ ...t }));
     }
     const byId = new Map();
@@ -51,17 +51,35 @@ function _overlayStepTasks(probedTasks, step) {
     return merged.map((item, idx) => ({ ...item, order: idx }));
 }
 
+function _getActiveOverlaySource(instanceId = cfgModalState.instanceId) {
+    const tool = (appState.config.tools || []).find(t => t.id === cfgModalState.toolId);
+    if (!tool) return null;
+    const targetInst = instanceId || "";
+    if (cfgModalState.mode === "step") {
+        const queue = (appState.config.queues || [])[0];
+        const step = cfgModalState.stepIdx >= 0 ? queue?.steps?.[cfgModalState.stepIdx] : null;
+        if (step?.config_override_enabled && Array.isArray(step.task_overrides) && step.task_overrides.length > 0) {
+            return (!targetInst || (step.config_instance_id || "") === targetInst) ? step : null;
+        }
+    }
+    if (tool.config_override_enabled && Array.isArray(tool.task_overrides) && tool.task_overrides.length > 0) {
+        return (!targetInst || (tool.config_instance_id || "") === targetInst) ? tool : null;
+    }
+    return null;
+}
+
 export async function openToolConfigModal(toolId) {
     const tool = (appState.config.tools || []).find(t => t.id === toolId);
     if (!tool) {
         showToast("未找到指定工具", "#ef4444");
         return;
     }
+    const hasCardPreset = Boolean(tool.config_override_enabled && Array.isArray(tool.task_overrides) && tool.task_overrides.length > 0);
     cfgModalState.mode = "tool";
     cfgModalState.toolId = toolId;
     cfgModalState.stepIdx = -1;
-    cfgModalState.instanceId = "";
-    cfgModalState.sequenceKey = "";
+    cfgModalState.instanceId = hasCardPreset ? (tool.config_instance_id || "") : "";
+    cfgModalState.sequenceKey = hasCardPreset ? (tool.config_sequence_key || "") : "";
     cfgModalState.setActive = false;
     cfgModalState.activeTab = "sequence";
     cfgModalState.editingFileKey = "";
@@ -69,7 +87,7 @@ export async function openToolConfigModal(toolId) {
     const modal = document.getElementById("toolConfigModal");
     if (!modal) return;
     modal.classList.add("open");
-    await _loadToolConfigModalData();
+    await _loadToolConfigModalData(hasCardPreset ? tool : null);
 }
 
 export async function openStepTaskOverrideModal(stepIdx, getQueueFn) {
@@ -85,11 +103,15 @@ export async function openStepTaskOverrideModal(stepIdx, getQueueFn) {
         return;
     }
 
+    const hasStepOv = Boolean(step.config_override_enabled && Array.isArray(step.task_overrides) && step.task_overrides.length > 0);
+    const hasCardPreset = Boolean(tool.config_override_enabled && Array.isArray(tool.task_overrides) && tool.task_overrides.length > 0);
+    const initialSource = hasStepOv ? step : (hasCardPreset ? tool : null);
+
     cfgModalState.mode = "step";
     cfgModalState.toolId = tool.id;
     cfgModalState.stepIdx = stepIdx;
-    cfgModalState.instanceId = step.config_override_enabled ? (step.config_instance_id || "") : "";
-    cfgModalState.sequenceKey = step.config_override_enabled ? (step.config_sequence_key || "") : "";
+    cfgModalState.instanceId = initialSource ? (initialSource.config_instance_id || "") : "";
+    cfgModalState.sequenceKey = initialSource ? (initialSource.config_sequence_key || "") : "";
     cfgModalState.setActive = Boolean(cfgModalState.instanceId);
     cfgModalState.activeTab = "sequence";
     cfgModalState.editingFileKey = "";
@@ -97,10 +119,10 @@ export async function openStepTaskOverrideModal(stepIdx, getQueueFn) {
     const modal = document.getElementById("toolConfigModal");
     if (!modal) return;
     modal.classList.add("open");
-    await _loadToolConfigModalData(step);
+    await _loadToolConfigModalData(initialSource);
 }
 
-async function _loadToolConfigModalData(stepForOverlay = null) {
+async function _loadToolConfigModalData(overlaySource = null) {
     const bodyEl = document.getElementById("toolConfigModalBody");
     const titleEl = document.getElementById("toolConfigModalTitle");
     const tool = (appState.config.tools || []).find(t => t.id === cfgModalState.toolId);
@@ -109,7 +131,7 @@ async function _loadToolConfigModalData(stepForOverlay = null) {
     if (titleEl) {
         titleEl.textContent = cfgModalState.mode === "step"
             ? `[步骤 ${cfgModalState.stepIdx + 1}] ${tool.name} · 临时任务序列覆写`
-            : `[${tool.name}] 内部任务序列与配置`;
+            : `[${tool.name}] 运行序列预设与工具配置`;
     }
 
     bodyEl.innerHTML = `<div class="cfg-loading-box">正在探测本地配置文件与任务序列...</div>`;
@@ -134,8 +156,8 @@ async function _loadToolConfigModalData(stepForOverlay = null) {
         cfgModalState.snapshots = snapRes?.snapshots || [];
 
         const rawTasks = Array.isArray(seq.tasks) ? seq.tasks : [];
-        if (stepForOverlay) {
-            cfgModalState.tasks = _overlayStepTasks(rawTasks, stepForOverlay);
+        if (overlaySource) {
+            cfgModalState.tasks = _overlayTasksFromSource(rawTasks, overlaySource);
         } else {
             cfgModalState.tasks = rawTasks.map(t => ({ ...t }));
         }
@@ -147,9 +169,8 @@ async function _loadToolConfigModalData(stepForOverlay = null) {
 
 export async function switchToolConfigInstance(instanceId) {
     cfgModalState.instanceId = instanceId || "";
-    const queue = (appState.config.queues || [])[0];
-    const step = (cfgModalState.mode === "step" && cfgModalState.stepIdx >= 0) ? queue?.steps?.[cfgModalState.stepIdx] : null;
-    await _loadToolConfigModalData(step && step.config_instance_id === instanceId ? step : null);
+    const overlaySrc = _getActiveOverlaySource(cfgModalState.instanceId);
+    await _loadToolConfigModalData(overlaySrc);
 }
 
 export function switchToolConfigModalTab(tabName) {
@@ -192,6 +213,13 @@ export async function saveToolConfigSequenceModal() {
     const tool = (appState.config.tools || []).find(t => t.id === cfgModalState.toolId);
     if (!tool) return;
 
+    const serializedTasks = cfgModalState.tasks.map(t => ({
+        id: t.id,
+        name: t.name,
+        label: t.label,
+        enabled: Boolean(t.enabled)
+    }));
+
     if (cfgModalState.mode === "step") {
         const queue = (appState.config.queues || [])[0];
         const step = queue?.steps?.[cfgModalState.stepIdx];
@@ -199,12 +227,7 @@ export async function saveToolConfigSequenceModal() {
         step.config_override_enabled = true;
         step.config_sequence_key = cfgModalState.sequenceKey || "";
         step.config_instance_id = cfgModalState.instanceId || "";
-        step.task_overrides = cfgModalState.tasks.map(t => ({
-            id: t.id,
-            name: t.name,
-            label: t.label,
-            enabled: Boolean(t.enabled)
-        }));
+        step.task_overrides = serializedTasks;
         if (typeof window.saveQueueChanges === "function") {
             await window.saveQueueChanges(true);
         }
@@ -215,6 +238,63 @@ export async function saveToolConfigSequenceModal() {
         showToast("已保存本步骤临时任务序列覆写（运行前快照、结束后自动还原）", "#10b981");
         return;
     }
+
+    try {
+        const res = await apiCall(`/api/tools/${encodeURIComponent(tool.id)}/preset-sequence`, "POST", {
+            config_override_enabled: true,
+            instance_id: cfgModalState.instanceId || "",
+            sequence_key: cfgModalState.sequenceKey || "",
+            tasks: serializedTasks
+        });
+        if (res.success) {
+            await refreshState();
+            closeModal("toolConfigModal");
+            showToast(`已保存 [${tool.name}] 卡片序列预设（不动源文件，运行前快照、结束后自动还原）`, "#10b981");
+        } else {
+            showToast(res.error || "保存卡片预设失败", "#ef4444");
+        }
+    } catch (e) {
+        showToast("保存卡片序列预设失败: " + e.message, "#ef4444");
+    }
+}
+
+export async function clearToolCardPresetOverride(targetToolId = "", reloadModal = false) {
+    const tid = targetToolId || cfgModalState.toolId;
+    if (!tid) return;
+    try {
+        const res = await apiCall(`/api/tools/${encodeURIComponent(tid)}/preset-sequence`, "POST", {
+            config_override_enabled: false,
+            instance_id: "",
+            sequence_key: "",
+            tasks: []
+        });
+        if (res.success) {
+            await refreshState();
+            showToast("已清除本卡序列预设，恢复跟随工具本地配置", "#10b981");
+            if (reloadModal && cfgModalState.mode === "tool" && cfgModalState.toolId === tid) {
+                cfgModalState.instanceId = "";
+                cfgModalState.sequenceKey = "";
+                await _loadToolConfigModalData(null);
+            }
+        } else {
+            showToast(res.error || "清除卡片预设失败", "#ef4444");
+        }
+    } catch (e) {
+        showToast("清除卡片预设失败: " + e.message, "#ef4444");
+    }
+}
+
+export async function writeToolConfigToDiskSource() {
+    const tool = (appState.config.tools || []).find(t => t.id === cfgModalState.toolId);
+    if (!tool) return;
+    const seqPath = cfgModalState.probeData?.task_sequence?.source_path || tool.root_dir || "工具本地配置文件";
+    const ok = await showConfirmDialog({
+        title: "直接写回工具本地源文件",
+        message: `确认将当前任务顺序与勾选直接覆盖写入 [${seqPath}] 吗？写前会自动备份一份快照；该操作会直接修改工具磁盘默认配置，影响同工具直启或其他未启用预设的流程。`,
+        confirmText: "确认写回源文件",
+        isDanger: false
+    });
+    if (!ok) return;
 
     const setActiveChk = document.getElementById("cfgSetActiveInstanceChk");
     const setActive = Boolean(setActiveChk && setActiveChk.checked);
@@ -229,16 +309,16 @@ export async function saveToolConfigSequenceModal() {
         if (res.success) {
             showToast(
                 res.backup_snapshot_id
-                    ? `已写回工具配置（已自动创建备份快照 ${res.backup_snapshot_id}）`
-                    : "已成功写回工具配置文件",
+                    ? `已写回工具本地源文件（已自动留存快照 ${res.backup_snapshot_id}）`
+                    : "已成功写回工具本地源文件",
                 "#10b981"
             );
-            await _loadToolConfigModalData();
+            await _loadToolConfigModalData(_getActiveOverlaySource(cfgModalState.instanceId));
         } else {
             showToast(res.error || "写回失败", "#ef4444");
         }
     } catch (e) {
-        showToast("写回工具配置失败: " + e.message, "#ef4444");
+        showToast("写回工具本地源文件失败: " + e.message, "#ef4444");
     }
 }
 
@@ -258,7 +338,7 @@ export async function clearStepTaskOverrideFromModal() {
         window.renderPipeline();
     }
     closeModal("toolConfigModal");
-    showToast("已清除临时覆写，该步骤将跟随工具本地默认配置", "#10b981");
+    showToast("已清除步骤覆写，该步骤将跟随卡片预设或工具本地配置", "#10b981");
 }
 
 export async function clearStepTaskOverrideDirect(stepIdx) {
@@ -275,7 +355,7 @@ export async function clearStepTaskOverrideDirect(stepIdx) {
     if (typeof window.renderPipeline === "function") {
         window.renderPipeline();
     }
-    showToast("已恢复跟随工具本地配置", "#10b981");
+    showToast("已清除步骤覆写，恢复跟随卡片预设或工具配置", "#10b981");
 }
 
 export async function openConfigFileSlotEditor(slotKey) {
@@ -362,19 +442,23 @@ export function renderToolConfigModalBody() {
 
     const enabledCount = tasks.filter(t => t.enabled).length;
     const adapterLabel = getAdapterDisplayName(tool.adapter_id || "generic");
+    const hasCardPreset = Boolean(tool.config_override_enabled && Array.isArray(tool.task_overrides) && tool.task_overrides.length > 0);
+    const stepToolHasPreset = isStepMode && hasCardPreset;
 
     const modeBannerHtml = isStepMode ? `
         <div class="cfg-mode-banner is-step">
             <span class="cfg-banner-dot"></span>
             <div class="cfg-banner-text">
-                <strong>步骤临时覆写模式（无损沙盒）：</strong>运行前自动为原配置文件创建快照备份并写入以下序列，任务结束、异常或中止后<strong>自动还原</strong>本地默认配置。
+                <strong>步骤临时覆写模式（无损沙盒）：</strong>运行前自动为原配置文件创建快照备份并写入以下序列，任务结束、异常或中止后<strong>自动还原</strong>本地默认配置。${stepToolHasPreset ? "（当前已加载所属卡片的序列预设作为起点）" : ""}
             </div>
         </div>
     ` : `
         <div class="cfg-mode-banner is-tool">
             <span class="cfg-banner-dot"></span>
             <div class="cfg-banner-text">
-                <strong>本地配置直连模式：</strong>直接探测并管理 <code>${escapeHtml(seq.source_path || tool.root_dir || "未绑定")}</code>，写回前会自动留存一份可回滚快照。
+                ${hasCardPreset
+                    ? `<strong>卡片运行预设模式（已启用 · 无损沙盒）：</strong>当前卡片托管着独立任务序列预设，不动 <code>${escapeHtml(seq.source_path || tool.root_dir || "工具源文件")}</code>；运行本卡前自动拍照快照并临时覆写，结束后<strong>自动还原</strong>。`
+                    : `<strong>卡片运行预设模式（无损沙盒）：</strong>点右下角「保存为本卡预设」将仅保存在当前卡片内（不改磁盘源文件，与其他流程卡互不冲突）；如需永久修改磁盘默认文件，可点「写入工具源文件」。`}
             </div>
         </div>
     `;
@@ -517,21 +601,30 @@ export function renderToolConfigModalBody() {
 
         const footerActionsHtml = isStepMode ? `
             <div class="cfg-modal-footer">
-                <button type="button" class="btn" onclick="clearStepTaskOverrideFromModal()">清除覆写 (跟随工具)</button>
+                <button type="button" class="btn" onclick="clearStepTaskOverrideFromModal()">清除覆写 (${stepToolHasPreset ? '跟随卡片预设' : '跟随工具'})</button>
                 <div class="cfg-btn-group">
                     <button type="button" class="btn" onclick="closeModal('toolConfigModal')">取消</button>
                     <button type="button" class="btn btn-primary" onclick="saveToolConfigSequenceModal()" ${!seq.found ? 'disabled' : ''}>${ICONS.save}<span>应用到本步骤</span></button>
                 </div>
             </div>
         ` : `
-            <div class="cfg-modal-footer">
-                <label class="cfg-active-inst-check">
-                    <input type="checkbox" id="cfgSetActiveInstanceChk" ${cfgModalState.setActive ? 'checked' : ''}>
-                    <span>同时将当前选中实例设为工具默认激活实例</span>
-                </label>
-                <div class="cfg-btn-group">
-                    <button type="button" class="btn" onclick="closeModal('toolConfigModal')">关闭</button>
-                    <button type="button" class="btn btn-primary" onclick="saveToolConfigSequenceModal()" ${!seq.found || !data.schema_supported ? 'disabled' : ''}>${ICONS.save}<span>写回工具配置</span></button>
+            <div class="cfg-modal-footer cfg-modal-footer-col">
+                <div class="cfg-footer-disk-row">
+                    <label class="cfg-active-inst-check">
+                        <input type="checkbox" id="cfgSetActiveInstanceChk" ${cfgModalState.setActive ? 'checked' : ''}>
+                        <span>写回源文件时同时将当前选中实例设为默认激活实例</span>
+                    </label>
+                    <div class="cfg-btn-group">
+                        ${hasCardPreset ? `<button type="button" class="btn btn-sm" onclick="clearToolCardPresetOverride('${escapeHtml(tool.id)}', true)">清除本卡预设</button>` : ""}
+                        <button type="button" class="btn btn-sm" onclick="writeToolConfigToDiskSource()" ${!seq.found || !data.schema_supported ? 'disabled' : ''}>写入工具源文件</button>
+                    </div>
+                </div>
+                <div class="cfg-footer-main-row">
+                    <span class="cfg-muted-inline">「保存为本卡预设」仅存于 GAB 当前卡片，运行前临时覆写、结束后自动还原</span>
+                    <div class="cfg-btn-group">
+                        <button type="button" class="btn" onclick="closeModal('toolConfigModal')">关闭</button>
+                        <button type="button" class="btn btn-primary" onclick="saveToolConfigSequenceModal()" ${!seq.found ? 'disabled' : ''}>${ICONS.save}<span>保存为本卡预设</span></button>
+                    </div>
                 </div>
             </div>
         `;

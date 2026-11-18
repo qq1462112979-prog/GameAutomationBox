@@ -42,6 +42,14 @@ class RunToolRequest(BaseModel):
     use_gui: bool = False
     dry_run: bool = False
     config_override: Optional[Dict[str, Any]] = None
+    force_override_args: bool = False
+
+
+class ToolPresetSequenceRequest(BaseModel):
+    config_override_enabled: bool = True
+    instance_id: str = ""
+    sequence_key: str = ""
+    tasks: List[Dict[str, Any]] = Field(default_factory=list)
 
 
 class TaskSequenceWriteRequest(BaseModel):
@@ -175,13 +183,53 @@ def probe_tool_config_schema(tool_id: str, instance_id: str = "", sequence_key: 
     }
 
 
+def _ensure_tool_disk_writable(tool: ToolConfig, action_desc: str) -> None:
+    """校验自身及同工具根目录的兄弟流程卡当前未在运行任务，避免写入/还原物理配置冲突"""
+    if runner_service.is_tool_running(tool.id):
+        raise HTTPException(status_code=400, detail=f"工具 [{tool.name}] 正在运行中，请先停止后再{action_desc}")
+    conflict = runner_service.find_root_conflict(tool)
+    if conflict:
+        raise HTTPException(
+            status_code=400,
+            detail=f"同工具目录的流程卡 [{conflict['tool_name']}] 正在运行中，请先停止后再{action_desc}",
+        )
+
+
+@router.post("/api/tools/{tool_id}/preset-sequence")
+def save_tool_preset_sequence(tool_id: str, req: ToolPresetSequenceRequest):
+    """保存或清除脚本卡片的非破坏性任务序列预设（仅写入 GAB 配置，不动工具磁盘源文件）"""
+    tool = config_manager.get_tool(tool_id)
+    if not tool:
+        raise HTTPException(status_code=404, detail="未找到该工具")
+    if req.config_override_enabled:
+        updated = config_manager.patch_tool_fields(
+            tool_id,
+            config_override_enabled=True,
+            config_instance_id=str(req.instance_id or "").strip(),
+            config_sequence_key=str(req.sequence_key or "").strip(),
+            task_overrides=list(req.tasks or []),
+        )
+    else:
+        updated = config_manager.patch_tool_fields(
+            tool_id,
+            config_override_enabled=False,
+            config_instance_id="",
+            config_sequence_key="",
+            task_overrides=[],
+        )
+    if not updated:
+        raise HTTPException(status_code=404, detail="未找到该工具")
+    tool_dump = updated.model_dump()
+    tool_dump["effective_execution_mode"] = adapter_registry.resolve_tool_execution_mode(updated)
+    return {"success": True, "tool": tool_dump}
+
+
 @router.post("/api/tools/{tool_id}/task-sequence")
 def save_tool_task_sequence(tool_id: str, req: TaskSequenceWriteRequest):
     tool = config_manager.get_tool(tool_id)
     if not tool:
         raise HTTPException(status_code=404, detail="未找到该工具")
-    if runner_service.is_tool_running(tool_id):
-        raise HTTPException(status_code=400, detail="工具正在运行中，请先停止后再修改其本地任务序列")
+    _ensure_tool_disk_writable(tool, "修改其本地任务序列")
 
     adapter = adapter_registry.get_adapter(tool.adapter_id)
     if not adapter.spec.config_schema.supports_schema_edit:
@@ -239,8 +287,7 @@ def write_tool_config_file_slot(tool_id: str, req: ConfigFileWriteRequest):
     tool = config_manager.get_tool(tool_id)
     if not tool:
         raise HTTPException(status_code=404, detail="未找到该工具")
-    if runner_service.is_tool_running(tool_id):
-        raise HTTPException(status_code=400, detail="工具正在运行中，请先停止后再修改配置文件")
+    _ensure_tool_disk_writable(tool, "修改配置文件")
     adapter = adapter_registry.get_adapter(tool.adapter_id)
 
     cf = next((c for c in (adapter.spec.config_schema.config_files or []) if c.key == req.key), None)
@@ -283,8 +330,7 @@ def restore_tool_config_snapshot(tool_id: str, snapshot_id: str):
     tool = config_manager.get_tool(tool_id)
     if not tool:
         raise HTTPException(status_code=404, detail="未找到该工具")
-    if runner_service.is_tool_running(tool_id):
-        raise HTTPException(status_code=400, detail="工具正在运行中，请先停止后再还原快照")
+    _ensure_tool_disk_writable(tool, "还原快照")
     res = config_snapshot_service.restore_snapshot(snapshot_id, delete_after=False)
     if not res.get("success"):
         raise HTTPException(status_code=400, detail=res.get("error", "还原配置快照失败"))
@@ -297,7 +343,12 @@ def run_single_tool(tool_id: str, req: RunToolRequest):
     if not tool:
         raise HTTPException(status_code=404, detail="未找到指定工具")
     return runner_service.start_tool_async(
-        tool, req.override_args, req.use_gui, req.dry_run, config_override=req.config_override
+        tool,
+        req.override_args,
+        req.use_gui,
+        req.dry_run,
+        config_override=req.config_override,
+        force_override_args=req.force_override_args,
     )
 
 

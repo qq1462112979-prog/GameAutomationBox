@@ -237,13 +237,27 @@ class QueueSchedulerService:
 
                 # 确定该步骤实际生效的启动参数模式 (preset: 跟随脚本库配置; custom: 自定义覆盖)
                 param_mode = getattr(step, "param_mode", "preset")
-                effective_args = step.override_args if param_mode == "custom" else ""
+                is_custom_args = (param_mode == "custom")
+                effective_args = step.override_args if is_custom_args else ""
 
-                tool_preset_args = (tool.gui_args if step.use_gui_mode else tool.cli_args) or ""
-                if param_mode == "custom":
+                tool_preset_args = ((tool.gui_args or tool.cli_args) if step.use_gui_mode else tool.cli_args) or ""
+                if is_custom_args:
                     mode_desc = f"自定义覆盖: {step.override_args or '(空)'}"
                 else:
                     mode_desc = f"脚本库预设: {tool_preset_args or '(默认)'}"
+
+                step_config_override = None
+                if getattr(step, "config_override_enabled", False) and getattr(step, "task_overrides", None):
+                    step_config_override = {
+                        "enabled": True,
+                        "sequence_key": getattr(step, "config_sequence_key", "") or "",
+                        "instance_id": getattr(step, "config_instance_id", "") or "",
+                        "tasks": list(step.task_overrides or []),
+                        "set_active": bool(getattr(step, "config_instance_id", "")),
+                    }
+                    mode_desc += " · 步骤序列覆写"
+                elif getattr(tool, "config_override_enabled", False) and getattr(tool, "task_overrides", None):
+                    mode_desc += " · 卡片序列预设"
 
                 runner_service.broadcast_event("queue_update", self.get_queue_state())
                 runner_service.emit_system_log(
@@ -258,16 +272,6 @@ class QueueSchedulerService:
                     else f"序列 ({idx + 1}/{len(enabled_steps)})"
                 )
 
-                step_config_override = None
-                if getattr(step, "config_override_enabled", False) and getattr(step, "task_overrides", None):
-                    step_config_override = {
-                        "enabled": True,
-                        "sequence_key": getattr(step, "config_sequence_key", "") or "",
-                        "instance_id": getattr(step, "config_instance_id", "") or "",
-                        "tasks": list(step.task_overrides or []),
-                        "set_active": bool(getattr(step, "config_instance_id", "")),
-                    }
-
                 record = runner_service.run_tool_sync(
                     tool=tool,
                     override_args=effective_args,
@@ -277,6 +281,7 @@ class QueueSchedulerService:
                     source_id=src_id,
                     source_label=src_label,
                     config_override=step_config_override,
+                    force_override_args=is_custom_args,
                 )
 
                 self._update_step_status(idx, record.status)
@@ -660,7 +665,12 @@ class QueueSchedulerService:
                 source_label=f"定时 · {sched.name}",
             )
             if not reserved:
-                err_msg = f"[{tool.name}] 当前已在运行或准备中"
+                conflict = runner_service.find_root_conflict(tool)
+                err_msg = (
+                    f"同目录流程卡 [{conflict['tool_name']}] 正在运行中"
+                    if conflict
+                    else f"[{tool.name}] 当前已在运行或准备中"
+                )
                 runner_service.emit_system_log(
                     f"[定时跳过] {err_msg}，跳过本次重复触发，终止动作已取消。", tool.id
                 )

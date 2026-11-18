@@ -395,9 +395,6 @@ export async function addNewToolCard() {
         cli_exec_path: "",
         cli_args: "",
         gui_exec_path: "",
-        emulator_dir: appState.config.settings?.default_emulator_dir || "",
-        auto_start_emulator: true,
-        close_emulator_after: true,
         external_log_path: "",
         web_ui_url: "",
         update: {
@@ -414,9 +411,7 @@ export async function addNewToolCard() {
             log_idle_minutes: 10,
             min_runtime_seconds: 5,
             on_stuck_policy: "terminate_and_next",
-            max_retries: 1,
-            kill_game_on_stuck: true,
-            game_process_names: []
+            max_retries: 1
         }
     };
 
