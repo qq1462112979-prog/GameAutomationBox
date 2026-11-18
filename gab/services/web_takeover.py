@@ -121,11 +121,98 @@ class WebTakeoverService:
             "block_reason": block_reason,
         }
 
+    @staticmethod
+    def collect_process_tree_listening_ports(pid: int) -> List[int]:
+        """采集指定 PID 及其递归子进程当前处于 LISTEN 状态的本地 TCP 端口"""
+        if not pid or pid <= 0:
+            return []
+        ports_found: List[int] = []
+        seen = set()
+
+        def _collect_from_proc(proc_obj: Any) -> None:
+            try:
+                for conn in proc_obj.net_connections(kind="tcp"):
+                    if conn.status == psutil.CONN_LISTEN and conn.laddr:
+                        p_num = int(conn.laddr.port)
+                        if p_num > 0 and p_num not in seen:
+                            seen.add(p_num)
+                            ports_found.append(p_num)
+            except Exception:
+                pass
+
+        try:
+            root_proc = psutil.Process(int(pid))
+            _collect_from_proc(root_proc)
+            for child in root_proc.children(recursive=True):
+                _collect_from_proc(child)
+        except Exception:
+            pass
+        return ports_found
+
+    def _resolve_active_tool_endpoint(self, tool: ToolConfig, runner: Any) -> Tuple[Optional[int], List[int]]:
+        """优先从 GAB 运行上下文或进程指纹命中的该工具进程树反查 PID 与实际监听端口"""
+        from gab.services.process_monitor import process_monitor_service
+
+        candidate_pids: List[int] = []
+        seen_pids = set()
+
+        def _add_pid(raw_pid: Any) -> None:
+            try:
+                p_val = int(raw_pid)
+            except (TypeError, ValueError):
+                return
+            if p_val > 0 and p_val not in seen_pids:
+                seen_pids.add(p_val)
+                candidate_pids.append(p_val)
+
+        ctx = getattr(runner, "active_contexts", {}).get(tool.id) if runner else None
+        if ctx:
+            proc_obj = getattr(ctx, "process", None)
+            if proc_obj and proc_obj.poll() is None:
+                _add_pid(proc_obj.pid)
+            elif getattr(ctx, "adopted_pid", None):
+                _add_pid(ctx.adopted_pid)
+
+        try:
+            running_summary = runner.get_running_tools_summary() if runner and hasattr(runner, "get_running_tools_summary") else {}
+            matched_pids = process_monitor_service.find_tool_process_pids(
+                configured_tools=config_manager.config.tools,
+                target_tool_id=tool.id,
+                running_tools_summary=running_summary,
+            )
+            for mp in matched_pids:
+                _add_pid(mp)
+        except Exception:
+            pass
+
+        if not candidate_pids:
+            return None, []
+
+        all_ports: List[int] = []
+        seen_ports = set()
+        primary_pid: Optional[int] = candidate_pids[0]
+        for pid in candidate_pids:
+            ports = self.collect_process_tree_listening_ports(pid)
+            if ports and primary_pid == candidate_pids[0] and not all_ports:
+                primary_pid = pid
+            for pt in ports:
+                if pt not in seen_ports:
+                    seen_ports.add(pt)
+                    all_ports.append(pt)
+        return primary_pid, all_ports
+
     def reclaim_tool_web_ports(self, tool: ToolConfig, runner: Any) -> None:
-        """若目标工具绑定的适配器声明了 Web 服务，在启动前排他性回收其端口，防止端口漂移"""
+        """若目标工具绑定的适配器启用单实例防冲突，在启动前排他性回收端口；多开模式直接放行"""
         from gab.adapters.registry import adapter_registry
 
         adapter = adapter_registry.get_adapter(tool.adapter_id)
+        if not adapter.is_web_single_instance():
+            runner.emit_system_log(
+                f"[{tool.name}] 适配器允许同工具多开 (single_instance=false)，跳过启动前端口回收",
+                tool.id,
+            )
+            return
+
         target_ports = set(adapter.get_reclaim_ports())
 
         if tool.web_ui_url:
@@ -165,32 +252,19 @@ class WebTakeoverService:
 
         adapter = adapter_registry.get_adapter(tool.adapter_id)
         candidates = adapter.get_detect_ports()
-        if not candidates and not tool.web_ui_url:
+        ws_spec = adapter.spec.web_service
+        if not candidates and not tool.web_ui_url and not (ws_spec and ws_spec.enabled):
             return
 
         def _worker():
             time.sleep(2.5)
             try:
-                p = psutil.Process(pid)
-                ports_found = [
-                    conn.laddr.port
-                    for conn in p.net_connections(kind="tcp")
-                    if conn.status == psutil.CONN_LISTEN and conn.laddr
-                ]
-                if not ports_found:
-                    for ch in p.children(recursive=True):
-                        try:
-                            for conn in ch.net_connections(kind="tcp"):
-                                if conn.status == psutil.CONN_LISTEN and conn.laddr:
-                                    ports_found.append(conn.laddr.port)
-                        except Exception:
-                            pass
+                ports_found = self.collect_process_tree_listening_ports(pid)
 
                 active_port = next((cand for cand in candidates if cand in ports_found), None)
                 if not active_port and ports_found:
                     active_port = ports_found[0]
 
-                ws_spec = adapter.spec.web_service
                 if active_port and (tool.web_ui_url or (ws_spec and ws_spec.enabled and ws_spec.auto_sync_url)):
                     if tool.web_ui_url:
                         m = re.search(r":(\d+)", tool.web_ui_url)
@@ -220,12 +294,24 @@ class WebTakeoverService:
 
         threading.Thread(target=_worker, daemon=True).start()
 
+    @staticmethod
+    def _build_url_with_port(base_url: str, port: int, template: str = "") -> str:
+        if base_url:
+            if re.search(r":\d+", base_url):
+                return re.sub(r":\d+", f":{port}", base_url, count=1)
+            return f"{base_url}:{port}"
+        tmpl = template or "http://127.0.0.1:{port}"
+        return tmpl.replace("{port}", str(port))
+
     def takeover_web_service(self, tool: ToolConfig, runner: Any, auto_start: bool = True) -> Dict[str, Any]:
-        """探测、一键拉起并接管脚本卡片配置的本地 Web 服务"""
+        """探测、一键拉起并接管脚本卡片配置的本地 Web 服务（优先基于运行中进程 PID 反查实际端口）"""
         from gab.adapters.registry import adapter_registry
 
         adapter = adapter_registry.get_adapter(tool.adapter_id)
         launch_mode = adapter.get_web_launch_mode()
+        ws_spec = adapter.spec.web_service
+        url_template = (ws_spec.default_web_url_template if ws_spec else "") or "http://127.0.0.1:{port}"
+
         url = self.normalize_web_url(tool.web_ui_url)
         if not url:
             resolved_url, _ = adapter.resolve_web_service_endpoint(tool.root_dir)
@@ -235,26 +321,51 @@ class WebTakeoverService:
                 config_manager.patch_tool_fields(tool.id, web_ui_url=resolved_url)
                 runner.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "web_ui_url": resolved_url})
 
-        if not url:
-            return {"success": False, "error": "该工具未配置 Web 地址或端口，请先在适配器探测或基础属性中设置"}
-
-        _host, port = self.extract_host_port(url)
+        _, configured_port = self.extract_host_port(url) if url else ("127.0.0.1", None)
         detect_ports = adapter.get_detect_ports()
-        candidate_ports: List[int] = []
-        for p in ([port] if port else []) + list(detect_ports):
-            if p and p not in candidate_ports:
-                candidate_ports.append(p)
+        static_ports: List[int] = []
+        for p in ([configured_port] if configured_port else []) + list(detect_ports):
+            if p and p not in static_ports:
+                static_ports.append(p)
 
-        def _check_any_port() -> Tuple[str, Optional[int], Dict[str, Any]]:
-            for cand_port in candidate_ports:
-                cand_url = re.sub(r":\d+", f":{cand_port}", url, count=1) if re.search(r":\d+", url) else f"{url}:{cand_port}"
+        def _check_any_port(hint_pid: Optional[int] = None) -> Tuple[str, Optional[int], Dict[str, Any]]:
+            active_pid, pid_ports = self._resolve_active_tool_endpoint(tool, runner)
+            if not active_pid and hint_pid:
+                pid_ports = self.collect_process_tree_listening_ports(hint_pid)
+                if pid_ports:
+                    active_pid = hint_pid
+
+            ordered_ports: List[int] = []
+            # 1. 优先探测归属于目标 tool_id 进程树的实际监听端口（精确支持多开与动态端口浮动）
+            for p in pid_ports:
+                if p in static_ports and p not in ordered_ports:
+                    ordered_ports.append(p)
+            for p in pid_ports:
+                if p not in ordered_ports:
+                    ordered_ports.append(p)
+            # 2. 若进程树未命中（例如外部独立拉起但特征未完全匹配），回退静态候选端口
+            for p in static_ports:
+                if p not in ordered_ports:
+                    ordered_ports.append(p)
+
+            for cand_port in ordered_ports:
+                cand_url = self._build_url_with_port(url, cand_port, url_template)
                 info = self.probe_http_web_endpoint(cand_url, cand_port)
                 if info["ready"]:
+                    if not info.get("pid") and active_pid:
+                        info["pid"] = active_pid
                     return cand_url, cand_port, info
-            return url, port, self.probe_http_web_endpoint(url, port)
+
+            fallback_port = ordered_ports[0] if ordered_ports else configured_port
+            fallback_url = self._build_url_with_port(url, fallback_port, url_template) if fallback_port else url
+            return fallback_url, fallback_port, self.probe_http_web_endpoint(fallback_url, fallback_port)
+
+        if not url and not (ws_spec and ws_spec.enabled):
+            return {"success": False, "error": "该工具未配置 Web 地址或端口，请先在适配器探测或基础属性中设置"}
 
         def _build_ready_payload(active_url: str, active_port: Optional[int], probe: Dict[str, Any], already_running: bool) -> Dict[str, Any]:
-            if active_url != url and adapter.spec.web_service and adapter.spec.web_service.auto_sync_url:
+            should_sync = bool(active_url) and active_url != url and (not url or (ws_spec and ws_spec.auto_sync_url))
+            if should_sync:
                 tool.web_ui_url = active_url
                 config_manager.patch_tool_fields(tool.id, web_ui_url=active_url)
                 runner.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "web_ui_url": active_url})
@@ -285,13 +396,14 @@ class WebTakeoverService:
                 "managed_by_gab": runner.is_tool_running(tool.id),
                 "launch_mode": launch_mode,
                 "url": url,
-                "port": port,
+                "port": configured_port,
                 "pid": None,
                 "embeddable": True,
                 "block_reason": "",
                 "message": f"{tool.name} Web 服务尚未启动",
             }
 
+        launched_pid: Optional[int] = None
         if launch_mode == "cli":
             if not runner.is_tool_running(tool.id):
                 start_res = runner.start_tool_async(
@@ -302,15 +414,17 @@ class WebTakeoverService:
                 )
                 if not start_res.get("success"):
                     return {"success": False, "error": start_res.get("error", "拉起 Web 后端服务失败")}
+                launched_pid = start_res.get("pid")
         else:
             launch_res = runner.launch_tool_client(tool, background=True)
             if not launch_res.get("success"):
                 return {"success": False, "error": launch_res.get("error", "拉起客户端失败")}
+            launched_pid = launch_res.get("pid")
 
         deadline = time.time() + 8.0
         while time.time() < deadline:
             time.sleep(0.3)
-            active_url, active_port, probe = _check_any_port()
+            active_url, active_port, probe = _check_any_port(hint_pid=launched_pid)
             if probe["ready"]:
                 return _build_ready_payload(active_url, active_port, probe, already_running=False)
 
@@ -321,17 +435,25 @@ class WebTakeoverService:
             "managed_by_gab": runner.is_tool_running(tool.id),
             "launch_mode": launch_mode,
             "url": url,
-            "port": port,
-            "pid": None,
+            "port": configured_port,
+            "pid": launched_pid,
             "embeddable": True,
             "block_reason": "",
             "message": f"已触发启动 {tool.name}，服务仍在初始化中，请稍候点击刷新",
         }
 
     def stop_web_service(self, tool: ToolConfig, runner: Any) -> Dict[str, Any]:
-        """停止由 GAB 托管或监听在对应端口上的工具 Web 服务（绝不误杀关联游戏/模拟器）"""
+        """停止由 GAB 托管或归属该工具进程树的 Web 服务（绝不误杀同适配器其他多开实例或游戏）"""
         if runner.is_tool_running(tool.id):
             return runner.stop_tool(tool.id, reason="用户在 WebUI 面板点击停止服务", kill_game=False)
+
+        active_pid, pid_ports = self._resolve_active_tool_endpoint(tool, runner)
+        if active_pid and pid_ports:
+            runner.terminate_process_tree(active_pid)
+            port_text = ",".join(str(p) for p in pid_ports)
+            runner.emit_system_log(f"已从 WebUI 面板停止 [{tool.name}] 进程树服务 (PID={active_pid}, 端口={port_text})", tool.id)
+            runner.broadcast_event("process_refresh", {"tool_id": tool.id})
+            return {"success": True, "message": f"已停止 {tool.name} Web 服务 (PID={active_pid})"}
 
         url = self.normalize_web_url(tool.web_ui_url)
         _, port = self.extract_host_port(url)

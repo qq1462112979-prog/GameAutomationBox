@@ -87,6 +87,8 @@
 | 字段 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
 | `requires_game_env` | `bool` | `true` | 是否联动所属游戏/模拟器的启停与存活监控 |
+| `takeover_mode` | `str` | `"auto"` | 前端接管模式：`auto`（自动推导）/ `webui` / `native_window` / `none` |
+| `window_title_hints` | `list[str]` | `[]` | 原生 GUI 窗口接管时的窗口标题匹配关键词候选（辅助多窗口排序） |
 | `associated_processes` | `list[str]` | `[]` | 关联的原生进程名（如 `MaaFgo.exe`） |
 | `process_hints` | `list[str]` | `[]` | 解释器托管时命令行中的特征模块/路径关键词（小写） |
 | `env` | `dict[str, str]` | `{}` | 附加环境变量（支持 `{root_dir}` 占位符） |
@@ -98,6 +100,7 @@
 | `enabled` | `bool` | `false` | 是否带有本地 Web 服务 |
 | `default_port` | `int` | `0` | 默认监听端口 |
 | `launch_mode` | `str` | `"gui"` | `gui`（宿主 GUI 附带）或 `cli`（独立 CLI 服务） |
+| `single_instance` | `bool` | `true` | 单实例防冲突策略：`true` 启动前回收 `reclaim_ports`；`false` 允许同工具多开并按 PID 绑定端口 |
 | `port_config_path` | `str` | `""` | 外部配置文件相对路径 |
 | `port_config_field` | `str` | `""` | 端口点分字段路径（如 `settings.webServerPort`） |
 | `enabled_config_field` | `str` | `""` | Web 开关点分字段路径 |

@@ -9,7 +9,7 @@
 
 adapter_id: "zzzauto"
 name: "ZZZAuto (绝区零一条龙)"
-version: "2.6.1"
+version: "1.0.0"
 author: "GAB"
 description: "适配 ZenlessZoneZero-OneDragon：支持 -o/-c/-i 等一条龙命令行调度、实时 stdout 日志与完成态识别、以及启动器版本探测。"
 
@@ -166,6 +166,11 @@ versioning:
 
 # 6. 运行环境与关联进程
 runtime:
+  takeover_mode: "native_window"
+  window_title_hints:
+    - "绝区零"
+    - "OneDragon"
+    - "Zenless"
   associated_processes:
     - "OneDragon-Launcher.exe"
     - "ZenlessZoneZero.exe"

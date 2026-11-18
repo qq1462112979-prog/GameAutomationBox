@@ -112,6 +112,7 @@ web_service:
   enabled: true
   default_port: 18765
   launch_mode: "cli"
+  single_instance: true
   reclaim_ports:
     - 18765
   detect_ports:
@@ -167,6 +168,7 @@ versioning:
 # 7. 运行环境关联进程与特征词 (均采用小写以匹配扫描器 cmdline)
 runtime:
   requires_game_env: false
+  takeover_mode: "webui"
   associated_processes: []
   process_hints:
     - "battle_editor"

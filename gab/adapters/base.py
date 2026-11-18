@@ -118,6 +118,8 @@ class AdapterRuntimeSpec(BaseModel):
     process_hints: List[str] = Field(default_factory=list, description="当该工具以通用解释器 (python/pythonw) 运行时，cmdline 中出现的特征模块或关键字")
     env: Dict[str, str] = Field(default_factory=dict, description="启动时附加的环境变量（支持 {root_dir} 占位符）")
     requires_game_env: bool = Field(default=True, description="运行该工具时是否联动所属游戏/模拟器的前置启动、存活监控与后置关闭策略")
+    takeover_mode: str = Field(default="auto", description="前端接管模式: auto | webui | native_window | none")
+    window_title_hints: List[str] = Field(default_factory=list, description="原生 GUI 窗口接管时的窗口标题关键词候选（辅助多窗口匹配）")
 
 
 class AdapterWebServiceSpec(BaseModel):
@@ -125,6 +127,7 @@ class AdapterWebServiceSpec(BaseModel):
     enabled: bool = False
     default_port: int = 0
     launch_mode: str = Field(default="gui", description="Web 服务拉起模式: gui (无参/gui_args 拉起宿主 GUI) | cli (使用 cli_exec_path + cli_args 拉起独立服务)")
+    single_instance: bool = Field(default=True, description="是否启用单实例防冲突策略：True=启动前回收 reclaim_ports 防止端口漂移；False=允许同工具多开并按进程树 PID 绑定端口")
     port_config_path: str = Field(default="", description="可选：从工具配置文件读取实际 Web 端口的相对路径")
     port_config_field: str = Field(default="", description="可选：配置文件中端口字段的点分路径，如 settings.webServerPort")
     enabled_config_field: str = Field(default="", description="可选：配置文件中 Web 服务开关字段的点分路径，如 settings.webServerEnabled")
@@ -243,6 +246,10 @@ class BaseAdapter(ABC):
             "description": self.spec.description,
             "has_cli_flags": len(self.spec.cli_parameters.flags) > 0,
             "supports_schema_edit": self.spec.config_schema.supports_schema_edit,
+            "takeover_mode": self.get_takeover_mode(),
+            "web_enabled": bool(self.spec.web_service and self.spec.web_service.enabled),
+            "web_launch_mode": self.get_web_launch_mode(),
+            "web_single_instance": self.is_web_single_instance(),
             "is_builtin": self.is_builtin,
         }
 
@@ -269,6 +276,53 @@ class BaseAdapter(ABC):
         """获取 Web 服务拉起模式: cli | gui"""
         mode = (self.spec.web_service.launch_mode if self.spec.web_service else "gui") or "gui"
         return "cli" if mode.strip().lower() == "cli" else "gui"
+
+    def is_web_single_instance(self) -> bool:
+        """获取是否启用 Web 服务单实例端口防冲突回收"""
+        if self.spec.web_service:
+            return bool(self.spec.web_service.single_instance)
+        return True
+
+    def get_window_title_hints(self) -> List[str]:
+        """获取原生 GUI 窗口接管时的窗口标题关键词列表"""
+        if self.spec.runtime and self.spec.runtime.window_title_hints:
+            return [str(h).strip() for h in self.spec.runtime.window_title_hints if str(h).strip()]
+        return []
+
+    def get_takeover_mode(self, tool: Optional[Any] = None) -> str:
+        """解析适配器/工具的前端接管模式: webui | native_window | none | auto"""
+        raw = (self.spec.runtime.takeover_mode if self.spec.runtime else "auto") or "auto"
+        norm = raw.strip().lower()
+        if norm in ("webui", "native_window", "none"):
+            return norm
+
+        if tool is not None:
+            web_url = (
+                getattr(tool, "web_ui_url", "")
+                if hasattr(tool, "web_ui_url")
+                else (tool.get("web_ui_url", "") if isinstance(tool, dict) else "")
+            ) or ""
+            if (self.spec.web_service and self.spec.web_service.enabled) or web_url.strip():
+                return "webui"
+            gui_exec = (
+                getattr(tool, "gui_exec_path", "")
+                if hasattr(tool, "gui_exec_path")
+                else (tool.get("gui_exec_path", "") if isinstance(tool, dict) else "")
+            ) or ""
+            cli_exec = (
+                getattr(tool, "cli_exec_path", "")
+                if hasattr(tool, "cli_exec_path")
+                else (tool.get("cli_exec_path", "") if isinstance(tool, dict) else "")
+            ) or ""
+            if (self.spec.detection and self.spec.detection.gui_candidates) or gui_exec.strip() or cli_exec.strip():
+                return "native_window"
+            return "none"
+
+        if self.spec.web_service and self.spec.web_service.enabled:
+            return "webui"
+        if self.spec.detection and self.spec.detection.gui_candidates:
+            return "native_window"
+        return "auto"
 
     def requires_game_env(self) -> bool:
         """运行该工具时是否联动所属游戏/模拟器的前置启动与后置清理"""
@@ -421,6 +475,11 @@ class BaseAdapter(ABC):
             "gui_exec_path": gui_exec,
             "gui_args": self.spec.cli_parameters.gui_default_args,
             "web_ui_url": web_url,
+            "takeover_mode": self.get_takeover_mode({
+                "web_ui_url": web_url,
+                "gui_exec_path": gui_exec,
+                "cli_exec_path": cli_exec,
+            }),
             "external_log_path": ext_log,
             "github_repo": self.spec.versioning.github_repo,
             "update_method": self.spec.versioning.update_method,
@@ -696,14 +755,29 @@ class BaseAdapter(ABC):
                 primary_exe_names.append(bname)
 
         web_ports: List[int] = []
+        configured_web_port: Optional[int] = None
         raw_web_url = getattr(tool, "web_ui_url", "") if hasattr(tool, "web_ui_url") else (tool.get("web_ui_url", "") if isinstance(tool, dict) else "")
         if raw_web_url:
             m = re.search(r":(\d+)", str(raw_web_url))
             if m:
                 try:
                     p = int(m.group(1))
-                    if p > 0 and p not in web_ports:
-                        web_ports.append(p)
+                    if 1 <= p <= 65535:
+                        configured_web_port = p
+                        if p not in web_ports:
+                            web_ports.append(p)
+                except ValueError:
+                    pass
+        raw_cli_args = getattr(tool, "cli_args", "") if hasattr(tool, "cli_args") else (tool.get("cli_args", "") if isinstance(tool, dict) else "")
+        if raw_cli_args:
+            m_cli = re.search(r"(?:--port|-p)(?:=|\s+)(\d+)", str(raw_cli_args))
+            if m_cli:
+                try:
+                    cp = int(m_cli.group(1))
+                    if 1 <= cp <= 65535:
+                        configured_web_port = configured_web_port or cp
+                        if cp not in web_ports:
+                            web_ports.append(cp)
                 except ValueError:
                     pass
         for dp in self.get_detect_ports():
@@ -724,9 +798,11 @@ class BaseAdapter(ABC):
             "entry_paths_norm": entry_paths_norm,
             "entry_rel_posix": entry_rel_posix,
             "primary_exe_names": primary_exe_names,
+            "configured_web_port": configured_web_port,
             "web_ports": web_ports,
             "web_enabled": bool(self.spec.web_service and self.spec.web_service.enabled) or bool(web_ports),
             "web_launch_mode": self.get_web_launch_mode(),
+            "takeover_mode": self.get_takeover_mode(tool),
             "associated_processes": [p.lower() for p in self.get_associated_processes(tool)],
         }
 

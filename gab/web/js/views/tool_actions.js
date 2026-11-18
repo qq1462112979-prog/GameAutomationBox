@@ -1,6 +1,6 @@
 import { appState, uiState, saveCollapseMemory, collapseMemory } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
-import { escapeHtml, showToast, showConfirmDialog } from "../core/utils.js";
+import { escapeHtml, showToast, showConfirmDialog, getAdapterSummary, resolveToolTakeoverMode } from "../core/utils.js";
 import { getGabSelectVal } from "../ui/select.js";
 import { ICONS } from "../ui/icons.js";
 import { renderPipeline, renderSchedules, renderHeaderAndBadges, renderLiveCockpit } from "./dashboard.js";
@@ -20,6 +20,23 @@ export async function launchToolGuiOnly(toolId) {
         }
     } catch (e) {
         showToast("启动客户端异常: " + e.message, "#ef4444");
+    }
+}
+
+export async function takeoverToolNativeWindow(toolId, action = "focus", autoStart = true) {
+    try {
+        const res = await apiCall(
+            `/api/tools/${encodeURIComponent(toolId)}/window-takeover?action=${encodeURIComponent(action)}&auto_start=${autoStart ? "true" : "false"}`,
+            "POST"
+        );
+        if (res.success) {
+            showToast(res.message || "窗口操作已执行", res.found ? "#10b981" : "#3b82f6");
+            setTimeout(() => refreshProcessStatus(), 500);
+        } else {
+            showToast(res.error || "原生窗口接管失败", "#ef4444");
+        }
+    } catch (e) {
+        showToast("原生窗口接管异常: " + e.message, "#ef4444");
     }
 }
 
@@ -207,6 +224,9 @@ export function showToolContextMenu(event, toolId) {
     const runningMap = appState.running_tools || {};
     const presence = (uiState.toolPresence || {})[tool.id] || null;
     const rt = resolveToolCardRuntimeState(runningMap[tool.id] || null, presence);
+    const takeoverMode = resolveToolTakeoverMode(tool);
+    const adapterSummary = getAdapterSummary(tool.adapter_id || "generic");
+    const hasGuiPath = Boolean((tool.gui_exec_path || tool.cli_exec_path || "").trim());
 
     menuEl.innerHTML = `
         <div class="gab-context-menu-header">
@@ -236,15 +256,25 @@ export function showToolContextMenu(event, toolId) {
                 <span>终止运行</span>
             </button>
         `}
-        <button type="button" class="gab-context-menu-item" onclick="closeContextMenu(); launchToolGuiOnly('${tool.id}')">
-            ${ICONS.window}
-            <span>${rt.isGuiRunning ? '客户端 (GUI 运行中)' : '启动客户端 (GUI)'}</span>
-        </button>
-        <button type="button" class="gab-context-menu-item" onclick="closeContextMenu(); openAdapterSettings('${tool.id}')">
-            ${ICONS.sliders}
-            <span>适配器设置</span>
-        </button>
-        ${(tool.web_ui_url || "").trim() ? `
+        ${takeoverMode === "native_window" ? `
+            <button type="button" class="gab-context-menu-item" onclick="closeContextMenu(); takeoverToolNativeWindow('${tool.id}', 'focus', true)">
+                ${ICONS.window}
+                <span>${rt.isGuiRunning ? '前置唤起客户端窗口' : '启动并接管窗口'}</span>
+            </button>
+            ${rt.isGuiRunning ? `
+                <button type="button" class="gab-context-menu-item" onclick="closeContextMenu(); takeoverToolNativeWindow('${tool.id}', 'minimize', false)">
+                    ${ICONS.window}
+                    <span>最小化客户端窗口</span>
+                </button>
+            ` : ""}
+        ` : ""}
+        ${takeoverMode === "webui" ? `
+            ${(hasGuiPath && adapterSummary?.web_launch_mode !== "cli") ? `
+                <button type="button" class="gab-context-menu-item" onclick="closeContextMenu(); launchToolGuiOnly('${tool.id}')">
+                    ${ICONS.window}
+                    <span>${rt.isGuiRunning ? '前置唤起客户端 (GUI)' : '启动客户端 (GUI)'}</span>
+                </button>
+            ` : ""}
             <button type="button" class="gab-context-menu-item" onclick="closeContextMenu(); openToolWebUiInGab('${tool.id}')">
                 ${ICONS.externalLink}
                 <span>${rt.isWebRunning ? '打开 WebUI 接管面板' : '拉起并接管 WebUI'}</span>
@@ -256,6 +286,10 @@ export function showToolContextMenu(event, toolId) {
                 </button>
             ` : ""}
         ` : ""}
+        <button type="button" class="gab-context-menu-item" onclick="closeContextMenu(); openAdapterSettings('${tool.id}')">
+            ${ICONS.sliders}
+            <span>适配器设置</span>
+        </button>
         <div class="gab-context-menu-divider"></div>
         <button type="button" class="gab-context-menu-item danger" onclick="closeContextMenu(); deleteTool('${tool.id}')">
             ${ICONS.trash}

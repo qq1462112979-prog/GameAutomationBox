@@ -169,6 +169,17 @@ def stop_tool_web_service(tool_id: str):
     return runner_service.stop_web_service(tool)
 
 
+@router.post("/api/tools/{tool_id}/window-takeover")
+def takeover_tool_native_window(tool_id: str, action: str = "focus", auto_start: bool = True):
+    tool = config_manager.get_tool(tool_id)
+    if not tool:
+        raise HTTPException(status_code=404, detail="未找到指定工具")
+    res = runner_service.takeover_tool_window(tool, action=action, auto_start=auto_start)
+    if not res.get("success") and res.get("status_code"):
+        raise HTTPException(status_code=int(res["status_code"]), detail=res.get("error") or "原生窗口接管失败")
+    return res
+
+
 @router.post("/api/tools/{tool_id}/stop")
 def stop_single_tool(tool_id: str, kill_game: bool = True):
     return runner_service.stop_tool(tool_id, reason="用户在控制面板点击停止", kill_game=kill_game)

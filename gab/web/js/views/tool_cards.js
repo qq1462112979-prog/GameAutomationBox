@@ -1,5 +1,5 @@
 import { appState, uiState, isCollapsed } from "../core/state.js";
-import { escapeHtml, getAdapterDisplayName, getToolAvatarHtml } from "../core/utils.js";
+import { escapeHtml, getAdapterDisplayName, getAdapterSummary, getToolAvatarHtml, resolveToolTakeoverMode } from "../core/utils.js";
 import { renderGabSelectHtml } from "../ui/select.js";
 import { ICONS } from "../ui/icons.js";
 import { renderEmptyDashedBox } from "../ui/primitives.js";
@@ -110,8 +110,13 @@ export function syncToolCardsRunningState() {
 
         const guiBtn = document.getElementById(`tool_gui_btn_${tool.id}`);
         if (guiBtn) {
+            const mode = resolveToolTakeoverMode(tool);
             guiBtn.classList.toggle("is-active-gui", rt.isGuiRunning);
-            guiBtn.title = rt.isGuiRunning ? "客户端已在运行中" : "启动客户端 (GUI)";
+            if (mode === "native_window") {
+                guiBtn.title = rt.isGuiRunning ? "窗口运行中（点击前置唤起）" : "启动并接管窗口";
+            } else {
+                guiBtn.title = rt.isGuiRunning ? "客户端运行中（点击前置唤起）" : "启动客户端 (GUI)";
+            }
         }
 
         const webBtn = document.getElementById(`tool_web_btn_${tool.id}`);
@@ -120,6 +125,32 @@ export function syncToolCardsRunningState() {
             webBtn.title = rt.isWebRunning ? "Web 服务在线（点击进入 WebUI 接管面板）" : "拉起并接管 WebUI";
         }
     });
+}
+
+export function buildToolTakeoverActionsHtml(tool, rt) {
+    const mode = resolveToolTakeoverMode(tool);
+    if (mode === "none") return "";
+
+    const ad = getAdapterSummary(tool.adapter_id || "generic");
+    const hasGuiPath = Boolean((tool.gui_exec_path || tool.cli_exec_path || "").trim());
+    const safeId = escapeHtml(tool.id);
+
+    if (mode === "webui") {
+        const guiTitle = rt.isGuiRunning ? "客户端运行中（点击前置唤起）" : "启动客户端 (GUI)";
+        const webTitle = rt.isWebRunning ? "Web 服务在线（点击进入 WebUI 接管面板）" : "拉起并接管 WebUI";
+        const showHostGui = hasGuiPath && ad?.web_launch_mode !== "cli";
+        return `
+            ${showHostGui ? `<button id="tool_gui_btn_${safeId}" class="btn-icon tool-action-icon ${rt.isGuiRunning ? 'is-active-gui' : ''}" onclick="launchToolGuiOnly('${safeId}')" title="${guiTitle}" aria-label="启动客户端">${ICONS.window}</button>` : ""}
+            <button id="tool_web_btn_${safeId}" class="btn-icon tool-action-icon ${rt.isWebRunning ? 'is-active-service' : ''}" onclick="openToolWebUiInGab('${safeId}')" title="${webTitle}" aria-label="接管 WebUI">${ICONS.externalLink}</button>
+        `;
+    }
+
+    if (mode === "native_window") {
+        const winTitle = rt.isGuiRunning ? "窗口运行中（点击前置唤起）" : "启动并接管窗口";
+        return `<button id="tool_gui_btn_${safeId}" class="btn-icon tool-action-icon ${rt.isGuiRunning ? 'is-active-gui' : ''}" onclick="takeoverToolNativeWindow('${safeId}', 'focus', true)" title="${winTitle}" aria-label="接管窗口">${ICONS.window}</button>`;
+    }
+
+    return "";
 }
 
 export function renderSingleToolCardHtml(tool) {
@@ -203,11 +234,8 @@ export function renderSingleToolCardHtml(tool) {
                 <span id="tool_run_action_${tool.id}" class="tool-run-action-slot">
                     ${buildToolRunActionHtml(tool.id, rt.isTaskRunning)}
                 </span>
-                <button id="tool_gui_btn_${tool.id}" class="btn-icon tool-action-icon ${rt.isGuiRunning ? 'is-active-gui' : ''}" onclick="launchToolGuiOnly('${tool.id}')" title="${rt.isGuiRunning ? '客户端已在运行中' : '启动客户端 (GUI)'}" aria-label="启动客户端">${ICONS.window}</button>
+                ${buildToolTakeoverActionsHtml(tool, rt)}
                 <button class="btn-icon tool-action-icon" onclick="openAdapterSettings('${tool.id}')" title="适配器设置与目录探测" aria-label="适配器设置">${ICONS.sliders}</button>
-                ${(tool.web_ui_url || "").trim() ? `
-                    <button id="tool_web_btn_${tool.id}" class="btn-icon tool-action-icon ${rt.isWebRunning ? 'is-active-service' : ''}" onclick="openToolWebUiInGab('${tool.id}')" title="${rt.isWebRunning ? 'Web 服务在线（点击进入 WebUI 接管面板）' : '拉起并接管 WebUI'}" aria-label="接管 WebUI">${ICONS.externalLink}</button>
-                ` : ""}
                 <span class="tool-header-divider"></span>
                 <button class="btn-icon tool-action-icon" onclick="cloneToolConfig('${tool.id}')" title="复制脚本流程 (生成副本)" aria-label="复制脚本">${ICONS.copy}</button>
                 <button class="btn-icon danger tool-action-icon" onclick="deleteTool('${tool.id}')" title="移除脚本" aria-label="移除脚本">${ICONS.trash}</button>

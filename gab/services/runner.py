@@ -1090,11 +1090,25 @@ class RunnerService:
         if gui_path.lower().endswith((".exe", ".py")):
             existing_pid = process_monitor_service.find_existing_instance_pid(gui_path, tool=tool)
             if existing_pid:
+                win_info = None
+                msg = f"{tool.name} 客户端已在运行中"
+                if not background:
+                    from gab.services.window_manager import window_manager
+                    expanded = process_monitor_service.expand_process_tree_pids([existing_pid])
+                    win_res = window_manager.takeover_process_window(
+                        expanded,
+                        action="focus",
+                        title_hints=adapter.get_window_title_hints(),
+                    )
+                    if win_res.get("found") and win_res.get("success"):
+                        win_info = win_res
+                        msg = f"已前置唤起 {tool.name} 窗口 ({win_res.get('title', '')})"
                 return {
                     "success": True,
                     "already_running": True,
                     "pid": existing_pid,
-                    "message": f"{tool.name} 客户端已在运行中",
+                    "window": win_info,
+                    "message": msg,
                 }
 
         proc_env = adapter.build_runtime_env(tool.root_dir, os.environ.copy())
@@ -1139,6 +1153,11 @@ class RunnerService:
 
     def stop_web_service(self, tool: ToolConfig) -> Dict[str, Any]:
         return web_takeover_service.stop_web_service(tool, self)
+
+    def takeover_tool_window(self, tool: ToolConfig, action: str = "focus", auto_start: bool = True) -> Dict[str, Any]:
+        from gab.services.window_manager import window_manager
+
+        return window_manager.takeover_tool_window(tool, self, action=action, auto_start=auto_start)
 
 
 runner_service = RunnerService()

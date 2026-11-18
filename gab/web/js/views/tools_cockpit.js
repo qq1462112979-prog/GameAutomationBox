@@ -1,6 +1,6 @@
 import { appState, uiState, setCollapsibleState } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
-import { escapeHtml, showToast, showConfirmDialog } from "../core/utils.js";
+import { escapeHtml, showToast, showConfirmDialog, resolveToolTakeoverMode } from "../core/utils.js";
 import { mountGabSelect } from "../ui/select.js";
 import { ICONS } from "../ui/icons.js";
 import { renderHeaderAndBadges, renderLiveCockpit } from "./dashboard.js";
@@ -551,6 +551,22 @@ export async function refreshProcessStatus() {
                                             ? "is-game"
                                             : (typeClass === "script" ? "is-script" : "is-other")))));
                         const memLabel = p.is_adb ? "ADB" : `${p.memory_mb || 0} MB`;
+                        let takeoverBtnsHtml = "";
+                        if (!p.is_adb && p.tool_id && typeClass === "script") {
+                            const matchedTool = (appState.config?.tools || []).find(t => t.id === p.tool_id) || null;
+                            const mode = matchedTool
+                                ? resolveToolTakeoverMode(matchedTool)
+                                : (p.role === "web_service" ? "webui" : (p.role === "gui" ? "native_window" : "none"));
+                            const safeTid = escapeHtml(p.tool_id);
+                            if (mode === "webui" && (p.role === "web_service" || (Array.isArray(p.ports) && p.ports.length > 0))) {
+                                takeoverBtnsHtml = `<button class="btn btn-sm proc-takeover-btn" onclick="openToolWebUiInGab('${safeTid}', false)" title="在 GAB WebUI 面板中接管该服务">接管</button>`;
+                            } else if (mode === "native_window" || (mode !== "none" && p.role === "gui")) {
+                                takeoverBtnsHtml = `
+                                    <button class="btn btn-sm proc-takeover-btn" onclick="takeoverToolNativeWindow('${safeTid}', 'focus', false)" title="恢复并前置唤起该客户端窗口">唤起</button>
+                                    <button class="btn btn-sm proc-takeover-btn" onclick="takeoverToolNativeWindow('${safeTid}', 'minimize', false)" title="最小化该客户端窗口">最小化</button>
+                                `;
+                            }
+                        }
                         const killCall = p.is_adb
                             ? `killProcess(${p.pid}, '${encodeURIComponent(p.name || '')}', '${encodeURIComponent(p.adb_address || '')}', '${encodeURIComponent(p.android_package || '')}', '${encodeURIComponent(p.emu_dir || '')}')`
                             : `killProcess(${p.pid}, '${encodeURIComponent(p.name || '')}')`;
@@ -565,6 +581,7 @@ export async function refreshProcessStatus() {
                         </div>
                         <div class="proc-right">
                             <span class="proc-mem-badge">${memLabel}</span>
+                            ${takeoverBtnsHtml}
                             <button class="btn btn-sm btn-danger proc-kill-btn" onclick="${killCall}" title="${p.is_adb ? '通过 ADB 仅关闭模拟器内游戏' : '强制终止此进程'}">终止</button>
                         </div>
                     </div>`;

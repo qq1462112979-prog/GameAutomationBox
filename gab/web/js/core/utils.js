@@ -24,11 +24,32 @@ export function fmtSecClock(sec) {
     return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
 }
 
+export function getAdapterSummary(adapterId) {
+    const aid = adapterId || "generic";
+    return (appState.adapters || []).find(a => a.adapter_id === aid) || null;
+}
+
 export function getAdapterDisplayName(adapterId) {
     const aid = adapterId || "generic";
-    const found = (appState.adapters || []).find(a => a.adapter_id === aid);
+    const found = getAdapterSummary(aid);
     if (found) return found.name;
     return aid === "generic" ? "通用标准脚本适配器" : aid;
+}
+
+export function resolveToolTakeoverMode(tool) {
+    if (!tool) return "none";
+    const ad = getAdapterSummary(tool.adapter_id || "generic");
+    const declared = String(ad?.takeover_mode || "auto").trim().toLowerCase();
+    if (declared === "webui" || declared === "native_window" || declared === "none") {
+        return declared;
+    }
+    if ((tool.web_ui_url || "").trim() || ad?.web_enabled) {
+        return "webui";
+    }
+    if ((tool.gui_exec_path || "").trim() || (tool.cli_exec_path || "").trim()) {
+        return "native_window";
+    }
+    return "none";
 }
 
 export function getToolAvatarHtml(tool) {

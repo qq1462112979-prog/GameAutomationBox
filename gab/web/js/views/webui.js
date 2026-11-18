@@ -1,6 +1,6 @@
 import { appState, uiState } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
-import { escapeHtml, showToast, getToolAvatarHtml } from "../core/utils.js";
+import { escapeHtml, showToast, getToolAvatarHtml, resolveToolTakeoverMode } from "../core/utils.js";
 import { ICONS } from "../ui/icons.js";
 
 const nativeChildState = {
@@ -205,9 +205,11 @@ export function initWebuiViewportSync() {
 }
 
 export function getToolsWithWebUi() {
-    return (appState.config?.tools || []).filter(t =>
-        (t.web_ui_url || "").trim().length > 0
-    );
+    return (appState.config?.tools || []).filter(t => {
+        const mode = resolveToolTakeoverMode(t);
+        if (mode === "none") return false;
+        return mode === "webui" || (t.web_ui_url || "").trim().length > 0;
+    });
 }
 
 export function normalizeWebUiUrl(raw) {

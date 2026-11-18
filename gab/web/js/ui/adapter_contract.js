@@ -71,6 +71,9 @@ export function renderAdapterContractHtml(ad, options = {}) {
                 <span class="adapter-kv-label">服务状态：</span>
                 <span class="tag tag-active adapter-tag-sm">已启用</span>
                 <span class="tag adapter-tag-sm">拉起模式: ${escapeHtml(ws.launch_mode === "cli" ? "cli (独立服务)" : "gui (宿主附带)")}</span>
+                <span class="tag ${ws.single_instance === false ? "tag-warn" : "tag-primary"} adapter-tag-sm">
+                    ${ws.single_instance === false ? "允许多开 (PID 绑定)" : "单实例防冲突"}
+                </span>
                 ${ws.auto_sync_url !== false ? `<span class="tag tag-primary adapter-tag-sm">自动同步地址</span>` : ""}
             </div>
             <div class="adapter-kv-row">
@@ -211,6 +214,11 @@ export function renderAdapterContractHtml(ad, options = {}) {
                         <span class="tag ${rt.requires_game_env === false ? "" : "tag-active"} adapter-tag-sm">
                             ${rt.requires_game_env === false ? "独立服务 (不启停游戏)" : "联动所属游戏生命周期"}
                         </span>
+                    </div>
+                    <div class="adapter-kv-row">
+                        <span class="adapter-kv-label">前端接管模式：</span>
+                        <span class="tag tag-primary adapter-tag-sm">${escapeHtml(rt.takeover_mode || "auto")}</span>
+                        ${(rt.window_title_hints && rt.window_title_hints.length) ? renderCodeChipList(rt.window_title_hints, "无", "is-info") : ""}
                     </div>
                     <div class="adapter-kv-row">
                         <span class="adapter-kv-label">关联原生进程：</span>

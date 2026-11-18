@@ -175,6 +175,7 @@ class ProcessMonitorService:
     ) -> Tuple[int, str, List[int]]:
         """计算单个进程对工具签名的匹配权重得分，避免同目录多工具抢占"""
         web_ports = list(sig.get("web_ports") or [])
+        configured_port = sig.get("configured_web_port")
         matched_ports = [p for p in listening_ports if p in web_ports]
         entry_label = ""
 
@@ -205,8 +206,12 @@ class ProcessMonitorService:
                 if h_low and h_low in cmdline_posix:
                     score += 60
 
-            if matched_ports:
+            if configured_port and configured_port in listening_ports:
+                score += 180
+            elif matched_ports:
                 score += 120
+            elif configured_port and re.search(rf"(?:--port|-p)(?:=|\s+){configured_port}(?:\b|$)", cmdline_posix):
+                score += 140
             else:
                 for wp in web_ports:
                     if re.search(rf"(?:--port(?:=|\s+)|:){wp}(?:\b|$)", cmdline_posix):
@@ -235,11 +240,133 @@ class ProcessMonitorService:
                 elif root_posix:
                     # 明确路径在不同目录的同名 exe 不互认
                     return 0, "", []
-            if matched_ports:
+            if configured_port and configured_port in listening_ports:
+                score += 100
+            elif matched_ports:
                 score += 50
             return score, entry_label, matched_ports
 
         return 0, "", []
+
+    @staticmethod
+    def _match_best_signature(
+        script_signatures: List[Dict[str, Any]],
+        pname: str,
+        exe_posix: str,
+        cmdline_posix: str,
+        cmdline_raw: List[str],
+        listening_ports: List[int],
+    ) -> Tuple[int, Optional[Dict[str, Any]], str, List[int]]:
+        """在全部已配置工具签名中为指定进程选出最高得分匹配"""
+        best_score = 0
+        best_sig: Optional[Dict[str, Any]] = None
+        best_entry = ""
+        best_ports: List[int] = []
+        for sig in script_signatures:
+            sc, ent, mports = ProcessMonitorService._score_signature_for_process(
+                sig, pname, exe_posix, cmdline_posix, cmdline_raw, listening_ports
+            )
+            if sc > best_score:
+                best_score = sc
+                best_sig = sig
+                best_entry = ent
+                best_ports = mports
+        return best_score, best_sig, best_entry, best_ports
+
+    @staticmethod
+    def expand_process_tree_pids(pids: List[int]) -> List[int]:
+        """展开给定 PID 列表的整棵子进程树（去重保序）"""
+        expanded: List[int] = []
+        seen = set()
+        for raw_pid in pids or []:
+            try:
+                pid = int(raw_pid)
+            except (TypeError, ValueError):
+                continue
+            if pid <= 0 or pid in seen:
+                continue
+            seen.add(pid)
+            expanded.append(pid)
+            if psutil is None:
+                continue
+            try:
+                proc = psutil.Process(pid)
+                for ch in proc.children(recursive=True):
+                    cpid = int(ch.pid)
+                    if cpid > 0 and cpid not in seen:
+                        seen.add(cpid)
+                        expanded.append(cpid)
+            except Exception:
+                continue
+        return expanded
+
+    @staticmethod
+    def find_tool_process_pids(
+        configured_tools: list,
+        target_tool_id: str,
+        running_tools_summary: Dict[str, Any] = None,
+    ) -> List[int]:
+        """基于统一适配器签名评分查找属于目标 tool_id 的活跃进程 PID（按优先级排序）"""
+        if not target_tool_id:
+            return []
+
+        ordered: List[int] = []
+        seen = set()
+
+        def _append_pid(pid_val: Any) -> None:
+            try:
+                p = int(pid_val)
+            except (TypeError, ValueError):
+                return
+            if p > 0 and p not in seen:
+                seen.add(p)
+                ordered.append(p)
+
+        if running_tools_summary and target_tool_id in running_tools_summary:
+            _append_pid((running_tools_summary[target_tool_id] or {}).get("pid"))
+
+        if psutil is None or not configured_tools:
+            return ordered
+
+        script_signatures = ProcessMonitorService.extract_script_signatures(configured_tools=configured_tools)
+        if not script_signatures:
+            return ordered
+
+        primary_exe_set = {
+            exe for s in script_signatures for exe in (s.get("primary_exe_names") or [])
+        }
+        ports_by_pid = ProcessMonitorService._collect_listening_ports_by_pid()
+        curr_gab_pid = os.getpid()
+        scored_matches: List[Tuple[int, int]] = []
+
+        try:
+            for proc in psutil.process_iter(["pid", "name", "exe", "cmdline"]):
+                try:
+                    pinfo = proc.info
+                    pid = int(pinfo.get("pid") or 0)
+                    if pid <= 0 or pid == curr_gab_pid:
+                        continue
+                    pname = (pinfo.get("name") or "").lower()
+                    if pname not in GENERIC_INTERPRETER_EXES and pname not in primary_exe_set:
+                        continue
+                    exe_posix = os.path.normcase(os.path.abspath(pinfo["exe"])).replace("\\", "/") if pinfo.get("exe") else ""
+                    cmdline_raw = [str(arg) for arg in (pinfo.get("cmdline") or [])]
+                    cmdline_posix = " ".join(arg.lower() for arg in cmdline_raw).replace("\\", "/")
+                    listening_ports = ports_by_pid.get(pid, [])
+                    best_score, best_sig, _, _ = ProcessMonitorService._match_best_signature(
+                        script_signatures, pname, exe_posix, cmdline_posix, cmdline_raw, listening_ports
+                    )
+                    if best_sig and best_score > 0 and best_sig.get("tool_id") == target_tool_id:
+                        scored_matches.append((best_score, pid))
+                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                    continue
+        except Exception:
+            pass
+
+        scored_matches.sort(key=lambda item: item[0], reverse=True)
+        for _, pid in scored_matches:
+            _append_pid(pid)
+        return ordered
 
     @staticmethod
     def _ensure_presence_bucket(presence: Dict[str, Dict[str, Any]], tool_id: str) -> Dict[str, Any]:
@@ -365,20 +492,9 @@ class ProcessMonitorService:
                                 "ports": matched_ports,
                             }
                         elif (pname in GENERIC_INTERPRETER_EXES or pname in primary_exe_set) and script_signatures:
-                            best_score = 0
-                            best_sig: Optional[Dict[str, Any]] = None
-                            best_entry = ""
-                            best_ports: List[int] = []
-
-                            for sig in script_signatures:
-                                sc, ent, mports = ProcessMonitorService._score_signature_for_process(
-                                    sig, pname, exe_posix, cmdline_posix, cmdline_raw, listening_ports
-                                )
-                                if sc > best_score:
-                                    best_score = sc
-                                    best_sig = sig
-                                    best_entry = ent
-                                    best_ports = mports
+                            best_score, best_sig, best_entry, best_ports = ProcessMonitorService._match_best_signature(
+                                script_signatures, pname, exe_posix, cmdline_posix, cmdline_raw, listening_ports
+                            )
 
                             if best_sig and best_score > 0:
                                 tid = best_sig.get("tool_id", "")
