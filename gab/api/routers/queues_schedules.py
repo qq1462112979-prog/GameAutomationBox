@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
-"""任务集中执行队列与定时周期计划路由"""
+"""
+任务集中执行队列与定时周期计划路由
+"""
 
 from fastapi import APIRouter, HTTPException
 
@@ -14,16 +16,7 @@ router = APIRouter()
 
 @router.post("/api/queues")
 def save_task_queue(queue: TaskQueueConfig):
-    queues = config_manager.config.queues
-    updated = False
-    for idx, q in enumerate(queues):
-        if q.id == queue.id:
-            queues[idx] = queue
-            updated = True
-            break
-    if not updated:
-        queues.append(queue)
-    config_manager.save()
+    config_manager.upsert_queue(queue)
     return {"success": True, "queue": queue.model_dump()}
 
 
@@ -39,16 +32,7 @@ def stop_task_queue():
 
 @router.post("/api/schedules")
 def save_schedule_item(item: ScheduleItem):
-    schedules = config_manager.config.schedules
-    updated = False
-    for idx, s in enumerate(schedules):
-        if s.id == item.id:
-            schedules[idx] = item
-            updated = True
-            break
-    if not updated:
-        schedules.append(item)
-    config_manager.save()
+    config_manager.upsert_schedule(item)
 
     if getattr(item, "sync_to_windows", False) and item.enabled:
         win_res = windows_scheduler_service.register_schedule(item)
@@ -61,8 +45,7 @@ def save_schedule_item(item: ScheduleItem):
 
 @router.delete("/api/schedules/{sched_id}")
 def delete_schedule_item(sched_id: str):
-    config_manager.config.schedules = [s for s in config_manager.config.schedules if s.id != sched_id]
-    config_manager.save()
+    config_manager.delete_schedule(sched_id)
     windows_scheduler_service.unregister_schedule(sched_id)
     return {"success": True}
 
@@ -74,27 +57,21 @@ def get_windows_schedules_status():
 
 @router.post("/api/schedules/{sched_id}/sync-windows")
 def sync_schedule_to_windows(sched_id: str):
-    target = next((s for s in config_manager.config.schedules if s.id == sched_id), None)
+    target = config_manager.set_schedule_windows_sync(sched_id, True)
     if not target:
         raise HTTPException(status_code=404, detail="未找到定时计划")
-    target.sync_to_windows = True
-    config_manager.save()
     return windows_scheduler_service.register_schedule(target)
 
 
 @router.post("/api/schedules/{sched_id}/unsync-windows")
 def unsync_schedule_from_windows(sched_id: str):
-    for s in config_manager.config.schedules:
-        if s.id == sched_id:
-            s.sync_to_windows = False
-            break
-    config_manager.save()
+    config_manager.set_schedule_windows_sync(sched_id, False)
     return windows_scheduler_service.unregister_schedule(sched_id)
 
 
 @router.post("/api/schedules/{sched_id}/trigger")
 def manually_trigger_schedule(sched_id: str):
-    target = next((s for s in config_manager.config.schedules if s.id == sched_id), None)
+    target = config_manager.get_schedule(sched_id)
     if not target:
         raise HTTPException(status_code=404, detail="未找到定时计划")
     return scheduler_service.trigger_schedule_now(target)

@@ -252,7 +252,7 @@ def exit_gab_backend(stop_running_tools: bool = False):
 
 @router.post("/api/logs/clear")
 def clear_global_logs():
-    runner_service.global_logs.clear()
+    runner_service.clear_global_logs()
     return {"success": True}
 
 
@@ -265,9 +265,7 @@ def clear_anomaly_reports():
 @router.post("/api/settings")
 def save_global_settings(settings: GlobalPresetSettings):
     """保存全局预设与前端自定义设置"""
-    config_manager.config.settings = settings
-    config_manager.config.check_updates_on_startup = settings.check_updates_on_startup
-    config_manager.save()
+    config_manager.update_settings(settings)
     return {"success": True, "settings": settings.model_dump()}
 
 

@@ -3,6 +3,7 @@ import { appState } from "./state.js";
 
 let ws = null;
 let wsFailCount = 0;
+let wsReconnectTimer = null;
 let pollFallbackTimer = null;
 
 // 由 main.js 注入回调，避免循环依赖
@@ -73,6 +74,7 @@ export function startHttpPollFallback() {
             if (data.running_tools !== undefined) appState.running_tools = data.running_tools;
             if (data.queue_state !== undefined) appState.queue_state = data.queue_state;
             if (data.schedule_states !== undefined) appState.schedule_states = data.schedule_states;
+            if (data.shutdown_remaining_seconds !== undefined) appState.shutdown_remaining_seconds = data.shutdown_remaining_seconds;
             if (data.anomalies !== undefined) appState.anomalies = data.anomalies;
             if (data.logs && data.logs.length > 0) {
                 appState.logs = data.logs;
@@ -96,6 +98,13 @@ export function startHttpPollFallback() {
 }
 
 export function connectWebSocket() {
+    if (wsReconnectTimer) {
+        clearTimeout(wsReconnectTimer);
+        wsReconnectTimer = null;
+    }
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        return;
+    }
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     const url = `${proto}//${location.host}/ws`;
     ws = new WebSocket(url);
@@ -114,6 +123,7 @@ export function connectWebSocket() {
     };
 
     ws.onclose = () => {
+        ws = null;
         wsFailCount++;
         const badge = document.getElementById("wsBadge");
         const txt = document.getElementById("wsStatusText");
@@ -123,7 +133,12 @@ export function connectWebSocket() {
             if (badge) badge.className = "ws-badge disconnected";
             if (txt) txt.textContent = "重连中...";
         }
-        setTimeout(connectWebSocket, 2500);
+        if (!wsReconnectTimer) {
+            wsReconnectTimer = setTimeout(() => {
+                wsReconnectTimer = null;
+                connectWebSocket();
+            }, 2500);
+        }
     };
 
     ws.onmessage = (event) => {

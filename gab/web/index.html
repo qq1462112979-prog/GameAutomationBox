@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>GameAutomationBox (GAB) - 二游自动化日常控制台</title>
     <link rel="stylesheet" href="/static/tokens.css?v=1.0.1">
-    <link rel="stylesheet" href="/static/styles.css?v=3.8.8">
+    <link rel="stylesheet" href="/static/styles.css?v=3.8.9">
 </head>
 <body>
     <!-- 顶部全局控制栏 (兼容 Tauri 与标准桌面无边框拖拽) -->
@@ -601,7 +601,7 @@
                                 <span>终端日志</span>
                             </div>
                             <div class="collapsible-actions" onclick="event.stopPropagation()">
-                                <button id="btnStopMonitorTask" class="btn btn-sm btn-danger u-pc-e4d8f8" onclick="stopCurrentActiveTask()" title="终止当前正在执行的任务">
+                                <button id="btnStopMonitorTask" class="btn btn-sm btn-danger u-pc-e4d8f8 u-hidden" onclick="stopCurrentActiveTask()" title="终止当前正在执行的任务">
                                     <svg class="icon icon-sm" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"></rect></svg>
                                     <span>终止运行</span>
                                 </button>
@@ -1092,6 +1092,6 @@
     <div id="gabSelectPortalMenu" class="gab-select-portal-menu"></div>
     <div id="gabTimePickerPortalMenu" class="gab-timepicker-portal-menu"></div>
     <div id="toastContainer" class="toast-container"></div>
-    <script type="module" src="/static/js/main.js?v=1.0.29"></script>
+    <script type="module" src="/static/js/main.js?v=1.0.30"></script>
 </body>
 </html>

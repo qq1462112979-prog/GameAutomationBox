@@ -900,6 +900,59 @@ class TestBattleEditorAdapterAndCleanup(unittest.TestCase):
             runner_service.active_contexts.pop(svc_tool.id, None)
             runner_service.active_contexts.pop(task_tool.id, None)
 
+    def test_clear_global_logs_and_retry_gap_reservation(self):
+        from unittest.mock import patch
+        import tempfile
+        from gab.services.runner import runner_service
+        from gab.core.models import TaskRunRecord, WatchdogConfig
+
+        events = []
+        listener = lambda ev: events.append(ev)
+        runner_service.add_ws_listener(listener)
+        try:
+            runner_service.emit_system_log("hello")
+            self.assertGreater(len(runner_service.global_logs), 0)
+            runner_service.clear_global_logs()
+            self.assertEqual(runner_service.global_logs, [])
+            self.assertTrue(any(e.get("type") == "logs_cleared" for e in events))
+        finally:
+            runner_service.remove_ws_listener(listener)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fake_exe = os.path.join(tmpdir, "dummy.bat")
+            with open(fake_exe, "w", encoding="utf-8") as f:
+                f.write("@echo off\n")
+
+            tool = ToolConfig(
+                id="tool_retry_gap_test",
+                name="RetryGapTool",
+                adapter_id="generic",
+                root_dir=tmpdir,
+                cli_exec_path=fake_exe,
+                watchdog=WatchdogConfig(enabled=True, max_retries=1),
+            )
+            observed_running_during_retry = []
+
+            def fake_execute(**kwargs):
+                attempt = kwargs["attempt"]
+                status = "failed" if attempt == 1 else "completed"
+                return TaskRunRecord(
+                    tool_id=tool.id, tool_name=tool.name, start_time="2026-01-01 00:00:00", status=status
+                ), {"game_crashed": False}
+
+            def fake_sleep(ctx, sec):
+                observed_running_during_retry.append(runner_service.is_tool_running(tool.id))
+                observed_running_during_retry.append(runner_service.try_reserve_tool(tool) is None)
+                return True
+
+            with patch("gab.services.runner.execute_single_attempt", side_effect=fake_execute), \
+                 patch.object(runner_service, "_interruptible_sleep", side_effect=fake_sleep):
+                rec = runner_service.run_tool_sync(tool)
+
+            self.assertEqual(rec.status, "completed")
+            self.assertEqual(observed_running_during_retry, [True, True])
+            self.assertFalse(runner_service.is_tool_running(tool.id))
+
 
 if __name__ == "__main__":
     unittest.main()

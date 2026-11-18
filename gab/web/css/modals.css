@@ -1,0 +1,243 @@
+/* 通用模态弹窗、确认弹窗、Toast 通知与上下文右键菜单 */
+/* 模态弹窗 */
+.modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 8, 14, 0.78);
+    backdrop-filter: blur(3px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+}
+
+.modal-backdrop.open {
+    display: flex;
+}
+
+.modal-content {
+    background: var(--bg-card);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    width: 760px;
+    max-width: 94vw;
+    max-height: 88vh;
+    overflow-y: auto;
+    padding: 18px 20px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+}
+
+.toast-container {
+    position: fixed;
+    bottom: 18px;
+    right: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    z-index: 2000;
+}
+
+.toast {
+    background: var(--bg-card-elevated);
+    border: 1px solid var(--border-strong);
+    border-left: 4px solid var(--c-primary);
+    color: var(--text-primary);
+    padding: 9px 14px;
+    border-radius: var(--radius-sm);
+    font-size: 12.5px;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.45);
+    animation: fadeIn 0.16s ease;
+}
+
+/* 高质感统一操作确认弹窗 */
+.confirm-modal-content {
+    width: 470px !important;
+    max-width: 92vw;
+    padding: 22px 24px !important;
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--border-strong);
+    background: #0d131f !important;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
+    animation: modalPopIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes modalPopIn {
+    0% { transform: scale(0.94); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+}
+
+.confirm-modal-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    margin-bottom: 20px;
+}
+
+.confirm-modal-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: var(--radius-md);
+    background: rgba(239, 68, 68, 0.15);
+    border: 1px solid rgba(239, 68, 68, 0.35);
+    color: #ef4444;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.confirm-modal-icon.info {
+    background: rgba(59, 130, 246, 0.15);
+    border-color: rgba(59, 130, 246, 0.35);
+    color: #3b82f6;
+}
+
+.confirm-modal-title {
+    font-size: 15.5px;
+    font-weight: 700;
+    color: var(--text-primary);
+    line-height: 1.4;
+}
+
+.confirm-modal-message {
+    font-size: 13px;
+    color: var(--text-secondary);
+    line-height: 1.6;
+    margin-top: 6px;
+    word-break: break-word;
+}
+
+.confirm-modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 4px;
+}
+
+
+/* =========================================================================
+   扁平工业级上下文右键菜单 (.gab-context-menu)
+========================================================================= */
+.gab-context-menu {
+    position: fixed;
+    z-index: 4000;
+    min-width: 200px;
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 0;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.78);
+    padding: 4px;
+    display: none;
+    flex-direction: column;
+    gap: 1px;
+    user-select: none;
+    animation: gabContextMenuFadeIn 0.08s ease-out;
+}
+
+.gab-context-menu.open {
+    display: flex;
+}
+
+@keyframes gabContextMenuFadeIn {
+    from {
+        opacity: 0;
+        transform: scale(0.97);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+.gab-context-menu-header {
+    padding: 6px 10px 5px;
+    background: rgba(255, 255, 255, 0.02);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    margin-bottom: 3px;
+}
+
+.gab-context-menu-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.gab-context-menu-sub {
+    font-size: 10.5px;
+    color: var(--text-secondary);
+    margin-top: 2px;
+}
+
+.gab-context-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: 500;
+    color: #cbd5e1;
+    cursor: pointer;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    width: 100%;
+    text-align: left;
+    transition: background 0.1s ease, color 0.1s ease;
+    white-space: nowrap;
+}
+
+.gab-context-menu-item:hover {
+    background: #1e293b;
+    color: #ffffff;
+}
+
+.gab-context-menu-item .icon {
+    width: 14px;
+    height: 14px;
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+
+.gab-context-menu-item:hover .icon {
+    color: var(--text-primary);
+}
+
+.gab-context-menu-item.highlight {
+    color: #34d399;
+    font-weight: 600;
+}
+
+.gab-context-menu-item.highlight .icon {
+    color: #10b981;
+}
+
+.gab-context-menu-item.highlight:hover {
+    background: rgba(16, 185, 129, 0.14);
+    color: #10b981;
+}
+
+.gab-context-menu-item.danger {
+    color: #fca5a5;
+}
+
+.gab-context-menu-item.danger .icon {
+    color: #ef4444;
+}
+
+.gab-context-menu-item.danger:hover {
+    background: rgba(239, 68, 68, 0.15);
+    color: #f87171;
+}
+
+.gab-context-menu-divider {
+    height: 1px;
+    background: rgba(255, 255, 255, 0.07);
+    margin: 3px 2px;
+}
+

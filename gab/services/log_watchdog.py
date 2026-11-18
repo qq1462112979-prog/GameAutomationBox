@@ -192,7 +192,11 @@ def format_and_filter_external_log(raw_line: str, noise_keywords: Optional[List[
     return line
 
 
-def external_log_tail_loop(ctx: ActiveProcessContext, broadcast_fn: Callable[[str, Any], None]):
+def external_log_tail_loop(
+    ctx: ActiveProcessContext,
+    broadcast_fn: Callable[[str, Any], None],
+    stop_event: Optional[threading.Event] = None,
+):
     """增量追踪第三方工具选填的外部日志文件（若未配置外部日志，则安静等待且绝不报错）"""
     from gab.adapters.registry import adapter_registry
 
@@ -201,7 +205,7 @@ def external_log_tail_loop(ctx: ActiveProcessContext, broadcast_fn: Callable[[st
     adapter = adapter_registry.get_adapter(ctx.tool.adapter_id)
     noise_keywords = adapter.get_log_contract().get("noise_keywords", [])
 
-    while ctx.is_active and not ctx.stop_requested:
+    while ctx.is_active and not ctx.stop_requested and not (stop_event and stop_event.is_set()):
         try:
             now = time.time()
             if now - last_target_scan_ts > (2.0 if now - ctx.start_ts < 20.0 else 10.0):

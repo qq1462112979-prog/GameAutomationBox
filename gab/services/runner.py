@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-任务执行器、实时终端日志流与防卡死/防闪退监控引擎 (Task Runner & Watchdog Service)
-核心职责（编排门面）：
-1. 占位防重入与命令行/环境变量构造
-2. 进程树管理与 WebUI 端口守卫（回收与嗅探）
-3. 编排游戏环境准备 (game_env_manager) 与日志/Watchdog 监控 (log_watchdog)
+任务执行器、实时终端日志流与防卡死/防闪退监控编排门面 (Task Runner & Watchdog Service)
+核心职责：
+1. 占位防重入与同目录兄弟流程卡并发冲突拦截
+2. 编排运行前非破坏性配置快照、游戏环境准备与多轮重试状态机
+3. 衔接进程启动/单轮执行 (process_launcher) 与 Web/窗口接管
 4. 异常报告生成与 WebSocket 事件广播
 """
 
@@ -18,36 +18,24 @@ import psutil
 
 from gab.core.models import (
     ToolConfig,
-    GameEntry,
     AnomalyReport,
     TaskRunRecord,
     OnStuckPolicy,
     OnRetryGameAction,
 )
-from gab.core.config import config_manager, LOGS_DIR
-from gab.core.win_utils import (
-    DETACHED_FLAGS,
-    GENERIC_SHELL_EXES,
-    NO_WINDOW_FLAGS,
-    decode_console_bytes,
-    is_user_admin,
-    resolve_tool_python,
-    resolve_tool_executable_path,
-    resolve_ahk_executable,
-    resolve_shortcut_target,
-    taskkill_by_image,
-    taskkill_by_pid,
-)
+from gab.core.config import config_manager
+from gab.core.win_utils import GENERIC_SHELL_EXES
 from gab.services.game_env import game_env_manager
-from gab.services.log_watchdog import (
-    ActiveProcessContext,
-    external_log_tail_loop,
-    finish_resident_process,
-    monitor_active_context,
-    run_post_log_self_check,
-    stdout_reader_loop,
+from gab.services.log_watchdog import ActiveProcessContext
+from gab.services.process_launcher import (
+    execute_single_attempt,
+    format_mode_label,
+    launch_tool_client as launcher_launch_tool_client,
+    preflight_check,
+    resolve_execution_target,
+    terminate_process_tree as launcher_terminate_process_tree,
 )
-from gab.services.process_monitor import KNOWN_EMULATOR_EXES, process_monitor_service
+from gab.services.process_monitor import KNOWN_EMULATOR_EXES
 from gab.services.web_takeover import web_takeover_service
 
 
@@ -87,6 +75,11 @@ class RunnerService:
                 cb(msg)
             except Exception:
                 pass
+
+    def clear_global_logs(self):
+        with self._lock:
+            self.global_logs.clear()
+        self.broadcast_event("logs_cleared", {})
 
     def emit_system_log(self, text: str, tool_id: str = "system"):
         ts_str = datetime.now().strftime("%H:%M:%S")
@@ -141,8 +134,11 @@ class RunnerService:
                 continue
             if ctx.is_dry_run or ctx.run_kind == "service":
                 continue
-            if ctx.phase != "preparing" and ctx.process and ctx.process.poll() is not None and not (
-                ctx.adopted_pid and psutil.pid_exists(ctx.adopted_pid)
+            if (
+                ctx.phase not in ("preparing", "retrying")
+                and ctx.process
+                and ctx.process.poll() is not None
+                and not (ctx.adopted_pid and psutil.pid_exists(ctx.adopted_pid))
             ):
                 continue
             if self._normalize_root_dir(getattr(ctx.tool, "root_dir", "")) == target_root:
@@ -162,7 +158,7 @@ class RunnerService:
             ctx = self.active_contexts.get(tool_id)
             if not ctx or not ctx.is_active or ctx.stop_requested:
                 return False
-            if ctx.phase == "preparing" or ctx.is_dry_run:
+            if ctx.phase in ("preparing", "retrying") or ctx.is_dry_run:
                 return True
             if ctx.process and ctx.process.poll() is None:
                 return True
@@ -225,6 +221,13 @@ class RunnerService:
             self.active_contexts[tool.id] = ctx
             return ctx
 
+    @staticmethod
+    def _format_root_conflict_error(conflict: Dict[str, str]) -> str:
+        return (
+            f"同工具目录的流程卡 [{conflict['tool_name']}] 正在运行中，"
+            "为防止共享配置快照与进程冲突，请等待其结束后再启动"
+        )
+
     def start_tool_async(
         self,
         tool: ToolConfig,
@@ -239,30 +242,20 @@ class RunnerService:
     ) -> Dict[str, Any]:
         """原子抢占槽位后异步拉起任务，彻底杜绝连点或定时并发重入"""
         max_attempts = self._compute_max_attempts(tool, dry_run)
-        if not dry_run and trigger_source != "webui_takeover":
+        check_root = not dry_run and trigger_source != "webui_takeover"
+        if check_root:
             conflict = self.find_root_conflict(tool)
             if conflict:
-                return {
-                    "success": False,
-                    "error": f"同工具目录的流程卡 [{conflict['tool_name']}] 正在运行中，为防止共享配置快照与进程冲突，请等待其结束后再启动",
-                }
+                return {"success": False, "error": self._format_root_conflict_error(conflict)}
         reserved = self.try_reserve_tool(
-            tool,
-            use_gui=use_gui,
-            dry_run=dry_run,
-            max_attempts=max_attempts,
-            trigger_source=trigger_source,
-            source_id=source_id,
-            source_label=source_label,
+            tool, use_gui=use_gui, dry_run=dry_run, max_attempts=max_attempts,
+            trigger_source=trigger_source, source_id=source_id, source_label=source_label,
         )
         if not reserved:
-            if not dry_run and trigger_source != "webui_takeover":
+            if check_root:
                 conflict = self.find_root_conflict(tool)
                 if conflict:
-                    return {
-                        "success": False,
-                        "error": f"同工具目录的流程卡 [{conflict['tool_name']}] 正在运行中，为防止共享配置快照与进程冲突，请等待其结束后再启动",
-                    }
+                    return {"success": False, "error": self._format_root_conflict_error(conflict)}
             return {"success": False, "error": f"{tool.name} 当前已在运行或准备中"}
 
         self.broadcast_event("monitor_tick", self.get_running_tools_summary())
@@ -292,7 +285,9 @@ class RunnerService:
                         target_label = f"{game.name} · PC"
                 else:
                     target_label = ctx.tool.game_name or "未绑定游戏"
-                _, web_port = self._extract_host_port(self._normalize_web_url(ctx.tool.web_ui_url))
+                _, web_port = web_takeover_service.extract_host_port(
+                    web_takeover_service.normalize_web_url(ctx.tool.web_ui_url)
+                )
                 res[tid] = {
                     "tool_id": tid,
                     "tool_name": ctx.tool.name,
@@ -342,43 +337,7 @@ class RunnerService:
             return {"success": False, "error": str(e)}
 
     def terminate_process_tree(self, pid: int, also_kill_names: Optional[List[str]] = None):
-        """强制递归清理进程树及其派生的所有子进程，以及关联的游戏/模拟器进程"""
-        if pid and pid > 0:
-            taskkill_by_pid(pid, tree=True)
-
-            try:
-                parent = psutil.Process(pid)
-                for child in parent.children(recursive=True):
-                    try:
-                        child.kill()
-                    except Exception:
-                        pass
-                parent.kill()
-            except psutil.NoSuchProcess:
-                pass
-            except Exception as e:
-                self.emit_system_log(f"清理进程树 (PID={pid}) 时遇到异常: {e}")
-
-        if also_kill_names:
-            target_clean = [n.strip() for n in also_kill_names if n and n.strip()]
-            for name in target_clean:
-                taskkill_by_image(name)
-
-            target_lower = {n.lower() for n in target_clean}
-            for proc in psutil.process_iter(["pid", "name"]):
-                try:
-                    pname = (proc.info.get("name") or "").lower()
-                    if pname in target_lower:
-                        self.emit_system_log(f"已强制终止关联游戏/模拟器进程: {proc.info.get('name')} (PID={proc.info.get('pid')})")
-                        proc.kill()
-                except Exception:
-                    pass
-
-    def _reclaim_tool_web_ports(self, tool: ToolConfig):
-        web_takeover_service.reclaim_tool_web_ports(tool, self)
-
-    def _sniff_and_sync_web_port(self, tool: ToolConfig, pid: int):
-        web_takeover_service.sniff_and_sync_web_port(tool, pid, self)
+        launcher_terminate_process_tree(pid, also_kill_names=also_kill_names, emit_log=self.emit_system_log)
 
     def stop_tool(self, tool_id: str, reason: str = "用户手动终止", kill_game: bool = True) -> Dict[str, Any]:
         """终止指定工具运行（含准备期中断），并按参数决定是否同步查杀其所属游戏/模拟器进程"""
@@ -390,6 +349,7 @@ class RunnerService:
             return {"success": False, "error": f"未找到工具配置: {tool_id}"}
 
         from gab.adapters.registry import adapter_registry
+
         adapter = adapter_registry.get_adapter(tool.adapter_id)
         if not adapter.requires_game_env() or (ctx and ctx.run_kind == "service"):
             kill_game = False
@@ -448,68 +408,48 @@ class RunnerService:
             time.sleep(min(0.5, max(0.05, end_ts - time.time())))
         return not (ctx and ctx.stop_requested)
 
-    @staticmethod
-    def _preflight_check(tool: ToolConfig, exec_path: str, dry_run: bool) -> Optional[str]:
-        """启动前体检：严格区分沙盒演练与真实运行，校验路径与管理员权限"""
-        if dry_run:
-            return None
-        if not exec_path:
-            return "未配置可执行程序路径，请先绑定脚本路径或点击「模拟演练」"
-        if not os.path.exists(exec_path):
-            return f"目标可执行程序不存在，已阻止静默假跑: {exec_path}"
-        if getattr(tool, "require_admin", False) and not is_user_admin():
-            return f"工具 [{tool.name}] 要求以管理员权限运行，当前 GAB 为普通权限，请以管理员身份重启 GAB 后再试"
-        return None
-
-    def _build_launch_command(
+    def _record_start_failure(
         self,
         tool: ToolConfig,
-        exec_path: str,
-        args_str: str,
-        default_cwd: str,
-    ) -> Tuple[Any, Dict[str, str], str, str]:
-        """按脚本类型解析独立环境解释器或宿主，注入无缓冲与适配器环境变量"""
-        from gab.adapters.registry import adapter_registry
-        adapter = adapter_registry.get_adapter(tool.adapter_id)
-        env = adapter.build_runtime_env(tool.root_dir, os.environ.copy())
-        env.pop("__PYVENV_LAUNCHER__", None)
-        env["PYTHONUNBUFFERED"] = "1"
-        env["PYTHONIOENCODING"] = "utf-8"
-
-        target_path = exec_path
-        final_args = args_str
-        cwd = default_cwd
-        ext = os.path.splitext(target_path)[1].lower()
-        bname = os.path.basename(target_path).lower()
-
-        if ext == ".lnk":
-            sc_target, sc_args, sc_dir = resolve_shortcut_target(target_path)
-            if not sc_target or not os.path.exists(sc_target):
-                raise FileNotFoundError(f"无法解析快捷方式或目标不存在: {exec_path}")
-            target_path = sc_target
-            if not final_args and sc_args:
-                final_args = sc_args
-            if sc_dir and os.path.exists(sc_dir):
-                cwd = sc_dir
-            ext = os.path.splitext(target_path)[1].lower()
-
-        if ext == ".py":
-            py_runner = resolve_tool_python(tool.root_dir, prefer_windowless=False)
-            full_cmd = f'"{py_runner}" -u "{target_path}" {final_args}'.strip()
-        elif bname in ("python.exe", "pythonw.exe"):
-            full_cmd = f'"{target_path}" {final_args}'.strip()
-        elif ext in (".bat", ".cmd"):
-            inner = f'"{target_path}" {final_args}'.strip()
-            full_cmd = f'cmd.exe /d /c "{inner}"'
-        elif ext == ".ahk":
-            ahk_exe = resolve_ahk_executable()
-            if not ahk_exe:
-                raise FileNotFoundError("系统未找到 AutoHotkey 解释器 (AutoHotkey.exe / AutoHotkey64.exe)，无法托管 .ahk 脚本")
-            full_cmd = f'"{ahk_exe}" "{target_path}" {final_args}'.strip()
+        summary: str,
+        cmd_display: str = "",
+        record: Optional[TaskRunRecord] = None,
+        log_prefix: str = "",
+        tail_logs: Optional[List[str]] = None,
+    ) -> TaskRunRecord:
+        """统一结算启动失败（体检拦截、快照拦截、Popen 异常）的历史记录、异常报告与事件推送"""
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        if record is None:
+            record = TaskRunRecord(
+                tool_id=tool.id,
+                tool_name=tool.name,
+                start_time=now_str,
+                end_time=now_str,
+                status="failed",
+                command_line=cmd_display,
+                log_file="",
+            )
         else:
-            full_cmd = f'"{target_path}" {final_args}'.strip()
+            record.status = "failed"
+            record.end_time = now_str
 
-        return full_cmd, env, cwd, full_cmd
+        tool.last_run_time = record.start_time
+        tool.last_status = "error"
+        config_manager.add_history_record(record)
+        config_manager.patch_tool_fields(tool.id, last_run_time=record.start_time, last_status="error")
+        if log_prefix:
+            self.emit_system_log(f"{log_prefix} {summary}", tool.id)
+        self._handle_anomaly(
+            tool=tool,
+            record=record,
+            anomaly_type="start_failed",
+            summary=summary,
+            runtime_sec=0.0,
+            exit_code=-1,
+            tail_logs=tail_logs or [summary],
+        )
+        self.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "record": record.model_dump()})
+        return record
 
     def run_tool_sync(
         self,
@@ -542,25 +482,23 @@ class RunnerService:
                 if conflict
                 else f"[{tool.name}] 跳过重复启动：该工具当前已在运行或准备中。"
             )
-            rec = TaskRunRecord(
+            now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            self.emit_system_log(err_detail, tool.id)
+            return TaskRunRecord(
                 tool_id=tool.id,
                 tool_name=tool.name,
-                start_time=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                end_time=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                start_time=now_str,
+                end_time=now_str,
                 status="failed",
                 command_line="",
                 log_file="",
             )
-            self.emit_system_log(err_detail, tool.id)
-            return rec
 
         from gab.adapters.registry import adapter_registry
+
         adapter = adapter_registry.get_adapter(tool.adapter_id)
-        exec_path, _, _, _ = self._resolve_execution_target(tool, override_args="", use_gui=use_gui)
-        requires_game_env = (
-            adapter.requires_game_env()
-            and ctx.run_kind != "service"
-        )
+        exec_path, _, _, _ = resolve_execution_target(tool, override_args="", use_gui=use_gui)
+        requires_game_env = adapter.requires_game_env() and ctx.run_kind != "service"
         game = config_manager.get_game(tool.game_id) if (tool.game_id and requires_game_env) else None
         wd = tool.watchdog
         last_record: Optional[TaskRunRecord] = None
@@ -568,34 +506,14 @@ class RunnerService:
         active_snapshot_id: Optional[str] = None
 
         try:
-            preflight_err = self._preflight_check(tool, exec_path, dry_run)
+            preflight_err = preflight_check(tool, exec_path, dry_run)
             if preflight_err:
-                now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                rec = TaskRunRecord(
-                    tool_id=tool.id,
-                    tool_name=tool.name,
-                    start_time=now_str,
-                    end_time=now_str,
-                    status="failed",
-                    command_line=f'"{exec_path}"'.strip(),
-                    log_file="",
-                )
-                tool.last_run_time = now_str
-                tool.last_status = "error"
-                config_manager.add_history_record(rec)
-                config_manager.patch_tool_fields(tool.id, last_run_time=now_str, last_status="error")
-                self.emit_system_log(f"[启动前体检拦截] {preflight_err}", tool.id)
-                self._handle_anomaly(
-                    tool=tool,
-                    record=rec,
-                    anomaly_type="start_failed",
+                return self._record_start_failure(
+                    tool,
                     summary=preflight_err,
-                    runtime_sec=0.0,
-                    exit_code=-1,
-                    tail_logs=[preflight_err],
+                    cmd_display=f'"{exec_path}"'.strip(),
+                    log_prefix="[启动前体检拦截]",
                 )
-                self.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "record": rec.model_dump()})
-                return rec
 
             effective_override = self.resolve_effective_config_override(tool, config_override)
             if effective_override and effective_override.get("enabled"):
@@ -612,33 +530,12 @@ class RunnerService:
 
                     snap_res = config_snapshot_service.apply_temporary_override(adapter.spec, tool, effective_override)
                     if not snap_res.get("success"):
-                        err_msg = f"临时任务序列覆写失败: {snap_res.get('error', '未知错误')}"
-                        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                        rec = TaskRunRecord(
-                            tool_id=tool.id,
-                            tool_name=tool.name,
-                            start_time=now_str,
-                            end_time=now_str,
-                            status="failed",
-                            command_line=f'"{exec_path}"'.strip(),
-                            log_file="",
+                        return self._record_start_failure(
+                            tool,
+                            summary=f"临时任务序列覆写失败: {snap_res.get('error', '未知错误')}",
+                            cmd_display=f'"{exec_path}"'.strip(),
+                            log_prefix="[配置快照拦截]",
                         )
-                        tool.last_run_time = now_str
-                        tool.last_status = "error"
-                        config_manager.add_history_record(rec)
-                        config_manager.patch_tool_fields(tool.id, last_run_time=now_str, last_status="error")
-                        self.emit_system_log(f"[配置快照拦截] {err_msg}", tool.id)
-                        self._handle_anomaly(
-                            tool=tool,
-                            record=rec,
-                            anomaly_type="start_failed",
-                            summary=err_msg,
-                            runtime_sec=0.0,
-                            exit_code=-1,
-                            tail_logs=[err_msg],
-                        )
-                        self.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "record": rec.model_dump()})
-                        return rec
                     active_snapshot_id = snap_res["snapshot_id"]
                     touched_txt = ", ".join(snap_res.get("touched_files", []))
                     self.emit_system_log(
@@ -649,7 +546,10 @@ class RunnerService:
             if not dry_run and requires_game_env:
                 self.broadcast_event("monitor_tick", self.get_running_tools_summary())
                 ok = game_env_manager.prepare_game_environment(
-                    game, tool, force_restart=False, ctx=ctx,
+                    game,
+                    tool,
+                    force_restart=False,
+                    ctx=ctx,
                     emit_log=self.emit_system_log,
                     interruptible_sleep=self._interruptible_sleep,
                     terminate_fn=self.terminate_process_tree,
@@ -678,7 +578,7 @@ class RunnerService:
                 if attempt > 1:
                     if ctx.stop_requested or ctx.run_kind == "service":
                         break
-                    ctx.phase = "preparing"
+                    ctx.phase = "retrying"
                     ctx.mode_label = f"准备重试 ({attempt - 1}/{max_attempts - 1})"
                     self.broadcast_event("monitor_tick", self.get_running_tools_summary())
 
@@ -693,7 +593,10 @@ class RunnerService:
                             tool.id,
                         )
                         if not game_env_manager.prepare_game_environment(
-                            game, tool, force_restart=True, ctx=ctx,
+                            game,
+                            tool,
+                            force_restart=True,
+                            ctx=ctx,
                             emit_log=self.emit_system_log,
                             interruptible_sleep=self._interruptible_sleep,
                             terminate_fn=self.terminate_process_tree,
@@ -707,7 +610,8 @@ class RunnerService:
                         if not self._interruptible_sleep(ctx, 3.0):
                             break
 
-                last_record, last_meta = self._execute_single_attempt_internal(
+                last_record, last_meta = execute_single_attempt(
+                    runner=self,
                     tool=tool,
                     override_args=override_args,
                     use_gui=use_gui,
@@ -727,7 +631,9 @@ class RunnerService:
                 self.broadcast_event("monitor_tick", self.get_running_tools_summary())
                 try:
                     game_env_manager.apply_game_post_policy(
-                        game, last_record.status, tool=tool,
+                        game,
+                        last_record.status,
+                        tool=tool,
                         emit_log=self.emit_system_log,
                         terminate_fn=self.terminate_process_tree,
                     )
@@ -762,6 +668,8 @@ class RunnerService:
             self.broadcast_event("monitor_tick", self.get_running_tools_summary())
             self.broadcast_event("process_refresh", {"tool_id": tool.id})
 
+    _format_mode_label = staticmethod(format_mode_label)
+
     @staticmethod
     def _resolve_execution_target(
         tool: ToolConfig,
@@ -769,41 +677,7 @@ class RunnerService:
         use_gui: bool = False,
         force_override_args: bool = False,
     ) -> Tuple[str, str, str, bool]:
-        """按适配器执行模式解析实际入口程序、参数与是否保留 GUI 窗口"""
-        from gab.adapters.registry import adapter_registry
-
-        adapter = adapter_registry.get_adapter(tool.adapter_id)
-        exec_mode = adapter.get_execution_mode(tool)
-        effective_use_gui = bool(use_gui or exec_mode == "gui_observe")
-        raw_exec_path = (
-            tool.gui_exec_path
-            if (effective_use_gui and tool.gui_exec_path)
-            else (tool.cli_exec_path or tool.gui_exec_path)
-        )
-        exec_path = resolve_tool_executable_path(
-            raw_exec_path,
-            tool.root_dir,
-            prefer_windowless=effective_use_gui,
-        )
-        if force_override_args or override_args != "":
-            args_str = override_args or ""
-        elif use_gui or exec_mode == "gui_observe":
-            args_str = tool.gui_args or tool.cli_args
-        else:
-            args_str = tool.cli_args
-        return exec_path, args_str, exec_mode, effective_use_gui
-
-    @staticmethod
-    def _format_mode_label(exec_mode: str, use_gui: bool, is_dry_run: bool, run_kind: str) -> str:
-        if is_dry_run:
-            return "沙盒演练"
-        if run_kind == "service":
-            return "Web 服务托管"
-        if exec_mode == "gui_observe":
-            return "GUI 观测"
-        if exec_mode == "config_driven":
-            return "配置驱动"
-        return "GUI模式" if use_gui else "直连"
+        return resolve_execution_target(tool, override_args=override_args, use_gui=use_gui, force_override_args=force_override_args)
 
     def _reset_context_for_attempt(
         self,
@@ -831,7 +705,7 @@ class RunnerService:
             ctx.is_active = True
             ctx.phase = "running"
             ctx.adopted_pid = None
-            ctx.mode_label = self._format_mode_label(exec_mode, use_gui, is_dry_run, ctx.run_kind)
+            ctx.mode_label = format_mode_label(exec_mode, use_gui, is_dry_run, ctx.run_kind)
             ctx.log_channel_mode = "仅控制台"
             ctx.game_ever_alive = False
             ctx.game_alive = None
@@ -847,297 +721,6 @@ class RunnerService:
             ctx.blocked_candidate_reason = ""
             ctx.matched_blocked_lines = []
             ctx.completed_early_by_watchdog = False
-
-    def _execute_single_attempt_internal(
-        self,
-        tool: ToolConfig,
-        override_args: str,
-        use_gui: bool,
-        dry_run: bool,
-        attempt: int = 1,
-        max_attempts: int = 1,
-        game: Optional[GameEntry] = None,
-        ctx: Optional[ActiveProcessContext] = None,
-        force_override_args: bool = False,
-    ) -> Tuple[TaskRunRecord, Dict[str, Any]]:
-        start_dt = datetime.now()
-        log_filename = f"{start_dt.strftime('%Y%m%d_%H%M%S')}_{tool.id}.log"
-
-        exec_path, args_str, exec_mode, effective_use_gui = self._resolve_execution_target(
-            tool, override_args=override_args, use_gui=use_gui, force_override_args=force_override_args
-        )
-
-        is_simulated = bool(dry_run)
-        log_filepath = str(LOGS_DIR / log_filename) if not is_simulated else ""
-        cmd_display = f'"{exec_path}" {args_str}'.strip() if not is_simulated else f"[模拟演练模式] {tool.name} {args_str}".strip()
-
-        record = TaskRunRecord(
-            tool_id=tool.id,
-            tool_name=tool.name,
-            start_time=start_dt.strftime("%Y-%m-%d %H:%M:%S"),
-            status="running",
-            command_line=cmd_display,
-            log_file=log_filepath,
-        )
-        if not is_simulated:
-            config_manager.add_history_record(record)
-
-        tool.last_run_time = record.start_time
-        tool.last_status = "running"
-        config_manager.patch_tool_fields(tool.id, last_run_time=record.start_time, last_status="running")
-        self.broadcast_event("status_change", {"tool_id": tool.id, "status": "running", "record": record.model_dump()})
-
-        if is_simulated:
-            return self._run_simulated_process(tool, record, exec_path, args_str=args_str, ctx=ctx), {"game_crashed": False}
-
-        if game is None and tool.game_id and (not ctx or ctx.run_kind != "service"):
-            game = config_manager.get_game(tool.game_id)
-
-        default_cwd = tool.root_dir if (tool.root_dir and os.path.exists(tool.root_dir)) else os.path.dirname(exec_path)
-        try:
-            full_cmd, proc_env, cwd, cmd_text = self._build_launch_command(tool, exec_path, args_str, default_cwd)
-            pre_existing_pid = process_monitor_service.find_existing_instance_pid(exec_path, tool=tool)
-            if pre_existing_pid:
-                self.emit_system_log(
-                    f"[{tool.name}] 启动前检测到残留同路径运行实例 (PID={pre_existing_pid})，正在强制终止以防多开冲突与端口占用...",
-                    tool.id,
-                )
-                self.terminate_process_tree(pre_existing_pid)
-                time.sleep(0.5)
-
-            self._reclaim_tool_web_ports(tool)
-
-            proc = subprocess.Popen(
-                full_cmd,
-                cwd=cwd,
-                env=proc_env,
-                shell=False,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                bufsize=0,
-                creationflags=(0 if effective_use_gui else NO_WINDOW_FLAGS),
-            )
-
-            if tool.web_ui_url:
-                self._sniff_and_sync_web_port(tool, proc.pid)
-        except Exception as e:
-            record.status = "failed"
-            record.end_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            tool.last_status = "error"
-            config_manager.add_history_record(record)
-            config_manager.patch_tool_fields(tool.id, last_status="error")
-            self._handle_anomaly(
-                tool=tool,
-                record=record,
-                anomaly_type="start_failed",
-                summary=f"进程启动失败: {e}",
-                runtime_sec=0.0,
-                exit_code=-1,
-                tail_logs=[f"Command: {cmd_display}", f"Error: {e}"],
-            )
-            self.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "record": record.model_dump()})
-            return record, {"game_crashed": False}
-
-        own_ctx = ctx is None
-        if ctx is None:
-            ctx = ActiveProcessContext(
-                tool=tool,
-                run_record=record,
-                process=proc,
-                use_gui=effective_use_gui,
-                is_dry_run=False,
-                attempt=attempt,
-                max_attempts=max_attempts,
-            )
-            ctx.phase = "running"
-            ctx.mode_label = self._format_mode_label(exec_mode, effective_use_gui, False, ctx.run_kind)
-            with self._lock:
-                self.active_contexts[tool.id] = ctx
-        else:
-            self._reset_context_for_attempt(ctx, record, proc, effective_use_gui, False, attempt, max_attempts, exec_mode=exec_mode)
-
-        attempt_prefix = f" [重试 {attempt - 1}/{max_attempts - 1}]" if attempt > 1 else ""
-        init_line = ctx.append_log(f"已启动任务{attempt_prefix} (PID={proc.pid}, 模式={exec_mode})，命令: {cmd_text}")
-        self.broadcast_event("log", {"tool_id": tool.id, "line": init_line})
-        self.broadcast_event("process_refresh", {"tool_id": tool.id, "pid": proc.pid})
-        self.broadcast_event("monitor_tick", self.get_running_tools_summary())
-
-        stdout_thread = threading.Thread(target=stdout_reader_loop, args=(ctx, self.broadcast_event), daemon=True)
-        stdout_thread.start()
-        ext_log_thread = threading.Thread(target=external_log_tail_loop, args=(ctx, self.broadcast_event), daemon=True)
-        ext_log_thread.start()
-
-        on_tick = lambda: self.broadcast_event("monitor_tick", self.get_running_tools_summary())
-        on_finish_resident = lambda c: finish_resident_process(c, self.broadcast_event, self.terminate_process_tree)
-
-        monitor_active_context(
-            ctx=ctx,
-            is_proc_alive_fn=lambda: proc.poll() is None,
-            game=game,
-            check_alive_fn=game_env_manager.check_game_alive,
-            on_stuck_fn=self._trigger_stuck_handling,
-            on_finish_resident_fn=on_finish_resident,
-            on_tick_fn=on_tick,
-            broadcast_fn=self.broadcast_event,
-        )
-
-        stdout_thread.join(timeout=1.0)
-        exit_code = proc.poll()
-        runtime_sec = round(time.time() - ctx.start_ts, 2)
-
-        wd = tool.watchdog
-        if (
-            not ctx.stop_requested
-            and not ctx.anomaly_triggered
-            and not ctx.completed_early_by_watchdog
-            and exit_code == 0
-            and runtime_sec < max(3, wd.min_runtime_seconds)
-        ):
-            adopted_pid = process_monitor_service.find_existing_instance_pid(exec_path, exclude_pid=proc.pid, tool=tool)
-            if adopted_pid:
-                try:
-                    existing_proc = psutil.Process(adopted_pid)
-                except Exception:
-                    existing_proc = None
-
-                if existing_proc and existing_proc.is_running():
-                    ctx.adopted_pid = adopted_pid
-                    ctx.mode_label = f"单实例接管 (PID={adopted_pid})"
-                    adopt_line = ctx.append_log(
-                        f"[单实例联动] 检测到同路径活跃主程序 (PID={adopted_pid})，已精确接管持续跟踪..."
-                    )
-                    self.broadcast_event("log", {"tool_id": tool.id, "line": adopt_line})
-                    self.broadcast_event("monitor_tick", self.get_running_tools_summary())
-
-                    monitor_active_context(
-                        ctx=ctx,
-                        is_proc_alive_fn=lambda: existing_proc.is_running(),
-                        game=game,
-                        check_alive_fn=game_env_manager.check_game_alive,
-                        on_stuck_fn=self._trigger_stuck_handling,
-                        on_finish_resident_fn=on_finish_resident,
-                        on_tick_fn=on_tick,
-                        broadcast_fn=self.broadcast_event,
-                    )
-
-                    runtime_sec = round(time.time() - ctx.start_ts, 2)
-                    try:
-                        rc = existing_proc.wait(timeout=0.2)
-                        exit_code = rc if isinstance(rc, int) else 0
-                    except Exception:
-                        exit_code = 0
-
-        ctx.phase = "finishing"
-        ctx.is_active = False
-        ext_log_thread.join(timeout=2.0)
-        for stream in (proc.stdin, proc.stdout):
-            if stream:
-                try:
-                    stream.close()
-                except Exception:
-                    pass
-
-        if own_ctx:
-            with self._lock:
-                if self.active_contexts.get(tool.id) is ctx:
-                    self.active_contexts.pop(tool.id, None)
-
-        record.end_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        record.duration_seconds = runtime_sec
-        record.exit_code = exit_code
-
-        from gab.adapters.registry import adapter_registry
-        contract = adapter_registry.get_adapter(tool.adapter_id).get_log_contract()
-        success_codes = set(getattr(wd, "success_exit_codes", None) or [0]) | set(contract.get("success_exit_codes") or [0])
-
-        if ctx.run_kind == "service":
-            if ctx.stop_requested:
-                record.status = "terminated"
-                tool.last_status = "idle"
-                end_line = ctx.append_log(f"[Web服务] 服务已停止 (运行时长 {runtime_sec}s)")
-                self.broadcast_event("log", {"tool_id": tool.id, "line": end_line})
-            elif exit_code is not None and exit_code not in success_codes:
-                record.status = "failed"
-                tool.last_status = "error"
-                err_line = ctx.append_log(f"[Web服务] 服务进程退出 (ExitCode={exit_code}, 运行时长 {runtime_sec}s)")
-                self.broadcast_event("log", {"tool_id": tool.id, "line": err_line})
-            else:
-                record.status = "completed"
-                tool.last_status = "idle"
-                ok_line = ctx.append_log(f"[Web服务] 服务已正常结束 (ExitCode={exit_code if exit_code is not None else 0}, 运行时长 {runtime_sec}s)")
-                self.broadcast_event("log", {"tool_id": tool.id, "line": ok_line})
-        elif ctx.stop_requested:
-            record.status = "terminated"
-            tool.last_status = "idle"
-            end_line = ctx.append_log(f"任务已手动停止 (耗时 {runtime_sec}s)")
-            self.broadcast_event("log", {"tool_id": tool.id, "line": end_line})
-        elif ctx.completed_early_by_watchdog:
-            record.status = "completed"
-            tool.last_status = "success"
-            done_line = ctx.append_log(
-                f"任务已确认完成并安全收尾 (原因: {ctx.done_detected_reason or '完成信号'}, 耗时 {runtime_sec}s)"
-            )
-            self.broadcast_event("log", {"tool_id": tool.id, "line": done_line})
-        elif ctx.anomaly_triggered:
-            record.status = "stuck"
-            record.anomaly_id = ctx.anomaly_triggered.id
-            tool.last_status = "stuck"
-        else:
-            is_bad_exit = (exit_code is not None and exit_code not in success_codes)
-            is_flash_crash = (
-                wd.enabled
-                and wd.min_runtime_seconds > 0
-                and runtime_sec < wd.min_runtime_seconds
-                and ctx.log_event != "semantic_done"
-            )
-            if is_bad_exit or is_flash_crash:
-                record.status = "failed"
-                tool.last_status = "error"
-                reason = (
-                    f"进程异常退出 (ExitCode={exit_code}, 耗时={runtime_sec}s)"
-                    if is_bad_exit
-                    else f"进程启动后仅 {runtime_sec}s 即闪退退出 (低于最小正常运行时长 {wd.min_runtime_seconds}s)"
-                )
-                err_line = ctx.append_log(f"[Watchdog 闪退检测] {reason}")
-                self.broadcast_event("log", {"tool_id": tool.id, "line": err_line})
-                report = self._handle_anomaly(
-                    tool=tool,
-                    record=record,
-                    anomaly_type="crash_exit",
-                    summary=reason,
-                    runtime_sec=runtime_sec,
-                    exit_code=exit_code,
-                    tail_logs=ctx.log_lines[-50:],
-                )
-                record.anomaly_id = report.id
-            else:
-                record.status = "completed"
-                tool.last_status = "success"
-                ok_line = ctx.append_log(
-                    f"任务执行顺利完成 (ExitCode={exit_code if exit_code is not None else 0}, 耗时 {runtime_sec}s)"
-                )
-                self.broadcast_event("log", {"tool_id": tool.id, "line": ok_line})
-                run_post_log_self_check(ctx, exit_code, self.broadcast_event)
-
-        if record.log_file:
-            ctx.write_raw_log_line("\n" + "=" * 64)
-            ctx.write_raw_log_line(
-                f"[{datetime.now().strftime('%H:%M:%S')}] 任务结算: 状态={record.status} | 耗时={runtime_sec}s | 退出码={exit_code}"
-            )
-            ctx.write_raw_log_line("=" * 64)
-            ctx.close_log_file()
-
-        config_manager.add_history_record(record)
-        will_retry = (not own_ctx) and (attempt < max_attempts) and (record.status not in ("completed", "terminated")) and (not ctx.stop_requested)
-        if will_retry:
-            tool.last_status = "running"
-        config_manager.patch_tool_fields(tool.id, last_status=tool.last_status)
-        self.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "record": record.model_dump()})
-        if own_ctx:
-            self.broadcast_event("process_refresh", {"tool_id": tool.id, "status": tool.last_status})
-            self.broadcast_event("monitor_tick", self.get_running_tools_summary())
-        return record, {"game_crashed": ctx.game_crashed}
 
     def _trigger_stuck_handling(self, ctx: ActiveProcessContext, anomaly_type: str, summary: str):
         wd = ctx.tool.watchdog
@@ -1188,158 +771,12 @@ class RunnerService:
         self.broadcast_event("anomaly", report.model_dump())
         return report
 
-    def _run_simulated_process(
-        self,
-        tool: ToolConfig,
-        record: TaskRunRecord,
-        configured_path: str,
-        args_str: str = "",
-        ctx: Optional[ActiveProcessContext] = None,
-    ) -> TaskRunRecord:
-        """点击【模拟演练】时提供逼真的任务执行流，方便测试序列调度与实时终端监控"""
-        own_ctx = ctx is None
-        if ctx is None:
-            ctx = ActiveProcessContext(tool=tool, run_record=record, process=None, use_gui=False, is_dry_run=True)
-            ctx.phase = "running"
-            with self._lock:
-                self.active_contexts[tool.id] = ctx
-        else:
-            self._reset_context_for_attempt(ctx, record, None, False, True, 1, 1)
-
-        eff_args_text = args_str if args_str != "" else (tool.cli_args or "(无参数)")
-        steps = [
-            f"提示：正在以【GAB 沙盒演练模式】运行 [{tool.name}] (配置路径: {configured_path or '未填写'})...",
-            f"正在初始化 {tool.game_name} 自动化环境与配置参数 ({eff_args_text})...",
-            "正在检测模拟器 / 游戏窗口句柄与 ADB / 图像捕获通道...",
-            f"正在读取 [{tool.name}] 预设任务序列：第 1 阶段 - 自动登录与每日签到...",
-            f"正在执行 [{tool.name}] 核心任务：第 2 阶段 - 自动清理日常体力与关卡周回...",
-            f"正在执行 [{tool.name}] 收尾阶段：领取每日任务奖励并安全退出...",
-            f"[{tool.name}] 自动化任务序列全部执行完毕！",
-        ]
-
-        for msg in steps:
-            if ctx.stop_requested:
-                break
-            line = ctx.append_log(msg)
-            self.broadcast_event("log", {"tool_id": tool.id, "line": line})
-            self.broadcast_event("monitor_tick", self.get_running_tools_summary())
-            if not self._interruptible_sleep(ctx, 1.2):
-                break
-
-        ctx.phase = "finishing"
-        ctx.is_active = False
-        if own_ctx:
-            with self._lock:
-                if self.active_contexts.get(tool.id) is ctx:
-                    self.active_contexts.pop(tool.id, None)
-
-        runtime_sec = round(time.time() - ctx.start_ts, 2)
-        record.end_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        record.duration_seconds = runtime_sec
-        record.exit_code = 0 if not ctx.stop_requested else -1
-        record.status = "completed" if not ctx.stop_requested else "terminated"
-        tool.last_status = "idle"
-
-        self.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "record": record.model_dump()})
-        if own_ctx:
-            self.broadcast_event("process_refresh", {"tool_id": tool.id, "status": tool.last_status})
-            self.broadcast_event("monitor_tick", self.get_running_tools_summary())
-        return record
-
-    @staticmethod
-    def _normalize_web_url(raw_url: str) -> str:
-        return web_takeover_service.normalize_web_url(raw_url)
-
-    @staticmethod
-    def _extract_host_port(url: str) -> Tuple[str, Optional[int]]:
-        return web_takeover_service.extract_host_port(url)
-
-    @staticmethod
-    def _find_listening_pid_on_port(port: int) -> Optional[int]:
-        return web_takeover_service.find_listening_pid_on_port(port)
-
-    @staticmethod
-    def _is_tcp_port_open(host: str, port: int, timeout: float = 0.4) -> bool:
-        return web_takeover_service.is_tcp_port_open(host, port, timeout=timeout)
-
     @classmethod
     def _probe_http_web_endpoint(cls, url: str, port: Optional[int], timeout: float = 1.2) -> Dict[str, Any]:
         return web_takeover_service.probe_http_web_endpoint(url, port, timeout=timeout)
 
     def launch_tool_client(self, tool: ToolConfig, background: bool = False) -> Dict[str, Any]:
-        """无参拉起第三方工具前端/客户端（供脚本卡片桌面按钮与 GUI 型 Web 服务复用）"""
-        from gab.adapters.registry import adapter_registry
-
-        adapter = adapter_registry.get_adapter(tool.adapter_id)
-        if (adapter.get_web_launch_mode() == "cli" or adapter.get_execution_mode(tool) == "gui_observe") and tool.gui_exec_path:
-            raw_gui_path = tool.gui_exec_path
-        else:
-            raw_gui_path = tool.cli_exec_path or tool.gui_exec_path
-
-        gui_path = resolve_tool_executable_path(raw_gui_path, tool.root_dir, prefer_windowless=False)
-        if not gui_path or not os.path.exists(gui_path):
-            return {"success": False, "error": f"未找到可执行程序: {raw_gui_path or '未填写'}", "status_code": 400}
-
-        if gui_path.lower().endswith((".exe", ".py")):
-            existing_pid = process_monitor_service.find_existing_instance_pid(gui_path, tool=tool)
-            if existing_pid:
-                win_info = None
-                msg = f"{tool.name} 客户端已在运行中"
-                if not background:
-                    from gab.services.window_manager import window_manager
-                    expanded = process_monitor_service.expand_process_tree_pids([existing_pid])
-                    win_res = window_manager.takeover_process_window(
-                        expanded,
-                        action="focus",
-                        title_hints=adapter.get_window_title_hints(),
-                    )
-                    if win_res.get("found") and win_res.get("success"):
-                        win_info = win_res
-                        msg = f"已前置唤起 {tool.name} 窗口 ({win_res.get('title', '')})"
-                return {
-                    "success": True,
-                    "already_running": True,
-                    "pid": existing_pid,
-                    "window": win_info,
-                    "message": msg,
-                }
-
-        proc_env = adapter.build_runtime_env(tool.root_dir, os.environ.copy())
-        proc_env.pop("__PYVENV_LAUNCHER__", None)
-        cwd = tool.root_dir if (tool.root_dir and os.path.exists(tool.root_dir)) else os.path.dirname(gui_path)
-        popen_kwargs: Dict[str, Any] = {
-            "cwd": cwd,
-            "env": proc_env,
-            "creationflags": DETACHED_FLAGS,
-            "close_fds": True,
-        }
-        if background and os.name == "nt":
-            si = subprocess.STARTUPINFO()
-            si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-            si.wShowWindow = 7  # SW_SHOWMINNOACTIVE
-            popen_kwargs["startupinfo"] = si
-
-        try:
-            ext = os.path.splitext(gui_path)[1].lower()
-            if ext == ".py":
-                py_exe = resolve_tool_python(tool.root_dir, prefer_windowless=True)
-                cmd: Any = [py_exe, gui_path]
-            elif ext in (".bat", ".cmd"):
-                cmd = ["cmd.exe", "/d", "/c", gui_path]
-            else:
-                cmd = [gui_path]
-            proc = subprocess.Popen(cmd, **popen_kwargs)
-            mode_text = "后台最小化拉起" if background else "拉起"
-            self.emit_system_log(f"已{mode_text} [{tool.name}] 客户端程序 (PID: {proc.pid})", tool.id)
-            self.broadcast_event("process_refresh", {"tool_id": tool.id, "pid": proc.pid})
-            return {
-                "success": True,
-                "already_running": False,
-                "pid": proc.pid,
-                "message": f"已{mode_text} {tool.name} 客户端",
-            }
-        except Exception as e:
-            return {"success": False, "error": f"打开客户端失败: {e}", "status_code": 500}
+        return launcher_launch_tool_client(tool, self, background=background)
 
     def takeover_web_service(self, tool: ToolConfig, auto_start: bool = True) -> Dict[str, Any]:
         return web_takeover_service.takeover_web_service(tool, self, auto_start=auto_start)

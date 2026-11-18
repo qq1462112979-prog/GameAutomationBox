@@ -6,7 +6,7 @@ import { ICONS } from "../ui/icons.js";
 import { renderHeaderAndBadges, renderLiveCockpit } from "./dashboard.js";
 import { previewUiCustomizations } from "./settings_modals.js";
 import { renderToolsGrid, syncToolCardsRunningState } from "./tool_cards.js";
-import { onGamePlatformChange } from "./tool_modals.js";
+import { onGamePlatformChange } from "./game_modals.js";
 
 export function initStaticGabSelects() {
     mountGabSelect("setUiDensity", [
@@ -120,7 +120,7 @@ export function onGameExeIconError(imgEl, gameId, isTab) {
     }
 }
 
-function buildGameIconUrl(execPath, androidPkg, emuDir, size = 64) {
+export function buildGameIconUrl(execPath, androidPkg, emuDir, size = 64) {
     const qs = new URLSearchParams({ size: String(size) });
     if (execPath) qs.set("path", execPath);
     if (androidPkg) qs.set("package", androidPkg);

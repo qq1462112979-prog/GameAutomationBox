@@ -97,48 +97,52 @@ class ProcessMonitorService:
         return signatures
 
     @staticmethod
+    def _attr(obj: Any, key: str, default: Any = "") -> Any:
+        if obj is None:
+            return default
+        if hasattr(obj, key):
+            val = getattr(obj, key, default)
+            return default if val is None else val
+        if isinstance(obj, dict):
+            val = obj.get(key, default)
+            return default if val is None else val
+        return default
+
+    @staticmethod
     def get_target_process_names(configured_tools: list = None, configured_games: list = None) -> Dict[str, str]:
         """汇总需要按进程名监控的模拟器、游戏客户端及工具附属关联进程"""
-        targets = {}
-        targets.update(KNOWN_EMULATOR_EXES)
-        targets.update(KNOWN_GAME_EXES)
-        targets.update(KNOWN_TOOL_EXES)
-
+        targets = {**KNOWN_EMULATOR_EXES, **KNOWN_GAME_EXES, **KNOWN_TOOL_EXES}
         primary_exes = set()
+        _get = ProcessMonitorService._attr
+
         if configured_tools:
+            from gab.adapters.registry import adapter_registry
+
             for t in configured_tools:
                 for attr in ("cli_exec_path", "gui_exec_path"):
-                    pth = getattr(t, attr, "") if hasattr(t, attr) else (t.get(attr, "") if isinstance(t, dict) else "")
+                    pth = _get(t, attr, "")
                     if pth:
                         b = os.path.basename(pth).lower()
                         if b and b.endswith(".exe") and b not in GENERIC_SHELL_EXES and b not in GENERIC_INTERPRETER_EXES:
                             primary_exes.add(b)
 
-        # 动态混入适配器声明的附属进程与看门狗进程（主程序自身交由高精度指纹评分识别）
-        if configured_tools:
-            from gab.adapters.registry import adapter_registry
             for t in configured_tools:
-                t_name = t.name if hasattr(t, "name") else t.get("name", "脚本")
-                aid = getattr(t, "adapter_id", "generic") if hasattr(t, "adapter_id") else (t.get("adapter_id", "generic") if isinstance(t, dict) else "generic")
-                ad = adapter_registry.get_adapter(aid)
+                t_name = _get(t, "name", "脚本")
+                ad = adapter_registry.get_adapter(_get(t, "adapter_id", "generic"))
                 for pname in (ad.spec.runtime.associated_processes or []):
                     low = (pname or "").lower()
                     if low and low not in GENERIC_SHELL_EXES and low not in GENERIC_INTERPRETER_EXES and low not in primary_exes:
                         targets[low] = f"{t_name} 关联进程"
-
-                wd = getattr(t, "watchdog", None) or (t.get("watchdog") if isinstance(t, dict) else None)
-                if wd:
-                    proc_names = getattr(wd, "game_process_names", []) or (wd.get("game_process_names", []) if isinstance(wd, dict) else [])
-                    for name in proc_names:
-                        low = (name or "").lower()
-                        if low and low not in GENERIC_SHELL_EXES and low not in primary_exes:
-                            targets[low] = f"{t_name} 关联进程"
+                wd = _get(t, "watchdog", None)
+                for name in (_get(wd, "game_process_names", []) or []):
+                    low = (name or "").lower()
+                    if low and low not in GENERIC_SHELL_EXES and low not in primary_exes:
+                        targets[low] = f"{t_name} 关联进程"
 
         if configured_games:
             for g in configured_games:
-                proc_names = getattr(g, "game_process_names", []) or (g.get("game_process_names", []) if isinstance(g, dict) else [])
-                g_name = getattr(g, "name", "游戏") if hasattr(g, "name") else g.get("name", "游戏")
-                for name in proc_names:
+                g_name = _get(g, "name", "游戏")
+                for name in (_get(g, "game_process_names", []) or []):
                     if name and name.lower() not in GENERIC_SHELL_EXES:
                         targets[name.lower()] = f"{g_name} 游戏客户端"
 
@@ -379,6 +383,26 @@ class ProcessMonitorService:
         })
 
     @staticmethod
+    def _record_process_item(
+        results: Dict[str, Any],
+        item: Dict[str, Any],
+        pname: str,
+        matched_desc: str,
+        mem_mb: float,
+        is_script_tool: bool = False,
+    ) -> None:
+        results["summary"]["total_running"] += 1
+        results["summary"]["total_memory_mb"] = round(results["summary"]["total_memory_mb"] + mem_mb, 1)
+        if is_script_tool or pname in KNOWN_TOOL_EXES or "脚本" in matched_desc:
+            results["tools"].append(item)
+        elif pname in KNOWN_EMULATOR_EXES:
+            results["emulators"].append(item)
+        elif pname in KNOWN_GAME_EXES:
+            results["games"].append(item)
+        else:
+            results["others"].append(item)
+
+    @staticmethod
     def scan_active_processes(
         target_names: Dict[str, str] = None,
         configured_tools: list = None,
@@ -551,57 +575,32 @@ class ProcessMonitorService:
                                 **matched_tool_meta,
                             }
 
-                            results["summary"]["total_running"] += 1
-                            results["summary"]["total_memory_mb"] = round(results["summary"]["total_memory_mb"] + mem_mb, 1)
-
-                            if is_script_tool:
-                                results["tools"].append(item)
-                            elif pname in KNOWN_EMULATOR_EXES:
-                                results["emulators"].append(item)
-                            elif pname in KNOWN_GAME_EXES:
-                                results["games"].append(item)
-                            elif pname in KNOWN_TOOL_EXES or "脚本" in matched_desc:
-                                results["tools"].append(item)
-                            else:
-                                results["others"].append(item)
+                            ProcessMonitorService._record_process_item(
+                                results, item, pname, matched_desc, mem_mb, is_script_tool=is_script_tool
+                            )
                     except (psutil.NoSuchProcess, psutil.AccessDenied):
                         continue
             except Exception:
                 pass
         else:
-            # Fallback 使用 Windows tasklist (排除通用解释器)
             try:
                 out = subprocess.check_output('tasklist /FO CSV /NH', shell=False, creationflags=0x08000000).decode('gbk', errors='ignore')
                 for line in out.strip().splitlines():
                     parts = [p.strip('"') for p in line.split('","')]
-                    if len(parts) >= 5:
-                        pname = parts[0].lower()
-                        if pname in target_lower_keys:
-                            orig_key, desc = target_lower_keys[pname]
-                            pid = int(parts[1]) if parts[1].isdigit() else 0
-                            mem_str = parts[4].replace(',', '').replace(' K', '').replace('K', '').strip()
-                            mem_mb = round(float(mem_str) / 1024, 1) if mem_str.isdigit() else 0.0
-
-                            item = {
-                                "pid": pid,
-                                "name": parts[0],
-                                "display_name": desc,
-                                "memory_mb": mem_mb,
-                                "uptime_sec": 0,
-                                "uptime_str": "-",
-                                "status": "running"
-                            }
-                            results["summary"]["total_running"] += 1
-                            results["summary"]["total_memory_mb"] = round(results["summary"]["total_memory_mb"] + mem_mb, 1)
-
-                            if pname in KNOWN_EMULATOR_EXES:
-                                results["emulators"].append(item)
-                            elif pname in KNOWN_GAME_EXES:
-                                results["games"].append(item)
-                            elif pname in KNOWN_TOOL_EXES:
-                                results["tools"].append(item)
-                            else:
-                                results["others"].append(item)
+                    if len(parts) < 5:
+                        continue
+                    pname = parts[0].lower()
+                    if pname not in target_lower_keys:
+                        continue
+                    _, desc = target_lower_keys[pname]
+                    pid = int(parts[1]) if parts[1].isdigit() else 0
+                    mem_str = parts[4].replace(',', '').replace(' K', '').replace('K', '').strip()
+                    mem_mb = round(float(mem_str) / 1024, 1) if mem_str.isdigit() else 0.0
+                    item = {
+                        "pid": pid, "name": parts[0], "display_name": desc,
+                        "memory_mb": mem_mb, "uptime_sec": 0, "uptime_str": "-", "status": "running",
+                    }
+                    ProcessMonitorService._record_process_item(results, item, pname, desc, mem_mb)
             except Exception:
                 pass
 
@@ -624,18 +623,18 @@ class ProcessMonitorService:
         seen_adb_pkg = set()
         now = time.monotonic()
 
+        _get = ProcessMonitorService._attr
         for g in configured_games:
-            platform = getattr(g, "platform", "emulator") if hasattr(g, "platform") else g.get("platform", "emulator")
-            if platform != "emulator":
+            if _get(g, "platform", "emulator") != "emulator":
                 continue
-            pkg = (getattr(g, "android_package", "") if hasattr(g, "android_package") else g.get("android_package", "") or "").strip()
+            pkg = (_get(g, "android_package", "") or "").strip()
             if not pkg:
                 continue
 
-            emu_dir = (getattr(g, "emulator_dir", "") if hasattr(g, "emulator_dir") else g.get("emulator_dir", "") or "").strip()
-            emu_idx = int(getattr(g, "emulator_index", 0) if hasattr(g, "emulator_index") else g.get("emulator_index", 0) or 0)
-            custom_adb = (getattr(g, "adb_address", "") if hasattr(g, "adb_address") else g.get("adb_address", "") or "").strip()
-            g_name = getattr(g, "name", "游戏") if hasattr(g, "name") else g.get("name", "游戏")
+            emu_dir = (_get(g, "emulator_dir", "") or "").strip()
+            emu_idx = int(_get(g, "emulator_index", 0) or 0)
+            custom_adb = (_get(g, "adb_address", "") or "").strip()
+            g_name = _get(g, "name", "游戏")
 
             if not has_host_emu and not custom_adb:
                 continue
@@ -775,11 +774,7 @@ class ProcessMonitorService:
     @staticmethod
     def kill_all_game_and_emulator_processes(additional_names: List[str] = None) -> Dict[str, Any]:
         """一键清理所有游戏与模拟器进程（包含硬编码特征库与用户配置的游戏进程名）"""
-        to_kill = set()
-        for k in KNOWN_EMULATOR_EXES.keys():
-            to_kill.add(k)
-        for k in KNOWN_GAME_EXES.keys():
-            to_kill.add(k)
+        to_kill = set(KNOWN_EMULATOR_EXES) | set(KNOWN_GAME_EXES)
 
         try:
             from gab.core.config import config_manager

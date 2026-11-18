@@ -12,7 +12,7 @@ GameAutomationBox (GAB) - Windows 系统任务计划程序托管服务 (Windows 
 import os
 import subprocess
 from datetime import datetime
-from typing import Dict, Any, Optional, Tuple
+from typing import Dict, Any, Tuple
 
 from gab.core.models import ScheduleItem
 from gab.core.config import config_manager, BASE_DIR

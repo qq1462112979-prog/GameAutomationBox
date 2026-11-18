@@ -5,7 +5,6 @@
 
 import json
 import hashlib
-from pathlib import Path
 from typing import Any, List, Optional
 import threading
 
@@ -13,6 +12,7 @@ from gab.core.win_utils import get_app_base_dir
 from gab.core.models import (
     GABSystemConfig,
     GameEntry,
+    GlobalPresetSettings,
     ProcessControlPolicy,
     ToolConfig,
     TaskQueueConfig,
@@ -206,6 +206,54 @@ class ConfigManager:
                 self.save()
                 return True
             return False
+
+    def upsert_queue(self, queue: TaskQueueConfig):
+        with self._lock:
+            for idx, existing in enumerate(self.config.queues):
+                if existing.id == queue.id:
+                    self.config.queues[idx] = queue
+                    self.save()
+                    return
+            self.config.queues.append(queue)
+            self.save()
+
+    def get_schedule(self, sched_id: str) -> Optional[ScheduleItem]:
+        with self._lock:
+            return next((s for s in self.config.schedules if s.id == sched_id), None)
+
+    def upsert_schedule(self, item: ScheduleItem):
+        with self._lock:
+            for idx, existing in enumerate(self.config.schedules):
+                if existing.id == item.id:
+                    self.config.schedules[idx] = item
+                    self.save()
+                    return
+            self.config.schedules.append(item)
+            self.save()
+
+    def delete_schedule(self, sched_id: str) -> bool:
+        with self._lock:
+            before = len(self.config.schedules)
+            self.config.schedules = [s for s in self.config.schedules if s.id != sched_id]
+            if len(self.config.schedules) < before:
+                self.save()
+                return True
+            return False
+
+    def set_schedule_windows_sync(self, sched_id: str, enabled: bool) -> Optional[ScheduleItem]:
+        with self._lock:
+            target = next((s for s in self.config.schedules if s.id == sched_id), None)
+            if not target:
+                return None
+            target.sync_to_windows = enabled
+            self.save()
+            return target
+
+    def update_settings(self, settings: GlobalPresetSettings):
+        with self._lock:
+            self.config.settings = settings
+            self.config.check_updates_on_startup = settings.check_updates_on_startup
+            self.save()
 
     def load_history(self, limit: int = 50) -> List[dict]:
         with self._lock:
