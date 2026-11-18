@@ -61,6 +61,14 @@ class WSConnectionManager:
         for d in dead:
             self.disconnect(d)
 
+    async def close_all(self):
+        for conn in list(self.active_connections):
+            try:
+                await conn.close(code=1001)
+            except Exception:
+                pass
+            self.disconnect(conn)
+
 
 ws_manager = WSConnectionManager()
 
@@ -72,7 +80,11 @@ async def _app_lifespan(_app: FastAPI):
     scheduler_service.start_background_scheduler()
     windows_scheduler_service.sync_all_configured_schedules()
     runner_service.emit_system_log("GameAutomationBox (GAB) 核心服务已就绪。")
-    yield
+    try:
+        yield
+    finally:
+        scheduler_service.stop_background_scheduler()
+        await ws_manager.close_all()
 
 
 app = FastAPI(title="GameAutomationBox (GAB)", version=_read_app_version(), lifespan=_app_lifespan)

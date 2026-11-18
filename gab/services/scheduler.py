@@ -76,6 +76,10 @@ class QueueSchedulerService:
         self._scheduler_thread = threading.Thread(target=self._scheduler_loop, daemon=True)
         self._scheduler_thread.start()
 
+    def stop_background_scheduler(self):
+        """通知后台定时调度线程退出"""
+        self._scheduler_stop = True
+
     def get_queue_state(self) -> Dict[str, Any]:
         with self._lock:
             state = dict(self.active_queue_state)

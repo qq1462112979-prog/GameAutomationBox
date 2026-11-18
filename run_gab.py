@@ -12,7 +12,6 @@ import sys
 import time
 import traceback
 from datetime import datetime
-import socket
 import ctypes
 import shutil
 import threading
@@ -20,11 +19,22 @@ import subprocess
 import webbrowser
 import argparse
 from pathlib import Path
+from urllib.parse import urlparse
 
 _SCRIPT_DIR = Path(__file__).resolve().parent
 if not getattr(sys, "frozen", False) and str(_SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPT_DIR))
 
+from gab.core.instance_guard import (
+    find_available_port,
+    normalize_dir_path,
+    probe_gab_instance,
+    release_existing_port,
+    release_instance_mutex,
+    resolve_existing_instance_conflict,
+    trigger_schedule_on_instance,
+    try_acquire_instance_mutex,
+)
 from gab.core.win_utils import (
     DETACHED_FLAGS,
     build_self_launch_command,
@@ -190,18 +200,6 @@ def wait_for_server_ready(url: str, timeout: float = 15.0) -> bool:
     return False
 
 
-def find_available_port(host: str, start_port: int, max_tries: int = 10) -> int:
-    """若指定端口仍被占用且无法释放，自动递增寻找可用端口，杜绝 Uvicorn 直接崩溃"""
-    for p in range(start_port, start_port + max_tries):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            try:
-                s.bind((host, p))
-                return p
-            except OSError:
-                continue
-    return start_port
-
-
 def open_gab_desktop_window(url: str):
     """启动 GAB 桌面窗口：优先使用原生一体化无边框桌面壳 (同 MaaFgo 原生体验)，次选 Chromium 桌面模式"""
     if not wait_for_server_ready(url, timeout=15.0):
@@ -209,9 +207,11 @@ def open_gab_desktop_window(url: str):
         webbrowser.open(url)
         return
 
-    # 1. 优先启动原生一体化无边框桌面壳 (MaaFgo 同款 WebView2 壳，彻底杜绝 HTML 外框)
+    parsed_port = urlparse(url).port or 8765
+
+    # 1. 优先启动原生一体化无边框桌面壳 (仅当服务运行在 Tauri 约定的 8765 端口时启用)
     tauri_exe = BASE_DIR / "bin" / "GameAutomationBox.exe"
-    if tauri_exe.exists():
+    if tauri_exe.exists() and parsed_port == 8765:
         try:
             print(f"[GAB] 正在启动原生一体化无框桌面客户端: {tauri_exe} ...")
             subprocess.Popen([str(tauri_exe)], cwd=str(tauri_exe.parent))
@@ -266,117 +266,6 @@ def open_gab_desktop_window(url: str):
     webbrowser.open(url)
 
 
-def release_existing_port(port: int):
-    """若目标端口已被旧的 GAB 进程占用，自动停止旧进程以确保最新代码与 WebSocket 生效"""
-    try:
-        import psutil
-        curr_pid = os.getpid()
-        killed = False
-        for conn in psutil.net_connections(kind="tcp"):
-            if conn.laddr and conn.laddr.port == port and conn.status == psutil.CONN_LISTEN:
-                pid = conn.pid
-                if pid and pid != curr_pid:
-                    try:
-                        p = psutil.Process(pid)
-                        print(f"[GAB] 检测到旧版 GAB 服务正在占用端口 {port} (PID={pid})，正在自动终止替换...")
-                        p.terminate()
-                        try:
-                            p.wait(timeout=2.0)
-                        except psutil.TimeoutExpired:
-                            p.kill()
-                            p.wait(timeout=1.0)
-                        killed = True
-                    except Exception:
-                        pass
-        if killed:
-            for _ in range(15):
-                time.sleep(0.1)
-                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-                    s.settimeout(0.1)
-                    if s.connect_ex(("127.0.0.1", port)) != 0:
-                        break
-    except Exception:
-        pass
-
-
-_GLOBAL_MUTEX_HANDLE = None
-
-
-def try_acquire_instance_mutex(mutex_name: str = "Global\\GameAutomationBox_SingleInstance_Mutex") -> bool:
-    """
-    尝试创建/获取 Windows 全局单实例命名互斥体。
-    成功获得返回 True (当前进程是主服务)；
-    若已存在返回 False (说明已有其他主服务正在运行或初始化)。
-    """
-    global _GLOBAL_MUTEX_HANDLE
-    if os.name != "nt":
-        return True
-    try:
-        kernel32 = ctypes.windll.kernel32
-        handle = kernel32.CreateMutexW(None, False, mutex_name)
-        err = kernel32.GetLastError()
-        if err == 183:  # ERROR_ALREADY_EXISTS
-            if handle:
-                kernel32.CloseHandle(handle)
-            return False
-        _GLOBAL_MUTEX_HANDLE = handle
-        return True
-    except Exception:
-        return True
-
-
-def release_instance_mutex():
-    """显式释放当前持有的单实例互斥体 (在进程切换转交时使用)"""
-    global _GLOBAL_MUTEX_HANDLE
-    if _GLOBAL_MUTEX_HANDLE:
-        try:
-            ctypes.windll.kernel32.CloseHandle(_GLOBAL_MUTEX_HANDLE)
-        except Exception:
-            pass
-        _GLOBAL_MUTEX_HANDLE = None
-
-
-def forward_to_existing_instance(
-    sched_id: str,
-    host: str = "127.0.0.1",
-    port: int = 8765,
-    timeout_sec: float = 20.0,
-) -> bool:
-    """
-    当检测到已有 GAB 主服务实例时：
-    等待主服务 HTTP 接口就绪，如有定时计划则转发执行，随后返回 True 以便调用方平稳退出。
-    """
-    import urllib.request
-
-    base_url = f"http://{host}:{port}"
-    print(f"[GAB 单实例管理] 检测到已有 GAB 主服务正在运行或启动中，等待服务就绪 (最多 {int(timeout_sec)}s)...")
-
-    if not wait_for_server_ready(base_url, timeout=timeout_sec):
-        print("[GAB 单实例管理] 等待现有 GAB 主服务就绪超时，原主进程可能已僵死或退出。将尝试接管启动...")
-        return False
-
-    if not sched_id:
-        print("[GAB 单实例管理] GAB 主服务已在后台正常运行，无需重复启动第二个实例。")
-        return True
-
-    trigger_url = f"{base_url}/api/schedules/{sched_id}/trigger"
-    try:
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        req_trig = urllib.request.Request(
-            trigger_url,
-            data=b"{}",
-            headers={"Content-Type": "application/json", "User-Agent": "GAB-SingleInstanceProxy/1.0"},
-            method="POST",
-        )
-        with opener.open(req_trig, timeout=5.0) as resp:
-            if resp.status == 200:
-                print(f"[GAB 单实例管理] 已成功将定时计划 【ID: {sched_id}】 委托给运行中的主服务，探针正常退出。")
-                return True
-    except Exception as e:
-        print(f"[GAB 单实例管理] 委托计划至主服务异常: {e}")
-    return False
-
-
 def main():
     parser = argparse.ArgumentParser(description="GameAutomationBox (GAB) 启动器")
     parser.add_argument("--host", default=None, help="监听地址 (默认按远程访问配置决定 127.0.0.1 或 0.0.0.0)")
@@ -406,17 +295,34 @@ def main():
     probe_host = "127.0.0.1" if (not args.host or args.host in ("0.0.0.0", "::")) else args.host
     target_sched_id = args.trigger_schedule or args.run_schedule
 
-    # 2. 单实例互斥检查：确认最终权限身份后再尝试创建/获取主服务全局互斥体
-    # 若已被占用，说明已有 GAB 主服务正在运行或正在初始化
+    # 2. 单实例互斥检查：若锁已被占用，智能区分同目录活跃服务 vs 残留/卡死/跨目录后端进程
     if not try_acquire_instance_mutex():
-        if forward_to_existing_instance(target_sched_id, probe_host, args.port, timeout_sec=20.0):
+        resolution = resolve_existing_instance_conflict(
+            BASE_DIR,
+            target_sched_id,
+            probe_host,
+            args.port,
+            open_gab_desktop_window,
+            no_browser=args.no_browser,
+        )
+        if resolution == "exit_handled":
             sys.exit(0)
+        if resolution == "exit_abort":
+            if silent_mode and not target_sched_id:
+                show_error_popup(
+                    "GameAutomationBox 启动受阻",
+                    "检测到高权限或正在执行任务的残留 GAB 后端进程，当前启动未能接管。\n\n"
+                    f"请检查日志文件：\n{BASE_DIR / 'data' / 'logs' / 'gab_backend.log'}",
+                )
+            sys.exit(1)
 
     if target_sched_id:
-        # 兼容性兜底：若端口已就绪但未持有互斥体（例如开发热启场景），直接短超时转发
-        if forward_to_existing_instance(target_sched_id, probe_host, args.port, timeout_sec=1.5):
-            release_instance_mutex()
-            sys.exit(0)
+        # 兼容性兜底：若同源服务已就绪但未持有互斥体（例如开发热启场景），直接短超时转发
+        info = probe_gab_instance(probe_host, args.port, timeout=1.5)
+        if info.get("reachable") and normalize_dir_path(info.get("base_dir", "")) == normalize_dir_path(str(BASE_DIR)):
+            if trigger_schedule_on_instance(target_sched_id, probe_host, args.port):
+                release_instance_mutex()
+                sys.exit(0)
 
     if args.delay_start > 0:
         time.sleep(min(args.delay_start, 5.0))
@@ -500,6 +406,7 @@ def main():
         register_shutdown_callback(_graceful_stop)
         uv_server.run()
     except Exception as e:
+        release_instance_mutex()
         err_msg = f"[GAB 严重错误] 服务异常退出: {e}"
         print(err_msg)
         traceback.print_exc()

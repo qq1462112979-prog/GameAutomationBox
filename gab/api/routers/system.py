@@ -13,7 +13,13 @@ from pydantic import BaseModel
 from gab.adapters.registry import adapter_registry
 from gab.core.config import config_manager
 from gab.core.models import GlobalPresetSettings
-from gab.core.win_utils import NO_WINDOW_FLAGS, request_graceful_shutdown
+from gab.core.win_utils import (
+    NO_WINDOW_FLAGS,
+    get_app_base_dir,
+    get_resource_root,
+    is_user_admin,
+    request_graceful_shutdown,
+)
 from gab.services.process_monitor import process_monitor_service
 from gab.services.remote_access import is_local_request
 from gab.services.runner import runner_service
@@ -81,6 +87,20 @@ def _validate_github_external_url(raw_url: str) -> str:
     if len(parts) < 2:
         raise HTTPException(status_code=400, detail="GitHub 地址缺少仓库路径 (owner/repo)")
     return url
+
+
+@router.get("/api/system/instance-info")
+def get_instance_info():
+    """返回当前 GAB 后端进程的身份与工作目录信息，用于单实例探测与残留进程识别"""
+    web_index = get_resource_root() / "gab" / "web" / "index.html"
+    return {
+        "pid": os.getpid(),
+        "base_dir": str(get_app_base_dir()),
+        "is_admin": is_user_admin(),
+        "web_exists": web_index.is_file(),
+        "running_tools_count": len(runner_service.get_running_tools_summary()),
+        "queue_running": bool(scheduler_service.get_queue_state().get("running")),
+    }
 
 
 @router.get("/api/state")

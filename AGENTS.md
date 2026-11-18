@@ -16,6 +16,7 @@ GAB 采用 **「Python (FastAPI + Uvicorn) 后端引擎 + Web 前端 (PC 控制�
 * **核心层 (`gab/core/`)**：
   * [`models.py`](./gab/core/models.py)：Pydantic 核心数据模型（`GameEntry`、`ToolConfig`、`WatchdogConfig`、`TaskQueueConfig`、`SequenceStep`、`ScheduleItem`、`ProcessControlPolicy` 等）。
   * [`config.py`](./gab/core/config.py)：线程安全 `ConfigManager`，持久化 `data/gab_config.json`、`data/run_history.json`、`data/anomalies.json`。
+  * [`instance_guard.py`](./gab/core/instance_guard.py)：Windows 全局单实例互斥锁控制、同源窗口激活与残留/卡死/跨目录 GAB 后端进程自动清理接管。
   * [`win_utils.py`](./gab/core/win_utils.py)：Windows 底层公共工具单一事实源（`get_app_base_dir()`、`NO_WINDOW_FLAGS` / `DETACHED_FLAGS`、`GENERIC_SHELL_EXES`、`decode_console_bytes()`、`is_gui_executable()` PE 头校验、`is_user_admin()`、解释器与 `.lnk` 快捷方式解析、以及 Uvicorn 优雅退出回调注册 `register_shutdown_callback()` / `request_graceful_shutdown()`）。
 * **适配器层 (`gab/adapters/`)**：
   * [`base.py`](./gab/adapters/base.py)、[`registry.py`](./gab/adapters/registry.py)、[`tool_inspector.py`](./gab/adapters/tool_inspector.py)、[`ADAPTER_SPEC.md`](./gab/adapters/ADAPTER_SPEC.md) 及 [`specs/*.yml`](./gab/adapters/specs/)。
