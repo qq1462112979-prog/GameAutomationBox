@@ -5,6 +5,27 @@
 
 ---
 
+## [v0.4.0] - 2026-11-19 (卡片级非破坏性任务预设、同目录互斥治理与全库模块化轻量化重构)
+
+### 1. 脚本卡片级非破坏性任务序列预设与同目录并发治理 (Close #21)
+* **卡片级流程预设与临时快照覆写**：`ToolConfig` 与 `/api/tools/{tool_id}/preset-sequence` 支持在脚本卡片上保存非破坏性任务序列预设；流水线 `preset` 模式自动继承卡片参数与任务序列预设，运行前创建配置快照并在结束/失败/终止后无损还原。
+* **同目录兄弟流程卡并发互斥**：`RunnerService` 与工具磁盘配置写入接口增加基于规范化 `root_dir` 的冲突拦截，防止同工具目录下多流程卡并行篡改共享配置或发生进程冲突。
+
+### 2. 全库大文件拆分与模块化架构升级
+* **后端核心层拆分**：
+  * 将 `gab/adapters/base.py`（1617 行）按职责拆分为 `schema.py`（契约模型）、`help_parser.py`（CLI `--help` 解析）、`version_probe.py`（本地版本探测）、`builtin.py`（内置通用/YAML 适配器）与 `base.py`（790 行）。
+  * 将 `gab/services/runner.py`（1356 行）中的进程预检、命令构造、进程树清理、客户端拉起与单轮执行闭环抽离至 `gab/services/process_launcher.py`，使 `runner.py` 回归纯编排门面（793 行）。
+* **前端 PC 控制台 & 移动端 PWA 拆分**：
+  * `gab/web/js/views/dashboard.js` 拆分为 `dashboard_cockpit.js`、`dashboard_pipeline.js`、`dashboard_schedules.js` 并保留聚合导出；`tool_cards.js` 拆出 `tool_watchdog.js`；`tool_modals.js` 拆出 `game_modals.js`。
+  * PC 样式表拆出 `dashboard.css`、`diagnostics.css`、`modals.css`、`webui.css`、`task_sequence.css`；移动端拆分为 `mobile.js` + `mobile_views.js` + `mobile_panels.js` 与 `mobile.css` + `mobile_panels.css`，同步升级 `sw.js` 缓存清单（`gab-mobile-shell-v8`）。
+  * 全库 `>1200` 行架构告警清零（总告警由 16 项降至 4 项），同步更新 `AGENTS.md` 第 1 节代码地图。
+
+### 3. 源码一致性、轻量化与运行态可靠性修复
+* **并发与状态一致性**：修复 `run_tool_sync` 多轮重试间隙 `ctx.is_active` 过早置 `False` 导致的防重入空窗问题；`ConfigManager` 补齐队列/定时/设置线程安全写入接口；`/api/logs/clear` 联动广播 `logs_cleared` 事件。
+* **死代码与重复逻辑清理**：提取 `_record_start_failure()`、`_record_process_item()` 等共享辅助消除重复代码；清理后端多余顶层导入、6 个无用代理包装与 14 组废弃 CSS 类；修复 `buildGameIconUrl` 跨模块导出缺失与 WebSocket 重连定时器防抖。
+
+---
+
 ## [v0.3.1] - 2026-11-19 (Adapter 执行模式体系、原生窗口接管、config_schema 任务序列与单实例守护加固)
 
 ### 1. Adapter 执行模式区分与 CLI 参数探测升级 (Close #2)
