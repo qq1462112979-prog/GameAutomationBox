@@ -155,6 +155,7 @@ config_schema:
 # 6. 版本与更新契约
 versioning:
   probe_order:
+    - "git_tag"
     - "file_field"
     - "git_head"
   version_files:

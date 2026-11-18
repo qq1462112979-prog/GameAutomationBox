@@ -11,7 +11,7 @@
 2. **启动契约与参数白盒化 (`cli_parameters`)**：声明默认参数、常用预设及标准 Flag 对照表，并支持通过 `--help` 实时抽取原生开关。
 3. **状态感知与日志规范化 (`observation`)**：统一观测脚本运行状态。默认优先使用控制台 `stdout/stderr` 管道；外部日志路径完全选填，仅在声明或配置时按路径/通配符增量追踪，并统一合并完成/阻塞语义词供 Watchdog 裁决。
 4. **通用配置映射 (`config_schema`)**：为后续特定脚本预留标准化配置文件槽位声明，不写死硬编码接口。
-5. **版本与更新探测 (`versioning`)**：按声明的顺序（`git_head` → `file_field` → `cli_version`）通用探测本地版本，对接统一更新服务。
+5. **版本与更新探测 (`versioning`)**：按声明的顺序（`git_tag` → `file_field` → `cli_version` → `git_head`）通用探测本地版本，对接统一更新服务。
 6. **Web 服务与端口防漂移守护 (`web_service`)**：声明外部脚本自带的本地 Web 服务、默认端口、启动前排他性回收端口列表（`reclaim_ports`）与实际监听端口嗅探候选列表（`detect_ports`），彻底杜绝工具自动递增端口与多实例冲突。
 7. **关联进程与运行特征守护 (`runtime`)**：声明该脚本运行期关联的所有原生进程名列表（`associated_processes`）以及由解释器（Python/Shell）托管时命令行中出现的特征模块/关键词（`process_hints`），使系统控制舱与看门狗能 100% 通过适配器指纹进行单实例防多开守护与全局进程纳管，绝不依赖卡片临时填写的路径或参数。
 
@@ -74,7 +74,7 @@
 
 | 字段 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `probe_order` | `list[str]` | `["git_head", "file_field", "cli_version"]` | 本地版本探测顺序 |
+| `probe_order` | `list[str]` | `["git_tag", "file_field", "cli_version", "git_head"]` | 本地版本探测顺序 |
 | `version_files` | `list[str]` | `["version.txt", "package.json"]` | 版本文件候选 |
 | `version_field` | `str` | `"version"` | JSON/YAML/TOML 中的版本字段名 |
 | `cli_version_flag` | `str` | `"--version"` | CLI 版本探测参数 |

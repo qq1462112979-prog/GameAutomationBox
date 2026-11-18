@@ -76,9 +76,10 @@ config_schema:
 # 5. 版本与更新契约 (Versioning)
 versioning:
   probe_order:
-    - "git_head"
+    - "git_tag"
     - "file_field"
     - "cli_version"
+    - "git_head"
   version_files:
     - "version.txt"
     - "package.json"
