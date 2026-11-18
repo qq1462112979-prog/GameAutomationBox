@@ -154,7 +154,9 @@ config_schema:
 # 5. 版本与更新契约
 versioning:
   probe_order:
+    - "git_tag"
     - "cli_version"
+    - "file_field"
     - "git_head"
   version_files:
     - "pyproject.toml"

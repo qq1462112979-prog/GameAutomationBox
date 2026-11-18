@@ -103,7 +103,7 @@ class AdapterConfigSchemaSpec(BaseModel):
 
 class AdapterVersionSpec(BaseModel):
     """目标[5] 版本与更新探测契约"""
-    probe_order: List[str] = Field(default_factory=lambda: ["git_head", "file_field", "cli_version"])
+    probe_order: List[str] = Field(default_factory=lambda: ["git_tag", "file_field", "cli_version", "git_head"])
     version_files: List[str] = Field(default_factory=lambda: ["version.txt", "package.json"])
     version_field: str = "version"
     cli_version_flag: str = "--version"
@@ -828,10 +828,19 @@ class BaseAdapter(ABC):
 
     # --- 目标 5：通用本地版本探测 ---
     def probe_version(self, root_dir: str = "", exec_path: str = "") -> str:
-        """按 probe_order 依次尝试：Git Commit -> 版本文件字段 -> CLI --version"""
+        """按 probe_order 依次尝试：Git Tag -> 版本文件字段 -> CLI --version -> Git Commit"""
         ver_spec = self.spec.versioning
+        has_explicit_git_tag = "git_tag" in ver_spec.probe_order
         for strategy in ver_spec.probe_order:
-            if strategy == "git_head" and root_dir:
+            if strategy == "git_tag" and root_dir:
+                v = self._probe_git_tag(root_dir)
+                if v:
+                    return v
+            elif strategy == "git_head" and root_dir:
+                if not has_explicit_git_tag and ver_spec.update_method != "git_pull":
+                    v = self._probe_git_tag(root_dir)
+                    if v:
+                        return v
                 v = self._probe_git_head(root_dir)
                 if v:
                     return v
@@ -843,6 +852,27 @@ class BaseAdapter(ABC):
                 v = self._probe_cli_version(exec_path, ver_spec.cli_version_flag, root_dir)
                 if v:
                     return v
+        return ""
+
+    @staticmethod
+    def _probe_git_tag(root_dir: str) -> str:
+        """探测本地 Git 仓库最近的 Tag（如 v2.6.1 或 v2.6.1-9-gc2e3865b）"""
+        git_dir = os.path.join(root_dir, ".git")
+        if not os.path.exists(git_dir):
+            return ""
+        try:
+            out = subprocess.check_output(
+                ["git", "describe", "--tags"],
+                cwd=root_dir,
+                stderr=subprocess.DEVNULL,
+                timeout=3,
+                creationflags=NO_WINDOW_FLAGS,
+            )
+            tag_ver = decode_console_bytes(out).strip()
+            if tag_ver:
+                return tag_ver
+        except Exception:
+            pass
         return ""
 
     @staticmethod
@@ -866,26 +896,79 @@ class BaseAdapter(ABC):
         return ""
 
     @staticmethod
-    def _probe_version_files(root_dir: str, files: List[str], field: str) -> str:
+    def _lookup_version_field(data: Any, field: str, allow_toml_project: bool = False) -> str:
+        """从嵌套字典中提取版本字段（支持点分路径与 pyproject.toml 常见结构）"""
+        if not isinstance(data, dict):
+            return ""
+        if field in data and data[field] not in (None, ""):
+            return str(data[field]).strip()
+        if "." in field:
+            cur: Any = data
+            for part in field.split("."):
+                if isinstance(cur, dict) and part in cur:
+                    cur = cur[part]
+                else:
+                    cur = None
+                    break
+            if cur not in (None, ""):
+                return str(cur).strip()
+        if allow_toml_project and field == "version":
+            for path in (("project", "version"), ("tool", "poetry", "version")):
+                cur = data
+                for part in path:
+                    cur = cur.get(part) if isinstance(cur, dict) else None
+                if cur not in (None, ""):
+                    return str(cur).strip()
+        return ""
+
+    @classmethod
+    def _probe_version_files(cls, root_dir: str, files: List[str], field: str) -> str:
         for rel in files:
             fpath = os.path.join(root_dir, rel)
             if not os.path.isfile(fpath):
                 continue
             try:
                 ext = os.path.splitext(fpath)[1].lower()
+                if ext == ".toml":
+                    with open(fpath, "rb") as fb:
+                        raw_bytes = fb.read()
+                    try:
+                        import tomllib  # Python 3.11+
+                        data = tomllib.loads(raw_bytes.decode("utf-8", errors="ignore"))
+                        val = cls._lookup_version_field(data, field, allow_toml_project=True)
+                        if val:
+                            return val
+                    except ImportError:
+                        text = raw_bytes.decode("utf-8", errors="ignore")
+                        m = re.search(rf'^\s*{re.escape(field)}\s*=\s*["\']([^"\']+)["\']', text, re.MULTILINE)
+                        if m:
+                            return m.group(1).strip()
+                    continue
+
                 with open(fpath, "r", encoding="utf-8", errors="ignore") as f:
                     if ext == ".json":
-                        data = json.load(f)
-                        if isinstance(data, dict) and data.get(field):
-                            return str(data[field]).strip()
+                        val = cls._lookup_version_field(json.load(f), field)
+                        if val:
+                            return val
                     elif ext in (".yml", ".yaml"):
-                        data = yaml.safe_load(f)
-                        if isinstance(data, dict) and data.get(field):
-                            return str(data[field]).strip()
+                        val = cls._lookup_version_field(yaml.safe_load(f), field)
+                        if val:
+                            return val
+                    elif ext == ".py":
+                        content = f.read()
+                        m = re.search(
+                            rf'^\s*(?:{re.escape(field)}|__version__|VERSION)\s*=\s*["\']([^"\']+)["\']',
+                            content,
+                            re.MULTILINE,
+                        )
+                        if m:
+                            return m.group(1).strip()
                     else:
-                        first_line = f.readline().strip()
-                        if first_line:
-                            return first_line[:40]
+                        for line in f:
+                            cleaned = line.strip()
+                            if not cleaned or cleaned.startswith("#") or (cleaned.startswith("[") and cleaned.endswith("]")):
+                                continue
+                            return cleaned[:40]
             except Exception:
                 continue
         return ""
@@ -975,9 +1058,10 @@ config_schema:
 
 versioning:
   probe_order:
-    - "git_head"
+    - "git_tag"
     - "file_field"
     - "cli_version"
+    - "git_head"
   version_files:
     - "version.txt"
     - "package.json"

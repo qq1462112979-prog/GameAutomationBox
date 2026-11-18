@@ -19,7 +19,7 @@ import tempfile
 import threading
 import subprocess
 import urllib.parse
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, Any, Optional, List, Tuple
 import requests
 import psutil
@@ -32,6 +32,10 @@ from gab.services.runner import runner_service
 
 # 受保护的用户配置目录名称 (在覆盖更新时若本地已有文件坚决保留，不予覆盖)
 PRESERVED_DIR_NAMES = {"config", "options", "custom", "user", "cache", "debug", "logs", "saved"}
+
+# 当最新 Release 相对主分支滞后过多 Commit 且距发布已过较长时间时，补充提示 Commit 更新
+STALE_RELEASE_MIN_COMMITS = 20
+STALE_RELEASE_MIN_DAYS = 14
 
 
 class UpdaterService:
@@ -188,12 +192,52 @@ class UpdaterService:
     # 版本号比较与 GitHub 远端探测辅助 (支持 API 限流时自动回退网页端解析)
     # -------------------------------------------------------------------------
     @staticmethod
-    def _is_newer_version(current_ver: str, latest_ver: str) -> bool:
+    def _split_git_describe_version(ver: str) -> Tuple[str, int, str]:
+        """解析 git describe 格式 (如 v2.6.1-9-gc2e3865b) -> (基础Tag, 领先提交数, Commit SHA)"""
+        cleaned = (ver or "").strip()
+        m = re.match(r"^(.+?)-(\d+)-g([0-9a-fA-F]{4,40})(?:-dirty)?$", cleaned)
+        if m:
+            return m.group(1).strip(), int(m.group(2)), m.group(3).lower()
+        return cleaned, 0, ""
+
+    @classmethod
+    def _extract_commit_sha(cls, ver: str) -> str:
+        """从 git@<sha> 或 git describe 字符串中提取 Commit SHA"""
+        cleaned = (ver or "").strip()
+        m = re.match(r"^git@([0-9a-fA-F]{4,40})\b", cleaned)
+        if m:
+            return m.group(1).lower()
+        _, _, sha = cls._split_git_describe_version(cleaned)
+        return sha
+
+    @staticmethod
+    def _is_same_commit(local_sha: str, remote_sha: str) -> bool:
+        """基于前缀比对两个短/长 Commit SHA 是否指向同一提交（兼容 7/8 位短哈希差异）"""
+        a = (local_sha or "").strip().lower()
+        b = (remote_sha or "").strip().lower()
+        if not a or not b:
+            return False
+        if min(len(a), len(b)) >= 7:
+            return a.startswith(b) or b.startswith(a)
+        return a == b
+
+    @classmethod
+    def _is_newer_version(cls, current_ver: str, latest_ver: str) -> bool:
         """比较本地版本与远端版本，判断远端是否为更新版本"""
         cur = (current_ver or "").strip()
         lat = (latest_ver or "").strip()
         if not cur or cur in ("未知", "待导入目录检测") or not lat or lat == "未知":
             return False
+
+        # 若本地仅为无 Tag 的纯 Commit Hash (git@<sha>)
+        if cur.startswith("git@"):
+            if lat.startswith("git@"):
+                return not cls._is_same_commit(cls._extract_commit_sha(cur), cls._extract_commit_sha(lat))
+            # 远端存在正式 Release，而本地仅停留在无 Tag Commit 时，判定需要更新
+            return True
+
+        # 若本地为 git describe（如 v2.6.1-9-gc2e3865b），先还原到其所基于的 Tag 再与 Release 比较
+        cur_base, _, _ = cls._split_git_describe_version(cur)
 
         def _parse_semver(v: str) -> Optional[Tuple[Tuple[int, ...], str]]:
             m = re.match(r"^v?(\d+(?:\.\d+)*)(.*)$", v, re.IGNORECASE)
@@ -203,7 +247,7 @@ class UpdaterService:
             suffix = m.group(2).strip()
             return nums, suffix
 
-        c_parsed = _parse_semver(cur)
+        c_parsed = _parse_semver(cur_base)
         l_parsed = _parse_semver(lat)
         if c_parsed is not None and l_parsed is not None:
             c_nums, c_suf = c_parsed
@@ -220,7 +264,7 @@ class UpdaterService:
                 return False
             return l_suf != c_suf
 
-        return lat.lstrip("vV") != cur.lstrip("vV")
+        return lat.lstrip("vV") != cur_base.lstrip("vV")
 
     @staticmethod
     def _github_get(
@@ -275,6 +319,7 @@ class UpdaterService:
                         "tag_name": tag_name,
                         "release_url": data.get("html_url", f"https://github.com/{repo}/releases/tag/{tag_name}"),
                         "release_notes": (data.get("body") or "")[:600],
+                        "published_at": data.get("published_at") or "",
                         "assets": data.get("assets", []),
                         "error": "",
                     }
@@ -341,6 +386,7 @@ class UpdaterService:
                 "tag_name": tag_name,
                 "release_url": f"https://github.com/{repo}/releases/tag/{tag_name}",
                 "release_notes": "",
+                "published_at": "",
                 "assets": assets,
                 "error": "",
             }
@@ -380,6 +426,72 @@ class UpdaterService:
 
         return {"found": False, "error": "未能获取仓库 Commit 信息"}
 
+    @staticmethod
+    def _calc_age_days(iso_str: str) -> Optional[float]:
+        """计算 ISO-8601 时间戳距当前 UTC 经过的天数"""
+        raw = (iso_str or "").strip()
+        if not raw:
+            return None
+        try:
+            normalized = raw.replace("Z", "+00:00")
+            dt = datetime.fromisoformat(normalized)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return max(0.0, (datetime.now(timezone.utc) - dt).total_seconds() / 86400.0)
+        except Exception:
+            return None
+
+    def _fetch_release_staleness(
+        self,
+        repo: str,
+        tag_name: str,
+        branch: str,
+        published_at: str,
+        net_cfg: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """探测最新 Release 相对主分支滞后的 Commit 数与发布距今天数"""
+        age_days = self._calc_age_days(published_at)
+        if age_days is not None and age_days < STALE_RELEASE_MIN_DAYS:
+            return {"commits_since": None, "age_days": age_days}
+
+        proxies = net_cfg.get("proxies") or {}
+        web_headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) GameAutomationBox/1.0"}
+        encoded_tag = urllib.parse.quote(tag_name, safe="")
+        tag_page_url = f"https://github.com/{repo}/releases/tag/{encoded_tag}"
+        commits_since: Optional[int] = None
+
+        try:
+            resp = self._github_get(tag_page_url, web_headers, proxies, timeout=8)
+            if resp.status_code == 200:
+                if age_days is None:
+                    m_time = re.search(r'<relative-time[^>]+datetime="([^"]+)"', resp.text)
+                    if not m_time:
+                        m_time = re.search(r'datetime="(\d{4}-\d{2}-\d{2}T[^"]+)"', resp.text)
+                    if m_time:
+                        age_days = self._calc_age_days(m_time.group(1))
+                m_commits = re.search(
+                    r'(\d[\d,]*)\s+commits?\s+</a>\s*to\s+[^\n<]+\s+since\s+this\s+release',
+                    resp.text,
+                    re.IGNORECASE | re.DOTALL,
+                )
+                if m_commits:
+                    commits_since = int(m_commits.group(1).replace(",", ""))
+        except Exception:
+            pass
+
+        if commits_since is None and (age_days is None or age_days >= STALE_RELEASE_MIN_DAYS):
+            api_headers = {"Accept": "application/vnd.github.v3+json", "User-Agent": "GameAutomationBox/1.0"}
+            target_branch = urllib.parse.quote((branch or "main").strip() or "main", safe="")
+            compare_url = f"https://api.github.com/repos/{repo}/compare/{encoded_tag}...{target_branch}"
+            try:
+                c_resp = self._github_get(compare_url, api_headers, proxies, timeout=8)
+                if c_resp.status_code == 200:
+                    commits_since = c_resp.json().get("ahead_by")
+            except Exception:
+                pass
+
+        return {"commits_since": commits_since, "age_days": age_days}
+
     # -------------------------------------------------------------------------
     # 版本检测接口
     # -------------------------------------------------------------------------
@@ -416,10 +528,7 @@ class UpdaterService:
 
         if repo:
             net_cfg = self.get_network_config()
-            prefer_commit = (
-                tool.update.method == UpdateMethod.GIT_PULL
-                or str(tool.update.current_version).startswith("git@")
-            )
+            prefer_commit = (tool.update.method == UpdateMethod.GIT_PULL)
 
             if not prefer_commit:
                 rel = self._fetch_latest_github_release(repo, net_cfg)
@@ -447,6 +556,33 @@ class UpdaterService:
 
                     if self._is_newer_version(tool.update.current_version, tag_name):
                         release_info["has_update"] = True
+                    else:
+                        staleness = self._fetch_release_staleness(
+                            repo=repo,
+                            tag_name=tag_name,
+                            branch=tool.update.branch,
+                            published_at=rel.get("published_at", ""),
+                            net_cfg=net_cfg,
+                        )
+                        commits_since = staleness.get("commits_since")
+                        age_days = staleness.get("age_days")
+                        if (
+                            commits_since is not None
+                            and commits_since >= STALE_RELEASE_MIN_COMMITS
+                            and age_days is not None
+                            and age_days >= STALE_RELEASE_MIN_DAYS
+                        ):
+                            cm = self._fetch_latest_github_commit(repo, net_cfg)
+                            if cm.get("found"):
+                                sha = cm["sha"]
+                                local_sha = self._extract_commit_sha(tool.update.current_version)
+                                if not (local_sha and self._is_same_commit(local_sha, sha)):
+                                    git_ver = f"git@{sha}"
+                                    tool.update.latest_version = git_ver
+                                    release_info["latest_version"] = (
+                                        f"{git_ver} (Release {tag_name} 已滞后 {commits_since} 提交/{int(age_days)} 天)"
+                                    )
+                                    release_info["has_update"] = True
                 elif rel.get("no_releases"):
                     # 仓库确实没有发布过 Release，回退检测最新 Commit
                     prefer_commit = True
@@ -461,8 +597,11 @@ class UpdaterService:
                     git_ver = f"git@{sha}"
                     tool.update.latest_version = git_ver
                     release_info["latest_version"] = f"{git_ver} ({msg[:30]})" if msg else git_ver
-                    if tool.update.current_version not in ("未知", "待导入目录检测") and tool.update.current_version != git_ver:
-                        release_info["has_update"] = True
+                    local_sha = self._extract_commit_sha(tool.update.current_version)
+                    if local_sha:
+                        release_info["has_update"] = not self._is_same_commit(local_sha, sha)
+                    elif tool.update.current_version not in ("未知", "待导入目录检测"):
+                        release_info["has_update"] = (tool.update.current_version != git_ver)
                 elif cm.get("error"):
                     release_info["error"] = f"连接 GitHub 检测更新失败: {cm['error']}"
 

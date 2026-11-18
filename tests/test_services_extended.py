@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from gab.adapters.registry import adapter_registry
 from gab.core.config import ConfigManager
-from gab.core.models import GABSystemConfig, GameEntry, ToolConfig
+from gab.core.models import GABSystemConfig, GameEntry, ToolConfig, UpdateConfig, UpdateMethod
 from gab.core.win_utils import split_safe_command, taskkill_by_image, taskkill_by_pid
 from gab.services.process_monitor import ProcessMonitorService
 from gab.services.updater import UpdaterService
@@ -123,6 +123,13 @@ class TestUpdaterAndAdapterSpecs(unittest.TestCase):
         self.assertTrue(UpdaterService._is_newer_version("1.2.0-beta.1", "1.2.0"))
         self.assertFalse(UpdaterService._is_newer_version("1.2.0", "1.2.0-beta.1"))
         self.assertFalse(UpdaterService._is_newer_version("未知", "1.0.0"))
+        # 本地处于某 Tag 之后（git describe）与同版 Release 对比应判定无需更新，更高 Release 才更新
+        self.assertFalse(UpdaterService._is_newer_version("v2.6.1-9-gc2e3865b", "v2.6.1"))
+        self.assertTrue(UpdaterService._is_newer_version("v2.6.1-9-gc2e3865b", "v2.6.2"))
+        # 本地仅有无 Tag 的 git@<sha> 时，面对正式 Release 应判定需要更新；同 SHA 不同截断长度不误报
+        self.assertTrue(UpdaterService._is_newer_version("git@c2e3865b", "v2.6.1"))
+        self.assertFalse(UpdaterService._is_newer_version("git@c2e3865b", "git@c2e3865"))
+        self.assertTrue(UpdaterService._is_newer_version("git@c2e3865b", "git@deadbee"))
 
         assets = [
             {"name": "MaaFgo-linux-x64.tar.gz"},
@@ -166,6 +173,129 @@ class TestUpdaterAndAdapterSpecs(unittest.TestCase):
         self.assertEqual(summary_map["maafgo_battle_editor"]["takeover_mode"], "webui")
         self.assertEqual(summary_map["zzzauto"]["takeover_mode"], "native_window")
         self.assertEqual(summary_map["generic"]["takeover_mode"], "auto")
+
+    def test_probe_version_prefers_git_tag_and_parses_toml_py_files(self):
+        import subprocess
+        from gab.adapters.base import AdapterSpec, YamlDeclarativeAdapter
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "pyproject.toml").write_text('[project]\nname = "demo"\nversion = "2.0.0"\n', encoding="utf-8")
+            (root / "ver.py").write_text('# -*- coding: utf-8 -*-\n__version__ = "v1.4.2"\n', encoding="utf-8")
+
+            ad_toml = YamlDeclarativeAdapter(
+                spec=AdapterSpec(
+                    adapter_id="test_toml",
+                    name="TestToml",
+                    versioning={"version_files": ["pyproject.toml"], "version_field": "version"},
+                ),
+                raw_yaml="",
+                file_path="",
+            )
+            self.assertEqual(ad_toml.probe_version(root_dir=str(root)), "2.0.0")
+
+            ad_py = YamlDeclarativeAdapter(
+                spec=AdapterSpec(
+                    adapter_id="test_py",
+                    name="TestPy",
+                    versioning={"version_files": ["ver.py"], "version_field": "version"},
+                ),
+                raw_yaml="",
+                file_path="",
+            )
+            self.assertEqual(ad_py.probe_version(root_dir=str(root)), "v1.4.2")
+
+            # 初始化 Git 仓库并打 Tag，应优先识别 Git Tag（含领先提交 describe）而非 git@<sha> 或 pyproject 静态字段
+            env_git = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+            subprocess.run(["git", "init"], cwd=tmp, check=True, capture_output=True)
+            subprocess.run(["git", "add", "."], cwd=tmp, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=tmp, env=env_git, check=True, capture_output=True)
+            subprocess.run(["git", "tag", "v2.6.1"], cwd=tmp, check=True, capture_output=True)
+            (root / "a.txt").write_text("1", encoding="utf-8")
+            subprocess.run(["git", "add", "a.txt"], cwd=tmp, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "next"], cwd=tmp, env=env_git, check=True, capture_output=True)
+
+            probed = ad_toml.probe_version(root_dir=str(root))
+            self.assertTrue(probed.startswith("v2.6.1-1-g"), f"unexpected probed version: {probed}")
+
+    def test_check_tool_update_prefers_release_and_handles_stale_release(self):
+        svc = UpdaterService()
+        tool_git_only = ToolConfig(
+            id="t_git",
+            name="ZZZAuto",
+            adapter_id="generic",
+            update=UpdateConfig(
+                method=UpdateMethod.GITHUB_RELEASE,
+                github_repo="OneDragon-Anything/ZenlessZoneZero-OneDragon",
+                current_version="git@c2e3865b",
+            ),
+        )
+        fake_release = {
+            "found": True,
+            "no_releases": False,
+            "source": "web",
+            "tag_name": "v2.6.1",
+            "release_url": "https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/releases/tag/v2.6.1",
+            "release_notes": "",
+            "published_at": "",
+            "assets": [{"name": "ZZZ-win-x64.zip", "browser_download_url": "https://example.com/zzz.zip", "size": 1024}],
+            "error": "",
+        }
+        with (
+            patch("gab.services.updater.config_manager.patch_tool_fields"),
+            patch.object(svc, "_fetch_latest_github_release", return_value=fake_release) as mock_rel,
+            patch.object(svc, "_fetch_latest_github_commit") as mock_cm,
+        ):
+            res = svc.check_tool_update(tool_git_only)
+            mock_rel.assert_called_once()
+            mock_cm.assert_not_called()
+            self.assertTrue(res["has_update"])
+            self.assertEqual(res["latest_version"], "v2.6.1")
+            self.assertEqual(res["recommended_asset"]["name"], "ZZZ-win-x64.zip")
+
+        # 本地为 v2.6.1-9-gc2e3865b，Release 为 v2.6.1 且未严重滞后 -> 以 Release 为准，无需更新
+        tool_tagged = ToolConfig(
+            id="t_tag",
+            name="ZZZAuto",
+            adapter_id="generic",
+            update=UpdateConfig(
+                method=UpdateMethod.GITHUB_RELEASE,
+                github_repo="OneDragon-Anything/ZenlessZoneZero-OneDragon",
+                current_version="v2.6.1-9-gc2e3865b",
+            ),
+        )
+        with (
+            patch("gab.services.updater.config_manager.patch_tool_fields"),
+            patch.object(svc, "_fetch_latest_github_release", return_value=fake_release),
+            patch.object(svc, "_fetch_release_staleness", return_value={"commits_since": 9, "age_days": 5.0}),
+            patch.object(svc, "_fetch_latest_github_commit") as mock_cm2,
+        ):
+            res2 = svc.check_tool_update(tool_tagged)
+            mock_cm2.assert_not_called()
+            self.assertFalse(res2["has_update"])
+            self.assertEqual(res2["latest_version"], "v2.6.1")
+
+        # Release 滞后 >=20 commit 且 >=14 天，且远端 Commit 不同于本地 -> 提示 Commit 更新
+        with (
+            patch("gab.services.updater.config_manager.patch_tool_fields"),
+            patch.object(svc, "_fetch_latest_github_release", return_value=fake_release),
+            patch.object(svc, "_fetch_release_staleness", return_value={"commits_since": 25, "age_days": 20.0}),
+            patch.object(svc, "_fetch_latest_github_commit", return_value={"found": True, "sha": "abcdef1", "message": "new", "error": ""}),
+        ):
+            res3 = svc.check_tool_update(tool_tagged)
+            self.assertTrue(res3["has_update"])
+            self.assertTrue(res3["latest_version"].startswith("git@abcdef1"))
+
+        # 若滞后但远端 Commit 与本地相同 -> 无需更新
+        with (
+            patch("gab.services.updater.config_manager.patch_tool_fields"),
+            patch.object(svc, "_fetch_latest_github_release", return_value=fake_release),
+            patch.object(svc, "_fetch_release_staleness", return_value={"commits_since": 25, "age_days": 20.0}),
+            patch.object(svc, "_fetch_latest_github_commit", return_value={"found": True, "sha": "c2e3865", "message": "same", "error": ""}),
+        ):
+            res4 = svc.check_tool_update(tool_tagged)
+            self.assertFalse(res4["has_update"])
+            self.assertEqual(res4["latest_version"], "v2.6.1")
 
 
 class TestTakeoverContractAndWindowControl(unittest.TestCase):
