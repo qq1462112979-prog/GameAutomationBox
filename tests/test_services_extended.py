@@ -30,12 +30,15 @@ class TestConfigAndWinUtilsSecurity(unittest.TestCase):
 
         with patch.object(ConfigManager, "save", return_value=None):
             # 模拟后台线程持有旧快照，但用户先修改了 cli_args
-            user_updated = mgr.get_tool("t1").model_copy(update={"cli_args": "--new-user-arg"})
+            orig_tool = mgr.get_tool("t1")
+            assert orig_tool is not None
+            user_updated = orig_tool.model_copy(update={"cli_args": "--new-user-arg"})
             mgr.upsert_tool(user_updated)
 
             # 后台线程仅局部更新 web_ui_url，绝不应覆盖用户新保存的 cli_args
             patched = mgr.patch_tool_fields("t1", web_ui_url="http://127.0.0.1:12701", last_status="running")
             self.assertIsNotNone(patched)
+            assert patched is not None
             self.assertEqual(patched.cli_args, "--new-user-arg")
             self.assertEqual(patched.web_ui_url, "http://127.0.0.1:12701")
             self.assertEqual(patched.last_status, "running")

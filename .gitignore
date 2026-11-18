@@ -27,3 +27,4 @@ Thumbs.db
 .idea/
 .vscode/
 .worktrees/
+pyrefly.toml

@@ -723,7 +723,7 @@ class TestBattleEditorAdapterAndCleanup(unittest.TestCase):
                 self.end_headers()
                 self.wfile.write(b"ok")
 
-            def log_message(self, fmt, *args):
+            def log_message(self, format, *args):
                 pass
 
         srv = ThreadingHTTPServer(("127.0.0.1", 0), _CspHandler)
