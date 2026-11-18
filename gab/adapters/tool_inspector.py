@@ -38,10 +38,21 @@ class ToolInspector:
         return adapter.inspect_directory(norm_dir)
 
     @staticmethod
-    def inspect_cli_options(exec_path: str = "", adapter_id: str = "", root_dir: str = "", run_probe: bool = False) -> Dict[str, Any]:
+    def inspect_cli_options(
+        exec_path: str = "",
+        adapter_id: str = "",
+        root_dir: str = "",
+        run_probe: bool = False,
+        execution_mode_override: str = "",
+    ) -> Dict[str, Any]:
         """调用绑定适配器的标准 CLI 参数探测接口"""
         adapter = adapter_registry.get_adapter(adapter_id)
-        return adapter.inspect_cli_options(exec_path=exec_path, root_dir=root_dir, run_probe=run_probe)
+        return adapter.inspect_cli_options(
+            exec_path=exec_path,
+            root_dir=root_dir,
+            run_probe=run_probe,
+            execution_mode_override=execution_mode_override,
+        )
 
     @staticmethod
     def auto_discover_on_drives() -> List[Dict[str, Any]]:

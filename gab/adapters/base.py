@@ -19,7 +19,14 @@ from typing import Any, Dict, List, Optional, Tuple
 import yaml
 from pydantic import BaseModel, Field
 
-from gab.core.win_utils import GENERIC_SHELL_EXES, NO_WINDOW_FLAGS, decode_console_bytes
+from gab.core.win_utils import (
+    GENERIC_SHELL_EXES,
+    NO_WINDOW_FLAGS,
+    decode_console_bytes,
+    is_gui_executable,
+    resolve_tool_executable_path,
+    resolve_tool_python,
+)
 
 
 # -------------------------------------------------------------------------
@@ -114,6 +121,10 @@ class AdapterVersionSpec(BaseModel):
 
 class AdapterRuntimeSpec(BaseModel):
     """关联进程与运行环境提示"""
+    execution_mode: str = Field(
+        default="cli",
+        description="任务执行模式: auto (自动判定) | cli (命令行参数驱动) | config_driven (配置文件驱动) | gui_observe (纯 GUI 启动与进程/日志观测)",
+    )
     associated_processes: List[str] = Field(default_factory=list, description="该工具运行期间关联的所有进程可执行文件名列表 (如 tool_launcher.exe, game.exe)")
     process_hints: List[str] = Field(default_factory=list, description="当该工具以通用解释器 (python/pythonw) 运行时，cmdline 中出现的特征模块或关键字")
     env: Dict[str, str] = Field(default_factory=dict, description="启动时附加的环境变量（支持 {root_dir} 占位符）")
@@ -156,63 +167,342 @@ class AdapterSpec(BaseModel):
 # -------------------------------------------------------------------------
 # 2. 通用 CLI --help 解析器与版本/日志辅助工具
 # -------------------------------------------------------------------------
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+_RICH_BOX_HEADER_RE = re.compile(r"^\s*[╭┌][─━\-]+\s*([^─━│╮┐]+?)\s*[─━\-]+[╮┐]\s*$")
+_BOX_BORDER_LINE_RE = re.compile(r"^\s*[╭╰├└┌┐┘┤─━|+\\-]{3,}\s*$")
+_PLAIN_SECTION_HEADER_RE = re.compile(
+    r"^\s*([A-Za-z][A-Za-z0-9 _/\-]{1,40}|[\u4e00-\u9fff]{2,12})\s*:\s*$"
+)
+_UPPER_SECTION_HEADER_RE = re.compile(r"^\s*([A-Z][A-Z0-9 _/\-]{2,32})\s*$")
+_FLAG_TOKEN_RE = re.compile(
+    r"^(--(?:\[no-\])?[a-zA-Z0-9][a-zA-Z0-9_.\-]*|-[a-zA-Z][a-zA-Z0-9_.\-]+|-[a-zA-Z0-9?])"
+)
+_GO_TYPE_WORDS = frozenset({"int", "int64", "int32", "uint", "uint64", "uint32", "string", "bool", "float64", "float32", "duration"})
+_NON_COMMAND_TOKENS = frozenset({"usage", "options", "flags", "arguments", "commands", "subcommands", "note", "notes", "example", "examples"})
+
+
+def _clean_help_line(raw_line: str) -> Tuple[str, Optional[str]]:
+    """剥离 ANSI 控制符与 Rich/ASCII 边框，同时识别框线标题"""
+    line = _ANSI_ESCAPE_RE.sub("", raw_line or "").rstrip()
+    m_box_hdr = _RICH_BOX_HEADER_RE.match(line)
+    if m_box_hdr:
+        return "", m_box_hdr.group(1).strip()
+    if _BOX_BORDER_LINE_RE.match(line):
+        return "", None
+    if line.lstrip().startswith("│") and line.rstrip().endswith("│"):
+        inner = line.strip()[1:-1]
+        return inner.rstrip(), None
+    return line, None
+
+
+def _detect_help_section(line: str, box_title: Optional[str] = None) -> Optional[str]:
+    """识别 --help 输出中的分区类型: commands | positional | options | ignore"""
+    title = box_title or ""
+    if not title:
+        m_plain = _PLAIN_SECTION_HEADER_RE.match(line)
+        if m_plain:
+            title = m_plain.group(1).strip()
+        else:
+            m_upper = _UPPER_SECTION_HEADER_RE.match(line)
+            if m_upper:
+                title = m_upper.group(1).strip()
+    if not title:
+        return None
+
+    low = re.sub(r"\s+", " ", title.strip().lower())
+    if re.match(r"^(?:(?:available|sub)\s*)?(?:commands?|subcommands?)$|^子命令$|^可用命令$", low):
+        return "commands"
+    if re.match(r"^positional\s+arguments?$", low):
+        return "positional"
+    if re.match(r"^(?:optional\s+)?(?:options?|flags?|arguments?)$|^(?:可选|命令行)?(?:选项|参数)$", low):
+        return "options"
+    if re.match(r"^(?:usage|examples?|environment(?:\s+variables?)?|notes?)$|^用法$|^示例$", low):
+        return "ignore"
+    return None
+
+
+def _consume_cli_value_hint(rest: str) -> Tuple[str, str]:
+    """从参数后剩余文本中提取值占位符 (如 =PORT / <FILE> / [N] / {a,b} / INTEGER)"""
+    if not rest:
+        return "", ""
+    m_eq = re.match(r"^=(<[^>]+>|\[[^\]]+\]|\{[^}]+\}|[^\s,|/]+)(.*)$", rest)
+    if m_eq:
+        return m_eq.group(1).strip(), m_eq.group(2)
+
+    m_opt_eq = re.match(r"^(\[=[^\]]+\])(.*)$", rest)
+    if m_opt_eq:
+        return m_opt_eq.group(1).strip(), m_opt_eq.group(2)
+
+    ws_m = re.match(r"^(\s+)(.*)$", rest)
+    if not ws_m:
+        return "", rest
+    ws, tail = ws_m.group(1), ws_m.group(2)
+
+    m_br = re.match(r"^(<[^>]+>|\{[^}]+\})(.*)$", tail)
+    if m_br and (len(ws) == 1 or re.match(r"^(?:\s*$|[,|/]\s*-|\s{2,})", m_br.group(2))):
+        return m_br.group(1).strip(), m_br.group(2)
+
+    m_sq = re.match(r"^(\[[^\]]+\])(.*)$", tail)
+    if m_sq:
+        bracket_val = m_sq.group(1)
+        if ":" not in bracket_val and bracket_val.lower() not in ("[required]", "[optional]"):
+            if len(ws) == 1 or re.match(r"^(?:\s*$|[,|/]\s*-|\s{2,})", m_sq.group(2)):
+                return bracket_val.strip(), m_sq.group(2)
+
+    m_word = re.match(r"^([A-Za-z][A-Za-z0-9_.\-]{0,30})(?=$|[\s,|/])(.*)$", tail)
+    if m_word:
+        cand, after = m_word.group(1), m_word.group(2)
+        is_all_caps = cand.isupper() and any(ch.isalpha() for ch in cand)
+        is_go_type = cand.lower() in _GO_TYPE_WORDS
+        if len(ws) == 1 and (is_all_caps or is_go_type):
+            if not after.strip() or re.match(r"^(?:\s*[,|/]\s*-|\s{2,})", after):
+                return cand, after
+        elif len(ws) >= 2 and is_all_caps and len(cand) >= 2:
+            if not after.strip() or re.match(r"^\s{2,}", after):
+                return cand, after
+
+    return "", rest
+
+
+def _parse_option_line(line: str) -> Optional[Dict[str, Any]]:
+    """解析单行 CLI Flag 定义，兼容短参/长参互换、=赋值、枚举、Click/Typer/Clap/Go 风格"""
+    stripped = line.lstrip()
+    if not stripped or not stripped.startswith("-"):
+        return None
+    if stripped.startswith("-- ") or stripped == "--" or stripped.startswith("- "):
+        return None
+
+    m_first = _FLAG_TOKEN_RE.match(stripped)
+    if not m_first:
+        return None
+
+    tokens: List[Tuple[str, str]] = []
+    rest = stripped
+    while True:
+        m_tok = _FLAG_TOKEN_RE.match(rest)
+        if not m_tok:
+            break
+        raw_flag = m_tok.group(1)
+        rest = rest[m_tok.end():]
+        hint, rest = _consume_cli_value_hint(rest)
+        tokens.append((raw_flag, hint))
+
+        # 判断紧随其后是否为别名分隔符 (, / | 或双空格接另一短/长参数)
+        m_sep = re.match(r"^(\s*(?:,|/|\|)\s*)(?=-)", rest)
+        if m_sep:
+            rest = rest[m_sep.end():]
+            continue
+        m_space_sep = re.match(r"^(\s{1,4})(?=--?[a-zA-Z0-9])", rest)
+        if m_space_sep and not hint:
+            rest = rest[m_space_sep.end():]
+            continue
+        break
+
+    if not tokens:
+        return None
+
+    # 单横杠多字符参数 (如 Go -port int) 若既无 hint、无别名且无 >=2 空格描述，则视为非合法参数行
+    if len(tokens) == 1 and tokens[0][0].startswith("-") and not tokens[0][0].startswith("--") and len(tokens[0][0]) > 2:
+        if not tokens[0][1] and rest and not re.match(r"^\s{2,}|\t", rest):
+            return None
+
+    short_flag = ""
+    long_flag = ""
+    value_hint = ""
+    display_parts: List[str] = []
+    for raw_f, h in tokens:
+        clean_f = raw_f.replace("[no-]", "") if raw_f.startswith("--[no-]") else raw_f
+        if raw_f.startswith("--"):
+            if not long_flag:
+                long_flag = clean_f
+        else:
+            if not short_flag:
+                short_flag = clean_f
+        if h and not value_hint:
+            value_hint = h
+        display_parts.append(f"{raw_f} {h}".strip() if h else raw_f)
+
+    flag_to_use = short_flag or long_flag
+    if not flag_to_use:
+        return None
+
+    return {
+        "kind": "option",
+        "short": short_flag,
+        "long": long_flag,
+        "flag": flag_to_use,
+        "takes_value": bool(value_hint),
+        "value_hint": value_hint,
+        "display": ", ".join(display_parts),
+        "desc": rest.strip(),
+        "recommended": False,
+        "source": "help_probe",
+    }
+
+
+def _parse_subcommand_line(line: str) -> Optional[Dict[str, Any]]:
+    """解析 Commands / Subcommands 分区下的子命令条目"""
+    stripped = line.lstrip()
+    if not stripped or stripped.startswith("-"):
+        return None
+    indent = len(line) - len(stripped)
+    if indent == 0 or indent > 12:
+        return None
+
+    m = re.match(
+        r"^([a-zA-Z0-9][a-zA-Z0-9_.:/\-]*(?:,\s*[a-zA-Z0-9_.\-]+)?)(?:\s+(?:\[[^\]]+\]|<[^>]+>))?(?:\s{2,}|\t+)(.+)$",
+        stripped,
+    )
+    if not m:
+        return None
+
+    raw_names = m.group(1).strip()
+    desc = m.group(2).strip()
+    primary = raw_names.split(",")[0].strip()
+    if not primary or primary.lower() in _NON_COMMAND_TOKENS:
+        return None
+
+    return {
+        "kind": "subcommand",
+        "short": "",
+        "long": "",
+        "flag": primary,
+        "takes_value": False,
+        "value_hint": "",
+        "display": raw_names,
+        "desc": desc or "CLI 子命令",
+        "recommended": False,
+        "source": "help_probe",
+    }
+
+
 def parse_cli_help_text(help_text: str) -> List[Dict[str, Any]]:
-    """通用命令行 --help 文本解析器，兼容 argparse、CLI11、GNU 等常见格式"""
+    """通用命令行 --help 文本解析器，兼容 argparse、Click/Typer、Clap/Cobra/Go 及子命令提取"""
     results: List[Dict[str, Any]] = []
     if not help_text:
         return results
 
-    lines = help_text.strip().splitlines()
+    raw_lines = help_text.strip().splitlines()
+    cleaned_lines: List[Tuple[str, Optional[str]]] = [_clean_help_line(ln) for ln in raw_lines]
+
+    current_section: Optional[str] = None
+    in_subparser_enum = False
+    pending_enum_cmds: List[str] = []
+    seen_commands = set()
+
     i = 0
-    while i < len(lines):
-        line = lines[i]
-        m = re.match(
-            r'^\s*(-[a-zA-Z0-9](?:\s+<[^>]+>|\s+\[[^\]]+\]|\s+[A-Za-z0-9_]+)?)?(?:,\s*)?(--[a-zA-Z0-9_\-]+(?:\s+<[^>]+>|\s+\[[^\]]+\]|\s+[A-Za-z0-9_]+)?)?(.*)$',
-            line
-        )
-        if m and (m.group(1) or m.group(2)):
-            short_part = (m.group(1) or "").strip()
-            long_part = (m.group(2) or "").strip()
-            desc = (m.group(3) or "").strip()
+    while i < len(cleaned_lines):
+        line, box_title = cleaned_lines[i]
+        detected_sec = _detect_help_section(line, box_title=box_title)
+        if detected_sec is not None:
+            if pending_enum_cmds:
+                for cmd_name in pending_enum_cmds:
+                    if cmd_name not in seen_commands:
+                        seen_commands.add(cmd_name)
+                        results.append({
+                            "kind": "subcommand",
+                            "short": "",
+                            "long": "",
+                            "flag": cmd_name,
+                            "takes_value": False,
+                            "value_hint": "",
+                            "display": cmd_name,
+                            "desc": "CLI 子命令",
+                            "recommended": False,
+                            "source": "help_probe",
+                        })
+                pending_enum_cmds = []
+            current_section = detected_sec
+            in_subparser_enum = False
+            i += 1
+            continue
 
-            if not desc:
-                desc_lines = []
-                while i + 1 < len(lines):
-                    next_l = lines[i + 1]
-                    if not next_l.strip():
-                        if desc_lines:
+        if not line.strip():
+            i += 1
+            continue
+
+        if current_section in ("commands", "positional"):
+            m_enum = re.match(
+                r"^\s*\{([a-zA-Z0-9_.\-]+(?:\s*,\s*[a-zA-Z0-9_.\-]+)+)\}(?:\s+(.*))?$",
+                line,
+            )
+            if m_enum:
+                in_subparser_enum = True
+                pending_enum_cmds = [c.strip() for c in m_enum.group(1).split(",") if c.strip()]
+                i += 1
+                continue
+
+        if current_section == "commands" or (current_section == "positional" and in_subparser_enum):
+            sub_item = _parse_subcommand_line(line)
+            if sub_item:
+                cmd_key = sub_item["flag"]
+                if cmd_key in pending_enum_cmds:
+                    pending_enum_cmds.remove(cmd_key)
+                if cmd_key not in seen_commands:
+                    seen_commands.add(cmd_key)
+                    results.append(sub_item)
+                i += 1
+                continue
+
+        if current_section != "ignore":
+            opt_item = _parse_option_line(line)
+            if opt_item:
+                desc = opt_item["desc"]
+                if not desc:
+                    desc_lines: List[str] = []
+                    while i + 1 < len(cleaned_lines):
+                        next_l, next_box = cleaned_lines[i + 1]
+                        if _detect_help_section(next_l, box_title=next_box) is not None:
                             break
+                        if not next_l.strip():
+                            if desc_lines:
+                                break
+                            i += 1
+                            continue
+                        if _parse_option_line(next_l):
+                            break
+                        if current_section == "commands" and _parse_subcommand_line(next_l):
+                            break
+                        desc_lines.append(next_l.strip())
                         i += 1
-                        continue
-                    if re.match(r'^\s*-[a-zA-Z0-9-]', next_l):
-                        break
-                    desc_lines.append(next_l.strip())
-                    i += 1
-                desc = " ".join(desc_lines)
-            else:
-                while i + 1 < len(lines):
-                    next_l = lines[i + 1]
-                    if next_l.strip() and not re.match(r'^\s*-[a-zA-Z0-9-]', next_l) and len(next_l) - len(next_l.lstrip()) >= 6:
-                        desc += " " + next_l.strip()
-                        i += 1
-                    else:
-                        break
+                    desc = " ".join(desc_lines)
+                else:
+                    while i + 1 < len(cleaned_lines):
+                        next_l, next_box = cleaned_lines[i + 1]
+                        if _detect_help_section(next_l, box_title=next_box) is not None:
+                            break
+                        if (
+                            next_l.strip()
+                            and not _parse_option_line(next_l)
+                            and len(next_l) - len(next_l.lstrip()) >= 6
+                        ):
+                            desc += " " + next_l.strip()
+                            i += 1
+                        else:
+                            break
 
-            s_flag = short_part.split()[0] if short_part else ""
-            l_flag = long_part.split()[0] if long_part else ""
-            flag_to_use = s_flag or l_flag
-            display_title = (short_part + (", " if short_part and long_part else "") + long_part).strip()
+                opt_item["desc"] = desc or "命令行参数"
+                results.append(opt_item)
 
-            if flag_to_use:
-                results.append({
-                    "short": s_flag,
-                    "long": l_flag,
-                    "flag": flag_to_use,
-                    "display": display_title,
-                    "desc": desc or "命令行参数",
-                    "recommended": False,
-                })
         i += 1
+
+    if pending_enum_cmds:
+        for cmd_name in pending_enum_cmds:
+            if cmd_name not in seen_commands:
+                seen_commands.add(cmd_name)
+                results.append({
+                    "kind": "subcommand",
+                    "short": "",
+                    "long": "",
+                    "flag": cmd_name,
+                    "takes_value": False,
+                    "value_hint": "",
+                    "display": cmd_name,
+                    "desc": "CLI 子命令",
+                    "recommended": False,
+                    "source": "help_probe",
+                })
+
     return results
 
 
@@ -245,7 +535,9 @@ class BaseAdapter(ABC):
             "author": self.spec.author,
             "description": self.spec.description,
             "has_cli_flags": len(self.spec.cli_parameters.flags) > 0,
+            "supports_help_probe": bool(self.spec.cli_parameters.supports_help_probe),
             "supports_schema_edit": self.spec.config_schema.supports_schema_edit,
+            "execution_mode": self.get_execution_mode(),
             "takeover_mode": self.get_takeover_mode(),
             "web_enabled": bool(self.spec.web_service and self.spec.web_service.enabled),
             "web_launch_mode": self.get_web_launch_mode(),
@@ -323,6 +615,73 @@ class BaseAdapter(ABC):
         if self.spec.detection and self.spec.detection.gui_candidates:
             return "native_window"
         return "auto"
+
+    @staticmethod
+    def _tool_field(tool: Optional[Any], attr: str, default: Any = "") -> Any:
+        if tool is None:
+            return default
+        if hasattr(tool, attr):
+            return getattr(tool, attr, default)
+        if isinstance(tool, dict):
+            return tool.get(attr, default)
+        return default
+
+    def get_execution_mode(self, tool: Optional[Any] = None) -> str:
+        """解析适配器/工具的有效执行模式: cli | config_driven | gui_observe | auto"""
+        if tool is not None:
+            override = str(self._tool_field(tool, "execution_mode_override", "") or "").strip().lower()
+            if override in ("cli", "config_driven", "gui_observe"):
+                return override
+
+        raw = (self.spec.runtime.execution_mode if self.spec.runtime else "cli") or "cli"
+        norm = raw.strip().lower()
+        if norm in ("cli", "config_driven", "gui_observe"):
+            return norm
+
+        if tool is None:
+            return "auto" if norm == "auto" else "cli"
+
+        cli_args = str(self._tool_field(tool, "cli_args", "") or "").strip()
+        cli_exec = str(self._tool_field(tool, "cli_exec_path", "") or "").strip()
+        gui_exec = str(self._tool_field(tool, "gui_exec_path", "") or "").strip()
+        root_dir = str(self._tool_field(tool, "root_dir", "") or "").strip()
+
+        if cli_args or self.spec.cli_parameters.default_args.strip() or len(self.spec.cli_parameters.flags) > 0:
+            return "cli"
+        if not cli_exec and gui_exec:
+            return "gui_observe"
+
+        resolved_exec = resolve_tool_executable_path(cli_exec or gui_exec, root_dir, prefer_windowless=False)
+        if resolved_exec and os.path.isfile(resolved_exec) and is_gui_executable(resolved_exec):
+            return "gui_observe"
+        return "cli"
+
+    def allows_help_probe(
+        self,
+        exec_path: str = "",
+        root_dir: str = "",
+        tool: Optional[Any] = None,
+    ) -> Tuple[bool, str, str]:
+        """判断当前上下文是否允许安全执行后台 --help 探测"""
+        if not self.spec.cli_parameters.supports_help_probe:
+            return False, "disabled_by_adapter", "适配器已禁用后台 --help 探测 (supports_help_probe: false)"
+
+        resolved_exec = resolve_tool_executable_path(exec_path, root_dir, prefer_windowless=False) if exec_path else ""
+        if resolved_exec and os.path.isfile(resolved_exec):
+            if is_gui_executable(resolved_exec):
+                return (
+                    False,
+                    "skipped_gui_binary",
+                    "PE 头校验检测到纯 GUI 程序 (Subsystem=GUI)，已安全拦截后台 --help 探测",
+                )
+            ext = os.path.splitext(resolved_exec)[1].lower()
+            if ext in (".bat", ".cmd", ".ahk", ".lnk"):
+                return False, "unsupported_ext", f"脚本格式 ({ext}) 不支持安全 --help 探测"
+
+        exec_mode = self.get_execution_mode(tool)
+        if exec_mode == "gui_observe":
+            return False, "skipped_gui_mode", "适配器为纯 GUI 观测模式 (gui_observe)，已跳过 --help 探测"
+        return True, "ok", ""
 
     def requires_game_env(self) -> bool:
         """运行该工具时是否联动所属游戏/模拟器的前置启动与后置清理"""
@@ -438,11 +797,20 @@ class BaseAdapter(ABC):
 
         match_res = self.match_directory(norm_dir)
         cli_exec = match_res["found_cli_executables"][0] if match_res["found_cli_executables"] else ""
-        gui_exec = match_res["found_gui_executables"][0] if match_res["found_gui_executables"] else cli_exec
+        gui_exec = match_res["found_gui_executables"][0] if match_res["found_gui_executables"] else ""
 
-        # 若适配器声明未命中具体候选文件，回退到通用入口发现
-        if not cli_exec:
+        # 若适配器声明未命中任何 CLI/GUI 入口，回退到通用入口发现
+        if not cli_exec and not gui_exec:
             cli_exec, gui_exec = self._discover_generic_entries(norm_dir)
+        elif not gui_exec:
+            gui_exec = cli_exec
+
+        exec_mode = self.get_execution_mode({
+            "root_dir": norm_dir,
+            "cli_exec_path": cli_exec,
+            "gui_exec_path": gui_exec,
+            "cli_args": self.spec.cli_parameters.default_args,
+        })
 
         ext_log = self._discover_default_external_log(norm_dir)
         ver = self.probe_version(norm_dir, cli_exec or gui_exec)
@@ -451,6 +819,7 @@ class BaseAdapter(ABC):
         features: List[str] = []
         if match_res["matched_signatures"]:
             features.append(f"命中特征: {', '.join(match_res['matched_signatures'])}")
+        features.append(f"执行模式: {exec_mode}")
         if cli_exec:
             features.append(f"CLI 入口: {os.path.basename(cli_exec)}")
         if gui_exec and gui_exec != cli_exec:
@@ -468,6 +837,7 @@ class BaseAdapter(ABC):
             "valid": True,
             "adapter_id": self.adapter_id,
             "adapter_name": self.name,
+            "execution_mode": exec_mode,
             "root_dir": norm_dir,
             "name": os.path.basename(norm_dir),
             "cli_exec_path": cli_exec,
@@ -488,6 +858,9 @@ class BaseAdapter(ABC):
             "detected_features": features,
             "cli_presets": cli_meta.get("presets", []),
             "cli_options": cli_meta.get("options", []),
+            "cli_subcommands": cli_meta.get("subcommands", []),
+            "cli_probe_status": cli_meta.get("probe_status", "not_run"),
+            "cli_probe_message": cli_meta.get("probe_message", ""),
         }
 
     def _discover_generic_entries(self, root_dir: str) -> Tuple[str, str]:
@@ -543,7 +916,13 @@ class BaseAdapter(ABC):
         return obs.default_external_log_path or ""
 
     # --- 目标 2：启动契约与 CLI 参数白盒化 ---
-    def inspect_cli_options(self, exec_path: str = "", root_dir: str = "", run_probe: bool = False) -> Dict[str, Any]:
+    def inspect_cli_options(
+        self,
+        exec_path: str = "",
+        root_dir: str = "",
+        run_probe: bool = False,
+        execution_mode_override: str = "",
+    ) -> Dict[str, Any]:
         """合并适配器声明参数与真实程序 --help 实时探测参数（仅在 run_probe 为 True 时启动命令行探测进程）"""
         exec_path = (exec_path or "").strip().strip('"').strip("'")
         root_dir = (root_dir or "").strip().strip('"').strip("'")
@@ -557,13 +936,37 @@ class BaseAdapter(ABC):
             if not exec_path:
                 exec_path, _ = self._discover_generic_entries(root_dir)
 
+        resolved_exec = resolve_tool_executable_path(exec_path, root_dir, prefer_windowless=False) if exec_path else ""
+        tool_hint = {
+            "root_dir": root_dir,
+            "cli_exec_path": resolved_exec or exec_path,
+            "cli_args": self.spec.cli_parameters.default_args,
+            "execution_mode_override": (execution_mode_override or "").strip().lower(),
+        }
+        exec_mode = self.get_execution_mode(tool_hint)
+        allowed, probe_status, probe_message = self.allows_help_probe(resolved_exec or exec_path, root_dir, tool_hint)
+
         raw_help = ""
         dynamic_options: List[Dict[str, Any]] = []
 
-        if run_probe and self.spec.cli_parameters.supports_help_probe and exec_path and os.path.isfile(exec_path):
-            raw_help = self._run_help_probe(exec_path, root_dir)
+        if not run_probe:
+            if allowed:
+                probe_status = "not_run"
+                probe_message = ""
+        elif not allowed:
+            pass
+        elif not resolved_exec or not os.path.isfile(resolved_exec):
+            probe_status = "missing_executable"
+            probe_message = "未找到可执行文件，无法执行 --help 探测"
+        else:
+            raw_help = self._run_help_probe(resolved_exec, root_dir)
             if raw_help:
                 dynamic_options = parse_cli_help_text(raw_help)
+                probe_status = "ok"
+                probe_message = f"已从 --help 提取 {len(dynamic_options)} 项参数/子命令"
+            else:
+                probe_status = "empty"
+                probe_message = "程序未返回 --help 输出或探测超时"
 
         declared_options: List[Dict[str, Any]] = []
         for fl in self.spec.cli_parameters.flags:
@@ -571,50 +974,69 @@ class BaseAdapter(ABC):
             if fl.takes_value and fl.value_hint:
                 disp = f"{disp} {fl.value_hint}"
             declared_options.append({
+                "kind": "option",
                 "flag": fl.flag,
                 "short": fl.flag if fl.flag.startswith("-") and not fl.flag.startswith("--") else "",
                 "long": fl.alias or (fl.flag if fl.flag.startswith("--") else ""),
+                "takes_value": bool(fl.takes_value),
+                "value_hint": fl.value_hint or "",
                 "display": disp,
                 "desc": fl.description or fl.label or "适配器声明参数",
                 "recommended": fl.recommended,
+                "source": "adapter",
             })
 
         merged: List[Dict[str, Any]] = []
-        seen = set()
+        seen_keys = set()
         for opt in declared_options + dynamic_options:
-            key = opt.get("flag") or opt.get("short") or opt.get("long")
-            if key and key not in seen:
-                seen.add(key)
-                merged.append(opt)
+            tokens = [t for t in (opt.get("flag"), opt.get("short"), opt.get("long")) if t]
+            if not tokens:
+                continue
+            kind = opt.get("kind") or "option"
+            if any((kind, tok) in seen_keys for tok in tokens):
+                continue
+            for tok in tokens:
+                seen_keys.add((kind, tok))
+            merged.append(opt)
 
         presets = [p.model_dump() for p in self.spec.cli_parameters.presets]
+        subcommands = [o for o in merged if o.get("kind") == "subcommand"]
         return {
             "success": True,
             "adapter_id": self.adapter_id,
             "adapter_name": self.name,
-            "exec_path": exec_path,
+            "execution_mode": exec_mode,
+            "supports_help_probe": bool(self.spec.cli_parameters.supports_help_probe),
+            "probe_status": probe_status,
+            "probe_message": probe_message,
+            "exec_path": resolved_exec or exec_path,
             "presets": presets,
             "options": merged,
+            "subcommands": subcommands,
             "raw_help": raw_help,
         }
 
     def _run_help_probe(self, exec_path: str, root_dir: str = "") -> str:
-        """支持命令行帮助的可执行程序探测（仅在显式触发探测时调用，超时 4 秒）"""
-        if not exec_path or not os.path.isfile(exec_path):
+        """支持命令行帮助的可执行程序探测（仅在显式触发探测且 PE 头校验非纯 GUI 时调用，超时 4 秒）"""
+        resolved_exec = resolve_tool_executable_path(exec_path, root_dir, prefer_windowless=False) if exec_path else ""
+        if not resolved_exec or not os.path.isfile(resolved_exec):
             return ""
 
-        ext = os.path.splitext(exec_path)[1].lower()
+        # PE 头安全拦截：严禁在后台对纯 GUI 可执行文件拉起 --help 探测
+        if is_gui_executable(resolved_exec):
+            return ""
+
+        ext = os.path.splitext(resolved_exec)[1].lower()
         if ext in (".bat", ".cmd", ".ahk", ".lnk"):
             return ""
 
-        cwd = root_dir if (root_dir and os.path.exists(root_dir)) else os.path.dirname(exec_path)
+        cwd = root_dir if (root_dir and os.path.exists(root_dir)) else os.path.dirname(resolved_exec)
         for hflag in self.spec.cli_parameters.help_flags:
             try:
                 if ext == ".py":
-                    from gab.core.win_utils import resolve_python_executable
-                    cmd = [resolve_python_executable(prefer_windowless=False), exec_path, hflag]
+                    cmd = [resolve_tool_python(root_dir, prefer_windowless=False), resolved_exec, hflag]
                 else:
-                    cmd = [exec_path, hflag]
+                    cmd = [resolved_exec, hflag]
                 res = subprocess.run(
                     cmd,
                     cwd=cwd,
@@ -802,6 +1224,7 @@ class BaseAdapter(ABC):
             "web_ports": web_ports,
             "web_enabled": bool(self.spec.web_service and self.spec.web_service.enabled) or bool(web_ports),
             "web_launch_mode": self.get_web_launch_mode(),
+            "execution_mode": self.get_execution_mode(tool),
             "takeover_mode": self.get_takeover_mode(tool),
             "associated_processes": [p.lower() for p in self.get_associated_processes(tool)],
         }
@@ -988,6 +1411,7 @@ versioning:
   branch: "main"
 
 runtime:
+  execution_mode: "auto"
   associated_processes: []
 """
 

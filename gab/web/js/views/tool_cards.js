@@ -1,5 +1,5 @@
 import { appState, uiState, isCollapsed } from "../core/state.js";
-import { escapeHtml, getAdapterDisplayName, getAdapterSummary, getToolAvatarHtml, resolveToolTakeoverMode } from "../core/utils.js";
+import { escapeHtml, getAdapterDisplayName, getAdapterSummary, getExecutionModeMeta, getToolAvatarHtml, resolveToolExecutionMode, resolveToolTakeoverMode } from "../core/utils.js";
 import { renderGabSelectHtml } from "../ui/select.js";
 import { ICONS } from "../ui/icons.js";
 import { renderEmptyDashedBox } from "../ui/primitives.js";
@@ -199,6 +199,10 @@ export function renderSingleToolCardHtml(tool) {
     const toolAdapterId = tool.adapter_id || "generic";
     const adapterDisplayName = getAdapterDisplayName(toolAdapterId);
     const adapterBadgeHtml = `<span class="tag ${toolAdapterId === 'generic' ? '' : 'tag-primary'}">${escapeHtml(adapterDisplayName)}</span>`;
+    const execMode = resolveToolExecutionMode(tool);
+    const execModeMeta = getExecutionModeMeta(execMode);
+    const adSummary = getAdapterSummary(toolAdapterId);
+    const showCliChecklist = execMode === "cli" || (execMode === "config_driven" && (adSummary?.has_cli_flags || adSummary?.supports_help_probe !== false));
 
     const gameOptions = [
         { value: "", label: "未归类" },
@@ -248,24 +252,48 @@ export function renderSingleToolCardHtml(tool) {
                 <span>${escapeHtml(summaryText)}</span>
             </div>
 
-            <!-- 板块 1：启动参数 -->
+            <!-- 板块 1：启动方式与参数 -->
             <div id="${paramsSubId}" class="collapsible-sub ${paramsCollapsed ? 'is-collapsed' : ''}">
                 <div class="collapsible-sub-header" onclick="toggleCollapsible('${paramsSubId}')">
                     <div class="u-pc-8834a2">
                         ${ICONS.chevron}
                         ${ICONS.sliders}
-                        <span>启动参数</span>
+                        <span>${execMode === "gui_observe" ? "启动方式与观测模式" : (execMode === "config_driven" ? "配置驱动与启动参数" : "启动参数")}</span>
                     </div>
-                    <span class="tag tag-primary">CLI</span>
+                    <span class="tag ${execModeMeta.tagClass}" title="${tool.execution_mode_override ? '已启用单卡执行模式覆盖（可在「适配器设置」弹窗调整）' : escapeHtml(execModeMeta.label)}">${escapeHtml(execModeMeta.shortLabel)}${tool.execution_mode_override ? ' · 覆盖' : ''}</span>
                 </div>
                 <div class="collapsible-sub-body u-pc-e545c0">
+                    ${execMode === "gui_observe" ? `
+                    <div class="tool-exec-mode-guide is-gui">
+                        <div class="tool-exec-mode-head">
+                            <span class="tool-exec-mode-dot is-gui"></span>
+                            <strong>纯 GUI 观测模式 · 无需填写 CLI 参数</strong>
+                        </div>
+                        <div class="tool-exec-mode-desc">
+                            当前工具由图形客户端直接拉起并保持可见窗口，系统已安全跳过后台 <code>--help</code> 探测，通过进程存活、窗口接管与日志采集纳入生命周期管理。
+                        </div>
+                    </div>
+                    <div>
+                        <label class="u-pc-1ed469">GUI 附加启动参数 (选填，通常留空)</label>
+                        <input id="tool_gui_args_${tool.id}" class="input font-mono tool-cli-args-input" value="${escapeHtml(tool.gui_args || '')}" placeholder="通常留空；仅在需要向图形客户端附加参数时填写">
+                    </div>` : `
+                    ${execMode === "config_driven" ? `
+                    <div class="tool-exec-mode-guide is-config">
+                        <div class="tool-exec-mode-head">
+                            <span class="tool-exec-mode-dot is-config"></span>
+                            <strong>配置文件驱动模式 · 命令行参数通常留空</strong>
+                        </div>
+                        <div class="tool-exec-mode-desc">
+                            任务行为主要由工具本地配置文件控制，GAB 负责前置游戏环境、stdout/外部日志采集与看门狗守护。
+                        </div>
+                    </div>` : ""}
                     <div>
                         <div class="u-pc-acd694">
-                            <label class="u-pc-1ed469">命令行参数</label>
+                            <label class="u-pc-1ed469">${execMode === "config_driven" ? "附加命令行参数 (可选)" : "命令行参数"}</label>
                             <div class="u-pc-91f6c3" id="tool_cli_presets_${tool.id}"></div>
                         </div>
-                        <input id="tool_cli_args_${tool.id}" class="input font-mono tool-cli-args-input" value="${escapeHtml(tool.cli_args || '')}" oninput="syncCheckboxesFromInput('${tool.id}')" placeholder="留空或填写脚本启动参数">
-                    </div>
+                        <input id="tool_cli_args_${tool.id}" class="input font-mono tool-cli-args-input" value="${escapeHtml(tool.cli_args || '')}" oninput="syncCheckboxesFromInput('${tool.id}')" placeholder="${execMode === 'config_driven' ? '可选：通常留空，由工具配置文件控制任务' : '留空或填写脚本启动参数'}">
+                    </div>`}
                     ${(!activeGame || activeGame.platform === "emulator") ? `
                     <div class="tool-emu-override-row">
                         <div class="tool-emu-override-info">
@@ -275,6 +303,7 @@ export function renderSingleToolCardHtml(tool) {
                         <input id="tool_emu_idx_override_${tool.id}" type="number" min="0" max="64" class="input tool-emu-override-input" value="${tool.emulator_index_override !== null && tool.emulator_index_override !== undefined ? tool.emulator_index_override : ''}" placeholder="默认">
                     </div>` : ""}
 
+                    ${showCliChecklist ? `
                     <div>
                         <div class="u-pc-d1d633">
                             <div class="u-pc-2873cc">参数对照表</div>
@@ -283,7 +312,7 @@ export function renderSingleToolCardHtml(tool) {
                         <div id="tool_cli_checklist_${tool.id}" class="cli-options-checklist">
                             <div class="u-pc-cd4144">载入中...</div>
                         </div>
-                    </div>
+                    </div>` : ""}
                 </div>
             </div>
 

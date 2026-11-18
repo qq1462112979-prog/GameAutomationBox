@@ -86,6 +86,7 @@
 
 | 字段 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
+| `execution_mode` | `str` | `"cli"` | 任务执行模式：`cli`（命令行驱动）/ `config_driven`（配置文件驱动/无参直起）/ `gui_observe`（纯 GUI 窗口启动与进程日志观测）/ `auto`（内置自动判定） |
 | `requires_game_env` | `bool` | `true` | 是否联动所属游戏/模拟器的启停与存活监控 |
 | `takeover_mode` | `str` | `"auto"` | 前端接管模式：`auto`（自动推导）/ `webui` / `native_window` / `none` |
 | `window_title_hints` | `list[str]` | `[]` | 原生 GUI 窗口接管时的窗口标题匹配关键词候选（辅助多窗口排序） |
@@ -121,6 +122,17 @@
 ---
 
 ## 四、适配器编写与参数核实红线
+
+### 典型工具形态与字段搭配范式
+
+| 工具形态 | `runtime.execution_mode` | `cli_parameters.supports_help_probe` | `cli_parameters.default_args` / `flags` | 说明 |
+| :--- | :--- | :--- | :--- | :--- |
+| **纯 CLI / 解释器工具**（如 CUI `.exe`、`.py`） | `"cli"` | `true`（推荐） | 填写通用默认参数与核实开关 | 允许后台 `--help` 实时抽取参数与子命令；与 YAML 声明按别名去重合并 |
+| **GUI 壳 + 隐式 CLI 开关**（如 MaaFgo） | `"cli"` | `false`（**必填**） | 显式声明已核实的 `--autostart` 等开关 | PE 头为 `Subsystem=GUI`，禁止后台探测 `--help`，但可通过显式 CLI 开关直接驱动 |
+| **配置文件驱动工具**（无参直起读取本地配置） | `"config_driven"` | `false`（可选） | 留空为主，可选声明 `config_schema` | 依赖工具本地配置文件驱动任务，GAB 负责环境联动、日志采集与看门狗 |
+| **纯 GUI 客户端观测**（无 CLI 控制能力） | `"gui_observe"` | `false` | 留空或仅提供 `gui_default_args` | 拉起可见图形窗口，结合窗口接管与进程/外部日志进行观测；跳过 CLI 清单 |
+
+> 若同一工具既支持 CLI 自动运行也支持无参纯观测（如混合型 GUI+CLI 工具），适配器保持声明能力上限 `"cli"`，用户可在单张脚本卡片的 **「适配器设置弹窗 → 单卡执行模式」** 中按需覆盖为 `gui_observe` 或 `config_driven`。
 
 1. **禁止凭记忆编造 CLI 参数与别名**：
    * 仅当目标程序通过 `--help` 实测、上游官方源码/文档明确记载、或本地真实运行日志验证有效时，才可写入 `cli_parameters.flags` 与 `presets`。

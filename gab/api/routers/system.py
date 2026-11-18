@@ -54,6 +54,10 @@ class WindowResizeRequest(BaseModel):
 
 def _sanitized_config_dump() -> Dict[str, Any]:
     cfg_data = config_manager.config.model_dump()
+    tools_list = config_manager.config.tools
+    for idx, tool_dict in enumerate(cfg_data.get("tools", [])):
+        if idx < len(tools_list) and isinstance(tool_dict, dict):
+            tool_dict["effective_execution_mode"] = adapter_registry.resolve_tool_execution_mode(tools_list[idx])
     rc = config_manager.config.remote
     cfg_data["remote"] = {
         "enabled": rc.enabled,

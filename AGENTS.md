@@ -74,6 +74,10 @@ GAB 采用 **「Python (FastAPI + Uvicorn) 后端引擎 + Web 前端 (PC 控制�
 * **严格两级管理结构**：【游戏一级条目 (`GameEntry`)】 $\rightarrow$ 【脚本二级条目 (`ToolConfig`)】。
   * 游戏级设置（平台、游戏可执行路径、模拟器路径与多开索引、游戏进程名、进程管控策略 `ProcessControlPolicy`）归属游戏标签页与控制舱；
   * 脚本卡片专精于自身启动参数、CLI 参数开关映射、外部日志路径与看门狗配置，两层职责绝不交叉堆砌。
+* **脚本卡片三元职责边界（工具本体 × 适配器契约 × 用户实例）**：
+  * **第三方工具本体（Artifact）**：只读消费上游发行包或源码目录，严禁魔改上游源码，允许独立版本演进。
+  * **适配器契约（`AdapterSpec` / 类型级能力）**：声明工具的固有共性——如何识别（`detection`）、支持何种执行模式（`execution_mode`: `cli` / `config_driven` / `gui_observe`）、可用参数开关、接管方式（`takeover_mode`）、Web 服务端口及进程/日志指纹；**不存放本机绝对路径或用户私有账号配置**。
+  * **脚本卡片实例（`ToolConfig` / 实例级编排）**：隶属于一级 `GameEntry`，同一「工具本体 + 适配器」可派生多张卡片（1:N 实例化）；负责绑定本机路径、在适配器允许的契约范围内选填运行参数/多开索引，并定义看门狗阈值与任务流水线编排。
 * **Watchdog 三阶段闭环模型 (`Monitor -> Judge -> Action`)**：
   * **阶段 01 (Monitor)**：游戏进程存活感知 (`monitor_game_process`)、终端与日志事件监听 (`enable_log_events`)。
   * **阶段 02 (Judge)**：异常判定（总超时、日志静默、启动闪退、游戏重启宽限、崩溃确认、阻塞关键词处置模式 `soft_alert` / `idle_confirm`）与完成判定（完成关键词、黑盒完结兜底 `treat_game_exit_as_done`）。

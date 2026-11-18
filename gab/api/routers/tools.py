@@ -6,6 +6,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
+from gab.adapters.registry import adapter_registry
 from gab.adapters.tool_inspector import ToolInspector
 from gab.core.config import config_manager
 from gab.core.models import ToolConfig
@@ -26,6 +27,7 @@ class InspectCliRequest(BaseModel):
     adapter_id: str = ""
     root_dir: str = ""
     run_probe: bool = False
+    execution_mode_override: str = ""
 
 
 class RunToolRequest(BaseModel):
@@ -55,6 +57,7 @@ def inspect_tool_cli_options(req: InspectCliRequest):
         adapter_id=req.adapter_id,
         root_dir=req.root_dir,
         run_probe=req.run_probe,
+        execution_mode_override=req.execution_mode_override,
     )
 
 
@@ -106,7 +109,9 @@ def get_tool_icon_by_query(tool_id: str = "", path: str = "", root_dir: str = ""
 @router.post("/api/tools")
 def save_tool_config(tool: ToolConfig):
     config_manager.upsert_tool(tool)
-    return {"success": True, "tool": tool.model_dump()}
+    tool_dump = tool.model_dump()
+    tool_dump["effective_execution_mode"] = adapter_registry.resolve_tool_execution_mode(tool)
+    return {"success": True, "tool": tool_dump}
 
 
 @router.delete("/api/tools/{tool_id}")

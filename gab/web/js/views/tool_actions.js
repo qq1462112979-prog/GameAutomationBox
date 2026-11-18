@@ -435,10 +435,14 @@ export function buildToolPayloadFromCard(toolId) {
     if (!existing) return null;
 
     const payload = JSON.parse(JSON.stringify(existing));
+    delete payload.effective_execution_mode;
 
     // 1. 运行参数与启动配置 (起停生命周期已交由所属游戏标签页统一管控)
     const cliArgsEl = document.getElementById(`tool_cli_args_${toolId}`);
     if (cliArgsEl) payload.cli_args = cliArgsEl.value.trim();
+
+    const guiArgsEl = document.getElementById(`tool_gui_args_${toolId}`);
+    if (guiArgsEl) payload.gui_args = guiArgsEl.value.trim();
 
     const emuIdxOverrideEl = document.getElementById(`tool_emu_idx_override_${toolId}`);
     if (emuIdxOverrideEl) {

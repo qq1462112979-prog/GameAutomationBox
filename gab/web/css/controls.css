@@ -860,3 +860,51 @@ th {
     color: var(--text-primary);
     flex: 1;
 }
+
+/* 适配器执行模式引导提示 (gui_observe / config_driven) */
+.tool-exec-mode-guide {
+    background: var(--bg-base);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    padding: 9px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.tool-exec-mode-guide.is-gui {
+    border-left: 2px solid var(--c-primary);
+}
+
+.tool-exec-mode-guide.is-config {
+    border-left: 2px solid var(--c-active);
+}
+
+.tool-exec-mode-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    color: var(--text-primary);
+}
+
+.tool-exec-mode-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.tool-exec-mode-dot.is-gui {
+    background: var(--c-primary);
+}
+
+.tool-exec-mode-dot.is-config {
+    background: var(--c-active);
+}
+
+.tool-exec-mode-desc {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+}

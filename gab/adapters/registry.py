@@ -88,6 +88,11 @@ class AdapterRegistry:
         """精确查找适配器，不回退"""
         return self._adapters.get(adapter_id)
 
+    def resolve_tool_execution_mode(self, tool: Any) -> str:
+        """基于适配器与单卡上下文计算工具的有效执行模式（后端单一事实源）"""
+        adapter_id = tool.get("adapter_id") if isinstance(tool, dict) else getattr(tool, "adapter_id", "generic")
+        return self.get_adapter(adapter_id).get_execution_mode(tool)
+
     def get_adapter_detail(self, adapter_id: str) -> Optional[Dict[str, Any]]:
         ad = self.get_adapter_exact(adapter_id)
         return ad.get_detail() if ad else None

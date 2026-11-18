@@ -1,6 +1,6 @@
 import { appState, uiState, collapseMemory, saveCollapseMemory, isCollapsed, toggleCollapsible, setCollapsibleState } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
-import { escapeHtml, fmtSecClock, showToast, showConfirmDialog, openModal, closeModal, getToolAvatarHtml } from "../core/utils.js";
+import { escapeHtml, fmtSecClock, showToast, showConfirmDialog, openModal, closeModal, getToolAvatarHtml, getAdapterDisplayName, resolveToolExecutionMode, getExecutionModeMeta, buildCliCacheKey } from "../core/utils.js";
 import { mountGabSelect, getGabSelectVal, setGabSelectVal, renderGabSelectHtml } from "../ui/select.js";
 import { renderGabTimePickerHtml } from "../ui/timepicker.js";
 import { ICONS } from "../ui/icons.js";
@@ -366,7 +366,9 @@ export function renderPipeline() {
             const drawerCollapsed = isCollapsed(drawerKey, false);
             const stepParamMode = step.param_mode || "preset";
             const isPreset = (stepParamMode === "preset");
-            const liveToolArgs = (step.use_gui_mode ? tool.gui_args : tool.cli_args) || "";
+            const execMode = resolveToolExecutionMode(tool);
+            const execModeMeta = getExecutionModeMeta(execMode);
+            const liveToolArgs = ((step.use_gui_mode || execMode === "gui_observe") ? (tool.gui_args || tool.cli_args) : tool.cli_args) || "";
 
             const stepSelectHtml = renderGabSelectHtml(
                 `step_tool_sel_${idx}`,
@@ -409,7 +411,7 @@ export function renderPipeline() {
                     <div class="step-args-wrap">
                         ${isPreset ? `
                             <span class="step-field-label">生效参数:</span>
-                            <input class="input font-mono step-args-input is-preset" readonly value="${escapeHtml(liveToolArgs || '(未配置参数)')}" title="当前动态跟随脚本库配置。若在脚本库修改启动参数，任务序列将实时生效">
+                            <input class="input font-mono step-args-input is-preset" readonly value="${escapeHtml(liveToolArgs || execModeMeta.emptyArgsLabel)}" title="当前动态跟随脚本库配置。若在脚本库修改启动参数，任务序列将实时生效">
                             <span class="tag step-preset-badge">跟随库中设置</span>
                         ` : `
                             <span class="step-field-label">自定义参数:</span>
@@ -817,11 +819,14 @@ export async function onAddStepToolChange() {
     const tool = tools.find(t => t.id === toolId);
     if (!tool) return;
 
+    const execMode = resolveToolExecutionMode(tool);
+    const execModeMeta = getExecutionModeMeta(execMode);
+
     // 实时更新预设参数显示值
-    const liveArgs = (tool.cli_args || tool.gui_args || "").trim();
+    const liveArgs = (execMode === "gui_observe" ? (tool.gui_args || tool.cli_args) : (tool.cli_args || tool.gui_args) || "").trim();
     const presetValEl = document.getElementById("addStepPresetVal");
     if (presetValEl) {
-        presetValEl.textContent = liveArgs || "(未配置参数)";
+        presetValEl.textContent = liveArgs || execModeMeta.emptyArgsLabel;
     }
 
     const argsInput = document.getElementById("addStepOverrideArgs");
@@ -832,12 +837,13 @@ export async function onAddStepToolChange() {
     // 预览选中的第三方工具
     const preview = document.getElementById("addStepToolPreview");
     if (preview) {
+        const hasExecPath = Boolean((tool.cli_exec_path || tool.gui_exec_path || "").trim());
         preview.innerHTML = `
             ${getToolAvatarHtml(tool)}
             <div class="u-pc-e2cc31">
-                <div class="u-pc-f670d9">${escapeHtml(tool.name)}</div>
+                <div class="u-pc-f670d9">${escapeHtml(tool.name)} <span class="tag ${execModeMeta.tagClass}">${escapeHtml(execModeMeta.shortLabel)}</span></div>
                 <div class="u-pc-6df1d6">
-                    游戏：${escapeHtml(tool.game_name || "未指定")} · 适配器：${escapeHtml(getAdapterDisplayName(tool.adapter_id))} · 路径：${escapeHtml(tool.cli_exec_path ? '已配置' : '未配置')}
+                    游戏：${escapeHtml(tool.game_name || "未指定")} · 适配器：${escapeHtml(getAdapterDisplayName(tool.adapter_id))} · 路径：${hasExecPath ? '已配置' : '未配置'}
                 </div>
             </div>
         `;
@@ -845,15 +851,23 @@ export async function onAddStepToolChange() {
 
     // 渲染该工具的启动参数对照表与快捷预设
     try {
-        const cacheKey = `${tool.id}_${tool.cli_exec_path || ''}_${tool.adapter_id || ''}_${tool.root_dir || ''}`;
+        const cacheKey = buildCliCacheKey(tool);
         let res = getCliInspectionFromStorage(cacheKey);
         if (!res) {
-            res = await apiCall("/api/tools/inspect-cli", "POST", {
-                exec_path: tool.cli_exec_path || "",
-                adapter_id: tool.adapter_id || "generic",
-                root_dir: tool.root_dir || "",
-                run_probe: false
-            });
+            if (execMode === "gui_observe") {
+                res = { execution_mode: "gui_observe", presets: [], options: [] };
+            } else {
+                res = await apiCall("/api/tools/inspect-cli", "POST", {
+                    exec_path: tool.cli_exec_path || "",
+                    adapter_id: tool.adapter_id || "generic",
+                    root_dir: tool.root_dir || "",
+                    run_probe: false,
+                    execution_mode_override: tool.execution_mode_override || ""
+                });
+            }
+        }
+        if (res && !res.execution_mode) {
+            res = { ...res, execution_mode: execMode };
         }
         renderCliOptionsForContainer("addStepPresetsBox", "addStepOptionsBox", "addStepOverrideArgs", res);
     } catch (e) {

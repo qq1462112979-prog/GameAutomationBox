@@ -4,6 +4,7 @@ GAB 扩展后端单元测试：
 覆盖配置字段级并发更新、安全子进程构造、ADB 缓存、更新器保护合并与适配器规格校验
 """
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -375,3 +376,253 @@ class TestTakeoverContractAndWindowControl(unittest.TestCase):
             self.assertTrue(body["success"])
             self.assertEqual(body["hwnd"], 100200)
             mock_takeover.assert_called_once_with(sample_tool, action="focus", auto_start=False)
+
+
+class TestExecutionModeAndCliHelpParsing(unittest.TestCase):
+    def test_parse_cli_help_text_formats_and_subcommands(self):
+        from gab.adapters.base import parse_cli_help_text
+
+        argparse_help = (
+            "\x1b[1musage:\x1b[0m tool.py [-h] [--autostart] {run,init,status} ...\n\n"
+            "positional arguments:\n"
+            "  {run,init,status}     sub-command help\n"
+            "    run                 Run daily automation tasks\n"
+            "    init                Initialize workspace config\n\n"
+            "options:\n"
+            "  -h, --help            show this help message and exit\n"
+            "  --autostart  Start automatically without prompt\n"
+            "  -i INSTANCE, --instance INSTANCE\n"
+            "                        Target instance name\n"
+            "  --mode {auto,manual}  Select running mode\n"
+            "  --port=PORT           HTTP listening port\n"
+        )
+        parsed = parse_cli_help_text(argparse_help)
+        by_flag = {(item["kind"], item["flag"]): item for item in parsed}
+
+        self.assertIn(("subcommand", "run"), by_flag)
+        self.assertEqual(by_flag[("subcommand", "run")]["desc"], "Run daily automation tasks")
+        self.assertIn(("subcommand", "init"), by_flag)
+        self.assertIn(("subcommand", "status"), by_flag)  # 未展开的枚举项兜底保留
+
+        self.assertIn(("option", "--autostart"), by_flag)
+        self.assertFalse(by_flag[("option", "--autostart")]["takes_value"])
+        self.assertEqual(by_flag[("option", "--autostart")]["desc"], "Start automatically without prompt")
+
+        self.assertIn(("option", "-i"), by_flag)
+        self.assertEqual(by_flag[("option", "-i")]["long"], "--instance")
+        self.assertTrue(by_flag[("option", "-i")]["takes_value"])
+        self.assertEqual(by_flag[("option", "-i")]["value_hint"], "INSTANCE")
+        self.assertEqual(by_flag[("option", "-i")]["desc"], "Target instance name")
+
+        self.assertIn(("option", "--mode"), by_flag)
+        self.assertEqual(by_flag[("option", "--mode")]["value_hint"], "{auto,manual}")
+        self.assertIn(("option", "--port"), by_flag)
+        self.assertEqual(by_flag[("option", "--port")]["value_hint"], "PORT")
+
+        typer_help = (
+            "╭─ Options ────────────────────────────────────────────────────────╮\n"
+            "│ --port    -p      INTEGER  Port to bind  [default: 8000]         │\n"
+            "│ --debug / --no-debug       Toggle debug mode                     │\n"
+            "╰──────────────────────────────────────────────────────────────────╯\n"
+            "╭─ Commands ───────────────────────────────────────────────────────╮\n"
+            "│ serve             Start local web dashboard                      │\n"
+            "╰──────────────────────────────────────────────────────────────────╯\n"
+        )
+        typer_parsed = parse_cli_help_text(typer_help)
+        typer_map = {(item["kind"], item["flag"]): item for item in typer_parsed}
+        self.assertIn(("option", "-p"), typer_map)
+        self.assertEqual(typer_map[("option", "-p")]["long"], "--port")
+        self.assertEqual(typer_map[("option", "-p")]["value_hint"], "INTEGER")
+        self.assertIn(("option", "--debug"), typer_map)
+        self.assertIn(("subcommand", "serve"), typer_map)
+
+        cobra_go_help = (
+            "Usage:\n"
+            "  mytool [command]\n\n"
+            "Available Commands:\n"
+            "  completion  Generate the autocompletion script\n"
+            "  sync        Synchronize remote config\n\n"
+            "Flags:\n"
+            "  -c, --config string   config file (default is $HOME/.mytool.yaml)\n"
+            "  -port int             listen port\n"
+            "  -v, --verbose         verbose output\n"
+        )
+        cg_parsed = parse_cli_help_text(cobra_go_help)
+        cg_map = {(item["kind"], item["flag"]): item for item in cg_parsed}
+        self.assertIn(("subcommand", "completion"), cg_map)
+        self.assertIn(("subcommand", "sync"), cg_map)
+        self.assertIn(("option", "-c"), cg_map)
+        self.assertEqual(cg_map[("option", "-c")]["long"], "--config")
+        self.assertEqual(cg_map[("option", "-c")]["value_hint"], "string")
+        self.assertIn(("option", "-port"), cg_map)
+        self.assertEqual(cg_map[("option", "-port")]["value_hint"], "int")
+        self.assertIn(("option", "-v"), cg_map)
+
+    def test_execution_mode_resolution_and_gui_pe_probe_guard(self):
+        from gab.adapters.base import AdapterSpec, GenericScriptAdapter, YamlDeclarativeAdapter
+
+        with tempfile.TemporaryDirectory() as tmp:
+            gui_exe = Path(tmp) / "PureGuiApp.exe"
+            gui_exe.write_bytes(b"MZ" + b"\x00" * 64)
+
+            spec_gui = AdapterSpec(
+                adapter_id="gui_tool",
+                name="GuiTool",
+                detection={"signature_files": ["PureGuiApp.exe"], "gui_candidates": ["PureGuiApp.exe"]},
+                runtime={"execution_mode": "gui_observe", "takeover_mode": "native_window"},
+            )
+            ad_gui = YamlDeclarativeAdapter(spec=spec_gui, raw_yaml="", file_path="")
+
+            inspected = ad_gui.inspect_directory(tmp)
+            self.assertTrue(inspected["valid"])
+            self.assertEqual(inspected["execution_mode"], "gui_observe")
+            self.assertEqual(inspected["cli_exec_path"], "")
+            self.assertEqual(os.path.normpath(inspected["gui_exec_path"]), os.path.normpath(str(gui_exe)))
+            self.assertEqual(inspected["cli_probe_status"], "skipped_gui_mode")
+
+            # generic 适配器 (execution_mode: auto) 遇到 PE GUI 程序时，安全拦截 --help 探测并推导为 gui_observe
+            generic_ad = GenericScriptAdapter()
+            with (
+                patch("gab.adapters.base.is_gui_executable", return_value=True),
+                patch("gab.adapters.base.subprocess.run") as mock_sub_run,
+            ):
+                cli_res = generic_ad.inspect_cli_options(exec_path=str(gui_exe), root_dir=tmp, run_probe=True)
+                mock_sub_run.assert_not_called()
+                self.assertEqual(cli_res["probe_status"], "skipped_gui_binary")
+                self.assertEqual(cli_res["execution_mode"], "gui_observe")
+
+    def test_runner_resolves_execution_mode_targets(self):
+        from gab.adapters.base import AdapterSpec, YamlDeclarativeAdapter
+        from gab.services.runner import RunnerService
+
+        spec_gui = AdapterSpec(
+            adapter_id="gui_only_ad",
+            name="GuiOnly",
+            runtime={"execution_mode": "gui_observe"},
+        )
+        ad_gui = YamlDeclarativeAdapter(spec=spec_gui, raw_yaml="", file_path="")
+        tool_gui = ToolConfig(
+            id="t_gui",
+            name="GuiTool",
+            adapter_id="gui_only_ad",
+            root_dir=r"C:\Tools\Gui",
+            cli_exec_path="",
+            gui_exec_path="GuiClient.exe",
+            gui_args="--minimized",
+        )
+
+        spec_cfg = AdapterSpec(
+            adapter_id="cfg_driven_ad",
+            name="CfgDriven",
+            runtime={"execution_mode": "config_driven"},
+        )
+        ad_cfg = YamlDeclarativeAdapter(spec=spec_cfg, raw_yaml="", file_path="")
+        tool_cfg = ToolConfig(
+            id="t_cfg",
+            name="CfgTool",
+            adapter_id="cfg_driven_ad",
+            root_dir=r"C:\Tools\Cfg",
+            cli_exec_path="worker.exe",
+            cli_args="",
+        )
+
+        with patch("gab.adapters.registry.adapter_registry.get_adapter", return_value=ad_gui):
+            ep, args, mode, eff_gui = RunnerService._resolve_execution_target(tool_gui, override_args="", use_gui=False)
+            self.assertEqual(mode, "gui_observe")
+            self.assertTrue(eff_gui)
+            self.assertTrue(ep.endswith("GuiClient.exe"))
+            self.assertEqual(args, "--minimized")
+            self.assertEqual(RunnerService._format_mode_label(mode, eff_gui, False, "task"), "GUI 观测")
+
+        with patch("gab.adapters.registry.adapter_registry.get_adapter", return_value=ad_cfg):
+            ep, args, mode, eff_gui = RunnerService._resolve_execution_target(tool_cfg, override_args="", use_gui=False)
+            self.assertEqual(mode, "config_driven")
+            self.assertFalse(eff_gui)
+            self.assertTrue(ep.endswith("worker.exe"))
+            self.assertEqual(args, "")
+            self.assertEqual(RunnerService._format_mode_label(mode, eff_gui, False, "task"), "配置驱动")
+
+    def test_execution_mode_override_and_api_state_effective_mode(self):
+        import tempfile
+        from pathlib import Path
+        from gab.adapters.base import AdapterSpec, GenericScriptAdapter, YamlDeclarativeAdapter
+        from gab.adapters.registry import adapter_registry
+        from gab.api.routers.system import _sanitized_config_dump
+        from gab.core.config import config_manager
+        from gab.services.runner import RunnerService
+
+        spec_hybrid = AdapterSpec(
+            adapter_id="hybrid_cli_gui",
+            name="HybridCliGui",
+            cli_parameters={"default_args": "--autostart", "supports_help_probe": False},
+            runtime={"execution_mode": "cli"},
+        )
+        ad_hybrid = YamlDeclarativeAdapter(spec=spec_hybrid, raw_yaml="", file_path="")
+
+        tool_overridden = ToolConfig(
+            id="t_ov",
+            name="HybridTool",
+            adapter_id="hybrid_cli_gui",
+            execution_mode_override="GUI_OBSERVE",
+            root_dir=r"C:\Tools\Hybrid",
+            cli_exec_path="Hybrid.exe",
+            cli_args="--autostart",
+            gui_exec_path="Hybrid.exe",
+            gui_args="--minimized",
+        )
+        self.assertEqual(tool_overridden.execution_mode_override, "gui_observe")
+        self.assertEqual(ad_hybrid.get_execution_mode(tool_overridden), "gui_observe")
+
+        # 无效值自动清洗为空，回退到适配器默认
+        tool_invalid = ToolConfig(id="t_bad", name="Bad", adapter_id="hybrid_cli_gui", execution_mode_override="invalid_mode")
+        self.assertEqual(tool_invalid.execution_mode_override, "")
+        self.assertEqual(ad_hybrid.get_execution_mode(tool_invalid), "cli")
+
+        # 覆盖为 gui_observe 后，RunnerService 与 allows_help_probe 同步走 GUI 观测逻辑
+        allowed, status, _ = ad_hybrid.allows_help_probe(exec_path="", root_dir="", tool=tool_overridden)
+        self.assertFalse(allowed)
+        self.assertEqual(status, "disabled_by_adapter")
+
+        spec_cli_prob = AdapterSpec(
+            adapter_id="cli_probable",
+            name="CliProbable",
+            cli_parameters={"supports_help_probe": True},
+            runtime={"execution_mode": "cli"},
+        )
+        ad_cli_prob = YamlDeclarativeAdapter(spec=spec_cli_prob, raw_yaml="", file_path="")
+        allowed_ov, status_ov, _ = ad_cli_prob.allows_help_probe(exec_path="", root_dir="", tool=tool_overridden)
+        self.assertFalse(allowed_ov)
+        self.assertEqual(status_ov, "skipped_gui_mode")
+
+        with patch("gab.adapters.registry.adapter_registry.get_adapter", return_value=ad_hybrid):
+            ep, args, mode, eff_gui = RunnerService._resolve_execution_target(tool_overridden, override_args="", use_gui=False)
+            self.assertEqual(mode, "gui_observe")
+            self.assertTrue(eff_gui)
+            self.assertEqual(args, "--minimized")
+            self.assertTrue(ep.endswith("Hybrid.exe"))
+
+        # /api/state 下发的工具配置直接附带后端单一事实源 effective_execution_mode（含 generic+PE GUI 判定）
+        with tempfile.TemporaryDirectory() as tmp:
+            gui_exe = Path(tmp) / "PureGuiAuto.exe"
+            gui_exe.write_bytes(b"MZ" + b"\x00" * 64)
+            t_generic_gui = ToolConfig(
+                id="t_gen_gui",
+                name="GenericGui",
+                adapter_id="generic",
+                root_dir=tmp,
+                cli_exec_path=str(gui_exe),
+                cli_args="",
+            )
+            orig_tools = list(config_manager.config.tools)
+            try:
+                config_manager.config.tools = [t_generic_gui, tool_overridden]
+                with (
+                    patch("gab.adapters.base.is_gui_executable", return_value=True),
+                    patch.object(adapter_registry, "get_adapter", side_effect=lambda aid: ad_hybrid if aid == "hybrid_cli_gui" else GenericScriptAdapter()),
+                ):
+                    dumped = _sanitized_config_dump()
+                    tools_dump = dumped["tools"]
+                    self.assertEqual(tools_dump[0]["effective_execution_mode"], "gui_observe")
+                    self.assertEqual(tools_dump[1]["effective_execution_mode"], "gui_observe")
+            finally:
+                config_manager.config.tools = orig_tools

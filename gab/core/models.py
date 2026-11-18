@@ -6,7 +6,7 @@
 
 from enum import Enum
 from typing import List, Optional, Dict, Any
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 import time
 import uuid
 
@@ -105,7 +105,17 @@ class ToolConfig(BaseModel):
     name: str = Field(..., description="工具显示名称")
     game_name: str = Field(default="", description="对应游戏名称")
     adapter_id: str = Field(default="generic", description="绑定的脚本适配器 ID (默认 generic 通用基准适配器)")
+    execution_mode_override: str = Field(
+        default="",
+        description="可选：单卡执行模式覆盖（为空则跟随适配器契约，支持 cli / config_driven / gui_observe）",
+    )
     root_dir: str = Field(default="", description="工具根目录绝对路径")
+
+    @field_validator("execution_mode_override", mode="before")
+    @classmethod
+    def _normalize_execution_mode_override(cls, v: Any) -> str:
+        norm = str(v or "").strip().lower()
+        return norm if norm in ("cli", "config_driven", "gui_observe") else ""
 
     @model_validator(mode="before")
     @classmethod

@@ -155,6 +155,7 @@ versioning:
 
 # 7. 运行环境关联进程与特征词 (均采用小写以匹配扫描器 cmdline)
 runtime:
+  execution_mode: "cli"
   takeover_mode: "webui"
   window_title_hints:
     - "MaaFgo"

@@ -90,6 +90,7 @@ versioning:
 
 # 6. 运行环境关联进程 (Runtime)
 runtime:
+  execution_mode: "cli"                       # 执行模式: cli (命令行驱动) | config_driven (配置驱动/无参直起) | gui_observe (纯 GUI 启动与观测) | auto
   requires_game_env: true                     # 是否联动所属游戏/模拟器的启停策略 (辅助编辑类工具可设 false)
   takeover_mode: "auto"                       # 前端接管模式: auto | webui | native_window | none
   window_title_hints: []                      # 原生窗口接管时的窗口标题匹配关键词候选

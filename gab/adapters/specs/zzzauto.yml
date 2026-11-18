@@ -34,7 +34,7 @@ detection:
 cli_parameters:
   default_args: "-o -c"
   gui_default_args: ""
-  supports_help_probe: false
+  supports_help_probe: true
   help_flags:
     - "--help"
     - "-h"
@@ -166,6 +166,7 @@ versioning:
 
 # 6. 运行环境与关联进程
 runtime:
+  execution_mode: "cli"
   takeover_mode: "native_window"
   window_title_hints:
     - "绝区零"

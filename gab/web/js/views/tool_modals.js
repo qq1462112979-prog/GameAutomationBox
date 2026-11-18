@@ -1,6 +1,6 @@
 import { appState, uiState, collapseMemory, saveCollapseMemory, setCollapsibleState } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
-import { escapeHtml, escapeRegex, showToast, showConfirmDialog, openModal, closeModal, getAdapterDisplayName, pickFolderForField, pickFileForField } from "../core/utils.js";
+import { escapeHtml, escapeRegex, showToast, showConfirmDialog, openModal, closeModal, getAdapterDisplayName, pickFolderForField, pickFileForField, resolveToolExecutionMode, buildCliCacheKey, getExecutionModeMeta } from "../core/utils.js";
 import { getGabSelectVal, setGabSelectVal, renderGabSelectHtml } from "../ui/select.js";
 import { ICONS } from "../ui/icons.js";
 import { renderAdapterContractHtml } from "../ui/adapter_contract.js";
@@ -464,11 +464,14 @@ export function saveCliInspectionToStorage(cacheKey, data) {
 }
 
 export async function initCliChecklistForTool(tool, forceRefresh = false, allowProbe = false) {
+    const execMode = resolveToolExecutionMode(tool);
+    if (execMode === "gui_observe") return null;
+
     const container = document.getElementById(`tool_cli_checklist_${tool.id}`);
     const presetsEl = document.getElementById(`tool_cli_presets_${tool.id}`);
-    if (!container) return;
+    if (!container) return null;
 
-    const cacheKey = `${tool.id}_${tool.cli_exec_path || ''}_${tool.adapter_id || ''}_${tool.root_dir || ''}`;
+    const cacheKey = buildCliCacheKey(tool);
 
     try {
         let res = null;
@@ -483,18 +486,25 @@ export async function initCliChecklistForTool(tool, forceRefresh = false, allowP
                     exec_path: tool.cli_exec_path || "",
                     adapter_id: tool.adapter_id || "generic",
                     root_dir: tool.root_dir || "",
-                    run_probe: false
+                    run_probe: false,
+                    execution_mode_override: tool.execution_mode_override || ""
                 });
                 const options = res.options || [];
                 if (options.length === 0) {
                     if (presetsEl) presetsEl.innerHTML = "";
-                    container.innerHTML = `
-                        <div class="u-pc-6dca1c">
-                            <span>未缓存参数对照表，可点击右侧「探测」</span>
-                            <button type="button" class="btn btn-sm u-pc-0e0671" onclick="refreshCliOptionsForTool('${tool.id}')">探测参数</button>
-                        </div>
-                    `;
-                    return;
+                    if (res.execution_mode === "config_driven" || execMode === "config_driven") {
+                        container.innerHTML = `<div class="u-pc-d8575b">当前为配置驱动模式，通常无需额外命令行参数。</div>`;
+                    } else if (res.supports_help_probe === false || res.probe_status === "skipped_gui_binary" || res.probe_status === "disabled_by_adapter") {
+                        container.innerHTML = `<div class="u-pc-d8575b">${escapeHtml(res.probe_message || "当前工具已禁用后台 --help 探测，如需参数可手动填写。")}</div>`;
+                    } else {
+                        container.innerHTML = `
+                            <div class="u-pc-6dca1c">
+                                <span>未缓存参数对照表，可点击右侧「探测」</span>
+                                <button type="button" class="btn btn-sm u-pc-0e0671" onclick="refreshCliOptionsForTool('${tool.id}')">探测参数</button>
+                            </div>
+                        `;
+                    }
+                    return res;
                 }
             } else {
                 // 用户显式点击了「刷新」或「保存并探测」
@@ -502,7 +512,8 @@ export async function initCliChecklistForTool(tool, forceRefresh = false, allowP
                     exec_path: tool.cli_exec_path || "",
                     adapter_id: tool.adapter_id || "generic",
                     root_dir: tool.root_dir || "",
-                    run_probe: true
+                    run_probe: true,
+                    execution_mode_override: tool.execution_mode_override || ""
                 });
                 saveCliInspectionToStorage(cacheKey, res);
             }
@@ -520,10 +531,14 @@ export async function initCliChecklistForTool(tool, forceRefresh = false, allowP
         if (options.length === 0) {
             if (res.raw_help) {
                 container.innerHTML = `<pre class="u-pc-93e63f">${escapeHtml(res.raw_help)}</pre>`;
+            } else if (res.probe_message) {
+                container.innerHTML = `<div class="u-pc-d8575b">${escapeHtml(res.probe_message)}</div>`;
+            } else if (res.execution_mode === "config_driven" || execMode === "config_driven") {
+                container.innerHTML = `<div class="u-pc-d8575b">当前为配置驱动模式，无需强制填写 CLI 参数。</div>`;
             } else {
                 container.innerHTML = `<div class="u-pc-d8575b">该程序无需额外命令行参数或为纯图形客户端。</div>`;
             }
-            return;
+            return res;
         }
 
         const currentArgs = (document.getElementById(`tool_cli_args_${tool.id}`)?.value || tool.cli_args || "");
@@ -532,16 +547,19 @@ export async function initCliChecklistForTool(tool, forceRefresh = false, allowP
             const flagsStr = aliasList.join(",");
             const defaultFlag = opt.long || opt.flag || opt.short || "";
             const isChecked = isFlagPresentInArgs(currentArgs, flagsStr);
+            const subTag = opt.kind === "subcommand" ? `<span class="tag tag-primary u-pc-3acb29">子命令</span>` : "";
             const recTag = opt.recommended ? `<span class="tag tag-active u-pc-3acb29">推荐</span>` : "";
             return `
             <label class="cli-option-check-item">
                 <input type="checkbox" data-flags="${escapeHtml(flagsStr)}" data-default="${escapeHtml(defaultFlag)}" ${isChecked ? 'checked' : ''} onchange="toggleArgFlag('${tool.id}', '${escapeHtml(flagsStr)}', '${escapeHtml(defaultFlag)}', this.checked)">
-                <span class="cli-option-code">${escapeHtml(opt.display || defaultFlag)}${recTag}</span>
+                <span class="cli-option-code">${escapeHtml(opt.display || defaultFlag)}${subTag}${recTag}</span>
                 <span class="cli-option-desc">${escapeHtml(opt.desc || "")}</span>
             </label>`;
         }).join("");
+        return res;
     } catch (e) {
         container.innerHTML = `<div class="u-pc-d8575b">获取参数对照表异常: ${escapeHtml(e.message)}</div>`;
+        return null;
     }
 }
 
@@ -554,8 +572,20 @@ export async function refreshCliOptionsForTool(toolId, overrideAdapterId = null)
     if (container) {
         container.innerHTML = `<div class="u-pc-cd4144">正在探测可用参数 (可能短暂拉起探测进程)...</div>`;
     }
-    await initCliChecklistForTool({ id: toolId, cli_exec_path: cliPath, adapter_id: adapterId, root_dir: rootDir, cli_args: document.getElementById(`tool_cli_args_${toolId}`)?.value || "" }, true, true);
-    showToast("参数对照表探测完成并已缓存", "#10b981");
+    const res = await initCliChecklistForTool({
+        id: toolId,
+        cli_exec_path: cliPath,
+        gui_exec_path: tool?.gui_exec_path || "",
+        adapter_id: adapterId,
+        root_dir: rootDir,
+        cli_args: document.getElementById(`tool_cli_args_${toolId}`)?.value || "",
+        execution_mode_override: tool?.execution_mode_override || ""
+    }, true, true);
+    if (res && (res.probe_status === "skipped_gui_binary" || res.probe_status === "skipped_gui_mode" || res.probe_status === "disabled_by_adapter")) {
+        showToast(res.probe_message || "已安全跳过 --help 探测", "#f59e0b");
+    } else {
+        showToast(res?.probe_message || "参数对照表探测完成并已缓存", "#10b981");
+    }
 }
 
 export function applyPresetToInput(inputId, argsVal, presetName) {
@@ -570,6 +600,7 @@ export function renderCliOptionsForContainer(presetsElId, optionsElId, inputElId
     const optionsEl = document.getElementById(optionsElId);
     const presets = res?.presets || [];
     const options = res?.options || [];
+    const execMode = res?.execution_mode || "cli";
 
     if (presetsEl) {
         presetsEl.innerHTML = presets.map(p => `
@@ -581,14 +612,21 @@ export function renderCliOptionsForContainer(presetsElId, optionsElId, inputElId
 
     if (optionsEl) {
         if (options.length === 0) {
-            optionsEl.innerHTML = `<div class="add-step-empty-hint">暂无预声明 CLI 参数对照项，可直接手动输入。</div>`;
+            if (execMode === "gui_observe") {
+                optionsEl.innerHTML = `<div class="add-step-empty-hint">纯 GUI 观测模式，通常无需命令行参数，直接以默认空参启动即可。</div>`;
+            } else if (execMode === "config_driven") {
+                optionsEl.innerHTML = `<div class="add-step-empty-hint">配置驱动模式，通常无需命令行参数（由工具配置文件控制）。</div>`;
+            } else {
+                optionsEl.innerHTML = `<div class="add-step-empty-hint">${escapeHtml(res?.probe_message || "暂无预声明 CLI 参数对照项，可直接手动输入。")}</div>`;
+            }
             return;
         }
         optionsEl.innerHTML = options.map(opt => {
             const flag = opt.long || opt.flag || opt.short || "";
+            const subTag = opt.kind === "subcommand" ? `<span class="tag tag-primary u-pc-3acb29">子命令</span>` : "";
             return `
             <div class="add-step-opt-item" onclick="applyPresetToInput('${escapeHtml(inputElId)}', '${escapeHtml(flag)}', '${escapeHtml(opt.display || flag)}')">
-                <span class="add-step-opt-code">${escapeHtml(opt.display || flag)}</span>
+                <span class="add-step-opt-code">${escapeHtml(opt.display || flag)}${subTag}</span>
                 <span class="add-step-opt-desc">${escapeHtml(opt.desc || "")}</span>
             </div>`;
         }).join("");
@@ -630,8 +668,10 @@ export async function applyAdapterSelectionFromModal(toolId) {
     if (!payload) return;
 
     const chosenVal = getGabSelectVal("modalToolAdapterSelect") || "generic";
+    const modeOverride = getGabSelectVal("modalToolExecModeOverride") || "";
     const rootDirInput = document.getElementById("modalAdapterRootDir");
     const rootDir = (rootDirInput ? rootDirInput.value : payload.root_dir || "").trim();
+    payload.execution_mode_override = modeOverride;
 
     if (!rootDir) {
         if (chosenVal === "__auto__") {
@@ -643,7 +683,8 @@ export async function applyAdapterSelectionFromModal(toolId) {
         try {
             await apiCall("/api/tools", "POST", payload);
             closeModal("adapterModal");
-            showToast(`已切换为 [${getAdapterDisplayName(chosenVal)}]（未设置根目录，暂未探测路径）`, "#10b981");
+            const modeSuffix = modeOverride ? `，单卡模式已覆盖为 ${getExecutionModeMeta(modeOverride).shortLabel}` : "（未设置根目录，暂未探测路径）";
+            showToast(`已切换为 [${getAdapterDisplayName(chosenVal)}]${modeSuffix}`, "#10b981");
             await refreshState();
         } catch (e) {
             showToast("保存适配器失败: " + e.message, "#ef4444");
@@ -692,13 +733,24 @@ export async function applyAdapterSelectionFromModal(toolId) {
             payload.update.current_version = info.current_version;
         }
 
-        if (info.cli_options || info.cli_presets) {
-            const newKey = `${toolId}_${payload.cli_exec_path || ''}_${payload.adapter_id || ''}_${payload.root_dir || ''}`;
+        if (info.cli_options || info.cli_presets || info.cli_probe_message) {
+            const newKey = buildCliCacheKey({
+                id: toolId,
+                cli_exec_path: payload.cli_exec_path || "",
+                adapter_id: payload.adapter_id || "",
+                root_dir: payload.root_dir || "",
+                execution_mode_override: payload.execution_mode_override || ""
+            });
+            const effMode = modeOverride || info.execution_mode || "cli";
             if (typeof saveCliInspectionToStorage === "function") {
                 saveCliInspectionToStorage(newKey, {
                     success: true,
+                    execution_mode: effMode,
+                    probe_status: modeOverride === "gui_observe" ? "skipped_gui_mode" : (info.cli_probe_status || "not_run"),
+                    probe_message: modeOverride === "gui_observe" ? "当前卡片已切换为纯 GUI 观测覆盖模式" : (info.cli_probe_message || ""),
                     presets: info.cli_presets || [],
                     options: info.cli_options || [],
+                    subcommands: info.cli_subcommands || [],
                     raw_help: ""
                 });
             }
@@ -743,6 +795,13 @@ export async function openAdapterSettings(toolId) {
     if (!adapterOptions.some(o => o.value === toolAdapterId)) {
         adapterOptions.push({ value: toolAdapterId, label: toolAdapterId });
     }
+    const currentOverride = String(tool?.execution_mode_override || "").trim().toLowerCase();
+    const execModeOverrideOptions = [
+        { value: "", label: "跟随适配器契约默认 (推荐)" },
+        { value: "cli", label: "CLI 模式 · 命令行参数驱动" },
+        { value: "config_driven", label: "配置驱动 · 无参直起" },
+        { value: "gui_observe", label: "纯 GUI 观测 · 图形窗口与日志监控" }
+    ];
 
     body.innerHTML = `
     <div class="card u-pc-e2d6ac">
@@ -757,6 +816,12 @@ export async function openAdapterSettings(toolId) {
             <div class="input-group u-pc-5dc26b">
                 <input id="modalAdapterRootDir" class="input u-pc-a239ee" value="${escapeHtml(cardRootDir)}" placeholder="如 D:\\Tools\\MyScript（保存选择后将立即触发探测）">
                 <button class="btn-icon u-pc-7bed4d" onclick="pickFolderForField('modalAdapterRootDir')" title="浏览目录">${ICONS.folder}</button>
+            </div>
+        </div>
+        <div class="u-pc-ad1f7e">
+            <div class="u-pc-ffb91b">单卡执行模式</div>
+            <div class="u-pc-5dc26b">
+                ${renderGabSelectHtml("modalToolExecModeOverride", execModeOverrideOptions, currentOverride, null, "width:100%;", "compact")}
             </div>
         </div>
     </div>

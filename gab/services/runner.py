@@ -473,11 +473,11 @@ class RunnerService:
             self.emit_system_log(f"[{tool.name}] 跳过重复启动：该工具当前已在运行或准备中。", tool.id)
             return rec
 
-        raw_exec_path = tool.gui_exec_path if (use_gui and tool.gui_exec_path) else (tool.cli_exec_path or tool.gui_exec_path)
-        exec_path = resolve_tool_executable_path(raw_exec_path, tool.root_dir, prefer_windowless=use_gui)
         from gab.adapters.registry import adapter_registry
+        adapter = adapter_registry.get_adapter(tool.adapter_id)
+        exec_path, _, _, _ = self._resolve_execution_target(tool, override_args="", use_gui=use_gui)
         requires_game_env = (
-            adapter_registry.get_adapter(tool.adapter_id).requires_game_env()
+            adapter.requires_game_env()
             and ctx.run_kind != "service"
         )
         game = config_manager.get_game(tool.game_id) if (tool.game_id and requires_game_env) else None
@@ -612,6 +612,50 @@ class RunnerService:
             self.broadcast_event("monitor_tick", self.get_running_tools_summary())
             self.broadcast_event("process_refresh", {"tool_id": tool.id})
 
+    @staticmethod
+    def _resolve_execution_target(
+        tool: ToolConfig,
+        override_args: str = "",
+        use_gui: bool = False,
+    ) -> Tuple[str, str, str, bool]:
+        """按适配器执行模式解析实际入口程序、参数与是否保留 GUI 窗口"""
+        from gab.adapters.registry import adapter_registry
+
+        adapter = adapter_registry.get_adapter(tool.adapter_id)
+        exec_mode = adapter.get_execution_mode(tool)
+        effective_use_gui = bool(use_gui or exec_mode == "gui_observe")
+        raw_exec_path = (
+            tool.gui_exec_path
+            if (effective_use_gui and tool.gui_exec_path)
+            else (tool.cli_exec_path or tool.gui_exec_path)
+        )
+        exec_path = resolve_tool_executable_path(
+            raw_exec_path,
+            tool.root_dir,
+            prefer_windowless=effective_use_gui,
+        )
+        if override_args != "":
+            args_str = override_args
+        elif use_gui:
+            args_str = tool.gui_args
+        elif exec_mode == "gui_observe":
+            args_str = tool.gui_args or tool.cli_args
+        else:
+            args_str = tool.cli_args
+        return exec_path, args_str, exec_mode, effective_use_gui
+
+    @staticmethod
+    def _format_mode_label(exec_mode: str, use_gui: bool, is_dry_run: bool, run_kind: str) -> str:
+        if is_dry_run:
+            return "沙盒演练"
+        if run_kind == "service":
+            return "Web 服务托管"
+        if exec_mode == "gui_observe":
+            return "GUI 观测"
+        if exec_mode == "config_driven":
+            return "配置驱动"
+        return "GUI模式" if use_gui else "直连"
+
     def _reset_context_for_attempt(
         self,
         ctx: ActiveProcessContext,
@@ -621,6 +665,7 @@ class RunnerService:
         is_dry_run: bool,
         attempt: int,
         max_attempts: int,
+        exec_mode: str = "cli",
     ):
         """复用外层占位上下文并重置单次尝试的运行态字段"""
         ctx.close_log_file()
@@ -637,11 +682,7 @@ class RunnerService:
             ctx.is_active = True
             ctx.phase = "running"
             ctx.adopted_pid = None
-            ctx.mode_label = (
-                "沙盒演练" if is_dry_run else (
-                    "Web 服务托管" if ctx.run_kind == "service" else ("GUI模式" if use_gui else "直连")
-                )
-            )
+            ctx.mode_label = self._format_mode_label(exec_mode, use_gui, is_dry_run, ctx.run_kind)
             ctx.log_channel_mode = "仅控制台"
             ctx.game_ever_alive = False
             ctx.game_alive = None
@@ -672,9 +713,9 @@ class RunnerService:
         start_dt = datetime.now()
         log_filename = f"{start_dt.strftime('%Y%m%d_%H%M%S')}_{tool.id}.log"
 
-        raw_exec_path = tool.gui_exec_path if (use_gui and tool.gui_exec_path) else (tool.cli_exec_path or tool.gui_exec_path)
-        exec_path = resolve_tool_executable_path(raw_exec_path, tool.root_dir, prefer_windowless=use_gui)
-        args_str = override_args if override_args != "" else (tool.gui_args if use_gui else tool.cli_args)
+        exec_path, args_str, exec_mode, effective_use_gui = self._resolve_execution_target(
+            tool, override_args=override_args, use_gui=use_gui
+        )
 
         is_simulated = bool(dry_run)
         log_filepath = str(LOGS_DIR / log_filename) if not is_simulated else ""
@@ -725,7 +766,7 @@ class RunnerService:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 bufsize=0,
-                creationflags=(0 if use_gui else NO_WINDOW_FLAGS),
+                creationflags=(0 if effective_use_gui else NO_WINDOW_FLAGS),
             )
 
             if tool.web_ui_url:
@@ -754,20 +795,20 @@ class RunnerService:
                 tool=tool,
                 run_record=record,
                 process=proc,
-                use_gui=use_gui,
+                use_gui=effective_use_gui,
                 is_dry_run=False,
                 attempt=attempt,
                 max_attempts=max_attempts,
             )
             ctx.phase = "running"
-            ctx.mode_label = "GUI模式" if use_gui else "直连"
+            ctx.mode_label = self._format_mode_label(exec_mode, effective_use_gui, False, ctx.run_kind)
             with self._lock:
                 self.active_contexts[tool.id] = ctx
         else:
-            self._reset_context_for_attempt(ctx, record, proc, use_gui, False, attempt, max_attempts)
+            self._reset_context_for_attempt(ctx, record, proc, effective_use_gui, False, attempt, max_attempts, exec_mode=exec_mode)
 
         attempt_prefix = f" [重试 {attempt - 1}/{max_attempts - 1}]" if attempt > 1 else ""
-        init_line = ctx.append_log(f"已启动任务{attempt_prefix} (PID={proc.pid})，命令: {cmd_text}")
+        init_line = ctx.append_log(f"已启动任务{attempt_prefix} (PID={proc.pid}, 模式={exec_mode})，命令: {cmd_text}")
         self.broadcast_event("log", {"tool_id": tool.id, "line": init_line})
         self.broadcast_event("process_refresh", {"tool_id": tool.id, "pid": proc.pid})
         self.broadcast_event("monitor_tick", self.get_running_tools_summary())
@@ -1078,7 +1119,7 @@ class RunnerService:
         from gab.adapters.registry import adapter_registry
 
         adapter = adapter_registry.get_adapter(tool.adapter_id)
-        if adapter.get_web_launch_mode() == "cli" and tool.gui_exec_path:
+        if (adapter.get_web_launch_mode() == "cli" or adapter.get_execution_mode(tool) == "gui_observe") and tool.gui_exec_path:
             raw_gui_path = tool.gui_exec_path
         else:
             raw_gui_path = tool.cli_exec_path or tool.gui_exec_path

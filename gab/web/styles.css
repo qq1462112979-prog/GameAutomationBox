@@ -1,6 +1,6 @@
 /* GameAutomationBox (GAB) - PC 控制台样式表入口 (Design Tokens 统一由 tokens.css 提供) */
 @import url("./css/base.css?v=1.0.0");
-@import url("./css/controls.css?v=1.0.0");
+@import url("./css/controls.css?v=1.0.1");
 @import url("./css/workspace.css?v=1.0.0");
 @import url("./css/widgets.css?v=1.0.0");
 @import url("./css/utilities.css?v=1.0.0");

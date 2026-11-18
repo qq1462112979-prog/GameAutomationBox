@@ -1,6 +1,6 @@
 // GameAutomationBox (GAB) - 统一适配器 7 大契约可视化渲染器
 // 同时服务于「适配器中心 → 可视化规则预览」与「脚本卡片 → 适配器选择弹窗」
-import { escapeHtml } from "../core/utils.js";
+import { escapeHtml, getExecutionModeMeta } from "../core/utils.js";
 
 function renderCodeChip(text, variant = "") {
     const cls = variant ? `adapter-chip ${variant}` : "adapter-chip";
@@ -209,6 +209,13 @@ export function renderAdapterContractHtml(ad, options = {}) {
             <div class="adapter-contract-card">
                 <div class="adapter-section-title is-purple">[2] 运行环境与进程指纹 (Runtime)</div>
                 <div class="adapter-kv-list">
+                    <div class="adapter-kv-row">
+                        <span class="adapter-kv-label">任务执行模式：</span>
+                        ${(() => {
+                            const execMeta = getExecutionModeMeta(rt.execution_mode || "cli");
+                            return `<span class="tag ${execMeta.tagClass} adapter-tag-sm">${escapeHtml(execMeta.label)}</span>`;
+                        })()}
+                    </div>
                     <div class="adapter-kv-row">
                         <span class="adapter-kv-label">游戏/模拟器联动：</span>
                         <span class="tag ${rt.requires_game_env === false ? "" : "tag-active"} adapter-tag-sm">

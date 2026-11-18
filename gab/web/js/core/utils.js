@@ -36,6 +36,73 @@ export function getAdapterDisplayName(adapterId) {
     return aid === "generic" ? "通用标准脚本适配器" : aid;
 }
 
+export function resolveToolExecutionMode(tool) {
+    if (!tool) return "cli";
+    const override = String(tool.execution_mode_override || "").trim().toLowerCase();
+    if (override === "cli" || override === "config_driven" || override === "gui_observe") {
+        return override;
+    }
+    const effective = String(tool.effective_execution_mode || "").trim().toLowerCase();
+    if (effective === "cli" || effective === "config_driven" || effective === "gui_observe") {
+        return effective;
+    }
+    const ad = getAdapterSummary(tool.adapter_id || "generic");
+    const declared = String(ad?.execution_mode || "cli").trim().toLowerCase();
+    if (declared === "cli" || declared === "config_driven" || declared === "gui_observe") {
+        return declared;
+    }
+    if ((tool.cli_args || "").trim() || ad?.has_cli_flags) {
+        return "cli";
+    }
+    if (!(tool.cli_exec_path || "").trim() && (tool.gui_exec_path || "").trim()) {
+        return "gui_observe";
+    }
+    return "cli";
+}
+
+export function buildCliCacheKey(tool) {
+    if (!tool) return "";
+    return `${tool.id || ""}_${tool.cli_exec_path || ""}_${tool.adapter_id || ""}_${tool.root_dir || ""}_${tool.execution_mode_override || ""}`;
+}
+
+export function getExecutionModeMeta(mode) {
+    const norm = String(mode || "cli").trim().toLowerCase();
+    if (norm === "gui_observe") {
+        return {
+            mode: "gui_observe",
+            shortLabel: "GUI 观测",
+            label: "纯 GUI 观测模式 (gui_observe)",
+            tagClass: "tag-gui",
+            emptyArgsLabel: "(纯 GUI 启动 · 无参)"
+        };
+    }
+    if (norm === "config_driven") {
+        return {
+            mode: "config_driven",
+            shortLabel: "配置驱动",
+            label: "配置文件驱动模式 (config_driven)",
+            tagClass: "tag-active",
+            emptyArgsLabel: "(配置驱动 · 无参)"
+        };
+    }
+    if (norm === "auto") {
+        return {
+            mode: "auto",
+            shortLabel: "自动识别",
+            label: "自动识别 (auto)",
+            tagClass: "",
+            emptyArgsLabel: "(未配置参数)"
+        };
+    }
+    return {
+        mode: "cli",
+        shortLabel: "CLI",
+        label: "命令行驱动模式 (cli)",
+        tagClass: "tag-primary",
+        emptyArgsLabel: "(未配置参数)"
+    };
+}
+
 export function resolveToolTakeoverMode(tool) {
     if (!tool) return "none";
     const ad = getAdapterSummary(tool.adapter_id || "generic");
