@@ -5,6 +5,21 @@
 
 ---
 
+## [v0.4.1] - 2026-11-19 (模拟器/游戏多信号进程锚定、驱动单一事实源与游戏进程一键探测)
+
+### 1. 模拟器驱动进程单一事实源与误识别根因修复 (Close #22)
+* **模拟器进程契约收拢**：将雷电 9/14（`Ld9BoxHeadless.exe` / `Ld9BoxSVC.exe`）、MuMu 12 Nx（`MuMuNxDevice.exe` / `MuMuNxMain.exe` / `MuMuVMMHeadless.exe`）、逍遥（`MEmu.exe`）、夜神（`NoxVMHandle.exe`）进程角色统一收拢至 `gab/services/emulator_driver.py` 各驱动子类，`KNOWN_EMULATOR_EXES` 改由 `EmulatorDriverManager.get_known_emulator_exes()` 聚合导出；新增 `ldconsole list2` / `NoxConsole list` 原生实例 PID 采集（5s TTL 缓存）。
+* **修复进程分类与覆盖优先级倒挂**：`ProcessMonitorService.get_target_process_names()` 禁止适配器 `associated_processes`、`GameEntry.game_process_names` 或已废弃的 `tool.watchdog.game_process_names` 覆盖已知模拟器与游戏客户端名称；已绑定 `GameEntry` 的工具不再读取废弃字段；用户自定义 PC 游戏正确归入 `games` 分组，不再落入 `others`。
+
+### 2. 多信号路径锚定、进程树传播与游戏弹窗「探测进程」
+* **多信号锚定引擎**：新增 `gab/services/process_anchors.py`，结合「驱动原生 PID $\rightarrow$ 权威特征 $\rightarrow$ 安全目录/路径锚定 $\rightarrow$ 模拟器 `ppid` 进程树二次传播」自动归属跨目录共享内核与启动器分离的 PC 游戏本体，并过滤 `ldplayerservice.exe`、`adb.exe`、`CrashReporter*` 等辅助噪声；一键清理同步覆盖驱动实时 PID 与 PC 游戏入口。
+* **游戏条目进程探测与覆盖**：新增 `GET /api/games/probe-processes` 接口及游戏编辑弹窗「探测进程」交互面板，支持一键探测并显式覆写候选宿主机进程。
+
+### 3. 工程治理沉淀
+* 新增定期历史遗留契约定向治理 Skill（`.agents/skills/gab-legacy-governance/SKILL.md`）并同步更新 `AGENTS.md` 第 1 节代码地图；补充 `tests/test_process_monitor.py`（单元测试总数提升至 66 项）。
+
+---
+
 ## [v0.4.0] - 2026-11-19 (卡片级非破坏性任务预设、同目录互斥治理与全库模块化轻量化重构)
 
 ### 1. 脚本卡片级非破坏性任务序列预设与同目录并发治理 (Close #21)

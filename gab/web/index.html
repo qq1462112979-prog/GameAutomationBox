@@ -20,7 +20,7 @@
             </div>
             <div class="flex-row gap-2">
                 <span class="brand-title">GameAutomationBox</span>
-                <span class="badge-version">v0.4.0</span>
+                <span class="badge-version">v0.4.1</span>
                 <span class="brand-sub">二游自动化日常控制台</span>
             </div>
         </div>
@@ -880,9 +880,13 @@
                     <div id="modalGamePkgList" class="emu-pkg-panel"></div>
                 </div>
                 <div class="form-group">
-                    <label class="u-fw-600">游戏进程名称 (逗号分隔)</label>
-                    <input id="modalGameProcesses" class="input" placeholder="如 ZenlessZoneZero.exe 或 dnplayer.exe">
-                    <div class="u-pc-65f6dd">用于右侧状态监控与防卡死清理</div>
+                    <label class="u-fw-600">游戏进程名称 <span class="form-label-sub">(可选覆盖/补充，逗号分隔)</span></label>
+                    <div class="input-group">
+                        <input id="modalGameProcesses" class="input" placeholder="留空自动按目录/驱动识别；可点右侧探测或手动覆盖">
+                        <button id="btnProbeGameProcs" class="btn btn-sm btn-nowrap" onclick="probeGameProcessesForModal()" title="基于安装目录、模拟器驱动与当前运行进程探测候选">探测进程</button>
+                    </div>
+                    <div id="modalGameProcList" class="emu-pkg-panel"></div>
+                    <div class="u-pc-65f6dd">PC 客户端自动按安装目录识别，模拟器自动由驱动接管；仅特殊多进程或启动器分离时需显式覆写</div>
                 </div>
                 <div class="u-pc-a35fff">
                     <button class="btn" onclick="closeModal('gameModal')">取消</button>
@@ -1092,6 +1096,6 @@
     <div id="gabSelectPortalMenu" class="gab-select-portal-menu"></div>
     <div id="gabTimePickerPortalMenu" class="gab-timepicker-portal-menu"></div>
     <div id="toastContainer" class="toast-container"></div>
-    <script type="module" src="/static/js/main.js?v=1.0.30"></script>
+    <script type="module" src="/static/js/main.js?v=1.0.31"></script>
 </body>
 </html>

@@ -13,6 +13,8 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
+import time
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -29,6 +31,10 @@ GENERIC_EMULATOR_EXES = (
     "Nox.exe",
     "MEmu.exe",
 )
+
+GENERIC_EMULATOR_ROLES: Dict[str, str] = {
+    "hd-player.exe": "BlueStacks (主窗口)",
+}
 
 
 class AdbHelper:
@@ -363,6 +369,7 @@ class BaseEmulatorDriver(ABC):
     """模拟器多开 CLI 驱动基类"""
 
     driver_name: str = "base"
+    process_roles: Dict[str, str] = {}
 
     def __init__(self, emu_dir: str):
         self.emu_dir = emu_dir
@@ -387,15 +394,47 @@ class BaseEmulatorDriver(ABC):
         """可选：通过模拟器原生 CLI 直接拉起指定包名应用"""
         return False
 
+    def get_running_pids(self) -> Dict[int, str]:
+        """可选：通过驱动原生 CLI 查询运行中实例的宿主 PID -> 展示名称"""
+        return {}
+
 
 class LDPlayerDriver(BaseEmulatorDriver):
     """雷电模拟器驱动 (ldconsole.exe)"""
 
     driver_name = "ldplayer"
+    process_roles = {
+        "dnplayer.exe": "雷电模拟器 (主窗口)",
+        "dnmultiplayer.exe": "雷电多开器",
+        "ldvboxheadless.exe": "雷电模拟器 (虚拟内核)",
+        "ldboxheadless.exe": "雷电模拟器 (虚拟内核)",
+        "ld9boxheadless.exe": "雷电模拟器 (虚拟内核)",
+        "ld9boxsvc.exe": "雷电模拟器 (虚拟服务)",
+        "ldconsole.exe": "雷电控制台 (命令行)",
+    }
 
     def __init__(self, emu_dir: str, console_exe: str):
         super().__init__(emu_dir)
         self.console_exe = console_exe
+
+    def get_running_pids(self) -> Dict[int, str]:
+        pids: Dict[int, str] = {}
+        try:
+            out = subprocess.check_output(
+                [self.console_exe, "list2"], timeout=4, creationflags=NO_WINDOW_FLAGS
+            )
+            for line in decode_console_bytes(out).splitlines():
+                cols = [c.strip() for c in line.split(",")]
+                if len(cols) < 7 or not cols[0].isdigit():
+                    continue
+                idx = cols[0]
+                if cols[5].isdigit() and int(cols[5]) > 0:
+                    pids[int(cols[5])] = f"雷电模拟器 #{idx} (主窗口)"
+                if cols[6].isdigit() and int(cols[6]) > 0:
+                    pids[int(cols[6])] = f"雷电模拟器 #{idx} (虚拟内核)"
+        except Exception:
+            pass
+        return pids
 
     def is_running(self, index: int) -> Optional[bool]:
         try:
@@ -452,6 +491,18 @@ class MuMu12Driver(BaseEmulatorDriver):
     """MuMu 模拟器 12 驱动 (MuMuManager.exe)"""
 
     driver_name = "mumu12"
+    process_roles = {
+        "nemuplayer.exe": "MuMu模拟器 (主窗口)",
+        "mumuplayer.exe": "MuMu模拟器 (主窗口)",
+        "mumuplayer12.exe": "MuMu模拟器 12 (主窗口)",
+        "mumunxdevice.exe": "MuMu模拟器 12 (设备窗口)",
+        "mumunxmain.exe": "MuMu模拟器 12 (主窗口)",
+        "nemuvmheadless.exe": "MuMu模拟器 (虚拟内核)",
+        "nemuheadless.exe": "MuMu模拟器 (虚拟内核)",
+        "mumuheadless.exe": "MuMu模拟器 (虚拟内核)",
+        "mumuvmmheadless.exe": "MuMu模拟器 12 (虚拟内核)",
+        "mumu.exe": "MuMu模拟器 启动器",
+    }
 
     def __init__(self, emu_dir: str, manager_exe: str):
         super().__init__(emu_dir)
@@ -519,10 +570,29 @@ class NoxDriver(BaseEmulatorDriver):
     """夜神模拟器驱动 (NoxConsole.exe)"""
 
     driver_name = "nox"
+    process_roles = {
+        "nox.exe": "夜神模拟器 (主窗口)",
+        "noxheadless.exe": "夜神模拟器 (虚拟内核)",
+        "noxvmhandle.exe": "夜神模拟器 (虚拟内核)",
+    }
 
     def __init__(self, emu_dir: str, console_exe: str):
         super().__init__(emu_dir)
         self.console_exe = console_exe
+
+    def get_running_pids(self) -> Dict[int, str]:
+        pids: Dict[int, str] = {}
+        try:
+            out = subprocess.check_output(
+                [self.console_exe, "list"], timeout=4, creationflags=NO_WINDOW_FLAGS
+            )
+            for line in decode_console_bytes(out).splitlines():
+                cols = [c.strip() for c in line.split(",")]
+                if len(cols) >= 6 and cols[0].isdigit() and cols[5].isdigit() and int(cols[5]) > 0:
+                    pids[int(cols[5])] = f"夜神模拟器 #{cols[0]} (主窗口)"
+        except Exception:
+            pass
+        return pids
 
     def is_running(self, index: int) -> Optional[bool]:
         try:
@@ -577,6 +647,12 @@ class MEmuDriver(BaseEmulatorDriver):
     """逍遥模拟器驱动 (memuc.exe)"""
 
     driver_name = "memu"
+    process_roles = {
+        "memu.exe": "逍遥模拟器 (主窗口)",
+        "memuconsole.exe": "逍遥多开器",
+        "meplay.exe": "逍遥模拟器 (主窗口)",
+        "memuheadless.exe": "逍遥模拟器 (虚拟内核)",
+    }
 
     def __init__(self, emu_dir: str, memuc_exe: str):
         super().__init__(emu_dir)
@@ -680,9 +756,74 @@ class GenericEmulatorDriver(BaseEmulatorDriver):
     def get_adb_address(self, index: int) -> str:
         return ""
 
+    def get_running_pids(self) -> Dict[int, str]:
+        pids: Dict[int, str] = {}
+        target_norm = os.path.normcase(os.path.abspath(self.main_exe))
+        label = f"{os.path.basename(self.main_exe)} (模拟器)"
+        try:
+            for proc in psutil.process_iter(["pid", "exe"]):
+                exe = proc.info.get("exe")
+                if exe and os.path.normcase(os.path.abspath(exe)) == target_norm:
+                    pids[int(proc.info["pid"])] = label
+        except Exception:
+            pass
+        return pids
+
 
 class EmulatorDriverManager:
     """模拟器驱动工厂与统一调度门面"""
+
+    _PID_CACHE_TTL_SEC = 5.0
+    _pid_cache_lock = threading.Lock()
+    _pid_cache: Dict[str, Tuple[float, Dict[int, str]]] = {}
+
+    @staticmethod
+    def get_known_emulator_exes() -> Dict[str, str]:
+        """汇总全部内置驱动与通用回退的模拟器进程字典 (Single Source of Truth)"""
+        merged: Dict[str, str] = {}
+        for cls in (LDPlayerDriver, MuMu12Driver, NoxDriver, MEmuDriver):
+            merged.update(cls.process_roles)
+        merged.update(GENERIC_EMULATOR_ROLES)
+        return merged
+
+    @classmethod
+    def invalidate_pid_cache(cls, emu_dir: str = "") -> None:
+        norm = os.path.normcase(os.path.abspath(emu_dir)) if emu_dir else ""
+        with cls._pid_cache_lock:
+            if not norm:
+                cls._pid_cache.clear()
+            else:
+                cls._pid_cache.pop(norm, None)
+
+    def collect_running_emulator_pids(
+        self, emu_dirs: List[str], use_cache: bool = True
+    ) -> Dict[int, str]:
+        """聚合指定模拟器目录列表当前活跃实例的宿主 PID -> 展示名称（带 5s 缓存）"""
+        merged: Dict[int, str] = {}
+        seen = set()
+        now = time.monotonic()
+        for raw_dir in emu_dirs or []:
+            d = (raw_dir or "").strip()
+            if not d or not os.path.isdir(d):
+                continue
+            key = os.path.normcase(os.path.abspath(d))
+            if key in seen:
+                continue
+            seen.add(key)
+
+            cached_map: Optional[Dict[int, str]] = None
+            if use_cache:
+                with self._pid_cache_lock:
+                    hit = self._pid_cache.get(key)
+                    if hit and (now - hit[0]) < self._PID_CACHE_TTL_SEC:
+                        cached_map = hit[1]
+            if cached_map is None:
+                drv = self.get_driver(d)
+                cached_map = drv.get_running_pids() if drv else {}
+                with self._pid_cache_lock:
+                    self._pid_cache[key] = (now, cached_map)
+            merged.update(cached_map)
+        return merged
 
     @staticmethod
     def get_driver(emu_dir: str) -> Optional[BaseEmulatorDriver]:
@@ -735,14 +876,18 @@ class EmulatorDriverManager:
         driver = self.get_driver(emu_dir)
         if not driver:
             return False, ""
-        return driver.launch(index), driver.driver_name
+        ok = driver.launch(index)
+        self.invalidate_pid_cache(emu_dir)
+        return ok, driver.driver_name
 
     def quit_instance(self, emu_dir: str, index: int = 0) -> Tuple[bool, str]:
         """按驱动优雅关闭指定索引的模拟器实例，返回 (是否执行成功, 驱动名称)"""
         driver = self.get_driver(emu_dir)
         if not driver:
             return False, ""
-        return driver.quit(index), driver.driver_name
+        ok = driver.quit(index)
+        self.invalidate_pid_cache(emu_dir)
+        return ok, driver.driver_name
 
 
 emulator_driver_manager = EmulatorDriverManager()

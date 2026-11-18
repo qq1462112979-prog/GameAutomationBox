@@ -18,33 +18,21 @@ from gab.core.win_utils import (
     taskkill_by_image,
     taskkill_by_pid,
 )
-
-GENERIC_INTERPRETER_EXES = {"python.exe", "pythonw.exe", "py.exe", "node.exe", "uv.exe"}
+from gab.services.emulator_driver import emulator_driver_manager
+from gab.services.process_anchors import (
+    GENERIC_INTERPRETER_EXES,
+    extract_game_and_emu_anchors,
+    is_ignored_helper_exe,
+    match_game_or_emu_by_path,
+)
 
 try:
     import psutil
 except ImportError:
     psutil = None
 
-# 常见的二游模拟器与客户端可执行文件特征库
-KNOWN_EMULATOR_EXES = {
-    "dnplayer.exe": "雷电模拟器 (主窗口)",
-    "dnmultiplayer.exe": "雷电多开器",
-    "ldvboxheadless.exe": "雷电模拟器 (虚拟内核)",
-    "ldboxheadless.exe": "雷电模拟器 (虚拟内核)",
-    "ldconsole.exe": "雷电控制台 (命令行)",
-    "nemuplayer.exe": "MuMu模拟器 (主窗口)",
-    "mumuplayer.exe": "MuMu模拟器 (主窗口)",
-    "mumuplayer12.exe": "MuMu模拟器 12 (主窗口)",
-    "nemuvmheadless.exe": "MuMu模拟器 (虚拟内核)",
-    "mumuheadless.exe": "MuMu模拟器 (虚拟内核)",
-    "mumu.exe": "MuMu模拟器 启动器",
-    "nox.exe": "夜神模拟器 (主窗口)",
-    "noxheadless.exe": "夜神模拟器 (虚拟内核)",
-    "hd-player.exe": "BlueStacks (主窗口)",
-    "meplay.exe": "逍遥模拟器 (主窗口)",
-    "memuheadless.exe": "逍遥模拟器 (虚拟内核)",
-}
+# 由模拟器驱动单一事实源聚合，确保启停控制与进程监控永不脱节
+KNOWN_EMULATOR_EXES: Dict[str, str] = emulator_driver_manager.get_known_emulator_exes()
 
 KNOWN_GAME_EXES = {
     "zenlesszonezero.exe": "绝区零 (Zenless Zone Zero)",
@@ -115,6 +103,23 @@ class ProcessMonitorService:
         primary_exes = set()
         _get = ProcessMonitorService._attr
 
+        valid_game_ids = set()
+        if configured_games:
+            for g in configured_games:
+                gid = _get(g, "id", "")
+                if gid:
+                    valid_game_ids.add(gid)
+                g_name = _get(g, "name", "游戏")
+                for name in (_get(g, "game_process_names", []) or []):
+                    low = (name or "").strip().lower()
+                    if (
+                        low
+                        and low not in GENERIC_SHELL_EXES
+                        and low not in GENERIC_INTERPRETER_EXES
+                        and low not in targets
+                    ):
+                        targets[low] = f"{g_name} 游戏客户端"
+
         if configured_tools:
             from gab.adapters.registry import adapter_registry
 
@@ -128,23 +133,33 @@ class ProcessMonitorService:
 
             for t in configured_tools:
                 t_name = _get(t, "name", "脚本")
+                game_id = _get(t, "game_id", "")
+                # 兼容极早期未绑定 GameEntry 的孤立工具；已绑定游戏条目时以 GameEntry 为单一事实源
+                if not game_id or game_id not in valid_game_ids:
+                    wd = _get(t, "watchdog", None)
+                    game_label = _get(t, "game_name", "") or t_name
+                    for name in (_get(wd, "game_process_names", []) or []):
+                        low = (name or "").strip().lower()
+                        if (
+                            low
+                            and low not in GENERIC_SHELL_EXES
+                            and low not in GENERIC_INTERPRETER_EXES
+                            and low not in primary_exes
+                            and low not in targets
+                        ):
+                            targets[low] = f"{game_label} 游戏客户端"
+
                 ad = adapter_registry.get_adapter(_get(t, "adapter_id", "generic"))
                 for pname in (ad.spec.runtime.associated_processes or []):
-                    low = (pname or "").lower()
-                    if low and low not in GENERIC_SHELL_EXES and low not in GENERIC_INTERPRETER_EXES and low not in primary_exes:
+                    low = (pname or "").strip().lower()
+                    if (
+                        low
+                        and low not in GENERIC_SHELL_EXES
+                        and low not in GENERIC_INTERPRETER_EXES
+                        and low not in primary_exes
+                        and low not in targets
+                    ):
                         targets[low] = f"{t_name} 关联进程"
-                wd = _get(t, "watchdog", None)
-                for name in (_get(wd, "game_process_names", []) or []):
-                    low = (name or "").lower()
-                    if low and low not in GENERIC_SHELL_EXES and low not in primary_exes:
-                        targets[low] = f"{t_name} 关联进程"
-
-        if configured_games:
-            for g in configured_games:
-                g_name = _get(g, "name", "游戏")
-                for name in (_get(g, "game_process_names", []) or []):
-                    if name and name.lower() not in GENERIC_SHELL_EXES:
-                        targets[name.lower()] = f"{g_name} 游戏客户端"
 
         return targets
 
@@ -390,17 +405,50 @@ class ProcessMonitorService:
         matched_desc: str,
         mem_mb: float,
         is_script_tool: bool = False,
+        category: Optional[str] = None,
     ) -> None:
         results["summary"]["total_running"] += 1
         results["summary"]["total_memory_mb"] = round(results["summary"]["total_memory_mb"] + mem_mb, 1)
-        if is_script_tool or pname in KNOWN_TOOL_EXES or "脚本" in matched_desc:
+        if category == "tool" or is_script_tool or pname in KNOWN_TOOL_EXES or "脚本" in matched_desc:
             results["tools"].append(item)
-        elif pname in KNOWN_EMULATOR_EXES:
+        elif category == "emulator" or pname in KNOWN_EMULATOR_EXES:
             results["emulators"].append(item)
-        elif pname in KNOWN_GAME_EXES:
+        elif category == "game" or pname in KNOWN_GAME_EXES or "游戏客户端" in matched_desc:
             results["games"].append(item)
         else:
             results["others"].append(item)
+
+    @staticmethod
+    def _emit_matched_snapshot(
+        results: Dict[str, Any],
+        snap: Dict[str, Any],
+        matched_desc: str,
+        matched_tool_meta: Optional[Dict[str, Any]] = None,
+        is_script_tool: bool = False,
+        category: Optional[str] = None,
+    ) -> None:
+        mem_mb = snap["mem_mb"]
+        uptime_sec = snap["uptime_sec"]
+        uptime_str = f"{uptime_sec // 60}m {uptime_sec % 60}s" if uptime_sec >= 60 else f"{uptime_sec}s"
+        item = {
+            "pid": snap["pid"],
+            "name": snap["raw_name"],
+            "display_name": matched_desc,
+            "memory_mb": mem_mb,
+            "uptime_sec": uptime_sec,
+            "uptime_str": uptime_str,
+            "status": "running",
+            **(matched_tool_meta or {}),
+        }
+        ProcessMonitorService._record_process_item(
+            results,
+            item,
+            snap["pname"],
+            matched_desc,
+            mem_mb,
+            is_script_tool=is_script_tool,
+            category=category,
+        )
 
     @staticmethod
     def scan_active_processes(
@@ -432,6 +480,8 @@ class ProcessMonitorService:
             exe for s in script_signatures for exe in (s.get("primary_exe_names") or [])
         }
         target_lower_keys = {k.lower(): (k, desc) for k, desc in target_names.items()}
+        anchors = extract_game_and_emu_anchors(configured_games=configured_games, configured_tools=configured_tools)
+        driver_emu_pids = emulator_driver_manager.collect_running_emulator_pids(anchors.get("emu_dirs") or [])
         current_gab_pid = os.getpid()
         ports_by_pid = ProcessMonitorService._collect_listening_ports_by_pid()
 
@@ -465,12 +515,14 @@ class ProcessMonitorService:
         }
 
         if psutil is not None:
+            matched_emu_pids = set(driver_emu_pids.keys())
+            unmatched_snaps: List[Dict[str, Any]] = []
+            now_ts = time.time()
             try:
-                for proc in psutil.process_iter(['pid', 'name', 'exe', 'memory_info', 'create_time', 'cmdline']):
+                for proc in psutil.process_iter(['pid', 'ppid', 'name', 'exe', 'memory_info', 'create_time', 'cmdline']):
                     try:
                         pinfo = proc.info
-                        pid = pinfo.get('pid') or 0
-                        # 绝对排除 GAB 后端服务自身的进程，杜绝把 GAB 识别成第三方工具！
+                        pid = int(pinfo.get('pid') or 0)
                         if pid <= 0 or pid == current_gab_pid:
                             continue
 
@@ -478,12 +530,23 @@ class ProcessMonitorService:
                         pname = raw_name.lower()
                         exe_posix = os.path.normcase(os.path.abspath(pinfo['exe'])).replace("\\", "/") if pinfo.get('exe') else ""
                         cmdline_raw = [str(arg) for arg in (pinfo.get('cmdline') or [])]
-                        cmdline_list = [arg.lower() for arg in cmdline_raw]
-                        cmdline_posix = " ".join(cmdline_list).replace("\\", "/")
+                        cmdline_posix = " ".join(arg.lower() for arg in cmdline_raw).replace("\\", "/")
+                        mem_bytes = pinfo.get('memory_info').rss if pinfo.get('memory_info') else 0
+                        c_time = pinfo.get('create_time') or now_ts
+                        snap = {
+                            "pid": pid,
+                            "ppid": int(pinfo.get('ppid') or 0),
+                            "raw_name": raw_name,
+                            "pname": pname,
+                            "exe_posix": exe_posix,
+                            "mem_mb": round(mem_bytes / (1024 * 1024), 1),
+                            "uptime_sec": int(max(0.0, now_ts - c_time)),
+                        }
                         listening_ports = ports_by_pid.get(pid, [])
 
                         matched_desc = None
                         is_script_tool = False
+                        matched_category: Optional[str] = None
                         matched_tool_meta: Dict[str, Any] = {}
 
                         if pid in active_pid_map:
@@ -509,6 +572,7 @@ class ProcessMonitorService:
                                     sig, pname, exe_posix, cmdline_posix, cmdline_raw, listening_ports
                                 )
                             is_script_tool = True
+                            matched_category = "tool"
                             matched_tool_meta = {
                                 "tool_id": tid,
                                 "role": role,
@@ -519,7 +583,6 @@ class ProcessMonitorService:
                             best_score, best_sig, best_entry, best_ports = ProcessMonitorService._match_best_signature(
                                 script_signatures, pname, exe_posix, cmdline_posix, cmdline_raw, listening_ports
                             )
-
                             if best_sig and best_score > 0:
                                 tid = best_sig.get("tool_id", "")
                                 tname = best_sig.get("tool_name") or "脚本"
@@ -534,13 +597,13 @@ class ProcessMonitorService:
                                     matched_desc = f"{tname} · 脚本进程"
 
                                 is_script_tool = True
+                                matched_category = "tool"
                                 matched_tool_meta = {
                                     "tool_id": tid,
                                     "role": role,
                                     "entry_label": best_entry,
                                     "ports": best_ports or (best_sig.get("web_ports")[:1] if role == "web_service" and best_sig.get("web_ports") else []),
                                 }
-
                                 if tid:
                                     bucket = ProcessMonitorService._ensure_presence_bucket(tool_presence, tid)
                                     if pid not in bucket["pids"]:
@@ -554,34 +617,53 @@ class ProcessMonitorService:
                                         for mp in best_ports:
                                             if mp not in bucket["web_ports"]:
                                                 bucket["web_ports"].append(mp)
-                        elif pname in target_lower_keys:
-                            _, matched_desc = target_lower_keys[pname]
+
+                        if not matched_desc:
+                            if pid in driver_emu_pids:
+                                matched_desc = driver_emu_pids[pid]
+                                matched_category = "emulator"
+                            elif pname in KNOWN_EMULATOR_EXES:
+                                matched_desc = KNOWN_EMULATOR_EXES[pname]
+                                matched_category = "emulator"
+                            elif pname in KNOWN_GAME_EXES:
+                                matched_desc = KNOWN_GAME_EXES[pname]
+                                matched_category = "game"
+                            else:
+                                path_match = match_game_or_emu_by_path(exe_posix, pname, anchors)
+                                if path_match:
+                                    matched_category, matched_desc = path_match
+                                elif pname in target_lower_keys:
+                                    _, matched_desc = target_lower_keys[pname]
 
                         if matched_desc:
-                            mem_bytes = pinfo.get('memory_info').rss if pinfo.get('memory_info') else 0
-                            mem_mb = round(mem_bytes / (1024 * 1024), 1)
-                            c_time = pinfo.get('create_time') or time.time()
-                            uptime_sec = int(time.time() - c_time)
-                            uptime_str = f"{uptime_sec // 60}m {uptime_sec % 60}s" if uptime_sec >= 60 else f"{uptime_sec}s"
-
-                            item = {
-                                "pid": pid,
-                                "name": raw_name,
-                                "display_name": matched_desc,
-                                "memory_mb": mem_mb,
-                                "uptime_sec": uptime_sec,
-                                "uptime_str": uptime_str,
-                                "status": "running",
-                                **matched_tool_meta,
-                            }
-
-                            ProcessMonitorService._record_process_item(
-                                results, item, pname, matched_desc, mem_mb, is_script_tool=is_script_tool
+                            if matched_category == "emulator" or pname in KNOWN_EMULATOR_EXES:
+                                matched_emu_pids.add(pid)
+                            ProcessMonitorService._emit_matched_snapshot(
+                                results, snap, matched_desc, matched_tool_meta,
+                                is_script_tool=is_script_tool, category=matched_category,
                             )
+                        elif not is_ignored_helper_exe(pname):
+                            unmatched_snaps.append(snap)
                     except (psutil.NoSuchProcess, psutil.AccessDenied):
                         continue
             except Exception:
                 pass
+
+            # 二次扫描进程树：将由已知模拟器拉起的跨目录虚拟内核子进程归入 emulators
+            changed = True
+            while changed and unmatched_snaps:
+                changed = False
+                remaining: List[Dict[str, Any]] = []
+                for snap in unmatched_snaps:
+                    if snap["ppid"] in matched_emu_pids:
+                        matched_emu_pids.add(snap["pid"])
+                        ProcessMonitorService._emit_matched_snapshot(
+                            results, snap, "模拟器进程 (虚拟内核/子进程)", category="emulator",
+                        )
+                        changed = True
+                    else:
+                        remaining.append(snap)
+                unmatched_snaps = remaining
         else:
             try:
                 out = subprocess.check_output('tasklist /FO CSV /NH', shell=False, creationflags=0x08000000).decode('gbk', errors='ignore')
@@ -773,8 +855,9 @@ class ProcessMonitorService:
 
     @staticmethod
     def kill_all_game_and_emulator_processes(additional_names: List[str] = None) -> Dict[str, Any]:
-        """一键清理所有游戏与模拟器进程（包含硬编码特征库与用户配置的游戏进程名）"""
+        """一键清理所有游戏与模拟器进程（包含驱动汇总、用户配置及驱动实时 PID）"""
         to_kill = set(KNOWN_EMULATOR_EXES) | set(KNOWN_GAME_EXES)
+        emu_dirs: List[str] = []
 
         try:
             from gab.core.config import config_manager
@@ -782,6 +865,15 @@ class ProcessMonitorService:
                 for pname in getattr(g, "game_process_names", []) or []:
                     if pname and pname.strip() and pname.strip().lower() not in GENERIC_SHELL_EXES:
                         to_kill.add(pname.strip().lower())
+                if getattr(g, "platform", "") == "pc":
+                    g_exec = (getattr(g, "game_exec_path", "") or "").strip()
+                    if g_exec.lower().endswith(".exe"):
+                        to_kill.add(os.path.basename(g_exec).lower())
+                elif getattr(g, "emulator_dir", ""):
+                    emu_dirs.append(g.emulator_dir)
+            for t in config_manager.config.tools:
+                if getattr(t, "emulator_dir", ""):
+                    emu_dirs.append(t.emulator_dir)
         except Exception:
             pass
 
@@ -797,7 +889,16 @@ class ProcessMonitorService:
                     killed.append(name)
             except Exception:
                 pass
+
+        for pid, desc in emulator_driver_manager.collect_running_emulator_pids(emu_dirs, use_cache=False).items():
+            try:
+                if taskkill_by_pid(pid, tree=True):
+                    killed.append(f"{desc}(PID:{pid})")
+            except Exception:
+                pass
+
         ProcessMonitorService.invalidate_adb_cache()
+        emulator_driver_manager.invalidate_pid_cache()
 
         return {
             "success": True,

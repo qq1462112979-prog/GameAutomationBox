@@ -107,6 +107,8 @@ export function openCreateGameModal() {
     if (adbEl) adbEl.value = "";
     const pkgListEl = document.getElementById("modalGamePkgList");
     if (pkgListEl) { pkgListEl.style.display = "none"; pkgListEl.innerHTML = ""; }
+    const procListEl = document.getElementById("modalGameProcList");
+    if (procListEl) { procListEl.style.display = "none"; procListEl.innerHTML = ""; }
     document.getElementById("modalGameProcesses").value = "";
     onGamePlatformChange();
     refreshModalGameIconPreview();
@@ -130,6 +132,8 @@ export function openEditGameModal(gameId) {
     if (adbEl) adbEl.value = game.adb_address || "";
     const pkgListEl = document.getElementById("modalGamePkgList");
     if (pkgListEl) { pkgListEl.style.display = "none"; pkgListEl.innerHTML = ""; }
+    const procListEl = document.getElementById("modalGameProcList");
+    if (procListEl) { procListEl.style.display = "none"; procListEl.innerHTML = ""; }
     document.getElementById("modalGameProcesses").value = (game.game_process_names || []).join(", ");
     onGamePlatformChange();
     refreshModalGameIconPreview();
@@ -255,6 +259,89 @@ export async function selectScannedPackage(rawPkg) {
     } catch {
         refreshModalGameIconPreview();
     }
+}
+
+export async function probeGameProcessesForModal() {
+    const platform = getGabSelectVal("modalGamePlatform") || "emulator";
+    const execPath = (document.getElementById("modalGameExecPath")?.value || "").trim();
+    const emuDir = (document.getElementById("modalGameEmuDir")?.value || "").trim();
+    const listBox = document.getElementById("modalGameProcList");
+    const btn = document.getElementById("btnProbeGameProcs");
+
+    if (btn) { btn.disabled = true; btn.textContent = "探测中..."; }
+    try {
+        const qs = new URLSearchParams({
+            platform,
+            exec_path: execPath,
+            emu_dir: emuDir,
+        });
+        const res = await apiCall(`/api/games/probe-processes?${qs.toString()}`, "GET");
+        if (!res.success) {
+            showToast(res.error || "探测进程失败", "#ef4444");
+            if (listBox) listBox.style.display = "none";
+            return;
+        }
+        const candidates = res.candidates || [];
+        if (!listBox) return;
+
+        if (candidates.length === 0) {
+            listBox.innerHTML = `<div class="emu-pkg-empty">未检测到候选进程，请先启动游戏/模拟器或填写路径后再试</div>`;
+            listBox.style.display = "block";
+            return;
+        }
+
+        const currentSet = new Set(
+            (document.getElementById("modalGameProcesses")?.value || "")
+                .split(/[,，\s]+/)
+                .map(s => s.trim().toLowerCase())
+                .filter(Boolean)
+        );
+        const headerHint = res.driver ? `驱动: ${escapeHtml(res.driver)}` : "点击可添加或移除";
+
+        listBox.innerHTML = `
+            <div class="emu-pkg-header">
+                <span>候选宿主机进程 (${headerHint})</span>
+                <button type="button" class="emu-pkg-close" onclick="document.getElementById('modalGameProcList').style.display='none'">收起</button>
+            </div>
+            <div class="emu-pkg-list">
+                ${candidates.map(c => {
+                    const checked = currentSet.has((c.name || "").toLowerCase());
+                    const badge = c.running
+                        ? `<span class="emu-pkg-fg-badge"><span class="emu-pkg-fg-dot"></span>运行中 ${c.memory_mb || 0}MB</span>`
+                        : `<span class="emu-pkg-action">${checked ? "已选" : escapeHtml(c.label || "添加")}</span>`;
+                    return `<button type="button" class="emu-pkg-item" onclick="toggleProbedGameProcess('${encodeURIComponent(c.name || '')}')">
+                        <span class="emu-pkg-name">${escapeHtml(c.name)} · ${escapeHtml(c.label || "")}</span>
+                        ${badge}
+                    </button>`;
+                }).join("")}
+            </div>
+        `;
+        listBox.style.display = "block";
+    } catch (e) {
+        showToast("探测进程异常: " + e.message, "#ef4444");
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "探测进程"; }
+    }
+}
+
+export function toggleProbedGameProcess(rawName) {
+    let procName = rawName || "";
+    try { procName = decodeURIComponent(procName); } catch {}
+    procName = procName.trim();
+    if (!procName) return;
+
+    const input = document.getElementById("modalGameProcesses");
+    if (!input) return;
+    const existing = input.value.split(/[,，\s]+/).map(s => s.trim()).filter(Boolean);
+    const idx = existing.findIndex(x => x.toLowerCase() === procName.toLowerCase());
+    if (idx >= 0) {
+        existing.splice(idx, 1);
+        showToast(`已移除进程: ${procName}`, "#f59e0b");
+    } else {
+        existing.push(procName);
+        showToast(`已添加进程: ${procName}`, "#10b981");
+    }
+    input.value = existing.join(", ");
 }
 
 export async function confirmSaveGameModal() {

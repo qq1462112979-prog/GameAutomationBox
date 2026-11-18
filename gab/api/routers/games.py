@@ -107,6 +107,19 @@ def list_emulator_packages(emu_dir: str = "", index: int = 0, adb_address: str =
     }
 
 
+@router.get("/api/games/probe-processes")
+def probe_game_processes(platform: str = "emulator", exec_path: str = "", emu_dir: str = ""):
+    """探测游戏或模拟器关联的宿主机进程候选（结合驱动原生查询、目录锚定与运行态扫描）"""
+    from gab.services.process_anchors import probe_game_process_candidates
+
+    return probe_game_process_candidates(
+        platform=platform,
+        exec_path=exec_path,
+        emu_dir=emu_dir,
+        configured_tools=config_manager.config.tools,
+    )
+
+
 @router.post("/api/emulators/extract-icon")
 def extract_emulator_package_icon(req: ExtractEmulatorIconRequest):
     """按 Android 包名从模拟器 APK 中轻量化提取图标并持久化缓存到 data/icons/"""

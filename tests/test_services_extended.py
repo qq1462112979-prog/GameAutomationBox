@@ -759,3 +759,87 @@ class TestExecutionModeAndCliHelpParsing(unittest.TestCase):
                     self.assertEqual(tools_dump[1]["effective_execution_mode"], "gui_observe")
             finally:
                 config_manager.config.tools = orig_tools
+
+
+class TestProcessMonitorClassification(unittest.TestCase):
+    def test_emulator_and_game_names_not_overwritten_by_tool_or_adapter(self):
+        from gab.core.models import WatchdogConfig
+        from gab.services.process_monitor import KNOWN_EMULATOR_EXES, KNOWN_GAME_EXES
+
+        self.assertIn("ld9boxheadless.exe", KNOWN_EMULATOR_EXES)
+        self.assertIn("ld9boxsvc.exe", KNOWN_EMULATOR_EXES)
+        self.assertIn("mumunxdevice.exe", KNOWN_EMULATOR_EXES)
+        self.assertIn("memu.exe", KNOWN_EMULATOR_EXES)
+
+        games = [
+            GameEntry(
+                id="game_fgo",
+                name="FGO",
+                platform="emulator",
+                game_process_names=["dnplayer.exe", "Ld9BoxHeadless.exe", "CustomClient.exe"],
+            ),
+            GameEntry(
+                id="game_zzz",
+                name="绝区零",
+                platform="pc",
+                game_process_names=["ZenlessZoneZero.exe"],
+            ),
+        ]
+        tools = [
+            ToolConfig(
+                id="t_maafgo",
+                game_id="game_fgo",
+                name="MaaFgo",
+                adapter_id="maafgo",
+                cli_exec_path=r"C:\Tools\MaaFgo\MaaFgo.exe",
+                watchdog=WatchdogConfig(game_process_names=["Ld9BoxHeadless.exe", "dnplayer.exe", "LegacyOnly.exe"]),
+            ),
+            ToolConfig(
+                id="t_zzz",
+                game_id="game_zzz",
+                name="ZZZAuto",
+                adapter_id="zzzauto",
+                cli_exec_path=r"C:\Tools\ZZZ\OneDragon-Launcher.exe",
+            ),
+            ToolConfig(
+                id="t_orphan",
+                game_id="",
+                game_name="旧游戏",
+                name="OrphanTool",
+                adapter_id="generic",
+                watchdog=WatchdogConfig(game_process_names=["OrphanGame.exe", "dnplayer.exe"]),
+            ),
+        ]
+
+        targets = ProcessMonitorService.get_target_process_names(configured_tools=tools, configured_games=games)
+        self.assertEqual(targets["ld9boxheadless.exe"], KNOWN_EMULATOR_EXES["ld9boxheadless.exe"])
+        self.assertEqual(targets["dnplayer.exe"], KNOWN_EMULATOR_EXES["dnplayer.exe"])
+        self.assertEqual(targets["zenlesszonezero.exe"], KNOWN_GAME_EXES["zenlesszonezero.exe"])
+        self.assertEqual(targets["customclient.exe"], "FGO 游戏客户端")
+        # 已绑定 GameEntry 的工具，其废弃 watchdog.game_process_names 不应再污染目标表
+        self.assertNotIn("legacyonly.exe", targets)
+        # 未绑定 GameEntry 的孤立工具仍保留向下兼容，且归类为游戏客户端而不覆盖已知模拟器
+        self.assertEqual(targets["orphangame.exe"], "旧游戏 游戏客户端")
+        self.assertEqual(targets["bbchannel.exe"], "MaaFgo 关联进程")
+
+    def test_record_process_item_routes_ld9box_and_custom_games_correctly(self):
+        results = {
+            "summary": {"total_running": 0, "total_memory_mb": 0.0},
+            "emulators": [],
+            "games": [],
+            "tools": [],
+            "others": [],
+        }
+        ProcessMonitorService._record_process_item(
+            results, {"pid": 1, "name": "Ld9BoxHeadless.exe"}, "ld9boxheadless.exe", "雷电模拟器 (虚拟内核)", 512.0
+        )
+        ProcessMonitorService._record_process_item(
+            results, {"pid": 2, "name": "CustomClient.exe"}, "customclient.exe", "终末地 游戏客户端", 1024.0
+        )
+        ProcessMonitorService._record_process_item(
+            results, {"pid": 3, "name": "Helper.exe"}, "helper.exe", "MaaFgo 关联进程", 32.0
+        )
+
+        self.assertEqual([x["name"] for x in results["emulators"]], ["Ld9BoxHeadless.exe"])
+        self.assertEqual([x["name"] for x in results["games"]], ["CustomClient.exe"])
+        self.assertEqual([x["name"] for x in results["others"]], ["Helper.exe"])
