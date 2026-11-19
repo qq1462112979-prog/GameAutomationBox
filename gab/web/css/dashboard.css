@@ -5,7 +5,7 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
-    flex: 1;
+    flex: 1 1 240px;
 }
 
 .step-row-info {
@@ -39,8 +39,10 @@
 .step-row-actions {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 8px;
     flex-shrink: 0;
+    margin-left: auto;
 }
 
 .step-drawer-body {
@@ -95,7 +97,7 @@
 
 .step-copy-btn {
     font-size: 11px;
-    height: 25px;
+    height: var(--control-h-sm);
     padding: 0 8px;
     flex-shrink: 0;
     border-radius: var(--radius-sm);
@@ -145,7 +147,7 @@
     align-items: center;
     gap: 10px;
     min-width: 0;
-    flex: 1;
+    flex: 1 1 240px;
 }
 
 .sched-main-text {
@@ -187,8 +189,10 @@
 .sched-actions {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 5px;
     flex-shrink: 0;
+    margin-left: auto;
 }
 
 .sched-win-tag {
@@ -199,9 +203,17 @@
 }
 
 .sched-drawer-grid {
+    display: grid;
     padding-left: 12px;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px 12px;
+    align-items: start;
+}
+
+@media (max-width: 640px) {
+    .sched-drawer-grid {
+        grid-template-columns: 1fr;
+    }
 }
 
 .sched-field-label {
@@ -211,7 +223,7 @@
 }
 
 .sched-field-input {
-    height: 26px;
+    height: var(--control-h-sm);
     font-size: 12px;
 }
 

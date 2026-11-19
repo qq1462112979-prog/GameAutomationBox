@@ -131,6 +131,8 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
     background: #141b2c;
 }
 .adapter-tabs-bar {
@@ -188,7 +190,7 @@
 
 .gab-select-trigger {
     width: 100%;
-    height: 29px;
+    height: var(--control-h-md);
     padding: 0 10px;
     background: #0b101d;
     border: 1px solid #1e293b;
@@ -207,7 +209,7 @@
 }
 
 .gab-select.compact .gab-select-trigger {
-    height: 26px;
+    height: var(--control-h-sm);
     font-size: 11.5px;
     padding: 0 8px;
 }

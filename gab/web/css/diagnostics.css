@@ -208,6 +208,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
     background: #0f172a;
     border: 1px solid #1e293b;
     border-radius: 6px;
@@ -373,6 +375,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 10px;
     background: var(--bg-surface);
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
@@ -391,7 +395,7 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
-    flex: 1;
+    flex: 1 1 180px;
 }
 
 .proc-left > div {
@@ -430,8 +434,10 @@
 .proc-right {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 6px;
     flex-shrink: 0;
+    margin-left: auto;
 }
 
 .proc-mem-badge {

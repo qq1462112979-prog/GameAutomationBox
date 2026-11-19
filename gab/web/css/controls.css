@@ -88,6 +88,11 @@
     flex-shrink: 0;
 }
 
+.btn-icon.btn-md {
+    width: var(--control-h-md);
+    height: var(--control-h-md);
+}
+
 .btn-icon:hover:not(:disabled) {
     background: var(--c-neutral-hover);
     color: var(--text-primary);
@@ -415,6 +420,7 @@ input[type="checkbox"].gab-switch:checked:hover:not(:disabled) {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 8px;
     padding: 9px 12px;
     cursor: pointer;
@@ -534,9 +540,10 @@ body.is-step-dragging * {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     padding: 9px 0;
     border-bottom: 1px solid rgba(255, 255, 255, 0.04);
-    gap: 16px;
+    gap: 10px 16px;
 }
 
 .setting-row:last-child {
@@ -547,6 +554,8 @@ body.is-step-dragging * {
     display: flex;
     flex-direction: column;
     gap: 2px;
+    flex: 1 1 220px;
+    min-width: 0;
 }
 
 .setting-label {
@@ -563,6 +572,7 @@ body.is-step-dragging * {
 .setting-control {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 8px;
     flex-shrink: 0;
 }
@@ -611,7 +621,8 @@ th {
 .cli-option-check-item {
     display: flex;
     align-items: center;
-    gap: 9px;
+    flex-wrap: wrap;
+    gap: 4px 9px;
     padding: 5px 8px;
     border-radius: 4px;
     cursor: pointer;
@@ -634,7 +645,8 @@ th {
 
 .cli-option-desc {
     color: var(--text-primary);
-    flex: 1;
+    flex: 1 1 180px;
+    min-width: 0;
 }
 
 /* 适配器执行模式引导提示 (gui_observe / config_driven) */

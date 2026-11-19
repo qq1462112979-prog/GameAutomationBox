@@ -5,7 +5,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    flex-wrap: wrap;
+    gap: 10px 12px;
     padding: 10px 12px;
     background: var(--bg-surface);
     border: 1px solid var(--border-subtle);
@@ -19,6 +20,7 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
+    flex: 1 1 220px;
     min-width: 0;
 }
 .tool-cfg-seq-title-row {
@@ -30,8 +32,10 @@
 .tool-cfg-seq-actions {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 6px;
     flex-shrink: 0;
+    margin-left: auto;
 }
 .tool-cfg-seq-label {
     font-size: 12px;

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>GameAutomationBox (GAB) - 二游自动化日常控制台</title>
     <link rel="stylesheet" href="/static/tokens.css?v=1.0.1">
-    <link rel="stylesheet" href="/static/styles.css?v=3.8.9">
+    <link rel="stylesheet" href="/static/styles.css?v=3.9.2">
 </head>
 <body>
     <!-- 顶部全局控制栏 (兼容 Tauri 与标准桌面无边框拖拽) -->
@@ -617,7 +617,7 @@
                         <div class="collapsible-body u-pc-8d0be2">
                             <div id="terminalBox" class="terminal-box"></div>
                             <div class="input-group u-pc-d79ce2">
-                                <div id="stdinTargetSelect" class="gab-select u-pc-e69d70" data-val=""></div>
+                                <div id="stdinTargetSelect" class="gab-select compact u-pc-e69d70" data-val=""></div>
                                 <input id="stdinInput" class="input u-pc-c1cfa2" placeholder="交互指令 (回车发送)..." onkeydown="if(event.key==='Enter') sendStdinCommand()">
                                 <button class="btn btn-sm btn-primary" onclick="sendStdinCommand()" title="发送指令">发送</button>
                             </div>
@@ -841,7 +841,7 @@
                         <div id="modalGameIconPreview" class="game-modal-icon-preview" title="游戏图标预览"></div>
                         <div class="input-group u-flex-1">
                             <input id="modalGameExecPath" class="input" placeholder="如 D:\Games\ZenlessZoneZero\ZenlessZoneZero.exe" oninput="onModalGameExecPathInput()" onchange="refreshModalGameIconPreview()">
-                            <button class="btn-icon" onclick="pickGameExecForModal()" title="浏览游戏可执行文件 (.exe / .lnk / .ico)">
+                            <button class="btn-icon btn-md" onclick="pickGameExecForModal()" title="浏览游戏可执行文件 (.exe / .lnk / .ico)">
                                 <svg class="icon" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
                             </button>
                         </div>
@@ -854,7 +854,7 @@
                             <label class="u-pc-333526">模拟器目录</label>
                             <div class="input-group">
                                 <input id="modalGameEmuDir" class="input" placeholder="如 J:\leidian\LDPlayer14 (自动识别雷电/MuMu/夜神/逍遥)">
-                                <button class="btn-icon" onclick="pickFolderForField('modalGameEmuDir')" title="浏览目录">
+                                <button class="btn-icon btn-md" onclick="pickFolderForField('modalGameEmuDir')" title="浏览目录">
                                     <svg class="icon" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
                                 </button>
                             </div>
@@ -869,7 +869,7 @@
                             <label class="form-label-strong">Android 包名 <span class="form-label-sub">(选填，ADB 精准启动/监控)</span></label>
                             <div class="input-group">
                                 <input id="modalGameAndroidPkg" class="input" placeholder="如 com.bilibili.fatego" onchange="refreshModalGameIconPreview()">
-                                <button id="btnScanEmuPkgs" class="btn btn-sm btn-nowrap" onclick="scanEmulatorPackagesForModal()" title="从已启动的模拟器实例扫描已安装应用包名">扫描包名</button>
+                                <button id="btnScanEmuPkgs" class="btn btn-nowrap" onclick="scanEmulatorPackagesForModal()" title="从已启动的模拟器实例扫描已安装应用包名">扫描包名</button>
                             </div>
                         </div>
                         <div>
@@ -883,7 +883,7 @@
                     <label class="u-fw-600">游戏进程名称 <span class="form-label-sub">(可选覆盖/补充，逗号分隔)</span></label>
                     <div class="input-group">
                         <input id="modalGameProcesses" class="input" placeholder="留空自动按目录/驱动识别；可点右侧探测或手动覆盖">
-                        <button id="btnProbeGameProcs" class="btn btn-sm btn-nowrap" onclick="probeGameProcessesForModal()" title="基于安装目录、模拟器驱动与当前运行进程探测候选">探测进程</button>
+                        <button id="btnProbeGameProcs" class="btn btn-nowrap" onclick="probeGameProcessesForModal()" title="基于安装目录、模拟器驱动与当前运行进程探测候选">探测进程</button>
                     </div>
                     <div id="modalGameProcList" class="emu-pkg-panel"></div>
                     <div class="u-pc-65f6dd">PC 客户端自动按安装目录识别，模拟器自动由驱动接管；仅特殊多进程或启动器分离时需显式覆写</div>
@@ -1037,7 +1037,7 @@
                             <label class="u-pc-7f2f37">访问口令 (4~16 位)</label>
                             <div class="input-group">
                                 <input id="remPinInput" class="input" placeholder="留空开启时将自动生成 6 位数字口令">
-                                <button class="btn btn-sm" onclick="regenerateRemotePinNow()">随机生成</button>
+                                <button class="btn" onclick="regenerateRemotePinNow()">随机生成</button>
                             </div>
                         </div>
 
