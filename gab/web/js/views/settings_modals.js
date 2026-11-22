@@ -190,9 +190,9 @@ export async function loadAdaptersList() {
         renderAdapterNavList();
         if (uiState.currentAdapters.length > 0) {
             const targetId = uiState.activeAdapterId && uiState.currentAdapters.some(a => a.adapter_id === uiState.activeAdapterId)
-                ? activeAdapterId
+                ? uiState.activeAdapterId
                 : uiState.currentAdapters[0].adapter_id;
-            selectAdapter(targetId);
+            await selectAdapter(targetId);
         }
     } catch (e) {
         showToast("加载适配器列表失败: " + e.message, "#ef4444");

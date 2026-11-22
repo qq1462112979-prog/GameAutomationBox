@@ -95,7 +95,7 @@ def show_error_popup(title: str, message: str):
     """静默模式下发生严重错误时弹出友好的中文 Windows 提示框"""
     if os.name == "nt":
         try:
-            ctypes.windll.user32.MessageBoxW(0, str(message), str(title), 0x10)
+            ctypes.windll.user32.MessageBoxW(0, message, title, 0x10)
         except Exception:
             pass
 
