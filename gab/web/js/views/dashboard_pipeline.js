@@ -85,7 +85,9 @@ export function renderPipeline() {
             const adSummary = getAdapterSummary(tool.adapter_id || "generic");
             const hasTaskOverride = Boolean(step.config_override_enabled && Array.isArray(step.task_overrides) && step.task_overrides.length > 0);
             const overrideOnCount = hasTaskOverride ? step.task_overrides.filter(t => t && t.enabled).length : 0;
-            const hasCardTaskPreset = Boolean(tool.config_override_enabled && Array.isArray(tool.task_overrides) && tool.task_overrides.length > 0);
+            const toolOverrideMode = (tool.config_override_mode || "sequence").toLowerCase();
+            const hasCardBlackbox = Boolean(tool.config_override_enabled && toolOverrideMode === "blackbox" && Array.isArray(tool.blackbox_profile_files) && tool.blackbox_profile_files.length > 0);
+            const hasCardTaskPreset = Boolean(tool.config_override_enabled && toolOverrideMode !== "blackbox" && Array.isArray(tool.task_overrides) && tool.task_overrides.length > 0);
             const cardPresetOnCount = hasCardTaskPreset ? tool.task_overrides.filter(t => t && t.enabled).length : 0;
             const liveToolArgs = ((step.use_gui_mode || execMode === "gui_observe") ? (tool.gui_args || tool.cli_args) : tool.cli_args) || "";
 
@@ -112,7 +114,7 @@ export function renderPipeline() {
                         <div class="step-row-info">
                             <div class="step-select-row">${stepSelectHtml}</div>
                             <div class="step-meta-row">
-                                ${escapeHtml(tool.game_name || "未指定")} · <span class="step-mode-label ${isPreset ? "is-preset" : "is-custom"}">${isPreset ? "预设参数" : "自定义参数"}</span>${hasTaskOverride ? ` · <span class="step-seq-override-tag">步骤序列覆写 ${overrideOnCount}/${step.task_overrides.length}</span>` : (hasCardTaskPreset ? ` · <span class="step-seq-preset-tag">跟随卡片预设 ${cardPresetOnCount}/${tool.task_overrides.length}</span>` : "")} · 间隔 ${step.wait_after_seconds || 0}s
+                                ${escapeHtml(tool.game_name || "未指定")} · <span class="step-mode-label ${isPreset ? "is-preset" : "is-custom"}">${isPreset ? "预设参数" : "自定义参数"}</span>${hasTaskOverride ? ` · <span class="step-seq-override-tag">步骤序列覆写 ${overrideOnCount}/${step.task_overrides.length}</span>` : (hasCardBlackbox ? ` · <span class="step-seq-preset-tag">跟随卡片黑盒模板 ${tool.blackbox_profile_files.length} 个文件</span>` : (hasCardTaskPreset ? ` · <span class="step-seq-preset-tag">跟随卡片预设 ${cardPresetOnCount}/${tool.task_overrides.length}</span>` : ""))} · 间隔 ${step.wait_after_seconds || 0}s
                             </div>
                         </div>
                     </div>

@@ -380,11 +380,9 @@ class TestConfigSchemaApiEndpoints(unittest.TestCase):
                 "instance_list:\n- idx: 1\n  name: '01'\n  active: true\n",
                 encoding="utf-8",
             )
+            orig_text = "app_list:\n- app_id: daily_signin\n  enabled: true\n- app_id: coffee\n  enabled: false\n"
             grp_file = grp_dir / "_group.yml"
-            grp_file.write_text(
-                "app_list:\n- app_id: daily_signin\n  enabled: true\n- app_id: coffee\n  enabled: false\n",
-                encoding="utf-8",
-            )
+            grp_file.write_text(orig_text, encoding="utf-8")
 
             tool = ToolConfig(id="t_api_cfg", name="ZZZApiTest", adapter_id="zzzauto", root_dir=tmp)
             snap_svc = ConfigSnapshotService(snapshot_dir=Path(snap_dir))
@@ -395,26 +393,28 @@ class TestConfigSchemaApiEndpoints(unittest.TestCase):
 
                 r_get = client.get("/api/tools/t_api_cfg/config-schema")
                 self.assertEqual(r_get.status_code, 200)
-                seq = r_get.json()["data"]["task_sequence"]
+                data = r_get.json()["data"]
+                seq = data["task_sequence"]
                 self.assertTrue(seq["found"])
                 self.assertEqual(len(seq["tasks"]), 2)
+                self.assertIn("active_pids", data)
+                self.assertIn("blackbox_status", data)
 
-                r_post = client.post(
-                    "/api/tools/t_api_cfg/task-sequence",
-                    json={
-                        "instance_id": "1",
-                        "tasks": [
-                            {"id": "coffee", "enabled": True},
-                            {"id": "daily_signin", "enabled": False},
-                        ],
-                        "create_backup": True,
-                    },
+                # 永久写回工具源文件的接口已被移除，应返回 404/405
+                self.assertIn(client.post("/api/tools/t_api_cfg/task-sequence", json={}).status_code, (404, 405))
+                self.assertIn(client.post("/api/tools/t_api_cfg/config-file", json={}).status_code, (404, 405))
+                self.assertIn(client.post("/api/tools/t_api_cfg/adapter-settings", json={}).status_code, (404, 405))
+
+                snap = snap_svc.create_snapshot(
+                    tool_id="t_api_cfg",
+                    root_dir=tmp,
+                    rel_paths=["config/01/one_dragon/_group.yml"],
+                    kind="manual_backup",
+                    note="测试快照回滚",
                 )
-                self.assertEqual(r_post.status_code, 200)
-                body = r_post.json()
-                self.assertTrue(body["success"])
-                snap_id = body["backup_snapshot_id"]
-                self.assertTrue(snap_id)
+                self.assertTrue(snap["success"])
+                snap_id = snap["snapshot_id"]
+                grp_file.write_text("app_list:\n- app_id: coffee\n  enabled: true\n", encoding="utf-8")
 
                 r_snaps = client.get("/api/tools/t_api_cfg/config-snapshots")
                 self.assertEqual(r_snaps.status_code, 200)
@@ -422,10 +422,7 @@ class TestConfigSchemaApiEndpoints(unittest.TestCase):
 
                 r_rest = client.post(f"/api/tools/t_api_cfg/config-snapshots/{snap_id}/restore")
                 self.assertEqual(r_rest.status_code, 200)
-                restored = yaml.safe_load(grp_file.read_text(encoding="utf-8"))
-                self.assertEqual(restored["app_list"][0]["app_id"], "daily_signin")
-                self.assertTrue(restored["app_list"][0]["enabled"])
-                self.assertFalse(restored["app_list"][1]["enabled"])
+                self.assertEqual(grp_file.read_text(encoding="utf-8"), orig_text)
 
     def test_card_preset_sequence_api_and_non_destructive_runner(self):
         from gab.services.runner import runner_service
@@ -464,11 +461,13 @@ class TestConfigSchemaApiEndpoints(unittest.TestCase):
                         "config_override_enabled": True,
                         "instance_id": "1",
                         "tasks": [{"id": "daily_signin", "enabled": False}, {"id": "coffee", "enabled": True}],
+                        "cli_args": "-o -i 1",
                     },
                 )
                 self.assertEqual(r_preset.status_code, 200)
                 saved_tool_dict = r_preset.json()["tool"]
                 self.assertTrue(saved_tool_dict["config_override_enabled"])
+                self.assertEqual(saved_tool_dict["cli_args"], "-o -i 1")
                 self.assertEqual(len(saved_tool_dict["task_overrides"]), 2)
                 # 保存卡片预设绝不触碰工具磁盘源文件
                 self.assertEqual(grp_file.read_text(encoding="utf-8"), orig_text)
@@ -507,12 +506,9 @@ class TestConfigSchemaApiEndpoints(unittest.TestCase):
 
                 client = TestClient(app)
                 with patch.object(config_manager, "get_tool", return_value=flow2):
-                    r_write = client.post(
-                        "/api/tools/t_flow2/task-sequence",
-                        json={"instance_id": "default", "tasks": [], "create_backup": False},
-                    )
-                    self.assertEqual(r_write.status_code, 400)
-                    self.assertIn("MaaFgo (流程 1)", r_write.json()["detail"])
+                    r_rest = client.post("/api/tools/t_flow2/config-snapshots/snap_dummy/restore")
+                    self.assertEqual(r_rest.status_code, 400)
+                    self.assertIn("MaaFgo (流程 1)", r_rest.json()["detail"])
             finally:
                 with runner_service._lock:
                     runner_service.active_contexts.pop("t_flow1", None)
@@ -529,5 +525,95 @@ class TestConfigSchemaApiEndpoints(unittest.TestCase):
             )
             self.assertTrue(eff_gui)
             self.assertEqual(gui_inherited_args, "--autostart")
+
+    def test_mxu_meta_format_keeps_all_cascade_keys_without_truncation(self):
+        from gab.adapters.config_engine import _format_task_meta_summary
+
+        mxu_options = {
+            "chapter": {"type": "select", "caseName": "奏章", "value": "OrdealCall"},
+            "冬木": {"type": "select", "caseName": "宅邸残迹", "value": "F"},
+            "奥尔良": {"type": "select", "caseName": "蒂耶尔", "value": "O"},
+            "OrdealCall": {"type": "select", "caseName": "月光矿区", "value": "OC"},
+            "次数限制": {"type": "switch", "value": True},
+        }
+        summary = _format_task_meta_summary(mxu_options, meta_format="mxu_options")
+        self.assertIn("OrdealCall: 月光矿区", summary)
+        self.assertIn("次数限制: 开", summary)
+
+        flat_opts = {"k1": "v1", "k2": "v2", "k3": "v3", "k4": "v4"}
+        flat_summary = _format_task_meta_summary(flat_opts, meta_format="flat_kv")
+        self.assertIn("k4: v4", flat_summary)
+
+    def test_blackbox_profile_capture_diff_and_sandbox_restore(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as snap_dir:
+            cfg_dir = Path(tmp) / "cfg"
+            cfg_dir.mkdir(parents=True)
+            cfg_file = cfg_dir / "custom_tool.json"
+            disk_orig = b'{"profile": "default_disk", "stage": "A"}\n'
+            cfg_file.write_bytes(disk_orig)
+
+            # 捕获黑盒模板 A 时的磁盘内容
+            profile_a_bytes = b'{"profile": "card_template_A", "stage": "OC"}\n'
+            cfg_file.write_bytes(profile_a_bytes)
+
+            fake_exe = Path(tmp) / "custom_bot.exe"
+            fake_exe.write_bytes(b"MZ")
+
+            tool = ToolConfig(
+                id="t_generic_bb",
+                name="异构通用脚本",
+                adapter_id="generic",
+                root_dir=tmp,
+                cli_exec_path=str(fake_exe),
+                cli_args="--run",
+            )
+            tool.watchdog.enabled = False
+            snap_svc = ConfigSnapshotService(snapshot_dir=Path(snap_dir))
+
+            client = TestClient(app)
+            with patch.object(config_manager, "get_tool", return_value=tool), \
+                 patch.object(config_manager, "patch_tool_fields", side_effect=lambda tid, **kw: tool.model_copy(update=kw)), \
+                 patch("gab.api.routers.tools.config_snapshot_service", snap_svc):
+                # 越界路径必须被拦截
+                r_bad = client.post("/api/tools/t_generic_bb/blackbox-profile", json={"rel_paths": ["../evil.json"]})
+                self.assertEqual(r_bad.status_code, 400)
+
+                r_cap = client.post("/api/tools/t_generic_bb/blackbox-profile", json={"rel_paths": ["cfg/custom_tool.json"]})
+                self.assertEqual(r_cap.status_code, 200)
+                saved_tool_dict = r_cap.json()["tool"]
+                self.assertEqual(saved_tool_dict["config_override_mode"], "blackbox")
+                self.assertTrue(saved_tool_dict["config_override_enabled"])
+                self.assertEqual(r_cap.json()["blackbox_status"][0]["status"], "matched")
+
+            # 用户之后在原工具里改成了 disk_orig，验证 config-schema 返回 modified 状态
+            cfg_file.write_bytes(disk_orig)
+            bb_tool = ToolConfig(**saved_tool_dict)
+            with patch.object(config_manager, "get_tool", return_value=bb_tool), \
+                 patch.object(config_manager, "patch_tool_fields", side_effect=lambda tid, **kw: bb_tool.model_copy(update=kw)), \
+                 patch("gab.api.routers.tools.config_snapshot_service", snap_svc):
+                r_schema = client.get("/api/tools/t_generic_bb/config-schema")
+                self.assertEqual(r_schema.status_code, 200)
+                self.assertEqual(r_schema.json()["data"]["blackbox_status"][0]["status"], "modified")
+
+                r_del = client.delete("/api/tools/t_generic_bb/blackbox-profile")
+                self.assertEqual(r_del.status_code, 200)
+                self.assertEqual(r_del.json()["tool"]["blackbox_profile_files"], [])
+                self.assertFalse(r_del.json()["tool"]["config_override_enabled"])
+
+            # 运行期自动快照 disk_orig -> 写入 profile_a_bytes -> 即使启动失败也在 finally 原字节还原 disk_orig
+            observed_bytes = []
+
+            def _fake_popen(*args, **kwargs):
+                observed_bytes.append(cfg_file.read_bytes())
+                raise RuntimeError("abort after blackbox swap check")
+
+            with patch("gab.services.config_snapshot.config_snapshot_service", snap_svc), \
+                 patch("gab.services.runner.subprocess.Popen", side_effect=_fake_popen), \
+                 patch.object(config_manager, "add_history_record"), \
+                 patch.object(config_manager, "patch_tool_fields"):
+                runner_service.run_tool_sync(bb_tool)
+
+            self.assertEqual(observed_bytes, [profile_a_bytes])
+            self.assertEqual(cfg_file.read_bytes(), disk_orig)
 
 

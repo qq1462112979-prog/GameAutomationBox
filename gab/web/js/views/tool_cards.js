@@ -2,12 +2,9 @@ import { appState, uiState, isCollapsed } from '../core/state.js';
 import { escapeHtml, getAdapterDisplayName, getAdapterSummary, getExecutionModeMeta, getToolAvatarHtml, resolveToolExecutionMode, resolveToolTakeoverMode } from '../core/utils.js';
 import { renderGabSelectHtml } from '../ui/select.js';
 import { ICONS } from '../ui/icons.js';
-import { renderEmptyDashedBox } from '../ui/primitives.js';
-import { getEffectiveGamePolicyMeta, getGameIconHtml, renderPolicySelectorHtml } from './tools_cockpit.js';
+import { getEffectiveGamePolicyMeta } from './tools_cockpit.js';
 import { onToolGameChange } from './tool_actions.js';
 import { buildEffectiveRuleSummary } from './tool_watchdog.js';
-import { initCliChecklistForTool } from './tool_modals.js';
-import { addToolToGame, openCreateGameModal } from './game_modals.js';
 
 export function resolveToolCardRuntimeState(runInfo, presence) {
     const isServiceContext = Boolean(runInfo && runInfo.run_kind === "service");
@@ -180,8 +177,17 @@ export function renderSingleToolCardHtml(tool) {
     const execModeMeta = getExecutionModeMeta(execMode);
     const adSummary = getAdapterSummary(toolAdapterId);
     const showCliChecklist = execMode === "cli" || (execMode === "config_driven" && (adSummary?.has_cli_flags || adSummary?.supports_help_probe !== false));
-    const hasCardSeqPreset = Boolean(tool.config_override_enabled && Array.isArray(tool.task_overrides) && tool.task_overrides.length > 0);
+    const overrideMode = (tool.config_override_mode || "sequence").toLowerCase();
+    const hasCardSeqPreset = Boolean(tool.config_override_enabled && overrideMode !== "blackbox" && Array.isArray(tool.task_overrides) && tool.task_overrides.length > 0);
+    const hasBlackboxProfile = Boolean(tool.config_override_enabled && overrideMode === "blackbox" && Array.isArray(tool.blackbox_profile_files) && tool.blackbox_profile_files.length > 0);
     const cardSeqEnabledCnt = hasCardSeqPreset ? tool.task_overrides.filter(t => t && t.enabled).length : 0;
+    const showSandboxStrip = Boolean(
+        adSummary?.has_task_sequence
+        || adSummary?.supports_schema_edit
+        || adSummary?.has_config_files
+        || hasBlackboxProfile
+        || (tool.root_dir || "").trim()
+    );
 
     const gameOptions = [
         { value: "", label: "未归类" },
@@ -206,7 +212,7 @@ export function renderSingleToolCardHtml(tool) {
                     <div class="tool-card-head-row">
                         <span class="tool-card-title-text">${escapeHtml(tool.name)}</span>
                         ${adapterBadgeHtml}
-                        <span id="tool_run_badge_${tool.id}">${buildToolRunningBadgeHtml(runInfo, presence)}</span>
+                        <span id="tool_run_badge_${tool.id}" class="tool-run-badge-slot">${buildToolRunningBadgeHtml(runInfo, presence)}</span>
                     </div>
                     <div class="tool-card-sub-row">
                         版本 <code id="tool_header_ver_${tool.id}">${escapeHtml(up.current_version || "未知")}</code> · ${tool.root_dir ? "已绑定" : "未绑定"}
@@ -218,7 +224,7 @@ export function renderSingleToolCardHtml(tool) {
                     ${buildToolRunActionHtml(tool.id, rt.isTaskRunning)}
                 </span>
                 ${buildToolTakeoverActionsHtml(tool, rt)}
-                ${(adSummary?.has_task_sequence || adSummary?.supports_schema_edit) ? `<button class="btn-icon tool-action-icon" onclick="openToolConfigModal('${escapeHtml(tool.id)}')" title="内部任务序列与配置文件" aria-label="任务序列配置">${ICONS.listChecks}</button>` : ""}
+                ${showSandboxStrip ? `<button class="btn-icon tool-action-icon" onclick="openToolConfigModal('${escapeHtml(tool.id)}')" title="沙盒序列预设 / 黑盒配置模板 / 只读槽位" aria-label="沙盒配置预设">${ICONS.listChecks}</button>` : ""}
                 <button class="btn-icon tool-action-icon" onclick="openAdapterSettings('${tool.id}')" title="适配器设置与目录探测" aria-label="适配器设置">${ICONS.sliders}</button>
                 <span class="tool-header-divider"></span>
                 <button class="btn-icon tool-action-icon" onclick="cloneToolConfig('${tool.id}')" title="复制脚本流程 (生成副本)" aria-label="复制脚本">${ICONS.copy}</button>
@@ -250,21 +256,21 @@ export function renderSingleToolCardHtml(tool) {
                             <strong>纯 GUI 观测模式 · 无需填写 CLI 参数</strong>
                         </div>
                         <div class="tool-exec-mode-desc">
-                            当前工具由图形客户端直接拉起并保持可见窗口，系统已安全跳过后台 <code>--help</code> 探测，通过进程存活、窗口接管与日志采集纳入生命周期管理。
+                            以桌面客户端窗口启动，通过进程存活与日志追踪执行状态。
                         </div>
                     </div>
                     <div>
-                        <label class="u-pc-1ed469">GUI 附加启动参数 (选填，通常留空)</label>
-                        <input id="tool_gui_args_${tool.id}" class="input font-mono tool-cli-args-input" value="${escapeHtml(tool.gui_args || '')}" placeholder="通常留空；仅在需要向图形客户端附加参数时填写">
+                        <label class="u-pc-1ed469">GUI 附加启动参数 (选填)</label>
+                        <input id="tool_gui_args_${tool.id}" class="input font-mono tool-cli-args-input" value="${escapeHtml(tool.gui_args || '')}" placeholder="通常留空">
                     </div>` : `
                     ${execMode === "config_driven" ? `
                     <div class="tool-exec-mode-guide is-config">
                         <div class="tool-exec-mode-head">
                             <span class="tool-exec-mode-dot is-config"></span>
-                            <strong>配置文件驱动模式 · 命令行参数通常留空</strong>
+                            <strong>配置文件驱动 · 参数通常留空</strong>
                         </div>
                         <div class="tool-exec-mode-desc">
-                            任务行为主要由工具本地配置文件控制，GAB 负责前置游戏环境、stdout/外部日志采集与看门狗守护。
+                            任务行为由工具本地配置文件决定。
                         </div>
                     </div>` : ""}
                     <div>
@@ -294,20 +300,32 @@ export function renderSingleToolCardHtml(tool) {
                         </div>
                     </div>` : ""}
 
-                    ${(adSummary?.has_task_sequence || adSummary?.supports_schema_edit) ? `
-                    <div class="tool-cfg-seq-strip ${hasCardSeqPreset ? 'is-preset-active' : ''}">
+                    ${showSandboxStrip ? `
+                    <div class="tool-cfg-seq-strip ${(hasCardSeqPreset || hasBlackboxProfile) ? 'is-preset-active' : ''}">
                         <div class="tool-cfg-seq-info">
                             <div class="tool-cfg-seq-title-row">
-                                <span class="tool-cfg-seq-label">工具内部任务序列预设</span>
-                                ${hasCardSeqPreset ? `<span class="tag tag-primary adapter-tag-sm">本卡预设 ${cardSeqEnabledCnt}/${tool.task_overrides.length}</span>` : `<span class="tag adapter-tag-sm">跟随工具配置</span>`}
+                                <span class="tool-cfg-seq-label">运行配置沙盒预设</span>
+                                ${hasBlackboxProfile
+                                    ? `<span class="tag tag-primary adapter-tag-sm">黑盒模板 ${tool.blackbox_profile_files.length} 个文件</span>`
+                                    : (hasCardSeqPreset
+                                        ? `<span class="tag tag-primary adapter-tag-sm">本卡序列 ${cardSeqEnabledCnt}/${tool.task_overrides.length}</span>`
+                                        : `<span class="tag adapter-tag-sm">跟随工具配置</span>`)}
                             </div>
-                            <span class="tool-cfg-seq-hint">${hasCardSeqPreset
-                                ? `运行本卡前自动拍照快照并临时覆写${tool.config_instance_id ? ` (实例: ${escapeHtml(tool.config_instance_id)})` : ""}，结束后无损还原`
-                                : "可单独预设本卡的任务勾选与顺序（不动磁盘源文件），或探测文件槽位"}</span>
+                            <span class="tool-cfg-seq-hint">${hasBlackboxProfile
+                                ? "运行前临时替换为黑盒模板，结束后自动还原"
+                                : (hasCardSeqPreset
+                                    ? `运行前临时覆写任务序列${tool.config_instance_id ? ` (实例: ${escapeHtml(tool.config_instance_id)})` : ""}，结束后自动还原`
+                                    : (adSummary?.has_task_sequence
+                                        ? "配置本卡独立任务序列或黑盒模板（不改动原文件）"
+                                        : "捕获当前配置文件为运行模板，结束后自动还原"))}</span>
                         </div>
                         <div class="tool-cfg-seq-actions">
-                            ${hasCardSeqPreset ? `<button type="button" class="btn btn-sm" onclick="clearToolCardPresetOverride('${escapeHtml(tool.id)}', false)" title="清除本卡预设，恢复跟随工具本地配置">还原</button>` : ""}
-                            <button type="button" class="btn btn-sm ${hasCardSeqPreset ? 'btn-primary' : ''}" onclick="openToolConfigModal('${escapeHtml(tool.id)}')">${ICONS.listChecks}<span>${hasCardSeqPreset ? '编辑序列预设' : '配置任务序列'}</span></button>
+                            ${hasBlackboxProfile
+                                ? `<button type="button" class="btn btn-sm" onclick="clearToolBlackboxProfile('${escapeHtml(tool.id)}', false)" title="清除本卡黑盒模板，恢复跟随工具本地配置">清除</button>`
+                                : (hasCardSeqPreset
+                                    ? `<button type="button" class="btn btn-sm" onclick="clearToolCardPresetOverride('${escapeHtml(tool.id)}', false)" title="清除本卡预设，恢复跟随工具本地配置">清除</button>`
+                                    : "")}
+                            <button type="button" class="btn btn-sm ${(hasCardSeqPreset || hasBlackboxProfile) ? 'btn-primary' : ''}" onclick="openToolConfigModal('${escapeHtml(tool.id)}')">${ICONS.listChecks}<span>${hasBlackboxProfile ? '管理黑盒模板' : (hasCardSeqPreset ? '编辑沙盒预设' : (adSummary?.has_task_sequence ? '配置任务序列' : '黑盒配置模板'))}</span></button>
                         </div>
                     </div>` : ""}
                 </div>
@@ -383,11 +401,11 @@ export function renderSingleToolCardHtml(tool) {
                                 </div>
 
                                 <div class="wd-grid-2 u-pc-fd63f4">
-                                    <div id="wrap_wd_liveness_${tool.id}" style="${wdMonGame ? '' : 'opacity:0.35; pointer-events:none;'}">
+                                    <div id="wrap_wd_liveness_${tool.id}" class="${wdMonGame ? '' : 'is-dimmed'}">
                                         <label class="wd-field-label"><span>重启允许宽限</span><span class="wd-field-unit">秒</span></label>
                                         <input type="number" id="tool_wd_restart_grace_${tool.id}" class="input input-sm" value="${wdRestartGrace}" min="15" max="300" ${wdMonGame ? '' : 'disabled'}>
                                     </div>
-                                    <div id="wrap_wd_semantic_mode_${tool.id}" style="${wdLogEv ? '' : 'opacity:0.35; pointer-events:none;'}">
+                                    <div id="wrap_wd_semantic_mode_${tool.id}" class="${wdLogEv ? '' : 'is-dimmed'}">
                                         <label class="wd-field-label"><span>阻塞处置模式</span></label>
                                         <div class="tactical-pill-group" id="group_wd_block_mode_${tool.id}" data-val="${wdBlockMode}">
                                             <button type="button" class="tactical-pill ${wdBlockMode === 'idle_confirm' ? 'active' : ''}" data-val="idle_confirm" onclick="selectTacticalPill('group_wd_block_mode_${tool.id}', 'idle_confirm');">停滞12秒介入</button>
@@ -396,7 +414,7 @@ export function renderSingleToolCardHtml(tool) {
                                     </div>
                                 </div>
 
-                                <div id="wrap_wd_semantic_${tool.id}" style="${wdLogEv ? '' : 'opacity:0.35; pointer-events:none;'}">
+                                <div id="wrap_wd_semantic_${tool.id}" class="${wdLogEv ? '' : 'is-dimmed'}">
                                     <label class="wd-field-label"><span>阻塞关键词</span><span class="wd-field-unit">逗号分隔</span></label>
                                     <input id="tool_wd_blocked_kws_${tool.id}" class="input u-pc-2793ba" value="${escapeHtml(wdBlockedKws)}" placeholder="连接已断开, 账号被顶下线, 致命错误" ${wdLogEv ? '' : 'disabled'}>
                                 </div>
@@ -408,10 +426,10 @@ export function renderSingleToolCardHtml(tool) {
                             <div class="u-pc-13dc06">
                                 <div class="wd-section-lead green">● 顺利完成判定</div>
                                 <div class="wd-grid-2">
-                                    <div class="wd-mode-card" id="wrap_wd_game_exit_done_${tool.id}" style="${wdMonGame ? '' : 'opacity:0.35; pointer-events:none;'}">
+                                    <div class="wd-mode-card ${wdMonGame ? '' : 'is-dimmed'}" id="wrap_wd_game_exit_done_${tool.id}">
                                         <label class="wd-switch-inline">
                                             <input type="checkbox" class="gab-switch" id="tool_wd_game_exit_done_${tool.id}" ${wdGameExitDone ? 'checked' : ''} ${wdMonGame ? '' : 'disabled'}>
-                                            <span>黑盒完结：游戏退出且脚本静默即完成</span>
+                                            <span>游戏退出且脚本静默即视为完成</span>
                                         </label>
                                     </div>
                                     <div class="wd-mode-card u-pc-b7a526">
@@ -437,7 +455,7 @@ export function renderSingleToolCardHtml(tool) {
                                         <input type="number" id="tool_wd_retries_${tool.id}" class="input input-sm" value="${wdRetries}" min="0" max="5" oninput="onWatchdogRetriesChange('${tool.id}'); refreshToolSummaryLive('${tool.id}');">
                                     </div>
                                     <div>
-                                        <label class="wd-field-label"><span>重试环境处置</span><span id="hint_wd_retry_${tool.id}" class="wd-field-unit" style="color:${wdRetries > 0 ? '#10b981' : '#64748b'}">${wdRetries > 0 ? '生效中' : '重试=0时不生效'}</span></label>
+                                        <label class="wd-field-label"><span>重试环境处置</span><span id="hint_wd_retry_${tool.id}" class="wd-field-unit ${wdRetries > 0 ? 'is-active-hint' : ''}">${wdRetries > 0 ? '生效中' : '重试=0时不生效'}</span></label>
                                         <div class="tactical-pill-group ${wdRetries > 0 ? '' : 'is-disabled'}" id="group_wd_retry_game_${tool.id}" data-val="${wdRetryGame}">
                                             <button type="button" class="tactical-pill ${wdRetryGame === 'keep_game' ? 'active' : ''}" data-val="keep_game" onclick="selectTacticalPill('group_wd_retry_game_${tool.id}', 'keep_game'); refreshToolSummaryLive('${tool.id}');">保持游戏</button>
                                             <button type="button" class="tactical-pill ${wdRetryGame === 'restart_game' ? 'active' : ''}" data-val="restart_game" onclick="selectTacticalPill('group_wd_retry_game_${tool.id}', 'restart_game'); refreshToolSummaryLive('${tool.id}');">重启游戏与脚本</button>
@@ -588,186 +606,4 @@ export function renderSingleToolCardHtml(tool) {
             </div>
         </div>
     </div>`;
-}
-
-
-export function addToolToActiveGame() {
-    if (uiState.currentActiveGameId && uiState.currentActiveGameId !== "uncategorized") {
-        addToolToGame(uiState.currentActiveGameId);
-    } else {
-        openCreateGameModal();
-    }
-}
-
-// 核心渲染：一体化浏览器标签页 + 游戏基础设置与进程策略舱 + 名下挂载脚本库
-export function renderToolsGrid() {
-    const tabsContainer = document.getElementById("gameTabsContainer");
-    const baseSettingsContainer = document.getElementById("gameActiveBaseSettingsContainer");
-    const countTag = document.getElementById("currentMountedCountTag");
-    const toolsContainer = document.getElementById("toolsGridContainer");
-    if (!toolsContainer) return;
-
-    const games = appState.config.games || [];
-    const tools = appState.config.tools || [];
-
-    const policyLabelMap = {
-        standard: "标准全自动",
-        pipeline: "流水线串联",
-        keep_alive: "前台保活",
-        night_idle: "夜间挂机"
-    };
-
-    if (games.length === 0 && tools.length === 0) {
-        if (tabsContainer) tabsContainer.innerHTML = "";
-        if (baseSettingsContainer) baseSettingsContainer.innerHTML = "";
-        if (countTag) countTag.textContent = "0 个脚本";
-        toolsContainer.innerHTML = `
-        <div class="u-pc-82834b">
-            <div class="u-pc-19aefc">暂无纳管的游戏与脚本</div>
-            <div class="u-pc-596708">请点击右上方的【新建游戏】创建您的第一款二游，并在游戏标签页下添加脚本程序。</div>
-            <button class="btn btn-primary" onclick="openCreateGameModal()">${ICONS.play} <span>立即新建游戏</span></button>
-        </div>`;
-        return;
-    }
-
-    const uncatTools = tools.filter(t => !games.some(g => g.id === t.game_id));
-
-    // 确保当前选中的游戏 ID 有效
-    const hasActive = games.some(g => g.id === uiState.currentActiveGameId) || (uiState.currentActiveGameId === "uncategorized" && uncatTools.length > 0);
-    if (!hasActive) {
-        if (games.length > 0) {
-            uiState.currentActiveGameId = games[0].id;
-        } else if (uncatTools.length > 0) {
-            uiState.currentActiveGameId = "uncategorized";
-        } else {
-            uiState.currentActiveGameId = "";
-        }
-        localStorage.setItem("gab_active_game_id", uiState.currentActiveGameId);
-    }
-
-    // 1. 渲染横向浏览器式游戏标签页 (Browser Tabs)
-    if (tabsContainer) {
-        let tabsHtml = games.map(game => {
-            const count = tools.filter(t => t.game_id === game.id).length;
-            const isActive = game.id === uiState.currentActiveGameId;
-            return `
-            <div class="game-tab-item ${isActive ? 'active' : ''}" onclick="selectGameTab('${game.id}')" title="${escapeHtml(game.name)}">
-                ${getGameIconHtml(game, true)}
-                <span class="game-tab-name">${escapeHtml(game.name)}</span>
-                <span class="game-tab-badge">${count}</span>
-            </div>`;
-        }).join("");
-
-        if (uncatTools.length > 0) {
-            const isUncatActive = uiState.currentActiveGameId === "uncategorized";
-            tabsHtml += `
-            <div class="game-tab-item ${isUncatActive ? 'active' : ''}" onclick="selectGameTab('uncategorized')" title="未归类脚本">
-                <div class="u-pc-377daa">${ICONS.folder}</div>
-                <span class="game-tab-name">未归类脚本</span>
-                <span class="game-tab-badge">${uncatTools.length}</span>
-            </div>`;
-        }
-        tabsContainer.innerHTML = tabsHtml;
-    }
-
-    // 2. 渲染当前游戏标签页的基础设置与进程管控策略 (去外框，直接排版)
-    if (baseSettingsContainer) {
-        if (uiState.currentActiveGameId === "uncategorized") {
-            baseSettingsContainer.innerHTML = `
-            <div class="game-env-header-row u-pc-0bca96">
-                <div class="game-env-info-left">
-                    <div class="game-env-avatar u-pc-8306fa">${ICONS.folder}</div>
-                    <div>
-                        <div class="u-pc-492ec0">
-                            <span class="game-env-title">未归类脚本</span>
-                            <span class="tag">共 ${uncatTools.length} 个</span>
-                        </div>
-                    </div>
-                </div>
-                <div class="game-env-actions-right">
-                    <button class="btn btn-primary btn-sm" onclick="openCreateGameModal()">
-                        ${ICONS.play} <span>为这些脚本新建游戏</span>
-                    </button>
-                </div>
-            </div>`;
-        } else {
-            const activeGame = games.find(g => g.id === uiState.currentActiveGameId);
-            if (activeGame) {
-                const count = tools.filter(t => t.game_id === activeGame.id).length;
-                const platformBadge = activeGame.platform === "pc"
-                    ? `<span class="tag u-shrink-0">PC</span>`
-                    : `<span class="tag tag-primary u-shrink-0">模拟器</span>`;
-                const pathParts = [];
-                const pathTitles = [];
-                if (activeGame.platform === "emulator" && activeGame.emulator_dir) {
-                    const idxText = `索引 #${activeGame.emulator_index || 0}`;
-                    pathParts.push(`<code>${escapeHtml(activeGame.emulator_dir)}</code> · ${idxText}`);
-                    pathTitles.push(`${activeGame.emulator_dir} · ${idxText}`);
-                }
-                if (activeGame.game_exec_path) {
-                    pathParts.push(`<code>${escapeHtml(activeGame.game_exec_path)}</code>`);
-                    pathTitles.push(activeGame.game_exec_path);
-                }
-                const pathSummaryHtml = pathParts.length > 0
-                    ? `<span class="game-env-path-summary" title="${escapeHtml(pathTitles.join(" · "))}">${pathParts.join(" · ")}</span>`
-                    : "";
-
-                baseSettingsContainer.innerHTML = `
-                <div class="game-env-header-row">
-                    <div class="game-env-info-left">
-                        ${getGameIconHtml(activeGame, false)}
-                        <div class="game-env-meta-row">
-                            <span class="game-env-title" title="${escapeHtml(activeGame.name)}">${escapeHtml(activeGame.name)}</span>
-                            ${platformBadge}
-                            ${pathSummaryHtml}
-                        </div>
-                    </div>
-                    <div class="game-env-actions-right">
-                        <button class="btn btn-sm btn-game-launch" onclick="launchGameClient('${activeGame.id}')" title="直接启动当前游戏程序或关联模拟器">
-                            ${ICONS.play}
-                            <span>启动游戏</span>
-                        </button>
-                        <button class="btn btn-sm" onclick="openEditGameModal('${activeGame.id}')" title="编辑游戏属性、游戏路径与模拟器目录">
-                            ${ICONS.settings}
-                            <span>编辑游戏</span>
-                        </button>
-                        <button class="btn-icon danger u-pc-7bed4d" onclick="deleteGame('${activeGame.id}')" title="删除游戏条目">
-                            ${ICONS.trash}
-                        </button>
-                    </div>
-                </div>
-
-                <!-- 进程管控策略 (直接排版在标签页中，无多余外框) -->
-                ${renderPolicySelectorHtml(activeGame)}`;
-            } else {
-                baseSettingsContainer.innerHTML = "";
-            }
-        }
-    }
-
-    // 3. 渲染当前游戏下属的各个脚本卡片
-    const currentTools = uiState.currentActiveGameId === "uncategorized"
-        ? uncatTools
-        : tools.filter(t => t.game_id === uiState.currentActiveGameId);
-
-    if (countTag) {
-        countTag.textContent = `${currentTools.length}`;
-    }
-
-    if (currentTools.length === 0) {
-        const activeGame = games.find(g => g.id === uiState.currentActiveGameId);
-        const gName = activeGame ? activeGame.name : "当前游戏";
-        toolsContainer.innerHTML = `
-        <div class="u-pc-b3f62f">
-            <div class="u-pc-1fa7c5">暂未添加脚本，点击下方按钮添加。</div>
-            <button class="btn btn-primary" onclick="addToolToGame('${uiState.currentActiveGameId}')">+ 为【${escapeHtml(gName)}】添加脚本</button>
-        </div>`;
-    } else {
-        toolsContainer.innerHTML = currentTools.map(t => renderSingleToolCardHtml(t)).join("");
-    }
-
-    // 4. 异步填充当前展示工具的 CLI checklist (默认仅使用本地缓存或静态声明，绝不隐式拉起进程探测)
-    currentTools.forEach(tool => {
-        initCliChecklistForTool(tool, false, false);
-    });
 }

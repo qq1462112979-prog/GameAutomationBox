@@ -256,8 +256,12 @@ class QueueSchedulerService:
                         "set_active": bool(getattr(step, "config_instance_id", "")),
                     }
                     mode_desc += " · 步骤序列覆写"
-                elif getattr(tool, "config_override_enabled", False) and getattr(tool, "task_overrides", None):
-                    mode_desc += " · 卡片序列预设"
+                elif getattr(tool, "config_override_enabled", False):
+                    ov_mode = str(getattr(tool, "config_override_mode", "sequence") or "sequence").lower()
+                    if ov_mode == "blackbox" and getattr(tool, "blackbox_profile_files", None):
+                        mode_desc += " · 卡片黑盒模板"
+                    elif getattr(tool, "task_overrides", None):
+                        mode_desc += " · 卡片序列预设"
 
                 runner_service.broadcast_event("queue_update", self.get_queue_state())
                 runner_service.emit_system_log(

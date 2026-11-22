@@ -209,35 +209,38 @@ def _render_template(template: str, instance: Optional[Dict[str, Any]]) -> str:
     )
 
 
-def _format_task_meta_summary(meta_val: Any) -> str:
-    """通用只读参数预览摘要提取（兼容 MaaFgo optionValues 与常见嵌套 dict/标量）"""
-    if meta_val is None or meta_val == "" or meta_val == {} or meta_val == []:
+def _format_dict_meta_entry(val: Any, is_mxu: bool) -> str:
+    if not isinstance(val, dict):
+        if isinstance(val, list):
+            return ", ".join(str(x) for x in val) if val else ""
+        return str(val) if val not in (None, "") else ""
+    if is_mxu:
+        if val.get("caseName") not in (None, ""):
+            return str(val["caseName"])
+        if str(val.get("type") or "").lower() == "switch" and "value" in val:
+            return "开" if val["value"] else "关"
+        if isinstance(val.get("values"), dict) and val["values"]:
+            return ", ".join(str(iv) for iv in val["values"].values() if iv not in (None, ""))
+        return str(val["value"]) if val.get("value") not in (None, "") else ""
+    return ", ".join(f"{sk}={sv}" for sk, sv in val.items() if sv not in (None, ""))
+
+
+def _format_task_meta_summary(meta_val: Any, meta_format: str = "auto") -> str:
+    """只读参数预览摘要提取（按 meta_format 显式区分 MXU 方言与通用键值，保留全部非空项以免截断活跃键）"""
+    if meta_val in (None, "", {}, []):
         return ""
     if isinstance(meta_val, (str, int, float, bool)):
-        return str(meta_val)[:80]
+        return str(meta_val)[:500]
     if isinstance(meta_val, list):
-        return ", ".join(str(x) for x in meta_val[:3])[:80]
+        return ", ".join(str(x) for x in meta_val)[:500]
     if isinstance(meta_val, dict):
-        parts: List[str] = []
-        for k, v in meta_val.items():
-            if len(parts) >= 3:
-                break
-            key_str = str(k).strip()
-            if isinstance(v, dict):
-                v_type = str(v.get("type") or "").lower()
-                if "caseName" in v and v["caseName"] not in (None, ""):
-                    parts.append(f"{key_str}: {v['caseName']}")
-                elif v_type == "switch" and "value" in v:
-                    parts.append(f"{key_str}: {'开' if v['value'] else '关'}")
-                elif isinstance(v.get("values"), dict) and v["values"]:
-                    inner_vals = ", ".join(str(iv) for iv in v["values"].values() if iv not in (None, ""))
-                    if inner_vals:
-                        parts.append(f"{key_str}: {inner_vals}")
-                elif "value" in v and v["value"] not in (None, ""):
-                    parts.append(f"{key_str}: {v['value']}")
-            elif v not in (None, ""):
-                parts.append(f"{key_str}: {v}")
-        return " · ".join(parts)[:120]
+        fmt = str(meta_format or "auto").strip().lower()
+        is_mxu = fmt == "mxu_options" or (
+            fmt == "auto"
+            and any(isinstance(v, dict) and ("caseName" in v or str(v.get("type") or "").lower() == "switch" or "values" in v) for v in meta_val.values())
+        )
+        parts = [f"{str(k).strip()}: {txt}" for k, v in meta_val.items() if (txt := _format_dict_meta_entry(v, is_mxu))]
+        return " · ".join(parts)[:500]
     return ""
 
 
@@ -407,7 +410,11 @@ def _extract_tasks_from_container(
         raw_lbl = str(item.get(label_field) or "").strip() if label_field else ""
         friendly = raw_lbl or labels.get(tid) or labels.get(tname) or tname
         enabled = bool(item.get(enabled_field, True)) if enabled_field else True
-        meta = _format_task_meta_summary(item.get(meta_field)) if meta_field else ""
+        meta = (
+            _format_task_meta_summary(item.get(meta_field), meta_format=str(getattr(seq_spec, "meta_format", "auto") or "auto"))
+            if meta_field
+            else ""
+        )
         tasks.append({
             "id": tid,
             "name": tname,

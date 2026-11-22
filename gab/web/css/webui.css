@@ -11,8 +11,83 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-    background: var(--bg-surface);
+    background: transparent;
+}
+
+.webui-content-pane {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-top: none;
+    border-radius: 0 0 var(--radius-md) var(--radius-md);
+    overflow: hidden;
+}
+
+.webui-tab-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--c-active);
+    flex-shrink: 0;
+}
+
+.webui-launcher-wrap {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.webui-launcher-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 12px;
+}
+
+.webui-launcher-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px;
+    background: var(--bg-card);
     border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+}
+
+.webui-launcher-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.webui-launcher-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.webui-launcher-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.webui-launcher-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: auto;
 }
 
 .webui-toolbar {

@@ -104,6 +104,7 @@ class AdapterTaskSequenceSpec(BaseModel):
     extra_enabled_map_field: str = ""
     controller_field: str = ""
     meta_field: str = ""
+    meta_format: str = "auto"            # auto | flat_kv | mxu_options
     order_path: str = ""
     enabled_list_path: str = ""
     label_map: Dict[str, str] = Field(default_factory=dict)

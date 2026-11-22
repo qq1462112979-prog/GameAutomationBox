@@ -11,10 +11,20 @@ export const appState = {
     logs: []
 };
 
+function _readStoredJsonArray(key) {
+    try {
+        const parsed = JSON.parse(localStorage.getItem(key) || "[]");
+        return Array.isArray(parsed) ? parsed.map(x => String(x || "")).filter(Boolean) : [];
+    } catch (_) {
+        return [];
+    }
+}
+
 // 跨模块共享的 UI 临时状态容器
 export const uiState = {
     currentAdapterToolId: null,
     currentActiveGameId: localStorage.getItem("gab_active_game_id") || "",
+    openWebuiToolIds: _readStoredJsonArray("gab_open_webui_tool_ids"),
     activeWebuiToolId: localStorage.getItem("gab_active_webui_tool_id") || "",
     webuiSessionUrls: {},
     webuiStatusByTool: {},

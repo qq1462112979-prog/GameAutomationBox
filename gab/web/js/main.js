@@ -4,6 +4,7 @@ import * as apiMod from "./core/api.js";
 import * as utilsMod from "./core/utils.js";
 import * as selectMod from "./ui/select.js";
 import * as timepickerMod from "./ui/timepicker.js";
+import * as tabsTrayMod from "./ui/tabs_tray.js";
 import * as dashboardMod from "./views/dashboard.js";
 import * as toolsMod from "./views/tools.js";
 import * as diagMod from "./views/diagnostics.js";
@@ -17,6 +18,7 @@ const modulesToExpose = [
     utilsMod,
     selectMod,
     timepickerMod,
+    tabsTrayMod,
     dashboardMod,
     toolsMod,
     diagMod,
@@ -55,6 +57,8 @@ selectMod.initGabSelectGlobalListeners();
 timepickerMod.initGabTimePickerGlobalListeners();
 
 window.addEventListener("DOMContentLoaded", () => {
+    tabsTrayMod.initTabsTrayListeners();
+    toolsMod.initToolsGlobalListeners();
     if (localStorage.getItem("gab_sidebar_collapsed") === "1") {
         const sb = document.getElementById("leftAppSidebar");
         if (sb) sb.classList.add("is-collapsed");

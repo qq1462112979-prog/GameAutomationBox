@@ -50,14 +50,8 @@ export function onWatchdogMonGameToggle(toolId) {
     const chkExitDone = document.getElementById(`tool_wd_game_exit_done_${toolId}`);
     if (!chk) return;
     const enabled = chk.checked;
-    if (wrapLiveness) {
-        wrapLiveness.style.opacity = enabled ? "" : "0.38";
-        wrapLiveness.style.pointerEvents = enabled ? "" : "none";
-    }
-    if (wrapExitDone) {
-        wrapExitDone.style.opacity = enabled ? "" : "0.38";
-        wrapExitDone.style.pointerEvents = enabled ? "" : "none";
-    }
+    wrapLiveness?.classList.toggle("is-dimmed", !enabled);
+    wrapExitDone?.classList.toggle("is-dimmed", !enabled);
     if (inputGrace) inputGrace.disabled = !enabled;
     if (chkExitDone) chkExitDone.disabled = !enabled;
 }
@@ -68,18 +62,10 @@ export function onWatchdogRetriesChange(toolId) {
     const hintEl = document.getElementById(`hint_wd_retry_${toolId}`);
     if (!retriesEl || !envGroup) return;
     const r = parseInt(retriesEl.value || "0", 10);
-    if (r > 0) {
-        envGroup.classList.remove("is-disabled");
-        if (hintEl) {
-            hintEl.textContent = "生效中";
-            hintEl.style.color = "#10b981";
-        }
-    } else {
-        envGroup.classList.add("is-disabled");
-        if (hintEl) {
-            hintEl.textContent = "重试=0时不生效";
-            hintEl.style.color = "#64748b";
-        }
+    envGroup.classList.toggle("is-disabled", r <= 0);
+    if (hintEl) {
+        hintEl.textContent = r > 0 ? "生效中" : "重试=0时不生效";
+        hintEl.classList.toggle("is-active-hint", r > 0);
     }
 }
 
@@ -90,14 +76,8 @@ export function onWatchdogLogEvToggle(toolId) {
     const inputKws = document.getElementById(`tool_wd_blocked_kws_${toolId}`);
     if (!chk) return;
     const enabled = chk.checked;
-    if (wrapSemantic) {
-        wrapSemantic.style.opacity = enabled ? "" : "0.35";
-        wrapSemantic.style.pointerEvents = enabled ? "" : "none";
-    }
-    if (wrapMode) {
-        wrapMode.style.opacity = enabled ? "" : "0.35";
-        wrapMode.style.pointerEvents = enabled ? "" : "none";
-    }
+    wrapSemantic?.classList.toggle("is-dimmed", !enabled);
+    wrapMode?.classList.toggle("is-dimmed", !enabled);
     if (inputKws) inputKws.disabled = !enabled;
 }
 

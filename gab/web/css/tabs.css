@@ -1,0 +1,319 @@
+/* =========================================================================
+   扁平化工业级标签页栏 (Shared Browser Tabs Tray: 脚本库 & WebUI 窗口)
+   ========================================================================= */
+.game-workspace-shell {
+    display: flex;
+    flex-direction: column;
+    background: transparent;
+    margin-bottom: 20px;
+}
+
+.game-tabs-tray-wrap {
+    position: relative;
+}
+
+.game-tabs-header-tray {
+    display: flex;
+    align-items: stretch;
+    background: transparent;
+    border-bottom: 1px solid var(--border-color);
+    padding: 0;
+    margin: 0;
+    height: 36px;
+    min-height: 36px;
+    box-sizing: border-box;
+    overflow: hidden;
+}
+
+.game-tabs-track {
+    display: flex;
+    align-items: stretch;
+    gap: 1px;
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    scroll-behavior: smooth;
+}
+
+.game-tabs-track::-webkit-scrollbar {
+    display: none;
+}
+
+.game-tabs-tray-actions {
+    display: flex;
+    align-items: stretch;
+    flex-shrink: 0;
+    background: var(--bg-base);
+    border-left: 1px solid var(--border-hairline);
+}
+
+.game-tab-nav-btn {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 100%;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.12s ease, color 0.12s ease;
+}
+
+.game-tabs-header-tray.is-overflowing .game-tab-nav-btn {
+    display: inline-flex;
+}
+
+.game-tab-nav-btn:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-primary);
+}
+
+.game-tab-nav-btn:disabled {
+    opacity: 0.3;
+    cursor: default;
+}
+
+.tabs-tray-popover {
+    display: none;
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    min-width: 240px;
+    max-width: 340px;
+    max-height: 320px;
+    overflow-y: auto;
+    padding: 6px;
+    background: var(--bg-card-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-popover);
+    z-index: 60;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.tabs-tray-popover.open {
+    display: flex;
+}
+
+.tabs-popover-title {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted);
+    padding: 4px 8px 6px;
+}
+
+.tabs-popover-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 9px;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 12.5px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.tabs-popover-item:hover {
+    background: rgba(255, 255, 255, 0.07);
+}
+
+.tabs-popover-item.active {
+    background: rgba(16, 185, 129, 0.12);
+    color: var(--c-active);
+}
+
+.tabs-popover-item-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+}
+
+.tabs-popover-item-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.game-tab-item {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    flex-shrink: 0;
+    height: 100%;
+    padding: 0 14px;
+    background: #1e293b;
+    border: none;
+    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.12s ease, color 0.12s ease;
+    white-space: nowrap;
+    position: relative;
+    color: var(--text-secondary);
+    font-size: 13px;
+    font-weight: 500;
+    box-sizing: border-box;
+    margin: 0;
+}
+
+.game-tabs-track .game-avatar,
+.tabs-tray-popover .game-avatar,
+.tabs-tray-popover .game-tab-icon,
+.game-tab-icon {
+    width: 16px;
+    height: 16px;
+    object-fit: contain;
+    border-radius: 2px;
+    border: none;
+    background: transparent;
+    flex-shrink: 0;
+}
+
+.game-tab-fallback-icon {
+    width: 16px;
+    height: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+
+.game-active-fallback-icon {
+    width: 34px;
+    height: 34px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-secondary);
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--border-subtle);
+    border-radius: 6px;
+    flex-shrink: 0;
+}
+
+.game-active-avatar {
+    width: 34px;
+    height: 34px;
+    object-fit: contain;
+    border-radius: 6px;
+    flex-shrink: 0;
+}
+
+.game-tab-close-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    margin-left: 2px;
+    padding: 0;
+    border: none;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    opacity: 0.72;
+    flex-shrink: 0;
+    transition: background 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+}
+
+.game-tab-item:hover .game-tab-close-btn,
+.game-tab-item.active .game-tab-close-btn {
+    opacity: 1;
+}
+
+.game-tab-close-btn:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: var(--text-primary);
+}
+
+.game-tab-close-btn svg {
+    width: 12px;
+    height: 12px;
+}
+
+.game-tab-item:hover {
+    background: #273549;
+    color: var(--text-primary);
+}
+
+.game-tab-item.active {
+    background: #0f172a;
+    color: #10b981;
+    font-weight: 700;
+    z-index: 2;
+}
+
+.game-tab-item.active::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: #10b981;
+    z-index: 3;
+}
+
+.game-tab-name {
+    max-width: 160px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.game-tab-badge {
+    padding: 0 5px;
+    border-radius: 3px;
+    font-size: 11px;
+    font-weight: 600;
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--text-secondary);
+}
+
+.game-tab-item.active .game-tab-badge {
+    background: rgba(16, 185, 129, 0.15);
+    color: #10b981;
+}
+
+.game-tab-plus-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 100%;
+    margin: 0;
+    border-radius: 0 !important;
+    background: transparent;
+    border: none;
+    color: var(--text-secondary);
+    font-size: 18px;
+    font-weight: 300;
+    line-height: 1;
+    cursor: pointer;
+    transition: background 0.12s ease, color 0.12s ease;
+    flex-shrink: 0;
+    box-sizing: border-box;
+}
+
+.game-tab-plus-btn:hover {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-primary);
+}
+

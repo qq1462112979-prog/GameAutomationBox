@@ -462,3 +462,43 @@
     font-size: 12px;
     line-height: 1.5;
 }
+
+.cfg-mode-banner.is-warn {
+    border-color: rgba(245, 158, 11, 0.35);
+    background: var(--c-warn-soft);
+}
+.cfg-mode-banner.is-warn .cfg-banner-dot {
+    background: var(--c-warn);
+}
+.cfg-diff-badge {
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    background: var(--c-warn-soft);
+    color: var(--c-warn);
+    white-space: nowrap;
+}
+.cfg-diff-badge.is-missing {
+    border-color: rgba(239, 68, 68, 0.35);
+    background: var(--c-danger-soft);
+    color: var(--c-danger);
+}
+.cfg-blackbox-chk {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-card);
+    font-size: 12px;
+    cursor: pointer;
+}
+.cfg-blackbox-chk-main {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}

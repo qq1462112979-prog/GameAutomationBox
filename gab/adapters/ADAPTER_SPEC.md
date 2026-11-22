@@ -67,9 +67,9 @@
 
 | 字段 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `supports_schema_edit` | `bool` | `false` | 是否允许读写外部配置文件与任务序列 |
-| `config_files` | `list[object]` | `[]` | `{key, label, path, format}`（`format`: `json`/`yaml`/`ini`/`text`） |
-| `task_sequences` | `list[object]` | `[]` | 声明式任务序列与多实例映射契约（支持 `instance_mode`: `single`/`index_file`/`embedded_list`，`storage_mode`: `object_list`/`split_order_and_enabled`） |
+| `supports_schema_edit` | `bool` | `false` | 是否允许GAB对外部配置与任务序列进行**只读探测**与**运行期沙盒临时覆写**（GAB 不直接永久覆写工具源配置） |
+| `config_files` | `list[object]` | `[]` | `{key, label, path, format}`（`format`: `json`/`yaml`/`ini`/`text`）；兼作黑盒配置模板的默认推荐捕获槽位 |
+| `task_sequences` | `list[object]` | `[]` | 声明式任务序列与多实例映射契约（支持 `instance_mode`: `single`/`index_file`/`embedded_list`，`storage_mode`: `object_list`/`split_order_and_enabled`，`meta_format`: `auto`/`flat_kv`/`mxu_options`） |
 
 ### 5. `versioning` (`AdapterVersionSpec`)
 

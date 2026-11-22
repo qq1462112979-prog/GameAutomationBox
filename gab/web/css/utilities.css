@@ -373,6 +373,50 @@
     gap: 5px;
 }
 
+.tool-run-badge-slot {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+}
+.tool-run-badge-slot:empty {
+    display: none;
+}
+
+.is-dimmed {
+    opacity: 0.35;
+    pointer-events: none;
+}
+
+.wd-field-unit.is-active-hint {
+    color: var(--c-active);
+}
+
+.policy-dot[data-policy="standard"] { background: var(--c-primary); }
+.policy-dot[data-policy="pipeline"] { background: var(--c-active); }
+.policy-dot[data-policy="keep_alive"] { background: var(--c-warn); }
+.policy-dot[data-policy="custom"] { background: #ec4899; }
+
+.policy-tag {
+    font-size: 10px;
+    padding: 0 4px;
+}
+.policy-tag[data-policy="standard"] { border-color: var(--c-primary); color: var(--c-primary); }
+.policy-tag[data-policy="pipeline"] { border-color: var(--c-active); color: var(--c-active); }
+.policy-tag[data-policy="keep_alive"] { border-color: var(--c-warn); color: var(--c-warn); }
+.policy-tag[data-policy="custom"] { border-color: #ec4899; color: #ec4899; }
+
+.tool-avatar-fallback {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-secondary);
+}
+.tool-avatar-fallback svg {
+    width: 14px;
+    height: 14px;
+}
+
 .tool-card-head-row {
     display: flex;
     align-items: center;

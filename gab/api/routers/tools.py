@@ -6,18 +6,14 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
 
-from gab.adapters.config_engine import (
-    apply_task_sequence_update,
-    read_config_file_slot,
-    resolve_touched_files_for_sequence,
-    write_config_file_slot,
-)
+from gab.adapters.config_engine import read_config_file_slot
 from gab.adapters.registry import adapter_registry
 from gab.adapters.tool_inspector import ToolInspector
 from gab.core.config import config_manager
 from gab.core.models import ToolConfig
 from gab.services.config_snapshot import config_snapshot_service
 from gab.services.icon_extractor import extract_tool_icon_png, load_cached_package_icon
+from gab.services.process_monitor import process_monitor_service
 from gab.services.runner import runner_service
 from gab.services.updater import updater_service
 
@@ -50,21 +46,12 @@ class ToolPresetSequenceRequest(BaseModel):
     instance_id: str = ""
     sequence_key: str = ""
     tasks: List[Dict[str, Any]] = Field(default_factory=list)
+    cli_args: Optional[str] = None
+    gui_args: Optional[str] = None
 
 
-class TaskSequenceWriteRequest(BaseModel):
-    instance_id: str = ""
-    sequence_key: str = ""
-    tasks: List[Dict[str, Any]] = Field(default_factory=list)
-    set_active: bool = False
-    create_backup: bool = True
-
-
-class ConfigFileWriteRequest(BaseModel):
-    key: str
-    content: Any = None
-    raw_text: Optional[str] = None
-    create_backup: bool = True
+class BlackboxProfileCaptureRequest(BaseModel):
+    rel_paths: List[str] = Field(default_factory=list)
 
 
 class StdinRequest(BaseModel):
@@ -164,22 +151,26 @@ def get_tool_adapter_settings(tool_id: str, instance_id: str = "", sequence_key:
     }
 
 
-@router.post("/api/tools/{tool_id}/adapter-settings")
-def save_tool_adapter_settings(tool_id: str, payload: Dict[str, Any]):
-    tool = config_manager.get_tool(tool_id)
-    if not tool:
-        raise HTTPException(status_code=404, detail="未找到该工具")
-    return ToolInspector.write_tool_config(tool, payload)
-
-
 @router.get("/api/tools/{tool_id}/config-schema")
 def probe_tool_config_schema(tool_id: str, instance_id: str = "", sequence_key: str = ""):
     tool = config_manager.get_tool(tool_id)
     if not tool:
         raise HTTPException(status_code=404, detail="未找到该工具")
+    data = ToolInspector.read_tool_config(tool, instance_id=instance_id, sequence_key=sequence_key)
+    active_pids = process_monitor_service.find_tool_process_pids(
+        configured_tools=config_manager.config.tools,
+        target_tool_id=tool.id,
+        running_tools_summary=runner_service.get_running_tools_summary(),
+    )
+    data["active_pids"] = active_pids
+    data["process_active"] = bool(active_pids)
+    data["blackbox_status"] = config_snapshot_service.inspect_blackbox_profile_status(
+        tool.root_dir,
+        getattr(tool, "blackbox_profile_files", []) or [],
+    )
     return {
         "success": True,
-        "data": ToolInspector.read_tool_config(tool, instance_id=instance_id, sequence_key=sequence_key),
+        "data": data,
     }
 
 
@@ -202,21 +193,27 @@ def save_tool_preset_sequence(tool_id: str, req: ToolPresetSequenceRequest):
     if not tool:
         raise HTTPException(status_code=404, detail="未找到该工具")
     if req.config_override_enabled:
-        updated = config_manager.patch_tool_fields(
-            tool_id,
-            config_override_enabled=True,
-            config_instance_id=str(req.instance_id or "").strip(),
-            config_sequence_key=str(req.sequence_key or "").strip(),
-            task_overrides=list(req.tasks or []),
-        )
+        patch_kwargs: Dict[str, Any] = {
+            "config_override_enabled": True,
+            "config_override_mode": "sequence",
+            "config_instance_id": (req.instance_id or "").strip(),
+            "config_sequence_key": (req.sequence_key or "").strip(),
+            "task_overrides": list(req.tasks or []),
+        }
+        if req.cli_args is not None:
+            patch_kwargs["cli_args"] = req.cli_args.strip()
+        if req.gui_args is not None:
+            patch_kwargs["gui_args"] = req.gui_args.strip()
+        updated = config_manager.patch_tool_fields(tool_id, **patch_kwargs)
     else:
-        updated = config_manager.patch_tool_fields(
-            tool_id,
-            config_override_enabled=False,
-            config_instance_id="",
-            config_sequence_key="",
-            task_overrides=[],
-        )
+        patch_kwargs = {
+            "config_override_enabled": False,
+            "config_override_mode": "sequence",
+            "config_instance_id": "",
+            "config_sequence_key": "",
+            "task_overrides": [],
+        }
+        updated = config_manager.patch_tool_fields(tool_id, **patch_kwargs)
     if not updated:
         raise HTTPException(status_code=404, detail="未找到该工具")
     tool_dump = updated.model_dump()
@@ -224,50 +221,55 @@ def save_tool_preset_sequence(tool_id: str, req: ToolPresetSequenceRequest):
     return {"success": True, "tool": tool_dump}
 
 
-@router.post("/api/tools/{tool_id}/task-sequence")
-def save_tool_task_sequence(tool_id: str, req: TaskSequenceWriteRequest):
+@router.post("/api/tools/{tool_id}/blackbox-profile")
+def capture_tool_blackbox_profile(tool_id: str, req: BlackboxProfileCaptureRequest):
+    """只读捕获工具当前磁盘配置文件为卡片黑盒模板（运行前快照替换，结束后无损还原）"""
     tool = config_manager.get_tool(tool_id)
     if not tool:
         raise HTTPException(status_code=404, detail="未找到该工具")
-    _ensure_tool_disk_writable(tool, "修改其本地任务序列")
-
     adapter = adapter_registry.get_adapter(tool.adapter_id)
-    if not adapter.spec.config_schema.supports_schema_edit:
-        raise HTTPException(status_code=400, detail=f"适配器 [{adapter.name}] 未开启结构化配置写入")
-
-    backup_id = ""
-    if req.create_backup and tool.root_dir:
-        touched = resolve_touched_files_for_sequence(
-            adapter.spec,
-            tool.root_dir,
-            instance_id=req.instance_id,
-            sequence_key=req.sequence_key,
-            set_active=req.set_active,
-        )
-        if touched:
-            snap = config_snapshot_service.create_snapshot(
-                tool_id=tool.id,
-                root_dir=tool.root_dir,
-                rel_paths=touched,
-                kind="manual_backup",
-                note=f"任务序列写回前备份 (实例: {req.instance_id or '默认'})",
-            )
-            if snap.get("success"):
-                backup_id = snap.get("snapshot_id", "")
-
-    res = apply_task_sequence_update(
+    cap = config_snapshot_service.capture_blackbox_profile(
         adapter.spec,
         tool.root_dir,
-        tasks_payload=req.tasks,
-        instance_id=req.instance_id,
-        sequence_key=req.sequence_key,
-        set_active=req.set_active,
+        rel_paths=req.rel_paths,
     )
-    if not res.get("success"):
-        raise HTTPException(status_code=400, detail=res.get("error", "写回任务序列失败"))
-    if backup_id:
-        res["backup_snapshot_id"] = backup_id
-    return res
+    if not cap.get("success"):
+        raise HTTPException(status_code=400, detail=cap.get("error", "捕获黑盒配置模板失败"))
+
+    captured_files = cap["files"]
+    updated = config_manager.patch_tool_fields(
+        tool_id,
+        config_override_enabled=True,
+        config_override_mode="blackbox",
+        blackbox_profile_files=captured_files,
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="未找到该工具")
+    tool_dump = updated.model_dump()
+    tool_dump["effective_execution_mode"] = adapter_registry.resolve_tool_execution_mode(updated)
+    blackbox_status = config_snapshot_service.inspect_blackbox_profile_status(
+        updated.root_dir,
+        updated.blackbox_profile_files,
+    )
+    return {"success": True, "tool": tool_dump, "blackbox_status": blackbox_status}
+
+
+@router.delete("/api/tools/{tool_id}/blackbox-profile")
+def clear_tool_blackbox_profile(tool_id: str):
+    """清除脚本卡片的黑盒配置模板（不动工具磁盘源文件）"""
+    tool = config_manager.get_tool(tool_id)
+    if not tool:
+        raise HTTPException(status_code=404, detail="未找到该工具")
+    patch_kwargs: Dict[str, Any] = {"blackbox_profile_files": []}
+    if getattr(tool, "config_override_mode", "sequence") == "blackbox":
+        patch_kwargs["config_override_enabled"] = False
+        patch_kwargs["config_override_mode"] = "sequence"
+    updated = config_manager.patch_tool_fields(tool_id, **patch_kwargs)
+    if not updated:
+        raise HTTPException(status_code=404, detail="未找到该工具")
+    tool_dump = updated.model_dump()
+    tool_dump["effective_execution_mode"] = adapter_registry.resolve_tool_execution_mode(updated)
+    return {"success": True, "tool": tool_dump, "blackbox_status": []}
 
 
 @router.get("/api/tools/{tool_id}/config-file")
@@ -279,41 +281,6 @@ def read_tool_config_file_slot(tool_id: str, key: str):
     res = read_config_file_slot(adapter.spec, tool.root_dir, key)
     if not res.get("success"):
         raise HTTPException(status_code=400, detail=res.get("error", "读取配置文件失败"))
-    return res
-
-
-@router.post("/api/tools/{tool_id}/config-file")
-def write_tool_config_file_slot(tool_id: str, req: ConfigFileWriteRequest):
-    tool = config_manager.get_tool(tool_id)
-    if not tool:
-        raise HTTPException(status_code=404, detail="未找到该工具")
-    _ensure_tool_disk_writable(tool, "修改配置文件")
-    adapter = adapter_registry.get_adapter(tool.adapter_id)
-
-    cf = next((c for c in (adapter.spec.config_schema.config_files or []) if c.key == req.key), None)
-    backup_id = ""
-    if req.create_backup and cf and tool.root_dir:
-        snap = config_snapshot_service.create_snapshot(
-            tool_id=tool.id,
-            root_dir=tool.root_dir,
-            rel_paths=[cf.path],
-            kind="manual_backup",
-            note=f"编辑配置文件 [{cf.label or cf.key}] 前备份",
-        )
-        if snap.get("success"):
-            backup_id = snap.get("snapshot_id", "")
-
-    res = write_config_file_slot(
-        adapter.spec,
-        tool.root_dir,
-        key=req.key,
-        content=req.content,
-        raw_text=req.raw_text,
-    )
-    if not res.get("success"):
-        raise HTTPException(status_code=400, detail=res.get("error", "写回配置文件失败"))
-    if backup_id:
-        res["backup_snapshot_id"] = backup_id
     return res
 
 

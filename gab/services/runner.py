@@ -111,18 +111,27 @@ class RunnerService:
         tool: ToolConfig,
         config_override: Optional[Dict[str, Any]] = None,
     ) -> Optional[Dict[str, Any]]:
-        """解析实际生效的运行前临时序列覆写：显式入参 > 卡片级预设 > 无覆写"""
+        """解析实际生效的运行前临时配置覆写：显式入参 > 卡片级预设 (结构化序列/黑盒模板) > 无覆写"""
         if config_override is not None:
             return config_override if config_override.get("enabled") else None
-        if getattr(tool, "config_override_enabled", False) and getattr(tool, "task_overrides", None):
-            inst_id = str(getattr(tool, "config_instance_id", "") or "")
-            return {
-                "enabled": True,
-                "sequence_key": str(getattr(tool, "config_sequence_key", "") or ""),
-                "instance_id": inst_id,
-                "tasks": list(getattr(tool, "task_overrides", None) or []),
-                "set_active": bool(inst_id),
-            }
+        if getattr(tool, "config_override_enabled", False):
+            mode = str(getattr(tool, "config_override_mode", "sequence") or "sequence").strip().lower()
+            if mode == "blackbox" and getattr(tool, "blackbox_profile_files", None):
+                return {
+                    "enabled": True,
+                    "mode": "blackbox",
+                    "blackbox_profile_files": list(getattr(tool, "blackbox_profile_files", None) or []),
+                }
+            if getattr(tool, "task_overrides", None):
+                inst_id = str(getattr(tool, "config_instance_id", "") or "")
+                return {
+                    "enabled": True,
+                    "mode": "sequence",
+                    "sequence_key": str(getattr(tool, "config_sequence_key", "") or ""),
+                    "instance_id": inst_id,
+                    "tasks": list(getattr(tool, "task_overrides", None) or []),
+                    "set_active": bool(inst_id),
+                }
         return None
 
     def _find_root_conflict_locked(self, tool: ToolConfig) -> Optional[ActiveProcessContext]:
@@ -517,14 +526,18 @@ class RunnerService:
 
             effective_override = self.resolve_effective_config_override(tool, config_override)
             if effective_override and effective_override.get("enabled"):
+                ov_mode = str(effective_override.get("mode") or "sequence").strip().lower()
                 ov_tasks = list(effective_override.get("tasks") or [])
                 ov_inst = str(effective_override.get("instance_id") or "")
+                ov_bb_files = list(effective_override.get("blackbox_profile_files") or [])
                 enabled_cnt = sum(1 for t in ov_tasks if isinstance(t, dict) and t.get("enabled"))
+                ov_desc = (
+                    f"黑盒配置模板 ({len(ov_bb_files)} 个文件)"
+                    if ov_mode == "blackbox"
+                    else f"任务序列 (实例: {ov_inst or '默认'}, 启用 {enabled_cnt}/{len(ov_tasks)} 项)"
+                )
                 if dry_run:
-                    self.emit_system_log(
-                        f"[{tool.name}] [模拟演练] 将临时快照并覆写任务序列 (实例: {ov_inst or '默认'}, 启用 {enabled_cnt}/{len(ov_tasks)} 项)，结束后自动还原。",
-                        tool.id,
-                    )
+                    self.emit_system_log(f"[{tool.name}] [模拟演练] 将临时快照并覆写{ov_desc}，结束后自动还原。", tool.id)
                 else:
                     from gab.services.config_snapshot import config_snapshot_service
 
@@ -532,14 +545,14 @@ class RunnerService:
                     if not snap_res.get("success"):
                         return self._record_start_failure(
                             tool,
-                            summary=f"临时任务序列覆写失败: {snap_res.get('error', '未知错误')}",
+                            summary=f"临时配置覆写失败: {snap_res.get('error', '未知错误')}",
                             cmd_display=f'"{exec_path}"'.strip(),
                             log_prefix="[配置快照拦截]",
                         )
                     active_snapshot_id = snap_res["snapshot_id"]
                     touched_txt = ", ".join(snap_res.get("touched_files", []))
                     self.emit_system_log(
-                        f"[{tool.name}] 已创建运行前配置快照 ({active_snapshot_id}) 并写入临时序列 ({enabled_cnt}/{len(ov_tasks)} 项启用): {touched_txt}",
+                        f"[{tool.name}] 已创建运行前快照 ({active_snapshot_id}) 并覆写{ov_desc}: {touched_txt}",
                         tool.id,
                     )
 

@@ -2,6 +2,7 @@ import { appState, uiState } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
 import { escapeHtml, showToast, getToolAvatarHtml, resolveToolTakeoverMode } from "../core/utils.js";
 import { ICONS } from "../ui/icons.js";
+import { syncTabsTray, toggleTabsPopover, closeAllTabsPopovers } from "../ui/tabs_tray.js";
 
 const nativeChildState = {
     unsupported: false,
@@ -36,7 +37,7 @@ function isWebuiViewActive() {
 }
 
 function hasBlockingOverlay() {
-    return Boolean(document.querySelector(".modal-backdrop.open, .gab-context-menu.open"));
+    return Boolean(document.querySelector(".modal-backdrop.open, .gab-context-menu.open, .tabs-tray-popover.open"));
 }
 
 function measureViewportBounds() {
@@ -190,7 +191,8 @@ export function initWebuiViewportSync() {
                         target.id === "rightMonitorSidebar" ||
                         target.id === "gabContextMenu" ||
                         target.classList.contains("modal-backdrop") ||
-                        target.classList.contains("gab-context-menu")
+                        target.classList.contains("gab-context-menu") ||
+                        target.classList.contains("tabs-tray-popover")
                     ) {
                         const needTransitionDelay =
                             target.id === "leftAppSidebar" || target.id === "rightMonitorSidebar";
@@ -279,10 +281,67 @@ export async function takeoverToolWebService(toolId, autoStart = true) {
     }
 }
 
+function _persistOpenWebuiTabs() {
+    try {
+        localStorage.setItem("gab_open_webui_tool_ids", JSON.stringify(uiState.openWebuiToolIds || []));
+        localStorage.setItem("gab_active_webui_tool_id", uiState.activeWebuiToolId || "");
+    } catch (_) {}
+}
+
+function _isWebuiToolOnline(toolId) {
+    const runInfo = appState.running_tools?.[toolId];
+    const presence = uiState.toolPresence?.[toolId];
+    const st = uiState.webuiStatusByTool?.[toolId];
+    return Boolean(
+        (runInfo && runInfo.run_kind === "service")
+        || presence?.web_running
+        || st?.ready
+    );
+}
+
+export function openWebuiTab(toolId, autoStart = false) {
+    if (!toolId) return;
+    if (!Array.isArray(uiState.openWebuiToolIds)) uiState.openWebuiToolIds = [];
+    if (!uiState.openWebuiToolIds.includes(toolId)) {
+        uiState.openWebuiToolIds.push(toolId);
+    }
+    uiState.activeWebuiToolId = toolId;
+    _persistOpenWebuiTabs();
+    closeAllTabsPopovers();
+    renderSimpleWebuiView();
+    const st = uiState.webuiStatusByTool[toolId];
+    if (autoStart || !st || !st.probed) {
+        takeoverToolWebService(toolId, autoStart);
+    }
+}
+
+export function closeWebuiTab(toolId, event = null) {
+    if (event) event.stopPropagation();
+    const list = Array.isArray(uiState.openWebuiToolIds) ? uiState.openWebuiToolIds : [];
+    const idx = list.indexOf(toolId);
+    if (idx === -1) return;
+    list.splice(idx, 1);
+    uiState.openWebuiToolIds = list;
+    if (uiState.activeWebuiToolId === toolId) {
+        const nextToolId = list[idx] || list[idx - 1] || "";
+        uiState.activeWebuiToolId = nextToolId;
+        if (!nextToolId) {
+            closeNativeWebuiChild();
+        }
+    }
+    _persistOpenWebuiTabs();
+    closeAllTabsPopovers();
+    renderSimpleWebuiView();
+}
+
 export function openToolWebUiInGab(toolId, autoStart = true) {
     delete uiState.webuiSessionUrls[toolId];
+    if (!Array.isArray(uiState.openWebuiToolIds)) uiState.openWebuiToolIds = [];
+    if (!uiState.openWebuiToolIds.includes(toolId)) {
+        uiState.openWebuiToolIds.push(toolId);
+    }
     uiState.activeWebuiToolId = toolId;
-    localStorage.setItem("gab_active_webui_tool_id", toolId);
+    _persistOpenWebuiTabs();
     switchView("webui");
     takeoverToolWebService(toolId, autoStart);
 }
@@ -294,12 +353,43 @@ export function restoreConfiguredWebUiUrl(toolId) {
 
 export function selectSimpleWebuiTab(toolId) {
     uiState.activeWebuiToolId = toolId;
-    localStorage.setItem("gab_active_webui_tool_id", toolId);
+    _persistOpenWebuiTabs();
     renderSimpleWebuiView();
     const st = uiState.webuiStatusByTool[toolId];
     if (!st || !st.probed) {
         takeoverToolWebService(toolId, false);
     }
+}
+
+export function toggleWebuiTabsMenu(mode = "picker", event = null) {
+    const allTools = getToolsWithWebUi();
+    const openSet = new Set(uiState.openWebuiToolIds || []);
+    const targetTools = mode === "opened"
+        ? (uiState.openWebuiToolIds || []).map(id => allTools.find(t => t.id === id)).filter(Boolean)
+        : allTools;
+    const title = mode === "opened"
+        ? `已打开 WebUI 标签 (${targetTools.length})`
+        : `按需打开 WebUI (${allTools.length})`;
+    const rows = targetTools.map(t => {
+        const isOnline = _isWebuiToolOnline(t.id);
+        const isOpened = openSet.has(t.id);
+        const isActive = mode === "opened" && t.id === uiState.activeWebuiToolId;
+        const clickAction = mode === "opened"
+            ? `closeAllTabsPopovers(); selectSimpleWebuiTab('${escapeHtml(t.id)}')`
+            : `openWebuiTab('${escapeHtml(t.id)}', false)`;
+        return `
+        <button type="button" class="tabs-popover-item ${isActive ? "active" : ""}" onclick="${clickAction}" title="${escapeHtml(getEffectiveWebUiUrl(t) || "")}">
+            <span class="tabs-popover-item-left">
+                ${getToolAvatarHtml(t)}
+                <span class="tabs-popover-item-name">${escapeHtml(t.name)}</span>
+            </span>
+            <span class="tag adapter-tag-sm ${isOnline ? "tag-active" : ""}">${isOnline ? "在线" : (isOpened ? "已打开" : "未启动")}</span>
+        </button>`;
+    });
+    const html = rows.length
+        ? `<div class="tabs-popover-title">${title}</div>${rows.join("")}`
+        : `<div class="tabs-popover-title">暂无可选 WebUI 工具</div>`;
+    toggleTabsPopover("webuiTabsMenu", html, event, mode);
 }
 
 export async function reloadSimpleWebuiFrame() {
@@ -349,12 +439,20 @@ export async function stopToolWebServiceFromWebui(toolId) {
     }
 }
 
-export function renderSimpleWebuiView() {
-    const tools = getToolsWithWebUi();
+export function renderSimpleWebuiView(forceRender = false) {
+    const allTools = getToolsWithWebUi();
+    const validIds = new Set(allTools.map(t => t.id));
+    uiState.openWebuiToolIds = (uiState.openWebuiToolIds || []).filter(id => validIds.has(id));
+    const openTools = uiState.openWebuiToolIds.map(id => allTools.find(t => t.id === id)).filter(Boolean);
+
     const badge = document.getElementById("badgeWebuiCount");
     if (badge) {
-        badge.textContent = String(tools.length);
-        badge.classList.toggle("active", tools.length > 0);
+        badge.textContent = String(openTools.length);
+        badge.classList.toggle("active", openTools.length > 0);
+    }
+
+    if (!forceRender && !isWebuiViewActive()) {
+        return;
     }
 
     const tabsEl = document.getElementById("webuiTabsContainer");
@@ -362,39 +460,82 @@ export function renderSimpleWebuiView() {
     const viewportEl = document.getElementById("webuiViewport");
     if (!tabsEl || !toolbarEl || !viewportEl) return;
 
-    if (!tools.length) {
+    if (!allTools.length) {
         nativeChildState.desiredVisible = false;
         nativeChildState.targetUrl = "";
         scheduleNativeWebuiSync(0);
         tabsEl.innerHTML = "";
+        syncTabsTray("webuiTabsTray", false);
         toolbarEl.innerHTML = `<span class="webui-toolbar-hint">暂无已配置 Web 地址的脚本</span>`;
         viewportEl.innerHTML = `
         <div class="webui-empty-wrap">
             <div class="webui-empty-card">
-                <div class="webui-empty-title">尚未配置 WebUI 地址</div>
+                <div class="webui-empty-title">暂无可用 WebUI</div>
                 <div class="webui-empty-desc">
-                    请在「脚本库」中对支持 WebUI 的脚本执行适配器探测，或在「基础属性 → Web 地址」填入网页地址并保存。
+                    请在「脚本库 → 基础属性」填写或探测脚本的 Web 地址。
                 </div>
             </div>
         </div>`;
         return;
     }
 
-    let active = tools.find(t => t.id === uiState.activeWebuiToolId);
-    if (!active) {
-        active = tools[0];
-        uiState.activeWebuiToolId = active.id;
-        localStorage.setItem("gab_active_webui_tool_id", uiState.activeWebuiToolId);
+    if (!openTools.length) {
+        nativeChildState.desiredVisible = false;
+        nativeChildState.targetUrl = "";
+        scheduleNativeWebuiSync(0);
+        tabsEl.innerHTML = "";
+        syncTabsTray("webuiTabsTray", false);
+        toolbarEl.innerHTML = `
+        <div class="webui-toolbar-left">
+            <span class="webui-toolbar-title">WebUI 工具列表</span>
+            <span class="webui-toolbar-hint">共 ${allTools.length} 个可用工具</span>
+        </div>`;
+        viewportEl.innerHTML = `
+        <div class="webui-launcher-wrap">
+            <div class="webui-launcher-grid">
+                ${allTools.map(t => {
+                    const url = getEffectiveWebUiUrl(t);
+                    const isOnline = _isWebuiToolOnline(t.id);
+                    return `
+                    <div class="webui-launcher-card">
+                        <div class="webui-launcher-head">
+                            <div class="webui-launcher-title-wrap">
+                                ${getToolAvatarHtml(t)}
+                                <span class="webui-launcher-title" title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</span>
+                            </div>
+                            <span class="tag adapter-tag-sm ${isOnline ? "tag-active" : ""}">${isOnline ? "在线" : "未启动"}</span>
+                        </div>
+                        <code class="webui-url-code">${escapeHtml(url || "等待探测端口")}</code>
+                        <div class="webui-launcher-actions">
+                            <button type="button" class="btn btn-sm u-flex-1" onclick="openWebuiTab('${escapeHtml(t.id)}', false)">仅打开标签</button>
+                            <button type="button" class="btn btn-primary btn-sm u-flex-1" onclick="openWebuiTab('${escapeHtml(t.id)}', true)">${ICONS.play}<span>拉起并接管</span></button>
+                        </div>
+                    </div>`;
+                }).join("")}
+            </div>
+        </div>`;
+        return;
     }
 
-    tabsEl.innerHTML = tools.map(t => {
+    let active = openTools.find(t => t.id === uiState.activeWebuiToolId);
+    if (!active) {
+        active = openTools[0];
+        uiState.activeWebuiToolId = active.id;
+        _persistOpenWebuiTabs();
+    }
+
+    tabsEl.innerHTML = openTools.map(t => {
         const isAct = t.id === active.id;
+        const isOnline = _isWebuiToolOnline(t.id);
         return `
-        <div class="game-tab-item ${isAct ? "active" : ""}" onclick="selectSimpleWebuiTab('${escapeHtml(t.id)}')" title="${escapeHtml(getEffectiveWebUiUrl(t) || '')}">
+        <div class="game-tab-item ${isAct ? "active" : ""}" onclick="selectSimpleWebuiTab('${escapeHtml(t.id)}')" title="${escapeHtml(getEffectiveWebUiUrl(t) || "")}">
             ${getToolAvatarHtml(t)}
             <span class="game-tab-name">${escapeHtml(t.name)}</span>
+            ${isOnline ? `<span class="webui-tab-dot" title="服务在线"></span>` : ""}
+            <button type="button" class="game-tab-close-btn" onclick="closeWebuiTab('${escapeHtml(t.id)}', event)" title="关闭此标签页" aria-label="关闭标签">${ICONS.close}</button>
         </div>`;
     }).join("");
+    syncTabsTray("webuiTabsTray", true);
 
     const targetUrl = getEffectiveWebUiUrl(active);
     const status = uiState.webuiStatusByTool[active.id] || {
@@ -481,12 +622,12 @@ export function renderSimpleWebuiView() {
             <div class="webui-empty-card">
                 <div class="webui-empty-title">${escapeHtml(active.name)} 服务尚未运行</div>
                 <div class="webui-empty-desc">
-                    点击下方按钮将按适配器契约自动拉起本地后端服务（${escapeHtml(targetUrl)}），并在就绪后接管到当前界面。
+                    目标地址: <code>${escapeHtml(targetUrl)}</code>
                 </div>
                 <div class="webui-empty-actions">
                     <button class="btn btn-primary btn-sm" onclick="takeoverToolWebService('${escapeHtml(active.id)}', true)" ${status.loading ? "disabled" : ""}>
                         ${ICONS.play}
-                        <span>${status.loading ? "正在拉起服务..." : "一键拉起并接管"}</span>
+                        <span>${status.loading ? "正在启动..." : "启动并接管"}</span>
                     </button>
                 </div>
             </div>
@@ -502,9 +643,9 @@ export function renderSimpleWebuiView() {
             viewportEl.innerHTML = `
             <div class="webui-empty-wrap webui-native-host" data-tool-id="${escapeHtml(active.id)}" data-url="${escapeHtml(targetUrl)}">
                 <div class="webui-empty-card">
-                    <div class="webui-empty-title">${escapeHtml(active.name)} 原生子 WebView 接管中</div>
+                    <div class="webui-empty-title">${escapeHtml(active.name)} 已接管</div>
                     <div class="webui-empty-desc">
-                        页面已通过 Tauri 原生子 WebView 挂载于此区域（${escapeHtml(targetUrl)}）。打开弹窗、菜单或切换页面时将自动暂隐。
+                        地址: <code>${escapeHtml(targetUrl)}</code>
                     </div>
                 </div>
             </div>`;

@@ -5,7 +5,8 @@ import { mountGabSelect } from "../ui/select.js";
 import { ICONS } from "../ui/icons.js";
 import { renderHeaderAndBadges, renderLiveCockpit } from "./dashboard.js";
 import { previewUiCustomizations } from "./settings_modals.js";
-import { renderToolsGrid, syncToolCardsRunningState } from "./tool_cards.js";
+import { renderToolsGrid } from "./game_workspace.js";
+import { syncToolCardsRunningState } from "./tool_cards.js";
 import { onGamePlatformChange } from "./game_modals.js";
 
 export function initStaticGabSelects() {
@@ -103,11 +104,8 @@ export function selectGameTab(gameId) {
 }
 
 export function getGameFallbackIconHtml(game, isTab = false) {
-    const imgClass = isTab ? "game-tab-icon" : "game-active-avatar";
-    const size = isTab ? "18px" : "34px";
-    const radius = isTab ? "2px" : "6px";
-
-    return `<div class="${imgClass}" style="width:${size}; height:${size}; display:flex; align-items:center; justify-content:center; color:var(--text-secondary); background:rgba(255,255,255,0.04); border:1px solid var(--border-subtle); border-radius:${radius}; flex-shrink:0;">${ICONS.sliders}</div>`;
+    const cls = isTab ? "game-tab-fallback-icon" : "game-active-fallback-icon";
+    return `<div class="${cls}">${ICONS.sliders}</div>`;
 }
 
 export function onGameExeIconError(imgEl, gameId, isTab) {
@@ -134,12 +132,10 @@ export function getGameIconHtml(game, isTab = false) {
     const emuDir = (game?.emulator_dir || "").trim();
     if (execPath || androidPkg) {
         const imgClass = isTab ? "game-tab-icon" : "game-active-avatar";
-        const size = isTab ? "18px" : "34px";
-        const radius = isTab ? "2px" : "6px";
         const iconSize = isTab ? 32 : 64;
         const iconUrl = buildGameIconUrl(execPath, androidPkg, emuDir, iconSize);
         const safeId = escapeHtml(game?.id || "");
-        return `<img class="${imgClass}" style="width:${size}; height:${size}; object-fit:contain; border-radius:${radius}; flex-shrink:0;" src="${iconUrl}" alt="${escapeHtml(game?.name || '')}" onerror="onGameExeIconError(this, '${safeId}', ${Boolean(isTab)})">`;
+        return `<img class="${imgClass}" src="${iconUrl}" alt="${escapeHtml(game?.name || '')}" onerror="onGameExeIconError(this, '${safeId}', ${Boolean(isTab)})">`;
     }
     return getGameFallbackIconHtml(game, isTab);
 }
@@ -201,11 +197,17 @@ export async function selectPolicyFromDropdown(gameId, policyKey) {
     await switchGamePolicy(gameId, policyKey);
 }
 
-document.addEventListener("click", (e) => {
-    if (!e.target.closest(".custom-policy-dropdown")) {
-        document.querySelectorAll(".custom-policy-dropdown.open").forEach(el => el.classList.remove("open"));
-    }
-});
+let policyMenuListenerBound = false;
+
+export function initToolsGlobalListeners() {
+    if (policyMenuListenerBound) return;
+    policyMenuListenerBound = true;
+    document.addEventListener("click", (e) => {
+        if (!e.target.closest(".custom-policy-dropdown")) {
+            document.querySelectorAll(".custom-policy-dropdown.open").forEach(el => el.classList.remove("open"));
+        }
+    });
+}
 
 export function getEffectiveGamePolicyMeta(game) {
     const curPolicy = game?.process_policy || "standard";
@@ -254,9 +256,9 @@ export function renderPolicySelectorHtml(game) {
             <div class="custom-policy-dropdown" id="policyDropdown_${game.id}">
                 <div class="custom-dropdown-trigger" onclick="togglePolicyDropdown('${game.id}', event)" title="选择游戏进程策略">
                     <div class="dropdown-trigger-content">
-                        <span class="policy-dot" style="background:${activePreset.color};"></span>
+                        <span class="policy-dot" data-policy="${escapeHtml(activePreset.key)}"></span>
                         <span>${escapeHtml(activePreset.name)}</span>
-                        <span class="tag" style="font-size:10px; padding:0 4px; border-color:${activePreset.color}; color:${activePreset.color};">${escapeHtml(activePreset.tag)}</span>
+                        <span class="tag policy-tag" data-policy="${escapeHtml(activePreset.key)}">${escapeHtml(activePreset.tag)}</span>
                     </div>
                     <svg class="icon icon-sm dropdown-chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
                 </div>
@@ -265,10 +267,10 @@ export function renderPolicySelectorHtml(game) {
                     <div class="dropdown-menu-item ${p.key === curPolicy ? 'active' : ''}" onclick="selectPolicyFromDropdown('${game.id}', '${p.key}')">
                         <div class="dropdown-menu-item-top">
                             <div class="u-pc-8834a2">
-                                <span class="policy-dot" style="background:${p.color};"></span>
+                                <span class="policy-dot" data-policy="${escapeHtml(p.key)}"></span>
                                 <span class="dropdown-menu-item-name">${escapeHtml(p.name)}</span>
                             </div>
-                            <span class="tag" style="font-size:10px; padding:0 4px; border-color:${p.color}; color:${p.color};">${escapeHtml(p.tag)}</span>
+                            <span class="tag policy-tag" data-policy="${escapeHtml(p.key)}">${escapeHtml(p.tag)}</span>
                         </div>
                         <div class="dropdown-menu-item-desc">${escapeHtml(p.desc)}</div>
                     </div>`).join("")}

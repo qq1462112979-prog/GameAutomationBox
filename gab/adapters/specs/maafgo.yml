@@ -159,6 +159,7 @@ config_schema:
       extra_enabled_map_field: "enabledByController"
       controller_field: "controllerName"
       meta_field: "optionValues"
+      meta_format: "mxu_options"
       label_sources:
         - path: "tasks/preset/default.json"
           format: "json"

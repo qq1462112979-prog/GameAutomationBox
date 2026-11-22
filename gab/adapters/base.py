@@ -75,6 +75,7 @@ class BaseAdapter(ABC):
             "has_cli_flags": len(self.spec.cli_parameters.flags) > 0,
             "supports_help_probe": bool(self.spec.cli_parameters.supports_help_probe),
             "supports_schema_edit": self.spec.config_schema.supports_schema_edit,
+            "has_config_files": len(self.spec.config_schema.config_files) > 0,
             "has_task_sequence": len(self.spec.config_schema.task_sequences) > 0,
             "execution_mode": self.get_execution_mode(),
             "takeover_mode": self.get_takeover_mode(),

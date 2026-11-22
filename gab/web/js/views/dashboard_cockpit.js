@@ -4,6 +4,7 @@ import { apiCall } from "../core/api.js";
 import { escapeHtml, fmtSecClock, showToast, openModal } from "../core/utils.js";
 import { getGabSelectVal } from "../ui/select.js";
 import { ICONS } from "../ui/icons.js";
+import { syncTabsTray } from "../ui/tabs_tray.js";
 import { renderToolsGrid, refreshProcessStatus, stopSingleTool } from "./tools.js";
 import { renderTerminalSelectors, renderTerminalLogs, renderAnomaliesOnly } from "./diagnostics.js";
 import { renderSimpleWebuiView } from "./webui.js";
@@ -18,11 +19,14 @@ export function switchView(viewName) {
     document.querySelectorAll(".view-panel").forEach(el => {
         el.classList.toggle("active", el.id === `view-${viewName}`);
     });
+    if (viewName === "tools") {
+        syncTabsTray("toolsTabsTray", false);
+    }
     if (viewName === "settings") {
         refreshDisplayMetrics();
     }
     if (viewName === "webui") {
-        renderSimpleWebuiView();
+        renderSimpleWebuiView(true);
     }
 }
 
@@ -33,7 +37,7 @@ export function renderAll() {
     renderSchedules();
     renderHistoryTable();
     renderToolsGrid();
-    renderSimpleWebuiView();
+    renderSimpleWebuiView(false);
     renderTerminalSelectors();
     renderTerminalLogs();
     renderAnomaliesOnly();

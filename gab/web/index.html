@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>GameAutomationBox (GAB) - 二游自动化日常控制台</title>
     <link rel="stylesheet" href="/static/tokens.css?v=1.0.1">
-    <link rel="stylesheet" href="/static/styles.css?v=3.9.2">
+    <link rel="stylesheet" href="/static/styles.css?v=3.9.6">
 </head>
 <body>
     <!-- 顶部全局控制栏 (兼容 Tauri 与标准桌面无边框拖拽) -->
@@ -286,9 +286,23 @@
                 <!-- 浏览器式游戏工作台一体化容器 -->
                 <div class="game-workspace-shell">
                     <!-- 标签页顶轨 (与背景同色) -->
-                    <div class="game-tabs-header-tray">
-                        <div id="gameTabsContainer" class="game-tabs-track"></div>
-                        <button class="game-tab-plus-btn" onclick="openCreateGameModal()" title="新建游戏标签">+</button>
+                    <div class="game-tabs-tray-wrap">
+                        <div class="game-tabs-header-tray" data-tab-tray="toolsTabsTray" id="toolsTabsTray">
+                            <button type="button" class="game-tab-nav-btn is-prev" onclick="scrollTabsTray('toolsTabsTray', -1)" title="向左滚动">
+                                <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"></polyline></svg>
+                            </button>
+                            <div id="gameTabsContainer" class="game-tabs-track"></div>
+                            <div class="game-tabs-tray-actions">
+                                <button type="button" class="game-tab-nav-btn is-next" onclick="scrollTabsTray('toolsTabsTray', 1)" title="向右滚动">
+                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                                </button>
+                                <button type="button" class="game-tab-nav-btn is-overflow" onclick="toggleGameTabsOverflowMenu(event)" title="全部游戏标签">
+                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                </button>
+                                <button type="button" class="game-tab-plus-btn" onclick="openCreateGameModal()" title="新建游戏标签">+</button>
+                            </div>
+                        </div>
+                        <div id="toolsTabsMenu" class="tabs-tray-popover"></div>
                     </div>
 
                     <!-- 标签页主体 (直接排版基础环境与策略，去多余外框) -->
@@ -336,16 +350,33 @@
                 <div class="section-header u-pc-54e199">
                     <div class="section-header-top">
                         <div class="section-title">WebUI 窗口<span class="tag-beta">BETA</span></div>
-                        <div class="section-desc">直接访问脚本库中已配置 Web 地址的网页界面。</div>
+                        <div class="section-desc">内置网页控制台与服务接管</div>
                     </div>
                 </div>
 
                 <div class="webui-workspace-shell">
-                    <div class="game-tabs-header-tray">
-                        <div id="webuiTabsContainer" class="game-tabs-track"></div>
+                    <div class="game-tabs-tray-wrap">
+                        <div class="game-tabs-header-tray" data-tab-tray="webuiTabsTray" id="webuiTabsTray">
+                            <button type="button" class="game-tab-nav-btn is-prev" onclick="scrollTabsTray('webuiTabsTray', -1)" title="向左滚动">
+                                <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"></polyline></svg>
+                            </button>
+                            <div id="webuiTabsContainer" class="game-tabs-track"></div>
+                            <div class="game-tabs-tray-actions">
+                                <button type="button" class="game-tab-nav-btn is-next" onclick="scrollTabsTray('webuiTabsTray', 1)" title="向右滚动">
+                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                                </button>
+                                <button type="button" class="game-tab-nav-btn is-overflow" onclick="toggleWebuiTabsMenu('opened', event)" title="全部已打开标签">
+                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                </button>
+                                <button type="button" class="game-tab-plus-btn" onclick="toggleWebuiTabsMenu('picker', event)" title="按需打开 WebUI 标签页">+</button>
+                            </div>
+                        </div>
+                        <div id="webuiTabsMenu" class="tabs-tray-popover"></div>
                     </div>
-                    <div id="webuiToolbar" class="webui-toolbar"></div>
-                    <div id="webuiViewport" class="webui-viewport"></div>
+                    <div class="webui-content-pane">
+                        <div id="webuiToolbar" class="webui-toolbar"></div>
+                        <div id="webuiViewport" class="webui-viewport"></div>
+                    </div>
                 </div>
             </section>
 
@@ -1096,6 +1127,6 @@
     <div id="gabSelectPortalMenu" class="gab-select-portal-menu"></div>
     <div id="gabTimePickerPortalMenu" class="gab-timepicker-portal-menu"></div>
     <div id="toastContainer" class="toast-container"></div>
-    <script type="module" src="/static/js/main.js?v=1.0.31"></script>
+    <script type="module" src="/static/js/main.js?v=1.0.36"></script>
 </body>
 </html>

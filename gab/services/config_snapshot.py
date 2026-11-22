@@ -12,6 +12,7 @@ GameAutomationBox (GAB) - 第三方工具配置快照备份与自动还原服务
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import threading
@@ -171,17 +172,128 @@ class ConfigSnapshotService:
                 "restored_files": restored_files,
             }
 
+    MAX_BLACKBOX_FILE_BYTES = 5 * 1024 * 1024
+
+    def capture_blackbox_profile(
+        self,
+        spec: Any,
+        root_dir: str,
+        rel_paths: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        """捕获工具当前磁盘配置文件为卡片黑盒模板（只读磁盘，不改工具文件）"""
+        if not root_dir or not os.path.isdir(root_dir):
+            return {"success": False, "error": "工具根目录不存在，无法捕获黑盒配置模板"}
+
+        raw_candidates = rel_paths or [
+            str(getattr(cf, "path", "")) for cf in (getattr(getattr(spec, "config_schema", None), "config_files", None) or [])
+        ]
+        unique_rels = list(dict.fromkeys(p.strip().replace("\\", "/") for p in raw_candidates if str(p).strip()))
+        if not unique_rels:
+            return {"success": False, "error": "未指定需要捕获的配置文件相对路径"}
+
+        captured_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        files_out: List[Dict[str, Any]] = []
+        for rel in unique_rels:
+            try:
+                abs_p = resolve_safe_tool_path(root_dir, rel)
+            except ValueError as exc:
+                return {"success": False, "error": str(exc)}
+            if not os.path.isfile(abs_p):
+                return {"success": False, "error": f"配置文件不存在: {rel}"}
+            try:
+                raw_bytes = Path(abs_p).read_bytes()
+            except OSError as exc:
+                return {"success": False, "error": f"读取配置文件失败 ({rel}): {exc}"}
+            if len(raw_bytes) > self.MAX_BLACKBOX_FILE_BYTES:
+                return {"success": False, "error": f"文件超出黑盒模板单文件上限 (5MB): {rel}"}
+            files_out.append({
+                "rel_path": rel,
+                "content_b64": base64.b64encode(raw_bytes).decode("ascii"),
+                "sha256": hashlib.sha256(raw_bytes).hexdigest(),
+                "size_bytes": len(raw_bytes),
+                "captured_at": captured_at,
+            })
+        return {"success": True, "files": files_out}
+
+    @staticmethod
+    def inspect_blackbox_profile_status(
+        root_dir: str,
+        profile_files: Optional[List[Dict[str, Any]]],
+    ) -> List[Dict[str, Any]]:
+        """只读比对卡片黑盒模板与当前磁盘文件 sha256 差异状态"""
+        items: List[Dict[str, Any]] = []
+        has_root = bool(root_dir and os.path.isdir(root_dir))
+        for rec in (profile_files or []):
+            rel = str(rec.get("rel_path") or "").strip() if isinstance(rec, dict) else ""
+            if not rel:
+                continue
+            expected_sha = str(rec.get("sha256") or "")
+            status = "no_root"
+            if has_root:
+                try:
+                    abs_p = resolve_safe_tool_path(root_dir, rel)
+                    if not os.path.isfile(abs_p):
+                        status = "missing"
+                    else:
+                        disk_sha = hashlib.sha256(Path(abs_p).read_bytes()).hexdigest()
+                        status = "matched" if expected_sha and disk_sha == expected_sha else "modified"
+                except ValueError:
+                    status = "invalid_path"
+                except Exception:
+                    status = "error"
+            items.append({
+                "rel_path": rel,
+                "size_bytes": int(rec.get("size_bytes") or 0),
+                "captured_at": str(rec.get("captured_at") or ""),
+                "status": status,
+            })
+        return items
+
+    def _apply_blackbox_override(self, tool_id: str, root_dir: str, profile_files: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """运行前快照当前磁盘文件并写入卡片黑盒模板，失败自动回滚"""
+        pairs: List[tuple[str, str, bytes]] = []
+        for rec in profile_files:
+            rel = str(rec.get("rel_path") or "").strip() if isinstance(rec, dict) else ""
+            if not rel:
+                continue
+            try:
+                abs_p = resolve_safe_tool_path(root_dir, rel)
+                raw = base64.b64decode(str(rec.get("content_b64") or "").encode("ascii"), validate=True)
+                pairs.append((rel, abs_p, raw))
+            except Exception as exc:
+                return {"success": False, "error": f"黑盒模板文件校验失败 ({rel}): {exc}"}
+        if not pairs:
+            return {"success": False, "error": "黑盒模板为空，未包含有效配置文件"}
+
+        rel_paths = [p[0] for p in pairs]
+        snap = self.create_snapshot(tool_id=tool_id, root_dir=root_dir, rel_paths=rel_paths, kind="override", note="黑盒配置模板运行前快照")
+        if not snap.get("success"):
+            return snap
+        snapshot_id = snap["snapshot_id"]
+        try:
+            for _, abs_p, raw in pairs:
+                write_bytes_atomic(abs_p, raw)
+        except Exception as exc:
+            self.restore_snapshot(snapshot_id, delete_after=True)
+            return {"success": False, "error": f"写入黑盒模板失败: {exc}"}
+        return {"success": True, "snapshot_id": snapshot_id, "touched_files": rel_paths, "mode": "blackbox"}
+
     def apply_temporary_override(
         self,
         spec: Any,
         tool: Any,
         override_payload: Dict[str, Any],
     ) -> Dict[str, Any]:
-        """创建运行前快照并写入临时任务序列覆写，失败时自动回滚"""
+        """创建运行前快照并写入临时配置覆写（结构化序列或黑盒模板），失败时自动回滚"""
         tool_id = getattr(tool, "id", "") or ""
         root_dir = getattr(tool, "root_dir", "") or ""
         if not root_dir or not os.path.isdir(root_dir):
             return {"success": False, "error": "工具根目录不存在，无法执行临时配置覆写"}
+
+        mode = str(override_payload.get("mode") or "sequence").strip().lower()
+        if mode == "blackbox":
+            profile_files = list(override_payload.get("blackbox_profile_files") or [])
+            return self._apply_blackbox_override(tool_id, root_dir, profile_files)
 
         instance_id = str(override_payload.get("instance_id") or "").strip()
         sequence_key = str(override_payload.get("sequence_key") or "").strip()
@@ -226,6 +338,7 @@ class ConfigSnapshotService:
             "snapshot_id": snapshot_id,
             "touched_files": upd.get("touched_files", touched),
             "instance_id": upd.get("instance_id", instance_id),
+            "mode": "sequence",
         }
 
     def restore_all_stale_snapshots(

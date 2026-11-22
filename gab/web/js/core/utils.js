@@ -121,10 +121,18 @@ export function resolveToolTakeoverMode(tool) {
 
 export function getToolAvatarHtml(tool) {
     if (!tool) {
-        return `<div class="stat-icon-box u-pc-a69d0b">${ICONS.window}</div>`;
+        return `<span class="game-avatar tool-avatar-fallback">${ICONS.window}</span>`;
     }
     const iconUrl = `/api/tools/${encodeURIComponent(tool.id)}/icon?size=48`;
-    return `<img class="game-avatar" src="${iconUrl}" alt="" onerror="this.style.display='none'">`;
+    return `<img class="game-avatar" src="${iconUrl}" alt="" onerror="onToolAvatarError(this)">`;
+}
+
+export function onToolAvatarError(imgEl) {
+    if (!imgEl || !imgEl.parentNode) return;
+    const span = document.createElement("span");
+    span.className = "game-avatar tool-avatar-fallback";
+    span.innerHTML = ICONS.window;
+    imgEl.replaceWith(span);
 }
 
 export function showToast(msg, color = "#3b82f6") {
