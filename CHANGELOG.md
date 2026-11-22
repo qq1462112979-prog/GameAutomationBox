@@ -5,6 +5,24 @@
 
 ---
 
+## [v0.4.2] - 2026-11-22 (无损黑盒配置模板、WebUI 按需窗口与标签轨体验升级)
+
+### 1. 配置沙盒升级与黑盒配置模板
+* **方言解析与契约解耦**：在 `AdapterTaskSequenceSpec` 新增 `meta_format`（`auto | flat_kv | mxu_options`），在 `maafgo.yml` 显式声明 `mxu_options` 方言；移除 `_format_task_meta_summary()` 的 3 键静默截断逻辑，避免活跃级联参数被休眠默认键掩盖。
+* **收拢至只读 + 沙盒覆写链路**：下线永久写回工具源盘的 HTTP 接口（`POST /task-sequence`、`/config-file`、`/adapter-settings`）及前端写回按钮，文件槽位保留只读预览、复制内容与历史快照一键回滚。
+* **黑盒配置模板（兼容异构/通用脚本）**：为 `ToolConfig` 新增 `config_override_mode`（`sequence | blackbox`）与 `blackbox_profile_files`；支持只读捕获任意声明槽位或自定义相对路径配置文件，运行前自动创建快照并原子替换，结束/异常时 `finally` 无损还原。
+* **状态透明度增强**：`GET /api/tools/{tool_id}/config-schema` 附带外部运行中进程 `active_pids` 与黑盒模板 `sha256` 磁盘差异比对状态；任务序列弹窗支持外部运行告警、开关/顺序差异标记与「从磁盘同步」。
+
+### 2. WebUI 接管窗口与双端标签轨优化
+* **WebUI 标签改为按需打开**：新增 `uiState.openWebuiToolIds`，不再默认全量展开并探测所有已配置 WebUI 工具；支持单标签关闭 `×`、`+` 选单及空状态工具启动台，并兼容 Tauri 原生子 WebView 弹出遮挡躲避。
+* **样式统一与双端标签溢出滚动**：提取共享 `tabs.css` 与 `tabs_tray.js`，对齐 WebUI 与脚本库标签样式（含 16px 图标尺寸），支持鼠标滚轮横向滚动、`‹ / ›` 溢出滚动按钮与 `▾` 快速跳转菜单。
+
+### 3. 前端轻量化、模块化与缺陷修复
+* 将 `game_workspace.js` 从 `tool_cards.js` 拆出，消除 `workspace.css` 与 `tool_cards.js` 超 800 行告警，同步更新 `AGENTS.md`；清理脚本库与看门狗内联 `style="..."` 并统一工具图标加载失败占位；精简前端冗余开发向提示文案与非激活面板重复重绘。
+* 修复脚本卡片【客户端运行中】与【Web服务】状态徽章间距贴合问题、适配器详情 `uiState.activeAdapterId` 引用遗漏与弹窗提示转换细节；统一表单控件高度与 Flex 换行布局。
+
+---
+
 ## [v0.4.1] - 2026-11-19 (模拟器/游戏多信号进程锚定、驱动单一事实源与游戏进程一键探测)
 
 ### 1. 模拟器驱动进程单一事实源与误识别根因修复 (Close #22)
