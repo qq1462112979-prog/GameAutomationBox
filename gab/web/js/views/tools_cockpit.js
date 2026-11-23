@@ -5,9 +5,10 @@ import { mountGabSelect } from "../ui/select.js";
 import { ICONS } from "../ui/icons.js";
 import { renderHeaderAndBadges, renderLiveCockpit } from "./dashboard.js";
 import { previewUiCustomizations } from "./settings_modals.js";
-import { renderToolsGrid } from "./game_workspace.js";
+import { renderToolsGrid, syncToolsMasonryColumns } from "./game_workspace.js";
 import { syncToolCardsRunningState } from "./tool_cards.js";
 import { onGamePlatformChange } from "./game_modals.js";
+import { animateDrawerToggle, animateTabEnter } from "../ui/motion.js";
 
 export function initStaticGabSelects() {
     mountGabSelect("setUiDensity", [
@@ -68,6 +69,7 @@ export function applyToolsViewMode(mode) {
         container.classList.remove("view-single-col");
         if (txt) txt.textContent = "双列紧凑";
     }
+    syncToolsMasonryColumns();
 }
 
 export function toggleSidebarCollapse() {
@@ -98,9 +100,16 @@ export function toggleAllToolCards(expand) {
 
 
 export function selectGameTab(gameId) {
+    const changed = uiState.currentActiveGameId !== gameId;
     uiState.currentActiveGameId = gameId;
     localStorage.setItem("gab_active_game_id", gameId);
     renderToolsGrid();
+    if (changed) {
+        animateTabEnter([
+            document.getElementById("gameActiveBaseSettingsContainer"),
+            document.getElementById("toolsGridContainer")
+        ]);
+    }
 }
 
 export function getGameFallbackIconHtml(game, isTab = false) {
@@ -174,8 +183,20 @@ export const POLICY_PRESET_ITEMS = [
 
 
 export function toggleTriggerRulesPanel(gameId) {
-    uiState.triggerPanelOpenMap[gameId] = !uiState.triggerPanelOpenMap[gameId];
-    renderToolsGrid();
+    const nextOpen = !uiState.triggerPanelOpenMap[gameId];
+    uiState.triggerPanelOpenMap[gameId] = nextOpen;
+    const panelEl = document.getElementById(`triggerRulesPanel_${gameId}`);
+    const btnEl = document.getElementById(`triggerRulesBtn_${gameId}`);
+    if (!panelEl) {
+        renderToolsGrid();
+        return;
+    }
+    animateDrawerToggle(panelEl, !nextOpen);
+    if (btnEl) {
+        btnEl.classList.toggle("btn-primary", nextOpen);
+        const labelEl = btnEl.querySelector("span");
+        if (labelEl) labelEl.textContent = nextOpen ? "收起规则" : "起停规则";
+    }
 }
 
 export function togglePolicyDropdown(gameId, event) {
@@ -207,6 +228,15 @@ export function initToolsGlobalListeners() {
             document.querySelectorAll(".custom-policy-dropdown.open").forEach(el => el.classList.remove("open"));
         }
     });
+    if (typeof window.matchMedia === "function") {
+        const mq = window.matchMedia("(max-width: 1120px)");
+        const onBreak = () => syncToolsMasonryColumns();
+        if (typeof mq.addEventListener === "function") {
+            mq.addEventListener("change", onBreak);
+        } else if (typeof mq.addListener === "function") {
+            mq.addListener(onBreak);
+        }
+    }
 }
 
 export function getEffectiveGamePolicyMeta(game) {
@@ -279,21 +309,21 @@ export function renderPolicySelectorHtml(game) {
             <span class="u-pc-31e7e3">${escapeHtml(activePreset.desc)}</span>
         </div>
         <div class="policy-bar-right">
-            <button class="btn btn-sm ${isTriggerOpen ? 'btn-primary' : ''} u-pc-ac516c" onclick="toggleTriggerRulesPanel('${game.id}')" title="展开或编辑具体起停条件">
+            <button id="triggerRulesBtn_${game.id}" class="btn btn-sm ${isTriggerOpen ? 'btn-primary' : ''} u-pc-ac516c" onclick="toggleTriggerRulesPanel('${game.id}')" title="展开或编辑具体起停条件">
                 ${ICONS.sliders}
                 <span>${isTriggerOpen ? '收起规则' : '起停规则'}</span>
             </button>
         </div>
     </div>
-    ${isTriggerOpen ? renderTriggerRulesPanelHtml(game) : ''}`;
+    ${renderTriggerRulesPanelHtml(game, isTriggerOpen)}`;
 }
 
-export function renderTriggerRulesPanelHtml(game) {
+export function renderTriggerRulesPanelHtml(game, isOpen = true) {
     const meta = getEffectiveGamePolicyMeta(game);
     const procsStr = (meta.procs || []).join(", ");
 
     return `
-    <div class="trigger-rules-panel">
+    <div id="triggerRulesPanel_${game.id}" class="trigger-rules-panel ${isOpen ? '' : 'u-hidden'}">
         <div class="u-pc-1abd3b">
             <div class="u-pc-4c3eeb">
                 ${ICONS.sliders}

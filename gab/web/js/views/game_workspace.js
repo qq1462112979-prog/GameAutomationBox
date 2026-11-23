@@ -8,6 +8,49 @@ import { renderSingleToolCardHtml } from './tool_cards.js';
 import { initCliChecklistForTool } from './tool_modals.js';
 import { addToolToGame, openCreateGameModal } from './game_modals.js';
 
+export function syncToolsMasonryColumns() {
+    const container = document.getElementById("toolsGridContainer");
+    if (!container) return;
+
+    const cards = Array.from(container.querySelectorAll(".tool-card"));
+    if (cards.length === 0) return;
+
+    cards.sort((a, b) => Number(a.dataset.toolOrder || 0) - Number(b.dataset.toolOrder || 0));
+
+    const isNarrow = typeof window.matchMedia === "function" && window.matchMedia("(max-width: 1120px)").matches;
+    const useSingleCol = container.classList.contains("view-single-col") || isNarrow;
+
+    if (useSingleCol) {
+        const alreadyFlat = container.querySelector(":scope > .tools-masonry-col") === null
+            && cards.every((card, idx) => container.children[idx] === card);
+        if (alreadyFlat) return;
+        container.replaceChildren(...cards);
+        return;
+    }
+
+    const existingCols = Array.from(container.querySelectorAll(":scope > .tools-masonry-col"));
+    if (existingCols.length === 2) {
+        const col0Matches = cards.filter((_, idx) => idx % 2 === 0);
+        const col1Matches = cards.filter((_, idx) => idx % 2 === 1);
+        const alreadySynced = existingCols[0].children.length === col0Matches.length
+            && existingCols[1].children.length === col1Matches.length
+            && col0Matches.every((card, i) => existingCols[0].children[i] === card)
+            && col1Matches.every((card, i) => existingCols[1].children[i] === card);
+        if (alreadySynced) return;
+    }
+
+    const col0 = document.createElement("div");
+    col0.className = "tools-masonry-col";
+    const col1 = document.createElement("div");
+    col1.className = "tools-masonry-col";
+
+    cards.forEach((card, idx) => {
+        (idx % 2 === 0 ? col0 : col1).appendChild(card);
+    });
+
+    container.replaceChildren(col0, col1);
+}
+
 export function addToolToActiveGame() {
     if (uiState.currentActiveGameId && uiState.currentActiveGameId !== "uncategorized") {
         addToolToGame(uiState.currentActiveGameId);
@@ -159,7 +202,8 @@ export function renderToolsGrid() {
             <button class="btn btn-primary" onclick="addToolToGame('${uiState.currentActiveGameId}')">+ 为【${escapeHtml(gName)}】添加脚本</button>
         </div>`;
     } else {
-        toolsContainer.innerHTML = currentTools.map(t => renderSingleToolCardHtml(t)).join("");
+        toolsContainer.innerHTML = currentTools.map((t, idx) => renderSingleToolCardHtml(t, idx)).join("");
+        syncToolsMasonryColumns();
     }
 
     currentTools.forEach(tool => {

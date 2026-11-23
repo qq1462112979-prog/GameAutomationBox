@@ -11,7 +11,7 @@
     flex-shrink: 0;
     height: 100%;
     min-height: 0;
-    transition: width 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    transition: width var(--transition-panel);
     overflow: hidden;
     user-select: text;
 }
@@ -38,6 +38,7 @@
 
 .right-sidebar.collapsed .right-collapsed-rail {
     display: flex;
+    animation: fadeIn var(--duration-fast) var(--ease-out-expo);
 }
 
 .right-sidebar.collapsed .right-expanded-container {
@@ -60,6 +61,7 @@
     height: 100%;
     min-height: 0;
     width: 100%;
+    animation: fadeIn var(--duration-fast) var(--ease-out-expo);
 }
 
 .right-sidebar-header {
@@ -145,6 +147,8 @@
     height: 2px;
     background: #10b981;
     z-index: 3;
+    transform-origin: center;
+    animation: gabTabLineIn var(--duration-fast) var(--ease-out-expo);
 }
 
 .right-tab-btn .nav-badge {
@@ -168,10 +172,15 @@
     min-height: 0;
     overflow-y: auto;
     overflow-x: hidden;
-    padding: 12px;
+    scrollbar-gutter: stable;
+    padding: 12px 9px 12px 12px;
     display: flex;
     flex-direction: column;
     gap: 10px;
+}
+
+details[open] > :not(summary) {
+    animation: fadeIn var(--duration-fast) var(--ease-out-expo);
 }
 
 

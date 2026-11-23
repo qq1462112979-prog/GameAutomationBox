@@ -3,6 +3,7 @@ import { apiCall, refreshState } from "../core/api.js";
 import { escapeHtml, showToast, getToolAvatarHtml, resolveToolTakeoverMode } from "../core/utils.js";
 import { ICONS } from "../ui/icons.js";
 import { syncTabsTray, toggleTabsPopover, closeAllTabsPopovers } from "../ui/tabs_tray.js";
+import { animateTabEnter } from "../ui/motion.js";
 
 const nativeChildState = {
     unsupported: false,
@@ -352,9 +353,16 @@ export function restoreConfiguredWebUiUrl(toolId) {
 }
 
 export function selectSimpleWebuiTab(toolId) {
+    const changed = uiState.activeWebuiToolId !== toolId;
     uiState.activeWebuiToolId = toolId;
     _persistOpenWebuiTabs();
     renderSimpleWebuiView();
+    if (changed) {
+        animateTabEnter([
+            document.getElementById("webuiToolbar"),
+            document.getElementById("webuiViewport")
+        ]);
+    }
     const st = uiState.webuiStatusByTool[toolId];
     if (!st || !st.probed) {
         takeoverToolWebService(toolId, false);

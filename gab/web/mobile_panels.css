@@ -48,6 +48,7 @@
 
 .m-term-panel.active {
     display: flex;
+    animation: mTabFadeIn var(--duration-fast) var(--ease-out-expo);
 }
 
 /* 终端日志页固定撑满视口 */

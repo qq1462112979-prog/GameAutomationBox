@@ -3,6 +3,7 @@ import { appState } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
 import { escapeHtml, showToast, closeModal, showConfirmDialog, getAdapterDisplayName, resolveToolExecutionMode } from "../core/utils.js";
 import { ICONS } from "../ui/icons.js";
+import { animateTabEnter } from "../ui/motion.js";
 
 const cfgModalState = {
     mode: "tool", // "tool" | "step"
@@ -179,8 +180,13 @@ export async function switchToolConfigInstance(instanceId) {
 
 export function switchToolConfigModalTab(tabName) {
     const allowed = new Set(["sequence", "blackbox", "files"]);
-    cfgModalState.activeTab = allowed.has(tabName) ? tabName : "sequence";
+    const nextTab = allowed.has(tabName) ? tabName : "sequence";
+    const changed = cfgModalState.activeTab !== nextTab;
+    cfgModalState.activeTab = nextTab;
     renderToolConfigModalBody();
+    if (changed) {
+        animateTabEnter(document.getElementById("cfgModalTabPane"));
+    }
 }
 
 export function syncToolConfigFromDisk() {
@@ -656,7 +662,7 @@ export function renderToolConfigModalBody() {
         <div class="cfg-meta-header"><span class="tag tag-primary">${escapeHtml(getAdapterDisplayName(tool.adapter_id || "generic"))}</span><span class="cfg-muted-inline">根目录: <code>${escapeHtml(tool.root_dir || "未绑定")}</code></span></div>
         ${processWarnHtml}
         <div class="cfg-mode-banner ${isStepMode ? 'is-step' : 'is-tool'}"><span class="cfg-banner-dot"></span><div class="cfg-banner-text">${bannerText}</div></div>
-        ${tabsNavHtml}${mainSectionHtml}
+        ${tabsNavHtml}<div id="cfgModalTabPane" class="cfg-tab-pane">${mainSectionHtml}</div>
     `;
 }
 

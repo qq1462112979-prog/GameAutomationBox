@@ -81,6 +81,7 @@
 .cfg-modal-body {
     padding: 14px 18px 18px;
     overflow-y: auto;
+    scrollbar-gutter: stable;
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -142,6 +143,11 @@
     gap: 4px;
     border-bottom: 1px solid var(--border-subtle);
     padding-bottom: 6px;
+}
+.cfg-tab-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
 }
 .cfg-subtab-btn {
     height: var(--control-h-sm);
@@ -256,6 +262,7 @@
     gap: 6px;
     max-height: 360px;
     overflow-y: auto;
+    scrollbar-gutter: stable;
     padding-right: 4px;
 }
 .cfg-seq-item {

@@ -141,40 +141,39 @@
     flex-wrap: wrap;
 }
 
-/* 自动化脚本卡片：显著提升对比度与立体感，彻底解决与底色雷同问题 */
+/* 自动化脚本卡片：显著提升对比度与立体感，禁止使用 transition: all 与 body padding !important 避免阻塞折叠动画 */
 .game-mounted-scripts-section .collapsible-card {
-    background: #141b2c !important; /* 明显提亮且带冷靛青质感的卡片底色，区别于外层 #111827 */
-    border: 1px solid rgba(255, 255, 255, 0.12) !important;
-    border-radius: var(--radius-md) !important;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45) !important;
-    transition: all 0.15s ease !important;
+    background: #141b2c;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card);
+    transition: border-color var(--transition-fast);
     margin-bottom: 12px;
     overflow: hidden;
 }
 
 .game-mounted-scripts-section .collapsible-card:hover {
-    border-color: rgba(59, 130, 246, 0.55) !important;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6) !important;
+    border-color: rgba(59, 130, 246, 0.55);
 }
 
 .game-mounted-scripts-section .collapsible-card.is-running,
 .game-mounted-scripts-section .collapsible-card.is-running:hover {
-    border-color: var(--c-primary) !important;
-    background: linear-gradient(180deg, var(--c-primary-soft) 0%, #141b2c 110px) !important;
-    box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.28), 0 6px 20px rgba(0, 0, 0, 0.55) !important;
+    border-color: var(--c-primary);
+    background: linear-gradient(180deg, var(--c-primary-soft) 0%, #141b2c 110px);
+    box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.28), var(--shadow-card);
 }
 
 .game-mounted-scripts-section .collapsible-card.is-service-running,
 .game-mounted-scripts-section .collapsible-card.is-service-running:hover {
-    border-color: rgba(16, 185, 129, 0.55) !important;
-    background: linear-gradient(180deg, rgba(16, 185, 129, 0.09) 0%, #141b2c 110px) !important;
-    box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.2), 0 6px 18px rgba(0, 0, 0, 0.45) !important;
+    border-color: rgba(16, 185, 129, 0.55);
+    background: linear-gradient(180deg, rgba(16, 185, 129, 0.09) 0%, #141b2c 110px);
+    box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.2), var(--shadow-card);
 }
 
 .game-mounted-scripts-section .collapsible-card.is-gui-running,
 .game-mounted-scripts-section .collapsible-card.is-gui-running:hover {
-    border-color: rgba(148, 163, 184, 0.45) !important;
-    background: linear-gradient(180deg, rgba(148, 163, 184, 0.08) 0%, #141b2c 110px) !important;
+    border-color: rgba(148, 163, 184, 0.45);
+    background: linear-gradient(180deg, rgba(148, 163, 184, 0.08) 0%, #141b2c 110px);
 }
 
 .btn-icon.is-active-service {
@@ -210,15 +209,16 @@
 .proc-dot.is-other { background: var(--text-secondary); }
 
 .game-mounted-scripts-section .collapsible-header {
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.015) 100%) !important;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
-    padding: 9px 14px !important;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.015) 100%);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 9px 14px;
     flex-wrap: wrap;
     gap: 8px 12px;
+    transition: background var(--transition-fast), border-bottom-color var(--transition-collapse);
 }
 
 .game-mounted-scripts-section .collapsible-card.is-collapsed .collapsible-header {
-    border-bottom-color: transparent !important;
+    border-bottom-color: transparent;
 }
 
 .game-mounted-scripts-section .collapsible-title {
@@ -272,14 +272,14 @@
 }
 
 .game-mounted-scripts-section .collapsible-body {
-    background: #0f1523 !important; /* 内部略深一层，形成自然凹陷配置舱视觉 */
-    padding: 12px 14px !important;
+    background: #0f1523; /* 内部略深一层，形成自然凹陷配置舱视觉 */
+    padding: 12px 14px;
 }
 
 /* 内部同级小板块 (启动参数、路径等) */
 .game-mounted-scripts-section .collapsible-sub {
-    background: #141b2c !important;
-    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+    background: #141b2c;
+    border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 /* =========================================================================
@@ -354,7 +354,7 @@
 }
 
 .dropdown-chevron {
-    transition: transform 0.2s ease;
+    transition: transform var(--transition-collapse);
     color: var(--text-secondary);
     flex-shrink: 0;
 }

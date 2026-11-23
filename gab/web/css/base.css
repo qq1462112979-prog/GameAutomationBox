@@ -17,21 +17,21 @@ code, pre, kbd, samp, .font-mono {
     font-family: var(--font-mono);
 }
 
-/* 全局滚动条样式 */
+/* 全局滚动条样式 (透明轨道 + 稳定占位，避免出现时挤压内容区) */
 ::-webkit-scrollbar {
-    width: 7px;
-    height: 7px;
+    width: var(--scrollbar-size);
+    height: var(--scrollbar-size);
 }
 ::-webkit-scrollbar-track {
-    background: rgba(13, 17, 24, 0.55);
-    border-radius: 4px;
+    background: transparent;
+    border-radius: var(--radius-sm);
 }
 ::-webkit-scrollbar-thumb {
-    background: #2c384e;
-    border-radius: 4px;
+    background: rgba(148, 163, 184, 0.22);
+    border-radius: var(--radius-sm);
 }
 ::-webkit-scrollbar-thumb:hover {
-    background: #415373;
+    background: rgba(148, 163, 184, 0.4);
 }
 
 body {
@@ -180,7 +180,7 @@ body {
     padding: 12px 9px;
     gap: 4px;
     flex-shrink: 0;
-    transition: width 0.22s cubic-bezier(0.4, 0, 0.2, 1), padding 0.22s ease;
+    transition: width var(--transition-panel), padding var(--transition-panel);
     overflow: hidden;
     position: relative;
 }
@@ -209,7 +209,11 @@ body {
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all 0.15s ease;
+    transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.sidebar-toggle-btn svg {
+    transition: transform var(--transition-collapse);
 }
 
 .sidebar-toggle-btn:hover {
@@ -287,6 +291,12 @@ body {
     width: 3px;
     border-radius: 0 3px 3px 0;
     background: var(--c-primary);
+    animation: gabNavBarIn var(--duration-fast) var(--ease-out-expo);
+}
+
+@keyframes gabNavBarIn {
+    from { opacity: 0; transform: scaleY(0.35); }
+    to { opacity: 1; transform: scaleY(1); }
 }
 
 .nav-item.active .icon {
@@ -326,24 +336,25 @@ body {
     margin: 6px 6px;
 }
 
-/* 中央主工作区 */
+/* 中央主工作区 (预留滚动条槽位，消除滚动条显隐时的宽度跳变) */
 .workspace {
     flex: 1;
     min-width: 0;
     min-height: 0;
     overflow-y: auto;
     overflow-x: hidden;
-    padding: 18px 22px;
+    scrollbar-gutter: stable;
+    padding: 18px 16px 18px 22px;
     user-select: text;
 }
 
 body.density-compact .workspace {
-    padding: 12px 16px;
+    padding: 12px 10px 12px 16px;
 }
 
 .view-panel {
     display: none;
-    animation: fadeIn 0.14s ease;
+    animation: fadeIn var(--duration-fast) var(--ease-out-expo);
 }
 
 .view-panel.active {
@@ -353,8 +364,13 @@ body.density-compact .workspace {
 }
 
 @keyframes fadeIn {
-    from { opacity: 0; transform: translateY(2px); }
+    from { opacity: 0; transform: translateY(4px); }
     to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes gabTabLineIn {
+    from { opacity: 0; transform: scaleX(0.35); }
+    to { opacity: 1; transform: scaleX(1); }
 }
 
 /* =========================================================================
@@ -422,7 +438,7 @@ body.density-compact .workspace {
 }
 
 .chevron-icon {
-    transition: transform 0.18s ease;
+    transition: transform var(--transition-collapse);
     color: var(--text-secondary);
 }
 
@@ -436,8 +452,8 @@ body.density-compact .workspace {
     border-top: 1px solid var(--border-subtle);
 }
 
-.collapsible-card.is-collapsed > .collapsible-body,
-.collapsible-sub.is-collapsed > .collapsible-sub-body {
+.collapsible-card.is-collapsed:not(.is-collapsing) > .collapsible-body,
+.collapsible-sub.is-collapsed:not(.is-collapsing) > .collapsible-sub-body {
     display: none !important;
 }
 
@@ -571,7 +587,7 @@ body.density-compact .workspace {
     margin-bottom: 0;
 }
 
-/* 脚本库工具卡片容器：默认双列对齐网格 (align-items: start 防止展开卡片时拉高同排相邻卡片，同时保证卡片均匀分列) */
+/* 脚本库工具卡片容器：双列独立瀑布列 (左右两列独立纵向堆叠，展开某卡不会挤压另一列下排卡片) */
 .grid-cards {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -580,12 +596,20 @@ body.density-compact .workspace {
     margin-bottom: 18px;
 }
 
+.tools-masonry-col {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+}
+
 @media (max-width: 1120px) {
     .grid-cards {
         grid-template-columns: 1fr;
     }
 }
 
+.tools-masonry-col > .collapsible-card,
 .grid-cards > .collapsible-card {
     display: block;
     width: 100%;
@@ -604,6 +628,14 @@ body.density-compact .workspace {
     display: block;
     margin-bottom: 0 !important;
     width: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
 }
 
 .card {

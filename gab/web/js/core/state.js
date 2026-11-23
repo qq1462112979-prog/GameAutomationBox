@@ -1,4 +1,5 @@
 // GameAutomationBox (GAB) - 全局共享状态与 UI 折叠记忆管理器
+import { animateCollapsibleToggle } from "../ui/motion.js";
 
 export const appState = {
     config: { games: [], tools: [], queues: [], schedules: [], settings: {} },
@@ -81,20 +82,25 @@ export function isCollapsed(key, defaultCollapsed = false) {
 export function toggleCollapsible(domId, onExpandCallback = null) {
     const el = document.getElementById(domId);
     if (!el) return;
-    const nowCollapsed = el.classList.toggle("is-collapsed");
-    collapseMemory[domId] = nowCollapsed;
+    const nextCollapsed = !el.classList.contains("is-collapsed");
+    collapseMemory[domId] = nextCollapsed;
     saveCollapseMemory();
-    if (!nowCollapsed && typeof onExpandCallback === "function") {
+    animateCollapsibleToggle(el, nextCollapsed);
+    if (!nextCollapsed && typeof onExpandCallback === "function") {
         onExpandCallback();
     }
 }
 
 export function setCollapsibleState(domId, collapsed) {
     const el = document.getElementById(domId);
-    collapseMemory[domId] = Boolean(collapsed);
+    const nextCollapsed = Boolean(collapsed);
+    collapseMemory[domId] = nextCollapsed;
     saveCollapseMemory();
     if (el) {
-        el.classList.toggle("is-collapsed", Boolean(collapsed));
+        const alreadyCollapsed = el.classList.contains("is-collapsed") && !el.classList.contains("is-collapsing");
+        if (alreadyCollapsed !== nextCollapsed) {
+            animateCollapsibleToggle(el, nextCollapsed);
+        }
     }
 }
 

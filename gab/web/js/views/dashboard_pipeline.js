@@ -4,6 +4,7 @@ import { apiCall, refreshState } from "../core/api.js";
 import { escapeHtml, showToast, showConfirmDialog, openModal, closeModal, getToolAvatarHtml, getAdapterDisplayName, getAdapterSummary, resolveToolExecutionMode, getExecutionModeMeta, buildCliCacheKey } from "../core/utils.js";
 import { mountGabSelect, getGabSelectVal, renderGabSelectHtml, closeAllGabSelects } from "../ui/select.js";
 import { ICONS } from "../ui/icons.js";
+import { animateDrawerToggle } from "../ui/motion.js";
 import { getCliInspectionFromStorage, renderCliOptionsForContainer } from "./tools.js";
 import { focusRightSection, clearTerminalLogs } from "./diagnostics.js";
 
@@ -441,11 +442,11 @@ export function toggleStepDrawer(drawerKey) {
     const el = document.getElementById(drawerKey);
     if (!el) return;
     const isHidden = el.classList.contains("u-hidden") || el.style.display === "none";
-    const openDisplay = el.dataset.display || "flex";
-    el.classList.remove("u-hidden");
-    el.style.display = isHidden ? openDisplay : "none";
-    collapseMemory[drawerKey] = !isHidden;
+    const shouldCollapse = !isHidden;
+    const openDisplay = el.dataset.display || "";
+    collapseMemory[drawerKey] = shouldCollapse;
     saveCollapseMemory();
+    animateDrawerToggle(el, shouldCollapse, openDisplay);
 }
 
 export async function toggleStepEnabled(idx, val) {

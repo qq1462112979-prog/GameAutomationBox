@@ -607,7 +607,7 @@
 .u-pc-cd2bda { display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
 .u-pc-cd4144 { color:var(--text-secondary); font-size:11px; padding:6px; }
 .u-pc-cd7eb7 { border-color:rgba(239,68,68,0.4); margin-bottom:6px; }
-.u-pc-ce8538 { overflow-y:auto; flex:1; padding-right:4px; }
+.u-pc-ce8538 { overflow-y:auto; scrollbar-gutter:stable; flex:1; padding-right:4px; }
 .u-pc-d1d633 { display:flex; justify-content:space-between; align-items:center; margin-bottom:5px; }
 .u-pc-d2016f { padding:2px 8px; font-size:11px; height:24px; gap:4px; }
 .u-pc-d4e143 { display:flex; justify-content:flex-end; gap:8px; margin-top:8px; }

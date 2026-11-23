@@ -581,6 +581,7 @@ body.is-step-dragging * {
 .table-wrap {
     overflow-x: auto;
     overflow-y: auto;
+    scrollbar-gutter: stable;
     max-height: 260px;
 }
 
@@ -612,6 +613,7 @@ th {
     border-radius: var(--radius-md);
     max-height: 200px;
     overflow-y: auto;
+    scrollbar-gutter: stable;
     padding: 6px 8px;
     display: flex;
     flex-direction: column;

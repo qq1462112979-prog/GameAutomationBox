@@ -1,12 +1,12 @@
 /* GameAutomationBox (GAB) - PC 控制台样式表入口 (Design Tokens 统一由 tokens.css 提供) */
-@import url("./css/base.css?v=1.0.2");
-@import url("./css/controls.css?v=1.0.4");
-@import url("./css/tabs.css?v=1.0.0");
-@import url("./css/workspace.css?v=1.0.4");
+@import url("./css/base.css?v=1.0.4");
+@import url("./css/controls.css?v=1.0.5");
+@import url("./css/tabs.css?v=1.0.2");
+@import url("./css/workspace.css?v=1.0.6");
 @import url("./css/dashboard.css?v=1.0.2");
-@import url("./css/diagnostics.css?v=1.0.1");
-@import url("./css/modals.css?v=1.0.0");
-@import url("./css/widgets.css?v=1.0.4");
-@import url("./css/webui.css?v=1.0.2");
-@import url("./css/task_sequence.css?v=1.0.2");
-@import url("./css/utilities.css?v=1.0.6");
+@import url("./css/diagnostics.css?v=1.0.3");
+@import url("./css/modals.css?v=1.0.1");
+@import url("./css/widgets.css?v=1.0.6");
+@import url("./css/webui.css?v=1.0.3");
+@import url("./css/task_sequence.css?v=1.0.4");
+@import url("./css/utilities.css?v=1.0.7");

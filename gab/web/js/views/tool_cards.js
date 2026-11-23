@@ -74,12 +74,20 @@ export function syncToolCardsRunningState() {
 
         const badgeSlot = document.getElementById(`tool_run_badge_${tool.id}`);
         if (badgeSlot) {
-            badgeSlot.innerHTML = buildToolRunningBadgeHtml(runInfo, presence);
+            const nextBadgeHtml = buildToolRunningBadgeHtml(runInfo, presence);
+            if (badgeSlot.dataset.renderedSig !== nextBadgeHtml) {
+                badgeSlot.dataset.renderedSig = nextBadgeHtml;
+                badgeSlot.innerHTML = nextBadgeHtml;
+            }
         }
 
         const actionSlot = document.getElementById(`tool_run_action_${tool.id}`);
         if (actionSlot) {
-            actionSlot.innerHTML = buildToolRunActionHtml(tool.id, rt.isTaskRunning);
+            const nextActionSig = rt.isTaskRunning ? "running" : "idle";
+            if (actionSlot.dataset.renderedSig !== nextActionSig) {
+                actionSlot.dataset.renderedSig = nextActionSig;
+                actionSlot.innerHTML = buildToolRunActionHtml(tool.id, rt.isTaskRunning);
+            }
         }
 
         const guiBtn = document.getElementById(`tool_gui_btn_${tool.id}`);
@@ -127,7 +135,7 @@ export function buildToolTakeoverActionsHtml(tool, rt) {
     return "";
 }
 
-export function renderSingleToolCardHtml(tool) {
+export function renderSingleToolCardHtml(tool, orderIndex = 0) {
     const runningMap = appState.running_tools || {};
     const presenceMap = uiState.toolPresence || {};
 
@@ -203,7 +211,7 @@ export function renderSingleToolCardHtml(tool) {
         : "请先在「基础属性」中填写 GitHub 仓库 (owner/repo)";
 
     return `
-    <div id="${cardId}" class="collapsible-card tool-card ${rt.cardStateClass} ${cardCollapsed ? 'is-collapsed' : ''}" oncontextmenu="showToolContextMenu(event, '${tool.id}')">
+    <div id="${cardId}" data-tool-order="${orderIndex}" class="collapsible-card tool-card ${rt.cardStateClass} ${cardCollapsed ? 'is-collapsed' : ''}" oncontextmenu="showToolContextMenu(event, '${tool.id}')">
         <div class="collapsible-header" onclick="toggleCollapsible('${cardId}')">
             <div class="collapsible-title">
                 ${ICONS.chevron}

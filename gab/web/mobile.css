@@ -201,6 +201,12 @@ input[type="number"]::-webkit-outer-spin-button {
 
 .m-page.active {
     display: flex;
+    animation: mTabFadeIn var(--duration-fast) var(--ease-out-expo);
+}
+
+@keyframes mTabFadeIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
 }
 
 /* 统计条 */

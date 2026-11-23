@@ -84,6 +84,7 @@
 .adapter-nav-list {
     flex: 1;
     overflow-y: auto;
+    scrollbar-gutter: stable;
     padding: 8px;
     display: flex;
     flex-direction: column;
@@ -146,7 +147,7 @@
     cursor: pointer;
     color: var(--text-secondary);
     border-bottom: 2px solid transparent;
-    transition: all 0.15s ease;
+    transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
 }
 .adapter-tab-item.active {
     color: #10b981;
@@ -157,6 +158,7 @@
 .adapter-tab-pane {
     flex: 1;
     overflow-y: auto;
+    scrollbar-gutter: stable;
     padding: 16px;
     display: flex;
     flex-direction: column;
@@ -238,7 +240,7 @@
     height: 12px;
     color: var(--text-secondary);
     flex-shrink: 0;
-    transition: transform 0.15s ease;
+    transition: transform var(--transition-collapse);
 }
 
 .gab-select.open .gab-select-arrow {
@@ -264,6 +266,7 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
+    animation: fadeIn var(--duration-fast) var(--ease-out-expo);
 }
 
 .gab-select-option {
@@ -352,6 +355,7 @@
 
 .gab-timepicker-portal-menu.open {
     display: block;
+    animation: fadeIn var(--duration-fast) var(--ease-out-expo);
 }
 
 .gab-timepicker-columns {

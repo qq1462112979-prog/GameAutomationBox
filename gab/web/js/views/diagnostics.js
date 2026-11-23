@@ -3,6 +3,7 @@ import { apiCall, refreshState } from "../core/api.js";
 import { escapeHtml, showToast, showConfirmDialog } from "../core/utils.js";
 import { ICONS } from "../ui/icons.js";
 import { mountGabSelect, getGabSelectVal, setGabSelectVal } from "../ui/select.js";
+import { animateTabEnter } from "../ui/motion.js";
 import { renderHeaderAndBadges } from "./dashboard.js";
 import { renderToolsGrid } from "./tools.js";
 
@@ -23,6 +24,7 @@ export function toggleRightSidebarWidth() {
 export function switchRightFilter(mode, isUserAction = true) {
     const validModes = ["all", "procs", "monitor", "diagnostics"];
     if (!validModes.includes(mode)) mode = "all";
+    const wasActive = document.getElementById(`rtab_${mode}`)?.classList.contains("active");
     if (isUserAction) {
         localStorage.setItem(GAB_STORAGE_KEYS.RIGHT_TAB, mode);
     }
@@ -30,14 +32,19 @@ export function switchRightFilter(mode, isUserAction = true) {
         const btn = document.getElementById(`rtab_${m}`);
         if (btn) btn.classList.toggle("active", m === mode);
     });
+    const visibleCards = [];
     document.querySelectorAll("#rightMonitorSidebar [data-rgroup]").forEach(card => {
         const groups = (card.getAttribute("data-rgroup") || "").split(/\s+/).filter(Boolean);
         if (mode === "all" || groups.includes(mode)) {
             card.style.display = "block";
+            visibleCards.push(card);
         } else {
             card.style.display = "none";
         }
     });
+    if (isUserAction && !wasActive && visibleCards.length > 0) {
+        animateTabEnter(visibleCards);
+    }
     // 仅在用户显式点击切换且未特意记忆收起时展开对应核心卡片
     if (mode === "procs") {
         if (isUserAction && collapseMemory["rcard_processes"] === undefined) {

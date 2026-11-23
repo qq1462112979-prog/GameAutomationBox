@@ -4,6 +4,7 @@ import { escapeHtml, showToast, showConfirmDialog, openModal, closeModal } from 
 import { mountGabSelect, getGabSelectVal, setGabSelectVal } from "../ui/select.js";
 import { ICONS } from "../ui/icons.js";
 import { renderAdapterContractHtml } from "../ui/adapter_contract.js";
+import { animateTabEnter } from "../ui/motion.js";
 
 export function applyGlobalSettingsToDOM() {
     const s = appState.config.settings || {};
@@ -255,6 +256,7 @@ export async function selectAdapter(adapterId) {
 }
 
 export function switchAdapterTab(tabName) {
+    const changed = uiState.currentAdapterTab !== tabName;
     uiState.currentAdapterTab = tabName;
     document.querySelectorAll(".adapter-tab-item").forEach(el => {
         el.classList.toggle("active", el.id === `atab_${tabName}`);
@@ -262,6 +264,9 @@ export function switchAdapterTab(tabName) {
     document.getElementById("apane_preview").style.display = tabName === "preview" ? "flex" : "none";
     document.getElementById("apane_editor").style.display = tabName === "editor" ? "flex" : "none";
     document.getElementById("apane_test").style.display = tabName === "test" ? "flex" : "none";
+    if (changed) {
+        animateTabEnter(document.getElementById(`apane_${tabName}`));
+    }
 }
 
 export function renderAdapterVisualPreview(ad) {
