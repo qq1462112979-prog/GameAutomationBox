@@ -78,6 +78,7 @@ class BaseAdapter(ABC):
             "has_config_files": len(self.spec.config_schema.config_files) > 0,
             "has_task_sequence": len(self.spec.config_schema.task_sequences) > 0,
             "execution_mode": self.get_execution_mode(),
+            "console_mode": self.get_console_mode(),
             "takeover_mode": self.get_takeover_mode(),
             "web_enabled": bool(self.spec.web_service and self.spec.web_service.enabled),
             "web_launch_mode": self.get_web_launch_mode(),
@@ -114,6 +115,12 @@ class BaseAdapter(ABC):
         if self.spec.web_service:
             return bool(self.spec.web_service.single_instance)
         return True
+
+    def get_console_mode(self) -> str:
+        """获取适配器声明的 Windows 控制台拉起策略: no_window | hidden_console | minimized_console"""
+        raw = (self.spec.runtime.console_mode if self.spec.runtime else "no_window") or "no_window"
+        norm = raw.strip().lower()
+        return norm if norm in ("no_window", "hidden_console", "minimized_console") else "no_window"
 
     def get_window_title_hints(self) -> List[str]:
         """获取原生 GUI 窗口接管时的窗口标题关键词列表"""

@@ -301,6 +301,7 @@ class GlobalPresetSettings(BaseModel):
     # 3. 全局自动化开关
     check_updates_on_startup: bool = False
     auto_clear_logs_on_run: bool = False
+    auto_minimize_on_run: bool = True
 
     # 4. 更新与网络代理
     github_proxy_prefix: str = Field(

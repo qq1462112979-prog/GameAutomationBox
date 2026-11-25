@@ -8,9 +8,11 @@ import { clearTerminalLogs, focusRightSection, switchRightFilter, checkSingleToo
 import { openToolWebUiInGab, stopToolWebServiceFromWebui } from "./webui.js";
 import { refreshProcessStatus } from "./tools_cockpit.js";
 import { resolveToolCardRuntimeState } from "./tool_cards.js";
+import { prepareBackgroundLaunchForTask } from "./settings_modals.js";
 
 export async function launchToolGuiOnly(toolId) {
     try {
+        await prepareBackgroundLaunchForTask(false);
         const res = await apiCall(`/api/tools/${toolId}/launch-gui`, "POST");
         if (res.success) {
             showToast(res.message, "#10b981");
@@ -49,6 +51,7 @@ export async function runSingleTool(toolId, useGui = false, dryRun = false) {
         if (appState.config.settings?.auto_clear_logs_on_run) {
             await clearTerminalLogs();
         }
+        await prepareBackgroundLaunchForTask(false);
         const res = await apiCall(`/api/tools/${toolId}/run`, "POST", {
             override_args: "",
             use_gui: useGui,
@@ -58,6 +61,9 @@ export async function runSingleTool(toolId, useGui = false, dryRun = false) {
             showToast(res.message, "#10b981");
             focusRightSection("terminal");
             refreshState();
+            if (!dryRun && (appState.config.settings?.auto_minimize_on_run ?? true)) {
+                await prepareBackgroundLaunchForTask(true);
+            }
         } else {
             showToast(res.error || "启动失败", "#ef4444");
         }

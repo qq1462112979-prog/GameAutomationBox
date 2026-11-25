@@ -56,14 +56,37 @@ function getTauriWindowLabel() {
     return window.__TAURI_INTERNALS__?.metadata?.currentWindow?.label || "main";
 }
 
-export async function minimizeDesktopWindow() {
+export async function prepareBackgroundLaunchForTask(minimize = false) {
     try {
-        if (window.__TAURI__?.window) {
-            await window.__TAURI__.window.getCurrentWindow().minimize();
+        if (typeof window.__TAURI_INTERNALS__?.invoke === "function") {
+            await window.__TAURI_INTERNALS__.invoke("prepare_background_launch", {
+                minimize: Boolean(minimize)
+            });
             return;
         }
+        if (minimize) {
+            await minimizeDesktopWindow();
+        }
+    } catch (e) {
+        if (minimize) {
+            await minimizeDesktopWindow();
+        }
+    }
+}
+
+export async function minimizeDesktopWindow() {
+    try {
         if (typeof window.__TAURI_INTERNALS__?.invoke === "function") {
-            await window.__TAURI_INTERNALS__.invoke("plugin:window|minimize", { label: getTauriWindowLabel() });
+            try {
+                await window.__TAURI_INTERNALS__.invoke("prepare_background_launch", { minimize: true });
+                return;
+            } catch (_) {
+                await window.__TAURI_INTERNALS__.invoke("plugin:window|minimize", { label: getTauriWindowLabel() });
+                return;
+            }
+        }
+        if (window.__TAURI__?.window) {
+            await window.__TAURI__.window.getCurrentWindow().minimize();
             return;
         }
         await apiCall("/api/window/minimize", "POST");
@@ -142,6 +165,7 @@ export function renderGlobalSettingsForm() {
 
     setChk("setCheckUpdatesOnStartup", s.check_updates_on_startup ?? false);
     setChk("setAutoClearLogsOnRun", s.auto_clear_logs_on_run ?? false);
+    setChk("setAutoMinimizeOnRun", s.auto_minimize_on_run ?? true);
     setVal("setGithubProxyPrefix", s.github_proxy_prefix ?? "https://ghfast.top/");
     setVal("setHttpProxy", s.http_proxy ?? "");
 }
@@ -160,6 +184,7 @@ export async function saveGlobalSettingsFromUI() {
 
         check_updates_on_startup: document.getElementById("setCheckUpdatesOnStartup") ? document.getElementById("setCheckUpdatesOnStartup").checked : false,
         auto_clear_logs_on_run: document.getElementById("setAutoClearLogsOnRun") ? document.getElementById("setAutoClearLogsOnRun").checked : false,
+        auto_minimize_on_run: document.getElementById("setAutoMinimizeOnRun") ? document.getElementById("setAutoMinimizeOnRun").checked : true,
         github_proxy_prefix: document.getElementById("setGithubProxyPrefix") ? document.getElementById("setGithubProxyPrefix").value.trim() : "https://ghfast.top/",
         http_proxy: document.getElementById("setHttpProxy") ? document.getElementById("setHttpProxy").value.trim() : "",
         queue_default_post_action: s.queue_default_post_action || "none"

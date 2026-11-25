@@ -135,6 +135,10 @@ class AdapterRuntimeSpec(BaseModel):
         default="cli",
         description="任务执行模式: auto (自动判定) | cli (命令行参数驱动) | config_driven (配置文件驱动) | gui_observe (纯 GUI 启动与进程/日志观测)",
     )
+    console_mode: str = Field(
+        default="no_window",
+        description="Windows 控制台拉起策略: no_window (CREATE_NO_WINDOW) | hidden_console (分配隐藏控制台 SW_HIDE) | minimized_console (最小化静默控制台 SW_SHOWMINNOACTIVE)",
+    )
     associated_processes: List[str] = Field(default_factory=list, description="该工具运行期间关联的所有进程可执行文件名列表 (如 tool_launcher.exe, game.exe)")
     process_hints: List[str] = Field(default_factory=list, description="当该工具以通用解释器 (python/pythonw) 运行时，cmdline 中出现的特征模块或关键字")
     env: Dict[str, str] = Field(default_factory=dict, description="启动时附加的环境变量（支持 {root_dir} 占位符）")

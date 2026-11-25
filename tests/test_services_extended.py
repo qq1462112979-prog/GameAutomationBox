@@ -760,6 +760,41 @@ class TestExecutionModeAndCliHelpParsing(unittest.TestCase):
             finally:
                 config_manager.config.tools = orig_tools
 
+    def test_console_mode_and_popen_window_kwargs(self):
+        import os
+        from gab.adapters.base import AdapterSpec, YamlDeclarativeAdapter
+        from gab.adapters.registry import adapter_registry
+        from gab.core.win_utils import NO_WINDOW_FLAGS
+        from gab.services.process_launcher import _build_popen_window_kwargs
+
+        adapter_registry.reload()
+        zzz_ad = adapter_registry.get_adapter("zzzauto")
+        self.assertEqual(zzz_ad.get_console_mode(), "hidden_console")
+
+        bad_spec = AdapterSpec(adapter_id="bad_console", name="BadConsole", runtime={"console_mode": "unknown"})
+        self.assertEqual(YamlDeclarativeAdapter(spec=bad_spec, raw_yaml="", file_path="").get_console_mode(), "no_window")
+
+        if os.name == "nt":
+            with patch("gab.services.process_launcher.is_gui_executable", return_value=False):
+                kw_default = _build_popen_window_kwargs("tool.exe", effective_use_gui=False, console_mode="no_window")
+                self.assertEqual(kw_default["creationflags"], NO_WINDOW_FLAGS)
+                self.assertNotIn("startupinfo", kw_default)
+
+                kw_hidden = _build_popen_window_kwargs("tool.exe", effective_use_gui=False, console_mode="hidden_console")
+                self.assertEqual(kw_hidden["creationflags"], 0)
+                self.assertEqual(kw_hidden["startupinfo"].wShowWindow, 0)
+
+                kw_min = _build_popen_window_kwargs("tool.exe", effective_use_gui=False, console_mode="minimized_console")
+                self.assertEqual(kw_min["creationflags"], 0)
+                self.assertEqual(kw_min["startupinfo"].wShowWindow, 7)
+
+                kw_gui_mode = _build_popen_window_kwargs("tool.exe", effective_use_gui=True, console_mode="hidden_console")
+                self.assertEqual(kw_gui_mode, {"creationflags": 0})
+
+            with patch("gab.services.process_launcher.is_gui_executable", return_value=True):
+                kw_gui_exe = _build_popen_window_kwargs("gui.exe", effective_use_gui=False, console_mode="hidden_console")
+                self.assertEqual(kw_gui_exe, {"creationflags": NO_WINDOW_FLAGS})
+
 
 class TestProcessMonitorClassification(unittest.TestCase):
     def test_emulator_and_game_names_not_overwritten_by_tool_or_adapter(self):

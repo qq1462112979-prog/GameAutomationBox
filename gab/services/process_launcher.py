@@ -17,6 +17,7 @@ from gab.core.models import GameEntry, TaskRunRecord, ToolConfig
 from gab.core.win_utils import (
     DETACHED_FLAGS,
     NO_WINDOW_FLAGS,
+    is_gui_executable,
     is_user_admin,
     resolve_ahk_executable,
     resolve_shortcut_target,
@@ -58,7 +59,7 @@ def resolve_execution_target(
     exec_path = resolve_tool_executable_path(
         raw_exec_path,
         tool.root_dir,
-        prefer_windowless=effective_use_gui,
+        prefer_windowless=False,
     )
     if force_override_args or override_args != "":
         args_str = override_args or ""
@@ -94,6 +95,69 @@ def preflight_check(tool: ToolConfig, exec_path: str, dry_run: bool) -> Optional
     return None
 
 
+def _resolve_shortcut_target_and_cwd(
+    exec_path: str,
+    args_str: str,
+    default_cwd: str,
+) -> Tuple[str, str, str]:
+    """若入口为 Windows 快捷方式 (.lnk)，解包为真实可执行目标、默认参数与工作目录"""
+    target_path = exec_path
+    final_args = args_str
+    cwd = default_cwd
+    if os.path.splitext(target_path)[1].lower() == ".lnk":
+        sc_target, sc_args, sc_dir = resolve_shortcut_target(target_path)
+        if not sc_target or not os.path.exists(sc_target):
+            raise FileNotFoundError(f"无法解析快捷方式或目标不存在: {exec_path}")
+        target_path = sc_target
+        if not final_args and sc_args:
+            final_args = sc_args
+        if sc_dir and os.path.exists(sc_dir):
+            cwd = sc_dir
+    return target_path, final_args, cwd
+
+
+def _build_adapter_env_and_cwd(
+    adapter: Any,
+    tool: ToolConfig,
+    target_path: str,
+) -> Tuple[Dict[str, str], str]:
+    """构建工具独立运行环境变量并解析默认工作目录"""
+    env = adapter.build_runtime_env(tool.root_dir, os.environ.copy())
+    env.pop("__PYVENV_LAUNCHER__", None)
+    cwd = tool.root_dir if (tool.root_dir and os.path.exists(tool.root_dir)) else os.path.dirname(target_path)
+    return env, cwd
+
+
+def _make_show_window_startupinfo(show_window: int) -> Any:
+    """构造带 STARTF_USESHOWWINDOW 的 Windows STARTUPINFO"""
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow = show_window
+    return si
+
+
+def _build_popen_window_kwargs(
+    target_path: str,
+    effective_use_gui: bool,
+    console_mode: str = "no_window",
+) -> Dict[str, Any]:
+    """按 PE 子系统与适配器 console_mode 构造托管子进程的 creationflags 与 startupinfo"""
+    if os.name != "nt":
+        return {"creationflags": 0}
+    if effective_use_gui:
+        return {"creationflags": 0}
+    if is_gui_executable(target_path):
+        # GUI 进程不分配控制台且绝不传 SW_HIDE，避免隐藏客户端主窗口
+        return {"creationflags": NO_WINDOW_FLAGS}
+
+    mode = (console_mode or "no_window").strip().lower()
+    if mode == "hidden_console":
+        return {"creationflags": 0, "startupinfo": _make_show_window_startupinfo(0)}  # SW_HIDE
+    if mode == "minimized_console":
+        return {"creationflags": 0, "startupinfo": _make_show_window_startupinfo(7)}  # SW_SHOWMINNOACTIVE
+    return {"creationflags": NO_WINDOW_FLAGS}
+
+
 def build_launch_command(
     tool: ToolConfig,
     exec_path: str,
@@ -104,27 +168,15 @@ def build_launch_command(
     from gab.adapters.registry import adapter_registry
 
     adapter = adapter_registry.get_adapter(tool.adapter_id)
-    env = adapter.build_runtime_env(tool.root_dir, os.environ.copy())
-    env.pop("__PYVENV_LAUNCHER__", None)
+    target_path, final_args, cwd = _resolve_shortcut_target_and_cwd(exec_path, args_str, default_cwd)
+    env, resolved_cwd = _build_adapter_env_and_cwd(adapter, tool, target_path)
+    if cwd != default_cwd:
+        resolved_cwd = cwd
     env["PYTHONUNBUFFERED"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
 
-    target_path = exec_path
-    final_args = args_str
-    cwd = default_cwd
     ext = os.path.splitext(target_path)[1].lower()
     bname = os.path.basename(target_path).lower()
-
-    if ext == ".lnk":
-        sc_target, sc_args, sc_dir = resolve_shortcut_target(target_path)
-        if not sc_target or not os.path.exists(sc_target):
-            raise FileNotFoundError(f"无法解析快捷方式或目标不存在: {exec_path}")
-        target_path = sc_target
-        if not final_args and sc_args:
-            final_args = sc_args
-        if sc_dir and os.path.exists(sc_dir):
-            cwd = sc_dir
-        ext = os.path.splitext(target_path)[1].lower()
 
     if ext == ".py":
         py_runner = resolve_tool_python(tool.root_dir, prefer_windowless=False)
@@ -142,7 +194,7 @@ def build_launch_command(
     else:
         full_cmd = f'"{target_path}" {final_args}'.strip()
 
-    return full_cmd, env, cwd, full_cmd
+    return full_cmd, env, resolved_cwd, full_cmd
 
 
 def terminate_process_tree(
@@ -223,9 +275,7 @@ def launch_tool_client(tool: ToolConfig, runner: Any, background: bool = False) 
                 "message": msg,
             }
 
-    proc_env = adapter.build_runtime_env(tool.root_dir, os.environ.copy())
-    proc_env.pop("__PYVENV_LAUNCHER__", None)
-    cwd = tool.root_dir if (tool.root_dir and os.path.exists(tool.root_dir)) else os.path.dirname(gui_path)
+    proc_env, cwd = _build_adapter_env_and_cwd(adapter, tool, gui_path)
     popen_kwargs: Dict[str, Any] = {
         "cwd": cwd,
         "env": proc_env,
@@ -233,10 +283,7 @@ def launch_tool_client(tool: ToolConfig, runner: Any, background: bool = False) 
         "close_fds": True,
     }
     if background and os.name == "nt":
-        si = subprocess.STARTUPINFO()
-        si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-        si.wShowWindow = 7  # SW_SHOWMINNOACTIVE
-        popen_kwargs["startupinfo"] = si
+        popen_kwargs["startupinfo"] = _make_show_window_startupinfo(7)  # SW_SHOWMINNOACTIVE
 
     try:
         ext = os.path.splitext(gui_path)[1].lower()
@@ -528,8 +575,11 @@ def execute_single_attempt(
 
     default_cwd = tool.root_dir if (tool.root_dir and os.path.exists(tool.root_dir)) else os.path.dirname(exec_path)
     try:
-        full_cmd, proc_env, cwd, cmd_text = build_launch_command(tool, exec_path, args_str, default_cwd)
-        pre_existing_pid = process_monitor_service.find_existing_instance_pid(exec_path, tool=tool)
+        from gab.adapters.registry import adapter_registry
+
+        resolved_exec_path, resolved_args, resolved_cwd = _resolve_shortcut_target_and_cwd(exec_path, args_str, default_cwd)
+        full_cmd, proc_env, cwd, cmd_text = build_launch_command(tool, resolved_exec_path, resolved_args, resolved_cwd)
+        pre_existing_pid = process_monitor_service.find_existing_instance_pid(resolved_exec_path, tool=tool)
         if pre_existing_pid:
             runner.emit_system_log(
                 f"[{tool.name}] 启动前检测到残留同路径运行实例 (PID={pre_existing_pid})，正在强制终止以防多开冲突与端口占用...",
@@ -539,6 +589,8 @@ def execute_single_attempt(
             time.sleep(0.5)
 
         web_takeover_service.reclaim_tool_web_ports(tool, runner)
+        console_mode = adapter_registry.get_adapter(tool.adapter_id).get_console_mode()
+        win_kwargs = _build_popen_window_kwargs(resolved_exec_path, effective_use_gui, console_mode)
         proc = subprocess.Popen(
             full_cmd,
             cwd=cwd,
@@ -548,7 +600,7 @@ def execute_single_attempt(
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             bufsize=0,
-            creationflags=(0 if effective_use_gui else NO_WINDOW_FLAGS),
+            **win_kwargs,
         )
         if tool.web_ui_url:
             web_takeover_service.sniff_and_sync_web_port(tool, proc.pid, runner)
