@@ -814,8 +814,10 @@ class TestProcessMonitorClassification(unittest.TestCase):
         targets = ProcessMonitorService.get_target_process_names(configured_tools=tools, configured_games=games)
         self.assertEqual(targets["ld9boxheadless.exe"], KNOWN_EMULATOR_EXES["ld9boxheadless.exe"])
         self.assertEqual(targets["dnplayer.exe"], KNOWN_EMULATOR_EXES["dnplayer.exe"])
-        self.assertEqual(targets["zenlesszonezero.exe"], KNOWN_GAME_EXES["zenlesszonezero.exe"])
+        self.assertEqual(targets["zenlesszonezero.exe"], "绝区零 游戏客户端")
         self.assertEqual(targets["customclient.exe"], "FGO 游戏客户端")
+        self.assertEqual(KNOWN_GAME_EXES, {})
+        self.assertNotIn("starrail.exe", targets)
         # 已绑定 GameEntry 的工具，其废弃 watchdog.game_process_names 不应再污染目标表
         self.assertNotIn("legacyonly.exe", targets)
         # 未绑定 GameEntry 的孤立工具仍保留向下兼容，且归类为游戏客户端而不覆盖已知模拟器

@@ -17,22 +17,37 @@ class TestInstanceGuard(unittest.TestCase):
     def test_try_acquire_mutex_handles_already_exists_and_access_denied(self):
         instance_guard._GLOBAL_MUTEX_HANDLE = None
         fake_kernel32 = MagicMock()
+        last_err = {"val": 0}
+
+        def _get_err():
+            return last_err["val"]
+
+        def _set_err(val):
+            last_err["val"] = val
 
         with (
             patch("gab.core.instance_guard.os.name", "nt"),
-            patch("gab.core.instance_guard.ctypes.windll", SimpleNamespace(kernel32=fake_kernel32), create=True),
+            patch("gab.core.instance_guard.ctypes.WinDLL", return_value=fake_kernel32),
+            patch("gab.core.instance_guard.ctypes.get_last_error", side_effect=_get_err),
+            patch("gab.core.instance_guard.ctypes.set_last_error", side_effect=_set_err),
         ):
             fake_kernel32.CreateMutexW.return_value = 0
-            fake_kernel32.GetLastError.return_value = 5
+            last_err["val"] = 5
             self.assertFalse(instance_guard.try_acquire_instance_mutex("Global\\TestMutex"))
 
-            fake_kernel32.CreateMutexW.return_value = 1234
-            fake_kernel32.GetLastError.return_value = 183
+            def _exists(*args):
+                last_err["val"] = 183
+                return 1234
+
+            fake_kernel32.CreateMutexW.side_effect = _exists
             self.assertFalse(instance_guard.try_acquire_instance_mutex("Global\\TestMutex"))
             fake_kernel32.CloseHandle.assert_called_with(1234)
 
-            fake_kernel32.CreateMutexW.return_value = 5678
-            fake_kernel32.GetLastError.return_value = 0
+            def _ok(*args):
+                last_err["val"] = 0
+                return 5678
+
+            fake_kernel32.CreateMutexW.side_effect = _ok
             self.assertTrue(instance_guard.try_acquire_instance_mutex("Global\\TestMutex"))
             instance_guard.release_instance_mutex()
             fake_kernel32.CloseHandle.assert_called_with(5678)

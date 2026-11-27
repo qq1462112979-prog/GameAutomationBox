@@ -64,39 +64,39 @@ class ConfigSnapshotService:
         if not unique_rels:
             return {"success": False, "error": "未指定需要备份的目标配置文件"}
 
-        files_record: List[Dict[str, Any]] = []
-        for rel in unique_rels:
-            try:
-                abs_p = resolve_safe_tool_path(root_dir, rel)
-            except ValueError as exc:
-                return {"success": False, "error": str(exc)}
-
-            existed = os.path.isfile(abs_p)
-            content_b64 = ""
-            if existed:
-                with open(abs_p, "rb") as f:
-                    content_b64 = base64.b64encode(f.read()).decode("ascii")
-            files_record.append({
-                "rel_path": rel,
-                "abs_path": abs_p,
-                "existed": existed,
-                "content_b64": content_b64,
-            })
-
-        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-        snapshot_id = f"snap_{ts}_{uuid.uuid4().hex[:6]}"
-        manifest = {
-            "snapshot_id": snapshot_id,
-            "tool_id": tool_id,
-            "root_dir": os.path.abspath(root_dir),
-            "kind": kind,
-            "status": "active" if kind == "override" else "saved",
-            "note": note,
-            "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "files": files_record,
-        }
-
         with self._lock:
+            files_record: List[Dict[str, Any]] = []
+            for rel in unique_rels:
+                try:
+                    abs_p = resolve_safe_tool_path(root_dir, rel)
+                except ValueError as exc:
+                    return {"success": False, "error": str(exc)}
+
+                existed = os.path.isfile(abs_p)
+                content_b64 = ""
+                if existed:
+                    with open(abs_p, "rb") as f:
+                        content_b64 = base64.b64encode(f.read()).decode("ascii")
+                files_record.append({
+                    "rel_path": rel,
+                    "abs_path": abs_p,
+                    "existed": existed,
+                    "content_b64": content_b64,
+                })
+
+            ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+            snapshot_id = f"snap_{ts}_{uuid.uuid4().hex[:6]}"
+            manifest = {
+                "snapshot_id": snapshot_id,
+                "tool_id": tool_id,
+                "root_dir": os.path.abspath(root_dir),
+                "kind": kind,
+                "status": "active" if kind == "override" else "saved",
+                "note": note,
+                "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "files": files_record,
+            }
+
             m_path = self._manifest_path(snapshot_id)
             write_bytes_atomic(str(m_path), json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"))
             if kind == "manual_backup":
@@ -274,16 +274,17 @@ class ConfigSnapshotService:
             return {"success": False, "error": "黑盒模板为空，未包含有效配置文件"}
 
         rel_paths = [p[0] for p in pairs]
-        snap = self.create_snapshot(tool_id=tool_id, root_dir=root_dir, rel_paths=rel_paths, kind="override", note="黑盒配置模板运行前快照")
-        if not snap.get("success"):
-            return snap
-        snapshot_id = snap["snapshot_id"]
-        try:
-            for _, abs_p, raw in pairs:
-                write_bytes_atomic(abs_p, raw)
-        except Exception as exc:
-            self.restore_snapshot(snapshot_id, delete_after=True)
-            return {"success": False, "error": f"写入黑盒模板失败: {exc}"}
+        with self._lock:
+            snap = self.create_snapshot(tool_id=tool_id, root_dir=root_dir, rel_paths=rel_paths, kind="override", note="黑盒配置模板运行前快照")
+            if not snap.get("success"):
+                return snap
+            snapshot_id = snap["snapshot_id"]
+            try:
+                for _, abs_p, raw in pairs:
+                    write_bytes_atomic(abs_p, raw)
+            except Exception as exc:
+                self.restore_snapshot(snapshot_id, delete_after=True)
+                return {"success": False, "error": f"写入黑盒模板失败: {exc}"}
         return {"success": True, "snapshot_id": snapshot_id, "touched_files": rel_paths, "mode": "blackbox"}
 
     def apply_temporary_override(
@@ -318,28 +319,29 @@ class ConfigSnapshotService:
         if not touched:
             return {"success": False, "error": "未能定位到需要临时覆写的工具配置文件"}
 
-        snap = self.create_snapshot(
-            tool_id=tool_id,
-            root_dir=root_dir,
-            rel_paths=touched,
-            kind="override",
-            note=f"临时序列覆写 (实例: {instance_id or '当前'})",
-        )
-        if not snap.get("success"):
-            return snap
+        with self._lock:
+            snap = self.create_snapshot(
+                tool_id=tool_id,
+                root_dir=root_dir,
+                rel_paths=touched,
+                kind="override",
+                note=f"临时序列覆写 (实例: {instance_id or '当前'})",
+            )
+            if not snap.get("success"):
+                return snap
 
-        snapshot_id = snap["snapshot_id"]
-        upd = apply_task_sequence_update(
-            spec,
-            root_dir,
-            tasks_payload=tasks_payload,
-            instance_id=instance_id,
-            sequence_key=sequence_key,
-            set_active=set_active,
-        )
-        if not upd.get("success"):
-            self.restore_snapshot(snapshot_id, delete_after=True)
-            return {"success": False, "error": upd.get("error", "写入临时配置失败")}
+            snapshot_id = snap["snapshot_id"]
+            upd = apply_task_sequence_update(
+                spec,
+                root_dir,
+                tasks_payload=tasks_payload,
+                instance_id=instance_id,
+                sequence_key=sequence_key,
+                set_active=set_active,
+            )
+            if not upd.get("success"):
+                self.restore_snapshot(snapshot_id, delete_after=True)
+                return {"success": False, "error": upd.get("error", "写入临时配置失败")}
 
         return {
             "success": True,

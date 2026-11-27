@@ -149,9 +149,12 @@ def try_acquire_instance_mutex(mutex_name: str = "Global\\GameAutomationBox_Sing
     if os.name != "nt":
         return True
     try:
-        kernel32 = ctypes.windll.kernel32
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateMutexW.restype = ctypes.c_void_p
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        ctypes.set_last_error(0)
         handle = kernel32.CreateMutexW(None, False, mutex_name)
-        err = kernel32.GetLastError()
+        err = ctypes.get_last_error()
         if not handle:
             return False
         if err == 183:  # ERROR_ALREADY_EXISTS
@@ -160,14 +163,16 @@ def try_acquire_instance_mutex(mutex_name: str = "Global\\GameAutomationBox_Sing
         _GLOBAL_MUTEX_HANDLE = handle
         return True
     except Exception:
-        return True
+        return False
 
 
 def release_instance_mutex() -> None:
     global _GLOBAL_MUTEX_HANDLE
     if _GLOBAL_MUTEX_HANDLE:
         try:
-            ctypes.windll.kernel32.CloseHandle(_GLOBAL_MUTEX_HANDLE)
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+            kernel32.CloseHandle(_GLOBAL_MUTEX_HANDLE)
         except Exception:
             pass
         _GLOBAL_MUTEX_HANDLE = None
@@ -230,6 +235,13 @@ def _reclaim_processes(procs: List, host: str, port: int = 0) -> List[int]:
     return [p.pid for p in procs if _terminate_process(p) == "denied"]
 
 
+def _safe_proc_create_time(proc) -> Optional[float]:
+    try:
+        return float(proc.create_time()) if hasattr(proc, "create_time") else None
+    except Exception:
+        return None
+
+
 def resolve_existing_instance_conflict(
     base_dir: Path,
     sched_id: str,
@@ -241,7 +253,7 @@ def resolve_existing_instance_conflict(
     """处理互斥锁冲突：同目录服务直接唤起窗口/转发计划；跨目录/失效/卡死残留进程自动清理接管。"""
     procs = find_other_gab_backend_processes()
     now_ts = time.time()
-    is_booting = any((now_ts - p.create_time()) < 15.0 for p in procs if hasattr(p, "create_time"))
+    is_booting = any((ct is not None and (now_ts - ct) < 15.0) for ct in (_safe_proc_create_time(p) for p in procs))
 
     info = _probe_processes(probe_host, procs, port)
     if not info.get("reachable") and is_booting:
@@ -292,4 +304,5 @@ def resolve_existing_instance_conflict(
         if try_acquire_instance_mutex():
             return "proceed_start"
         time.sleep(0.1)
-    return "proceed_start"
+    print("[GAB 单实例管理] 未能在规定时间内获取单实例互斥锁，已取消重复启动。")
+    return "exit_abort"

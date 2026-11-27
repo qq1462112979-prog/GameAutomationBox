@@ -348,6 +348,9 @@ export async function applyAdapterSelectionFromModal(toolId) {
             payload.web_ui_url = "";
         }
         if (info.require_admin !== undefined) payload.require_admin = Boolean(info.require_admin);
+        if (info.default_watchdog && prevAdapterId !== payload.adapter_id) {
+            payload.watchdog = { ...(payload.watchdog || {}), ...info.default_watchdog };
+        }
 
         if (!payload.update) payload.update = {};
         if (info.github_repo) payload.update.github_repo = info.github_repo;

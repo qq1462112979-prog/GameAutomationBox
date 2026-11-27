@@ -230,8 +230,14 @@ def launch_tool_client(tool: ToolConfig, runner: Any, background: bool = False) 
     if not gui_path or not os.path.exists(gui_path):
         return {"success": False, "error": f"未找到可执行程序: {raw_gui_path or '未填写'}", "status_code": 400}
 
-    if gui_path.lower().endswith((".exe", ".py")):
-        existing_pid = process_monitor_service.find_existing_instance_pid(gui_path, tool=tool)
+    launch_path = gui_path
+    if os.path.splitext(gui_path)[1].lower() == ".lnk":
+        resolved_lnk, _, _ = resolve_shortcut_target(gui_path)
+        if resolved_lnk and os.path.exists(resolved_lnk):
+            launch_path = resolved_lnk
+
+    if launch_path.lower().endswith((".exe", ".py", ".ahk", ".bat", ".cmd")):
+        existing_pid = process_monitor_service.find_existing_instance_pid(launch_path, tool=tool)
         if existing_pid:
             win_info = None
             msg = f"{tool.name} 客户端已在运行中"
@@ -255,7 +261,7 @@ def launch_tool_client(tool: ToolConfig, runner: Any, background: bool = False) 
                 "message": msg,
             }
 
-    proc_env, cwd = _build_adapter_env_and_cwd(adapter, tool, gui_path)
+    proc_env, cwd = _build_adapter_env_and_cwd(adapter, tool, launch_path)
     popen_kwargs: Dict[str, Any] = {
         "cwd": cwd,
         "env": proc_env,
@@ -266,13 +272,18 @@ def launch_tool_client(tool: ToolConfig, runner: Any, background: bool = False) 
         popen_kwargs["startupinfo"] = _make_show_window_startupinfo(7)  # SW_SHOWMINNOACTIVE
 
     try:
-        ext = os.path.splitext(gui_path)[1].lower()
+        ext = os.path.splitext(launch_path)[1].lower()
         if ext == ".py":
-            cmd: Any = [resolve_tool_python(tool.root_dir, prefer_windowless=True), gui_path]
+            cmd: Any = [resolve_tool_python(tool.root_dir, prefer_windowless=True), launch_path]
         elif ext in (".bat", ".cmd"):
-            cmd = ["cmd.exe", "/d", "/c", gui_path]
+            cmd = ["cmd.exe", "/d", "/c", launch_path]
+        elif ext == ".ahk":
+            ahk_exe = resolve_ahk_executable()
+            if not ahk_exe:
+                return {"success": False, "error": "未检测到 AutoHotkey.exe，无法运行 .ahk 客户端", "status_code": 400}
+            cmd = [ahk_exe, launch_path]
         else:
-            cmd = [gui_path]
+            cmd = [launch_path]
         proc = subprocess.Popen(cmd, **popen_kwargs)
         mode_text = "后台最小化拉起" if background else "拉起"
         runner.emit_system_log(f"已{mode_text} [{tool.name}] 客户端程序 (PID: {proc.pid})", tool.id)
@@ -563,7 +574,7 @@ def execute_single_attempt(
                 f"[{tool.name}] 启动前检测到残留同路径运行实例 (PID={pre_existing_pid})，正在强制终止以防多开冲突与端口占用...",
                 tool.id,
             )
-            runner.terminate_process_tree(pre_existing_pid)
+            runner.terminate_process_tree(pre_existing_pid, emit_log=runner.make_tool_logger(tool.id))
             time.sleep(0.5)
 
         web_takeover_service.reclaim_tool_web_ports(tool, runner)
@@ -625,7 +636,9 @@ def execute_single_attempt(
     ext_log_thread.start()
 
     on_tick = lambda: runner.broadcast_event("monitor_tick", runner.get_running_tools_summary())
-    on_finish_resident = lambda c: finish_resident_process(c, runner.broadcast_event, runner.terminate_process_tree)
+    on_finish_resident = lambda c: finish_resident_process(
+        c, runner.broadcast_event, lambda pid, also=None: runner.terminate_process_tree(pid, also_kill_names=also, tool_id=tool.id)
+    )
 
     monitor_active_context(
         ctx=ctx,
@@ -642,7 +655,7 @@ def execute_single_attempt(
     exit_code = proc.poll()
     runtime_sec = round(time.time() - ctx.start_ts, 2)
     exit_code, runtime_sec = _adopt_existing_instance_if_needed(
-        runner, ctx, tool, exec_path, proc.pid, exit_code, runtime_sec, game, on_tick, on_finish_resident
+        runner, ctx, tool, resolved_exec_path, proc.pid, exit_code, runtime_sec, game, on_tick, on_finish_resident
     )
 
     ctx.phase = "finishing"

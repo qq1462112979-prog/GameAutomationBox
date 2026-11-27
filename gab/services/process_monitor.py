@@ -15,6 +15,7 @@ from typing import List, Dict, Any, Optional, Tuple
 from gab.core.win_utils import (
     GENERIC_SHELL_EXES,
     NO_WINDOW_FLAGS,
+    decode_console_bytes,
     taskkill_by_image,
     taskkill_by_pid,
 )
@@ -34,17 +35,7 @@ except ImportError:
 # 由模拟器驱动单一事实源聚合，确保启停控制与进程监控永不脱节
 KNOWN_EMULATOR_EXES: Dict[str, str] = emulator_driver_manager.get_known_emulator_exes()
 
-KNOWN_GAME_EXES = {
-    "zenlesszonezero.exe": "绝区零 (Zenless Zone Zero)",
-    "starrail.exe": "崩坏：星穹铁道",
-    "genshinimpact.exe": "原神",
-    "yuanshen.exe": "原神 (国服)",
-    "fgo.exe": "Fate/Grand Order",
-    "fatego.exe": "Fate/Grand Order",
-    "wutheringwaves.exe": "鸣潮",
-    "arknights.exe": "明日方舟",
-}
-
+KNOWN_GAME_EXES: Dict[str, str] = {}
 KNOWN_TOOL_EXES: Dict[str, str] = {}
 
 
@@ -201,24 +192,35 @@ class ProcessMonitorService:
         if pname in GENERIC_INTERPRETER_EXES:
             score = 0
             root_matched = False
+            args_posix = [a.strip("\"'").replace("\\", "/").lower() for a in cmdline_list[1:]]
+            root_posix = (sig.get("root_posix") or "").rstrip("/")
+
+            if root_posix:
+                root_prefix = root_posix + "/"
+                if any(a == root_posix or a.startswith(root_prefix) for a in args_posix) or (root_prefix in cmdline_posix):
+                    root_matched = True
+                    score += 10
 
             for ep in sig.get("entry_paths_norm") or []:
-                if ep and ep in cmdline_posix:
+                if ep and (any(a == ep for a in args_posix) or ep in cmdline_posix):
                     score += 300
                     entry_label = os.path.basename(ep)
                     break
 
             for rel in sig.get("entry_rel_posix") or []:
-                if rel and rel in cmdline_posix:
+                if not rel:
+                    continue
+                # 裸文件名（如 main.py）严禁脱离 root_dir 独立得分，避免误杀宿主机其他 Python 进程
+                if root_matched and any(a == rel or a.endswith("/" + rel) for a in args_posix):
                     score += 250
                     if not entry_label:
                         entry_label = os.path.basename(rel)
                     break
-
-            root_posix = sig.get("root_posix") or ""
-            if root_posix and root_posix in cmdline_posix:
-                root_matched = True
-                score += 10
+                if "/" in rel and any(a == rel or a.endswith("/" + rel) for a in args_posix):
+                    score += 250
+                    if not entry_label:
+                        entry_label = os.path.basename(rel)
+                    break
 
             for hint in sig.get("hints") or []:
                 h_low = (hint or "").lower().replace("\\", "/")
@@ -252,9 +254,11 @@ class ProcessMonitorService:
         if pname in (sig.get("primary_exe_names") or []):
             score = 100
             entry_label = os.path.basename(exe_posix) if exe_posix else pname
-            root_posix = sig.get("root_posix") or ""
+            root_posix = (sig.get("root_posix") or "").rstrip("/")
             if exe_posix:
-                if exe_posix in (sig.get("entry_paths_norm") or []) or (root_posix and exe_posix.startswith(root_posix)):
+                if exe_posix in (sig.get("entry_paths_norm") or []) or (
+                    root_posix and (exe_posix == root_posix or exe_posix.startswith(root_posix + "/"))
+                ):
                     score += 200
                 elif root_posix:
                     # 明确路径在不同目录的同名 exe 不互认
@@ -663,7 +667,8 @@ class ProcessMonitorService:
                 unmatched_snaps = remaining
         else:
             try:
-                out = subprocess.check_output('tasklist /FO CSV /NH', shell=False, creationflags=0x08000000).decode('gbk', errors='ignore')
+                raw_out = subprocess.check_output(["tasklist", "/FO", "CSV", "/NH"], shell=False, creationflags=NO_WINDOW_FLAGS)
+                out = decode_console_bytes(raw_out)
                 for line in out.strip().splitlines():
                     parts = [p.strip('"') for p in line.split('","')]
                     if len(parts) < 5:
@@ -836,15 +841,38 @@ class ProcessMonitorService:
                 if is_shell:
                     p_exe = p.info.get("exe") or ""
                     if p_exe and os.path.normcase(os.path.abspath(p_exe)) == target_norm:
-                        if (root_norm and any(root_norm in arg.lower() for arg in cmdline)) or (hints and any(h in cmdline_str for h in hints)):
+                        root_prefix = (root_norm.rstrip("\\/") + os.sep) if root_norm else ""
+                        has_root = bool(
+                            root_norm
+                            and any(
+                                os.path.normcase(os.path.abspath(arg)) == root_norm
+                                or os.path.normcase(os.path.abspath(arg)).startswith(root_prefix)
+                                for arg in cmdline[1:]
+                                if arg and not arg.startswith("-")
+                            )
+                        )
+                        if has_root or (hints and any(h in cmdline_str for h in hints)):
                             return pid
                 elif not is_script:
                     p_exe = p.info.get("exe") or ""
                     if p_exe and os.path.normcase(os.path.abspath(p_exe)) == target_norm:
                         return pid
                 else:
+                    proc_cwd = ""
                     for arg in cmdline[1:]:
-                        if arg and os.path.normcase(os.path.abspath(arg)) == target_norm:
+                        if not arg or arg.startswith("-"):
+                            continue
+                        clean_arg = arg.strip("\"'")
+                        if os.path.isabs(clean_arg):
+                            cand_norm = os.path.normcase(os.path.abspath(clean_arg))
+                        else:
+                            if not proc_cwd:
+                                try:
+                                    proc_cwd = p.cwd()
+                                except Exception:
+                                    proc_cwd = tool.root_dir if (tool and getattr(tool, "root_dir", "")) else ""
+                            cand_norm = os.path.normcase(os.path.abspath(os.path.join(proc_cwd, clean_arg) if proc_cwd else clean_arg))
+                        if cand_norm == target_norm:
                             return pid
             except Exception:
                 continue

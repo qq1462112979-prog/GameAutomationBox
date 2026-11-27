@@ -369,6 +369,7 @@ class BaseAdapter(ABC):
             "update_method": self.spec.versioning.update_method,
             "current_version": ver or "未知",
             "require_admin": self.spec.detection.require_admin_hint,
+            "default_watchdog": self.spec.observation.default_watchdog.model_dump() if self.spec.observation and self.spec.observation.default_watchdog else None,
             "detected_features": features,
             "cli_presets": cli_meta.get("presets", []),
             "cli_options": cli_meta.get("options", []),
@@ -623,15 +624,13 @@ class BaseAdapter(ABC):
         return procs
 
     def get_process_hints(self, tool: Optional[Any] = None) -> List[str]:
-        """获取适配器声明的进程命令行关键词提示"""
-        hints = set(self.spec.runtime.process_hints or [])
-        if tool:
-            cli_args = str(self._tool_field(tool, "cli_args", "") or "")
-            for tok in cli_args.split():
-                clean = tok.strip("\"'").lower()
-                if len(clean) >= 4 and not clean.startswith("-"):
-                    hints.add(clean)
-        return list(hints)
+        """获取适配器声明的进程命令行关键词提示（统一小写，严禁从卡片参数乱切 token）"""
+        hints = set()
+        for h in (self.spec.runtime.process_hints or []):
+            cleaned = (h or "").strip().lower()
+            if cleaned:
+                hints.add(cleaned)
+        return sorted(hints)
 
     def extract_process_signature(self, tool: Any) -> Dict[str, Any]:
         """提取该工具面向全局系统进程扫描器的完整指纹特征 (Single Source of Truth)"""
@@ -655,10 +654,10 @@ class BaseAdapter(ABC):
             if resolved_posix not in entry_paths_norm:
                 entry_paths_norm.append(resolved_posix)
 
-            rel_posix = raw.replace("\\", "/").lstrip("./").lower()
+            rel_posix = re.sub(r"^(?:\./)+", "", raw.replace("\\", "/")).lower()
             if root_dir and os.path.isabs(raw):
                 try:
-                    rel_posix = os.path.relpath(raw, root_dir).replace("\\", "/").lstrip("./").lower()
+                    rel_posix = re.sub(r"^(?:\./)+", "", os.path.relpath(raw, root_dir).replace("\\", "/")).lower()
                 except ValueError:
                     pass
             if rel_posix and not rel_posix.startswith("..") and rel_posix not in entry_rel_posix:
@@ -670,14 +669,16 @@ class BaseAdapter(ABC):
 
         web_ports: List[int] = []
         configured_web_port: Optional[int] = None
-        raw_web_url = str(self._tool_field(tool, "web_ui_url", "") or "")
+        raw_web_url = str(self._tool_field(tool, "web_ui_url", "") or "").strip()
         if raw_web_url:
-            m = re.search(r":(\d+)", raw_web_url)
-            if m:
-                p = int(m.group(1))
-                if 1 <= p <= 65535:
-                    configured_web_port = p
-                    web_ports.append(p)
+            from urllib.parse import urlsplit
+            try:
+                parsed_u = urlsplit(raw_web_url if "://" in raw_web_url else f"http://{raw_web_url}")
+                if parsed_u.port and 1 <= parsed_u.port <= 65535:
+                    configured_web_port = parsed_u.port
+                    web_ports.append(parsed_u.port)
+            except Exception:
+                pass
         raw_cli_args = str(self._tool_field(tool, "cli_args", "") or "")
         if raw_cli_args:
             m_cli = re.search(r"(?:--port|-p)(?:=|\s+)(\d+)", raw_cli_args)

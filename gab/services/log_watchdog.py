@@ -68,6 +68,7 @@ class ActiveProcessContext:
         self.blocked_candidate_reason: str = ""
         self.matched_blocked_lines: List[str] = []
         self.completed_early_by_watchdog: bool = False
+        self.ignore_anomaly_notified: bool = False
         self.lock = threading.RLock()
         self._log_fh = None
         self._log_fh_path: str = ""
@@ -371,7 +372,7 @@ def monitor_active_context(
                     on_finish_resident_fn(ctx)
                     break
                 ctx.game_status_label = "收尾确认中"
-            elif wd.enabled and getattr(wd, "monitor_game_process", True):
+            elif wd.enabled and not ctx.ignore_anomaly_notified and getattr(wd, "monitor_game_process", True):
                 if idle_sec < crash_confirm and missing_sec < restart_grace:
                     ctx.game_status_label = "重启/重连中"
                 elif (idle_sec >= crash_confirm and missing_sec >= crash_confirm) or missing_sec >= restart_grace:
@@ -386,10 +387,12 @@ def monitor_active_context(
                         "game_crashed",
                         "任务运行中途目标游戏/模拟器进程消失且未能自愈恢复",
                     )
-                    break
+                    if not ctx.ignore_anomaly_notified:
+                        break
 
         if (
             wd.enabled
+            and not ctx.ignore_anomaly_notified
             and getattr(wd, "enable_log_events", True)
             and getattr(wd, "block_action_mode", "soft_alert") == "idle_confirm"
             and ctx.blocked_candidate_ts is not None
@@ -404,9 +407,10 @@ def monitor_active_context(
                 "semantic_blocked",
                 f"日志命中阻塞条件并停滞: {ctx.blocked_candidate_reason}",
             )
-            break
+            if not ctx.ignore_anomaly_notified:
+                break
 
-        if wd.enabled:
+        if wd.enabled and not ctx.ignore_anomaly_notified:
             if wd.max_duration_minutes > 0 and elapsed > wd.max_duration_minutes * 60:
                 warn_line = ctx.append_log(
                     f"[Watchdog 告警] 任务运行已达 {elapsed/60:.1f} 分钟，超过最大限制 ({wd.max_duration_minutes} 分钟)，判定为超时卡死！"
@@ -417,7 +421,8 @@ def monitor_active_context(
                     "timeout_stuck",
                     f"执行时间超过设定上限 ({wd.max_duration_minutes} 分钟)",
                 )
-                break
+                if not ctx.ignore_anomaly_notified:
+                    break
 
             if wd.log_idle_minutes > 0 and idle_sec > wd.log_idle_minutes * 60:
                 warn_line = ctx.append_log(
@@ -429,7 +434,8 @@ def monitor_active_context(
                     "log_idle_stuck",
                     f"连续 {wd.log_idle_minutes} 分钟无日志与状态输出，疑似画面卡死或连接断开",
                 )
-                break
+                if not ctx.ignore_anomaly_notified:
+                    break
 
         on_tick_fn()
 

@@ -76,6 +76,10 @@ class RunnerService:
             except Exception:
                 pass
 
+    def make_tool_logger(self, tool_id: str) -> Callable[[str], None]:
+        """构造绑定指定 tool_id 的系统日志回调，避免单参钩子误写至全量并发任务"""
+        return lambda text: self.emit_system_log(text, tool_id=tool_id)
+
     def clear_global_logs(self):
         with self._lock:
             self.global_logs.clear()
@@ -141,7 +145,7 @@ class RunnerService:
         for tid, ctx in self.active_contexts.items():
             if tid == tool.id or not ctx or not ctx.is_active or ctx.stop_requested:
                 continue
-            if ctx.is_dry_run or ctx.run_kind == "service":
+            if ctx.is_dry_run:
                 continue
             if (
                 ctx.phase not in ("preparing", "retrying")
@@ -216,7 +220,7 @@ class RunnerService:
             existing = self.active_contexts.get(tool.id)
             if existing and existing.is_active and not existing.stop_requested:
                 return None
-            if not dry_run and trigger_source != "webui_takeover" and self._find_root_conflict_locked(tool):
+            if not dry_run and self._find_root_conflict_locked(tool):
                 return None
 
             # 统一在后端执行“启动新任务前自动清空旧日志”：仅对非队列子步骤且当前无其他任务在跑时生效
@@ -279,7 +283,7 @@ class RunnerService:
     ) -> Dict[str, Any]:
         """原子抢占槽位后异步拉起任务，彻底杜绝连点或定时并发重入"""
         max_attempts = self._compute_max_attempts(tool, dry_run)
-        check_root = not dry_run and trigger_source != "webui_takeover"
+        check_root = not dry_run
         if check_root:
             conflict = self.find_root_conflict(tool)
             if conflict:
@@ -373,8 +377,8 @@ class RunnerService:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
-    def terminate_process_tree(self, pid: int, also_kill_names: Optional[List[str]] = None):
-        launcher_terminate_process_tree(pid, also_kill_names=also_kill_names, emit_log=self.emit_system_log)
+    def terminate_process_tree(self, pid: int, also_kill_names: Optional[List[str]] = None, tool_id: str = "system"):
+        launcher_terminate_process_tree(pid, also_kill_names=also_kill_names, emit_log=self.make_tool_logger(tool_id))
 
     def stop_tool(self, tool_id: str, reason: str = "用户手动终止", kill_game: bool = True) -> Dict[str, Any]:
         """终止指定工具运行（含准备期中断），并按参数决定是否同步查杀其所属游戏/模拟器进程"""
@@ -427,10 +431,12 @@ class RunnerService:
             elif ctx.process and ctx.process.poll() is None:
                 pid = ctx.process.pid
 
-        self.terminate_process_tree(pid, also_kill_names=list(kill_names) if kill_names else None)
+        self.terminate_process_tree(pid, also_kill_names=list(kill_names) if kill_names else None, tool_id=tool_id)
 
         if kill_game and game and getattr(game, "platform", "") == "emulator" and policy.get("emu_dir"):
-            game_env_manager.close_emulator_dir(policy["emu_dir"], policy.get("emu_index", 0), emit_log=self.emit_system_log)
+            game_env_manager.close_emulator_dir(
+                policy["emu_dir"], policy.get("emu_index", 0), emit_log=self.make_tool_logger(tool_id)
+            )
 
         self.emit_system_log(f"已终止 [{tool.name}] {'脚本及关联游戏进程' if kill_game else '脚本进程'}", tool_id)
         return {"success": True, "message": f"已终止 {tool.name}"}
@@ -587,6 +593,7 @@ class RunnerService:
             self._auto_minimize_on_run_if_needed(dry_run, ctx)
 
             if not dry_run and requires_game_env:
+                tool_term = lambda pid, also=None: self.terminate_process_tree(pid, also_kill_names=also, tool_id=tool.id)
                 self.broadcast_event("monitor_tick", self.get_running_tools_summary())
                 ok = game_env_manager.prepare_game_environment(
                     game,
@@ -595,7 +602,7 @@ class RunnerService:
                     ctx=ctx,
                     emit_log=self.emit_system_log,
                     interruptible_sleep=self._interruptible_sleep,
-                    terminate_fn=self.terminate_process_tree,
+                    terminate_fn=tool_term,
                 )
                 if not ok or ctx.stop_requested:
                     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -642,7 +649,7 @@ class RunnerService:
                             ctx=ctx,
                             emit_log=self.emit_system_log,
                             interruptible_sleep=self._interruptible_sleep,
-                            terminate_fn=self.terminate_process_tree,
+                            terminate_fn=lambda pid, also=None: self.terminate_process_tree(pid, also_kill_names=also, tool_id=tool.id),
                         ):
                             break
                     else:
@@ -677,8 +684,8 @@ class RunnerService:
                         game,
                         last_record.status,
                         tool=tool,
-                        emit_log=self.emit_system_log,
-                        terminate_fn=self.terminate_process_tree,
+                        emit_log=self.make_tool_logger(tool.id),
+                        terminate_fn=lambda pid, also=None: self.terminate_process_tree(pid, also_kill_names=also, tool_id=tool.id),
                     )
                 except Exception as e:
                     self.emit_system_log(f"执行游戏级进程策略联动提示: {e}", tool.id)
@@ -764,6 +771,7 @@ class RunnerService:
             ctx.blocked_candidate_reason = ""
             ctx.matched_blocked_lines = []
             ctx.completed_early_by_watchdog = False
+            ctx.ignore_anomaly_notified = False
 
     def _trigger_stuck_handling(self, ctx: ActiveProcessContext, anomaly_type: str, summary: str):
         wd = ctx.tool.watchdog
@@ -780,14 +788,15 @@ class RunnerService:
         ctx.anomaly_triggered = report
 
         if wd.on_stuck_policy == OnStuckPolicy.IGNORE:
-            ignore_line = ctx.append_log("[Watchdog 处置] 策略为『忽略异常』，已记录报告，保持进程。")
+            ctx.ignore_anomaly_notified = True
+            ignore_line = ctx.append_log("[Watchdog 处置] 策略为『忽略异常』，已记录报告，保持进程继续运行。")
             self.broadcast_event("log", {"tool_id": ctx.tool.id, "line": ignore_line})
             return
 
         kill_line = ctx.append_log(f"[Watchdog 处置] 正在终止异常脚本进程 ({anomaly_type})...")
         self.broadcast_event("log", {"tool_id": ctx.tool.id, "line": kill_line})
         target_pid = ctx.adopted_pid or (ctx.process.pid if ctx.process else 0)
-        self.terminate_process_tree(target_pid, None)
+        self.terminate_process_tree(target_pid, None, tool_id=ctx.tool.id)
 
     def _handle_anomaly(
         self,

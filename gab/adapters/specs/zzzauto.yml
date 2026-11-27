@@ -260,10 +260,9 @@ runtime:
     - "Zenless"
   associated_processes:
     - "OneDragon-Launcher.exe"
-    - "ZenlessZoneZero.exe"
   process_hints:
     - "zzz_od"
-    - "OneDragon"
+    - "onedragon"
   env:
     PYTHONPATH: "{root_dir}/src"
 

@@ -447,9 +447,13 @@ def _pick_sequence_spec(
             instances, active_id, preloaded = _discover_instances_for_source(seq_spec, root_dir)
             chosen_id = instance_id or active_id
             inst_obj = next((i for i in instances if i["id"] == chosen_id), None)
-            if inst_obj is None and instances:
-                inst_obj = instances[0]
-                chosen_id = inst_obj["id"]
+            if inst_obj is None:
+                if instance_id:
+                    last_diag = f"未找到指定实例: {instance_id}"
+                    continue
+                if instances:
+                    inst_obj = instances[0]
+                    chosen_id = inst_obj["id"]
             rel_path = _render_template(seq_spec.path_template, inst_obj)
             if not rel_path:
                 last_diag = f"[{seq_spec.key}] 未能解析配置文件路径"
@@ -594,31 +598,37 @@ def _apply_updates_to_object_list(
     enabled_field = seq_spec.enabled_field or "enabled"
     extra_map_field = seq_spec.extra_enabled_map_field or ""
 
-    by_id: Dict[str, Dict[str, Any]] = {}
-    for entry in raw_items:
+    indexed_entries: List[Tuple[int, str, Dict[str, Any]]] = []
+    buckets: Dict[str, List[int]] = {}
+    for idx, entry in enumerate(raw_items):
         if not isinstance(entry, dict):
             continue
-        key = str(entry.get(id_field) or entry.get(name_field) or "")
-        if key:
-            by_id[key] = entry
+        key = str(entry.get(id_field) or entry.get(name_field) or f"item_{idx}")
+        indexed_entries.append((idx, key, entry))
+        buckets.setdefault(key, []).append(idx)
 
     new_list: List[Any] = []
-    used_keys = set()
+    used_indices = set()
     for upd in tasks_payload:
         if not isinstance(upd, dict):
             continue
         uid = str(upd.get("id") or upd.get("name") or "").strip()
-        if not uid or uid not in by_id or uid in used_keys:
+        if not uid or uid not in buckets:
             continue
-        used_keys.add(uid)
-        orig = dict(by_id[uid])
+        cand_indices = [i for i in buckets[uid] if i not in used_indices]
+        if not cand_indices:
+            continue
+        target_idx = cand_indices[0]
+        used_indices.add(target_idx)
+        orig = dict(raw_items[target_idx])
         if "enabled" in upd:
             en = bool(upd["enabled"])
             orig[enabled_field] = en
             if extra_map_field and isinstance(orig.get(extra_map_field), dict):
                 ctrl_map = dict(orig[extra_map_field])
-                if controller_name and controller_name in ctrl_map:
-                    ctrl_map[controller_name] = en
+                if controller_name:
+                    if controller_name in ctrl_map:
+                        ctrl_map[controller_name] = en
                 else:
                     for ck in list(ctrl_map.keys()):
                         if isinstance(ctrl_map[ck], bool):
@@ -626,13 +636,9 @@ def _apply_updates_to_object_list(
                 orig[extra_map_field] = ctrl_map
         new_list.append(orig)
 
-    # 保留 payload 未覆盖到的尾部原条目，防止静默丢项
-    for entry in raw_items:
-        if not isinstance(entry, dict):
-            new_list.append(entry)
-            continue
-        key = str(entry.get(id_field) or entry.get(name_field) or "")
-        if key not in used_keys:
+    # 保留 payload 未覆盖到的尾部原条目，防止静默丢项或同名误删
+    for idx, entry in enumerate(raw_items):
+        if idx not in used_indices:
             new_list.append(entry)
     return new_list
 
@@ -725,7 +731,11 @@ def apply_task_sequence_update(
         write_dotted_value(target_container, items_path, updated_items)
 
     touched_files: List[str] = []
+    orig_primary_bytes: Optional[bytes] = None
     try:
+        if os.path.isfile(abs_p):
+            with open(abs_p, "rb") as orig_f:
+                orig_primary_bytes = orig_f.read()
         write_structured_file_atomic(abs_p, fmt, data)
         touched_files.append(rel_path)
 
@@ -744,6 +754,11 @@ def apply_task_sequence_update(
                     write_structured_file_atomic(abs_idx, idx_fmt, idx_data)
                     touched_files.append(seq_spec.index_path)
     except Exception as exc:
+        if orig_primary_bytes is not None and rel_path in touched_files:
+            try:
+                write_bytes_atomic(abs_p, orig_primary_bytes)
+            except Exception:
+                pass
         return {"success": False, "error": f"写回配置文件失败: {exc}"}
 
     refreshed = probe_task_sequence(spec, root_dir, instance_id=chosen_id, sequence_key=seq_spec.key)

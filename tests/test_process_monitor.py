@@ -192,3 +192,117 @@ class TestProcessAnchorsAndMultiSignalScan(unittest.TestCase):
         self.assertEqual(api_res.status_code, 200)
         self.assertTrue(api_res.json()["success"])
 
+
+class TestPhase1ProcessAndAdapterHardening(unittest.TestCase):
+    def test_signature_scoring_blocks_bare_main_py_and_prefix_collision(self):
+        from gab.adapters.registry import adapter_registry
+
+        tool = ToolConfig(
+            id="t_sig_test",
+            name="SigTool",
+            adapter_id="generic",
+            root_dir=r"D:\Tools\maa",
+            cli_exec_path=r"D:\Tools\maa\main.py",
+            gui_exec_path=r"D:\Tools\maa\app.exe",
+        )
+        sig = adapter_registry.get_adapter("generic").extract_process_signature(tool)
+
+        sc_unrelated, _, _ = ProcessMonitorService._score_signature_for_process(
+            sig,
+            "python.exe",
+            "c:/python/python.exe",
+            "c:/python/python.exe d:/other_app/main.py",
+            ["C:\\Python\\python.exe", "D:\\other_app\\main.py"],
+            [],
+        )
+        self.assertEqual(sc_unrelated, 0)
+
+        sc_sibling, _, _ = ProcessMonitorService._score_signature_for_process(
+            sig,
+            "app.exe",
+            "d:/tools/maa_v2/app.exe",
+            "d:/tools/maa_v2/app.exe",
+            ["D:\\Tools\\maa_v2\\app.exe"],
+            [],
+        )
+        self.assertEqual(sc_sibling, 0)
+
+        sc_real, _, _ = ProcessMonitorService._score_signature_for_process(
+            sig,
+            "python.exe",
+            "d:/tools/maa/python.exe",
+            "d:/tools/maa/python.exe d:/tools/maa/main.py",
+            ["D:\\Tools\\maa\\python.exe", "D:\\Tools\\maa\\main.py"],
+            [],
+        )
+        self.assertGreaterEqual(sc_real, 300)
+
+    def test_zzzauto_hints_and_default_watchdog_and_runner_isolation(self):
+        from fastapi.testclient import TestClient
+        from gab.adapters.config_engine import _pick_sequence_spec
+        from gab.adapters.registry import adapter_registry
+        from gab.api.server import app
+        from gab.core.config import config_manager
+        from gab.services.runner import runner_service
+
+        adapter_registry.reload()
+        zzz = adapter_registry.get_adapter("zzzauto")
+        self.assertIn("onedragon", zzz.get_process_hints())
+        self.assertNotIn("ZenlessZoneZero.exe", zzz.get_associated_processes())
+        tool_with_args = ToolConfig(id="t_h", name="H", adapter_id="zzzauto", cli_args="--custom-token secretword")
+        self.assertNotIn("secretword", zzz.get_process_hints(tool_with_args))
+
+        orig_tools = list(config_manager.config.tools)
+        client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
+        try:
+            with patch.object(config_manager, "save"):
+                r = client.post(
+                    "/api/tools",
+                    json={"id": "t_be_dw_test", "name": "BattleEd", "adapter_id": "maafgo_battle_editor"},
+                )
+            self.assertEqual(r.status_code, 200)
+            wd = r.json()["tool"]["watchdog"]
+            self.assertEqual(wd["max_duration_minutes"], 480)
+            self.assertEqual(wd["on_stuck_policy"], "ignore")
+        finally:
+            config_manager.config.tools = orig_tools
+
+        maafgo = adapter_registry.get_adapter("maafgo")
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_dir = Path(tmp) / "config"
+            cfg_dir.mkdir()
+            (cfg_dir / "config.json").write_text('{"instances": [{"id": "inst_1", "name": "A", "tasks": []}]}', encoding="utf-8")
+            _, _, _, _, _, _, err = _pick_sequence_spec(maafgo.spec, tmp, instance_id="missing_inst")
+            self.assertIn("missing_inst", err)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            t1 = ToolConfig(id="t_root_1", name="T1", root_dir=tmp)
+            t2 = ToolConfig(id="t_root_2", name="T2", root_dir=tmp)
+            ctx1 = runner_service.try_reserve_tool(t1, trigger_source="manual")
+            self.assertIsNotNone(ctx1)
+            assert ctx1 is not None
+            try:
+                self.assertIsNone(runner_service.try_reserve_tool(t2, trigger_source="webui_takeover"))
+                f1 = Path(tmp) / "t1.log"
+                f2 = Path(tmp) / "t2.log"
+                ctx1.run_record.log_file = str(f1)
+                t_other = ToolConfig(id="t_other_dir", name="Other", root_dir="")
+                ctx_other = runner_service.try_reserve_tool(t_other, trigger_source="manual")
+                self.assertIsNotNone(ctx_other)
+                assert ctx_other is not None
+                ctx_other.run_record.log_file = str(f2)
+                try:
+                    runner_service.make_tool_logger(t1.id)("only for t1")
+                    self.assertIn("only for t1", f1.read_text(encoding="utf-8"))
+                    self.assertFalse(f2.exists())
+                finally:
+                    ctx_other.close_log_file()
+                    runner_service.active_contexts.pop(t_other.id, None)
+            finally:
+                ctx1.close_log_file()
+                runner_service.active_contexts.pop(t1.id, None)
+
+
+if __name__ == "__main__":
+    unittest.main()
+

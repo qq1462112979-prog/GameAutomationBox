@@ -10,7 +10,7 @@ from gab.adapters.config_engine import read_config_file_slot
 from gab.adapters.registry import adapter_registry
 from gab.adapters.tool_inspector import ToolInspector
 from gab.core.config import config_manager
-from gab.core.models import ToolConfig
+from gab.core.models import OnStuckPolicy, ToolConfig, WatchdogConfig
 from gab.services.config_snapshot import config_snapshot_service
 from gab.services.icon_extractor import extract_tool_icon_png, is_path_within_configured_roots, load_cached_package_icon
 from gab.services.process_monitor import process_monitor_service
@@ -133,6 +133,23 @@ def get_tool_icon_by_query(tool_id: str = "", path: str = "", root_dir: str = ""
 
 @router.post("/api/tools")
 def save_tool_config(tool: ToolConfig):
+    # 新建卡片未显式定制看门狗时，自动应用适配器声明的 default_watchdog（如长耗时编辑器模式）
+    if config_manager.get_tool(tool.id) is None and tool.watchdog == WatchdogConfig():
+        adapter = adapter_registry.get_adapter(tool.adapter_id)
+        dw = getattr(getattr(adapter.spec, "observation", None), "default_watchdog", None)
+        if dw is not None:
+            try:
+                pol = OnStuckPolicy(str(dw.on_stuck_policy).strip().lower())
+            except ValueError:
+                pol = tool.watchdog.on_stuck_policy
+            tool.watchdog = tool.watchdog.model_copy(
+                update={
+                    "max_duration_minutes": dw.max_duration_minutes,
+                    "log_idle_minutes": dw.log_idle_minutes,
+                    "on_stuck_policy": pol,
+                    "max_retries": dw.max_retries,
+                }
+            )
     config_manager.upsert_tool(tool)
     tool_dump = tool.model_dump()
     tool_dump["effective_execution_mode"] = adapter_registry.resolve_tool_execution_mode(tool)
