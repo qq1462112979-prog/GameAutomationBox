@@ -73,9 +73,6 @@ class GameEnvironmentManager:
         policy_key = policy_key.value if hasattr(policy_key, "value") else str(policy_key)
         custom = (getattr(game, "policy_custom_config", {}) or {}) if policy_key == "custom" else {}
 
-        success_map = {"close_emulator": "close_all", "close_game": "close_game_only"}
-        fail_map = {"terminate_all": "kill_all"}
-
         if policy_key == "pipeline":
             def_pre_start, def_success, def_fail = True, "close_game_only", "kill_all"
         elif policy_key == "keep_alive":
@@ -83,18 +80,12 @@ class GameEnvironmentManager:
         else:
             def_pre_start, def_success, def_fail = True, "close_all", "kill_all"
 
-        raw_success = str(custom.get("post_on_success") or custom.get("post_action_success") or "")
-        post_on_success = success_map.get(raw_success, raw_success) or def_success
+        post_on_success = str(custom.get("post_on_success") or "") or def_success
+        post_on_failure = str(custom.get("post_on_failure") or "") or def_fail
 
-        raw_fail = str(custom.get("post_on_failure") or custom.get("post_action_failure") or "")
-        post_on_failure = fail_map.get(raw_fail, raw_fail) or def_fail
-
-        emu_dir = (getattr(game, "emulator_dir", "") or "") or (tool.emulator_dir or "")
+        emu_dir = getattr(game, "emulator_dir", "") or ""
         emu_index_override = getattr(tool, "emulator_index_override", None)
-        if emu_index_override is not None:
-            emu_index = emu_index_override
-        else:
-            emu_index = getattr(game, "emulator_index", 0) if getattr(game, "emulator_dir", "") else (tool.emulator_index or 0)
+        emu_index = emu_index_override if emu_index_override is not None else (getattr(game, "emulator_index", 0) or 0)
         android_package = (getattr(game, "android_package", "") or "").strip()
         adb_address = (getattr(game, "adb_address", "") or "").strip()
         game_procs = list(set(

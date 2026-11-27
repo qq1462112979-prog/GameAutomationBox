@@ -249,8 +249,6 @@ export function getEffectiveGamePolicyMeta(game) {
     const curPolicy = game?.process_policy || "standard";
     const isCustom = curPolicy === "custom";
     const custom = isCustom ? (game.policy_custom_config || {}) : {};
-    const successMap = { close_emulator: "close_all", close_game: "close_game_only" };
-    const failMap = { terminate_all: "kill_all" };
 
     let defPre = true;
     let defSuccess = "close_all";
@@ -263,16 +261,14 @@ export function getEffectiveGamePolicyMeta(game) {
         defFail = "keep_alive";
     }
 
-    const rawS = custom.post_on_success || custom.post_action_success;
-    const rawF = custom.post_on_failure || custom.post_action_failure;
     return {
         policyKey: curPolicy,
         preStart: custom.pre_start_emulator !== undefined ? Boolean(custom.pre_start_emulator) : defPre,
         preKill: Boolean(custom.pre_kill_stale),
         preWait: custom.pre_wait_sec !== undefined ? custom.pre_wait_sec : 15,
         preCmd: custom.pre_launch_cmd || "",
-        postSuccess: successMap[rawS] || rawS || defSuccess,
-        postFail: failMap[rawF] || rawF || defFail,
+        postSuccess: custom.post_on_success || defSuccess,
+        postFail: custom.post_on_failure || defFail,
         postDelay: custom.post_delay_sec !== undefined ? custom.post_delay_sec : 3,
         procs: (custom.extra_kill_processes && custom.extra_kill_processes.length > 0)
             ? custom.extra_kill_processes
@@ -442,15 +438,6 @@ export async function saveCustomTriggerRules(gameId) {
 
     try {
         await apiCall("/api/games", "POST", game);
-
-        const tools = (appState.config.tools || []).filter(t => t.game_id === gameId);
-        for (const tool of tools) {
-            tool.process_policy = "custom";
-            tool.auto_start_emulator = preStart;
-            tool.close_emulator_after = (postSuccess === "close_all");
-            await apiCall("/api/tools", "POST", tool);
-        }
-
         showToast("已保存游戏起停规则", "#10b981");
         await refreshState();
     } catch (e) {
@@ -488,23 +475,6 @@ export async function switchGamePolicy(gameId, policyKey) {
 
     try {
         await apiCall("/api/games", "POST", game);
-
-        const tools = (appState.config.tools || []).filter(t => t.game_id === gameId);
-        for (const tool of tools) {
-            tool.process_policy = policyKey;
-            if (policyKey === "standard") {
-                tool.auto_start_emulator = true;
-                tool.close_emulator_after = true;
-            } else if (policyKey === "pipeline") {
-                tool.auto_start_emulator = true;
-                tool.close_emulator_after = false;
-            } else if (policyKey === "keep_alive") {
-                tool.auto_start_emulator = false;
-                tool.close_emulator_after = false;
-            }
-            await apiCall("/api/tools", "POST", tool);
-        }
-
         const preset = POLICY_PRESET_ITEMS.find(p => p.key === policyKey);
         showToast(`已切换为【${preset ? preset.name : policyKey}】`, "#10b981");
         await refreshState();

@@ -209,8 +209,6 @@ class RunnerService:
         wd = tool.watchdog
         if dry_run or not wd.enabled or wd.on_stuck_policy == OnStuckPolicy.IGNORE:
             return 1
-        if wd.on_stuck_policy == OnStuckPolicy.RETRY_TASK:
-            return 1 + max(1, wd.max_retries or 1)
         return 1 + max(0, wd.max_retries or 0)
 
     def try_reserve_tool(

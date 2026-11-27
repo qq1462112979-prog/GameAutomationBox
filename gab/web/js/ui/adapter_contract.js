@@ -27,7 +27,6 @@ function renderTagList(items, emptyText = "无", variant = "neutral") {
 function formatStuckPolicy(policy) {
     const map = {
         terminate_and_next: "终止并继续下一项",
-        retry_task: "重试任务",
         ignore: "忽略不强杀",
         abort_queue: "终止并中止队列"
     };

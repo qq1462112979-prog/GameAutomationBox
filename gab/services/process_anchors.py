@@ -10,14 +10,12 @@
 import os
 from typing import Any, Dict, List, Optional, Tuple
 
-from gab.core.win_utils import GENERIC_SHELL_EXES
+from gab.core.win_utils import GENERIC_INTERPRETER_EXES, GENERIC_SHELL_EXES
 
 try:
     import psutil
 except ImportError:
     psutil = None
-
-GENERIC_INTERPRETER_EXES = {"python.exe", "pythonw.exe", "py.exe", "node.exe", "uv.exe"}
 
 # 目录/进程树泛化识别时须排除的通用辅助或常驻服务进程
 IGNORED_HELPER_EXES = {
@@ -129,9 +127,6 @@ def extract_game_and_emu_anchors(
                         dir_owners.setdefault(parent, [])
                         if g_name not in dir_owners[parent]:
                             dir_owners[parent].append(g_name)
-
-    for t in configured_tools or []:
-        _add_emu_dir(str(_attr(t, "emulator_dir", "") or ""))
 
     try:
         from gab.core.config import config_manager

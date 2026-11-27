@@ -8,7 +8,7 @@ export function buildEffectiveRuleSummary(tool, game) {
     const wdOn = wd.enabled !== false;
     const retries = Number(wd.max_retries ?? 1);
     const retryAct = wd.on_retry_game_action || "keep_game";
-    const queueAct = wd.on_stuck_policy === "retry_task" ? "terminate_and_next" : (wd.on_stuck_policy || "terminate_and_next");
+    const queueAct = wd.on_stuck_policy || "terminate_and_next";
 
     const preTxt = meta.preStart ? "拉起游戏" : "沿用现场";
     const succMap = { close_all: "全关游戏", close_game_only: "仅关客户端", keep_alive: "保持游戏" };

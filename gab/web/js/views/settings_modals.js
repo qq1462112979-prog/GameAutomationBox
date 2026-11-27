@@ -272,8 +272,7 @@ export async function saveGlobalSettingsFromUI() {
         auto_clear_logs_on_run: document.getElementById("setAutoClearLogsOnRun") ? document.getElementById("setAutoClearLogsOnRun").checked : false,
         auto_minimize_on_run: document.getElementById("setAutoMinimizeOnRun") ? document.getElementById("setAutoMinimizeOnRun").checked : true,
         github_proxy_prefix: document.getElementById("setGithubProxyPrefix") ? document.getElementById("setGithubProxyPrefix").value.trim() : "https://ghfast.top/",
-        http_proxy: document.getElementById("setHttpProxy") ? document.getElementById("setHttpProxy").value.trim() : "",
-        queue_default_post_action: s.queue_default_post_action || "none"
+        http_proxy: document.getElementById("setHttpProxy") ? document.getElementById("setHttpProxy").value.trim() : ""
     };
 
     try {

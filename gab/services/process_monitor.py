@@ -36,7 +36,6 @@ except ImportError:
 KNOWN_EMULATOR_EXES: Dict[str, str] = emulator_driver_manager.get_known_emulator_exes()
 
 KNOWN_GAME_EXES: Dict[str, str] = {}
-KNOWN_TOOL_EXES: Dict[str, str] = {}
 
 
 class ProcessMonitorService:
@@ -90,7 +89,7 @@ class ProcessMonitorService:
     @staticmethod
     def get_target_process_names(configured_tools: Optional[list] = None, configured_games: Optional[list] = None) -> Dict[str, str]:
         """汇总需要按进程名监控的模拟器、游戏客户端及工具附属关联进程"""
-        targets = {**KNOWN_EMULATOR_EXES, **KNOWN_GAME_EXES, **KNOWN_TOOL_EXES}
+        targets = dict(KNOWN_EMULATOR_EXES)
         primary_exes = set()
         _get = ProcessMonitorService._attr
 
@@ -410,7 +409,7 @@ class ProcessMonitorService:
     ) -> None:
         results["summary"]["total_running"] += 1
         results["summary"]["total_memory_mb"] = round(results["summary"]["total_memory_mb"] + mem_mb, 1)
-        if category == "tool" or is_script_tool or pname in KNOWN_TOOL_EXES or "脚本" in matched_desc:
+        if category == "tool" or is_script_tool or "脚本" in matched_desc:
             results["tools"].append(item)
         elif category == "emulator" or pname in KNOWN_EMULATOR_EXES:
             results["emulators"].append(item)
@@ -881,7 +880,7 @@ class ProcessMonitorService:
     @staticmethod
     def kill_all_game_and_emulator_processes(additional_names: Optional[List[str]] = None) -> Dict[str, Any]:
         """一键清理所有游戏与模拟器进程（包含驱动汇总、用户配置及驱动实时 PID）"""
-        to_kill = set(KNOWN_EMULATOR_EXES) | set(KNOWN_GAME_EXES)
+        to_kill = set(KNOWN_EMULATOR_EXES)
         emu_dirs: List[str] = []
 
         try:
@@ -896,9 +895,6 @@ class ProcessMonitorService:
                         to_kill.add(os.path.basename(g_exec).lower())
                 elif getattr(g, "emulator_dir", ""):
                     emu_dirs.append(g.emulator_dir)
-            for t in config_manager.config.tools:
-                if getattr(t, "emulator_dir", ""):
-                    emu_dirs.append(t.emulator_dir)
         except Exception:
             pass
 

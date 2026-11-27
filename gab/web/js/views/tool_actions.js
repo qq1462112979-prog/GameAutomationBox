@@ -349,9 +349,6 @@ export async function quickImportByDialog() {
             gui_args: info.gui_args || "",
             external_log_path: info.external_log_path || "",
             web_ui_url: info.web_ui_url || "",
-            emulator_dir: info.emulator_dir || appState.config.settings?.default_emulator_dir || "",
-            auto_start_emulator: true,
-            close_emulator_after: true,
             update: {
                 method: info.update_method || "github_release",
                 github_repo: info.github_repo || "",
@@ -366,9 +363,7 @@ export async function quickImportByDialog() {
                 log_idle_minutes: 10,
                 min_runtime_seconds: 5,
                 on_stuck_policy: "terminate_and_next",
-                max_retries: 1,
-                kill_game_on_stuck: true,
-                game_process_names: []
+                max_retries: 1
             }
         };
 

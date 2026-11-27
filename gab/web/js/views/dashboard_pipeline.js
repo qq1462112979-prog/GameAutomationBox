@@ -161,8 +161,7 @@ export function renderPipeline() {
     }
 
     if (footerEl) {
-        const legacyMap = { close_tools: "close_games", sleep_pc: "system_sleep" };
-        const qPost = legacyMap[queue.post_action] || queue.post_action || "none";
+        const qPost = queue.post_action || "none";
         const qCond = queue.action_condition || "on_success";
         const postSelHtml = renderGabSelectHtml(
             "queuePostActionSelect",

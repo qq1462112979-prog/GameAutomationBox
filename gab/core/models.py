@@ -14,7 +14,6 @@ import uuid
 
 class OnStuckPolicy(str, Enum):
     TERMINATE_AND_NEXT = "terminate_and_next"   # 终止当前任务，清理后继续序列中的下一个任务
-    RETRY_TASK = "retry_task"                   # [兼容旧版] 等价于启用重试并在耗尽后继续下一任务
     IGNORE = "ignore"                           # 仅生成异常报告，忽略异常不强行终止
     ABORT_QUEUE = "abort_queue"                 # 终止当前任务并中止整个任务队列
 
@@ -36,8 +35,12 @@ class ProcessControlPolicy(str, Enum):
     STANDARD = "standard"         # 标准日常: 启动拉起模拟器/游戏 -> 自动化执行 -> 完成后关闭模拟器与游戏释放内存
     PIPELINE = "pipeline"         # 流水线串联: 启动拉起模拟器/游戏 -> 自动化执行 -> 仅关游戏/保持模拟器待命
     KEEP_ALIVE = "keep_alive"     # 前台常驻保活: 不自动开关模拟器与游戏，保持前台运行调试
-    NIGHT_IDLE = "night_idle"     # 夜间无人值守: 自动化执行 -> 完成后全关进程 -> 系统关机/休眠
     CUSTOM = "custom"             # 自定义管控细节
+
+
+_LEGACY_CUSTOM_SUCCESS_MAP = {"close_emulator": "close_all", "close_game": "close_game_only"}
+_LEGACY_CUSTOM_FAIL_MAP = {"terminate_all": "kill_all"}
+_LEGACY_QUEUE_POST_ACTION_MAP = {"close_tools": "close_games", "sleep_pc": "system_sleep"}
 
 
 class GameEntry(BaseModel):
@@ -56,6 +59,34 @@ class GameEntry(BaseModel):
     policy_custom_config: Dict[str, Any] = Field(default_factory=dict, description="自定义启动与终止触发条件配置")
     sort_order: int = Field(default=0)
     enabled: bool = True
+
+    @field_validator("process_policy", mode="before")
+    @classmethod
+    def _migrate_legacy_process_policy(cls, v: Any) -> str:
+        raw = str(v.value if isinstance(v, Enum) else (v or "standard")).strip().lower()
+        return raw if raw in ("standard", "pipeline", "keep_alive", "custom") else "standard"
+
+    @field_validator("policy_custom_config", mode="before")
+    @classmethod
+    def _migrate_legacy_custom_config(cls, v: Any) -> Dict[str, Any]:
+        if not isinstance(v, dict):
+            return {}
+        cleaned = dict(v)
+        if "post_action_success" in cleaned and "post_on_success" not in cleaned:
+            cleaned["post_on_success"] = cleaned.pop("post_action_success")
+        else:
+            cleaned.pop("post_action_success", None)
+        if "post_action_failure" in cleaned and "post_on_failure" not in cleaned:
+            cleaned["post_on_failure"] = cleaned.pop("post_action_failure")
+        else:
+            cleaned.pop("post_action_failure", None)
+        if "post_on_success" in cleaned:
+            s_val = str(cleaned["post_on_success"] or "").strip()
+            cleaned["post_on_success"] = _LEGACY_CUSTOM_SUCCESS_MAP.get(s_val, s_val)
+        if "post_on_failure" in cleaned:
+            f_val = str(cleaned["post_on_failure"] or "").strip()
+            cleaned["post_on_failure"] = _LEGACY_CUSTOM_FAIL_MAP.get(f_val, f_val)
+        return cleaned
 
 
 class WatchdogConfig(BaseModel):
@@ -81,9 +112,26 @@ class WatchdogConfig(BaseModel):
     success_exit_codes: List[int] = Field(default_factory=lambda: [0], description="视为成功或已妥善收尾的退出码列表")
     log_complete_keywords: List[str] = Field(default_factory=list, description="自定义任务完成日志关键词")
     log_blocked_keywords: List[str] = Field(default_factory=list, description="自定义事后自检/阻塞关键词")
-    # 向下兼容历史数据字段 (不建议使用，游戏进程已统一交由所属 GameEntry 治理)
-    kill_game_on_stuck: bool = Field(default=False, description="[已废弃] 由所属 GameEntry 统一管控")
-    game_process_names: List[str] = Field(default_factory=list, description="[已废弃] 由所属 GameEntry 统一管控")
+    # 向下兼容历史数据字段 (仅用于单入口加载迁移，业务层严禁读取)
+    kill_game_on_stuck: bool = Field(default=False, description="[已废弃-仅迁移] 由所属 GameEntry 统一管控")
+    game_process_names: List[str] = Field(default_factory=list, description="[已废弃-仅迁移] 由所属 GameEntry 统一管控")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_legacy_watchdog_fields(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        cleaned = dict(data)
+        raw_policy = str(cleaned.get("on_stuck_policy") or "").strip().lower()
+        if raw_policy == "retry_task":
+            cleaned["on_stuck_policy"] = OnStuckPolicy.TERMINATE_AND_NEXT.value
+            try:
+                cur_retries = int(cleaned.get("max_retries", 0) or 0)
+            except (TypeError, ValueError):
+                cur_retries = 0
+            if cur_retries < 1:
+                cleaned["max_retries"] = 1
+        return cleaned
 
 
 class UpdateConfig(BaseModel):
@@ -219,6 +267,12 @@ class TaskQueueConfig(BaseModel):
     post_action: str = Field(default="none", description="队列完成后的终局动作: none | close_games | close_gab_window | exit_gab | system_sleep | system_shutdown")
     action_condition: str = Field(default="on_success", description="队列终局动作触发条件: always | on_success | on_failure")
 
+    @field_validator("post_action", mode="before")
+    @classmethod
+    def _migrate_legacy_post_action(cls, v: Any) -> str:
+        raw = str(v or "none").strip()
+        return _LEGACY_QUEUE_POST_ACTION_MAP.get(raw, raw) or "none"
+
 
 class ScheduleItem(BaseModel):
     """定时与周期执行规则"""
@@ -243,6 +297,12 @@ class ScheduleItem(BaseModel):
         default="always",
         description="终止行为的执行触发条件: 'always' (不论成功失败均执行) | 'on_success' (仅当全部成功完成时) | 'on_failure' (仅当任务异常或失败时)"
     )
+
+    @field_validator("post_action", mode="before")
+    @classmethod
+    def _migrate_legacy_post_action(cls, v: Any) -> str:
+        raw = str(v or "none").strip()
+        return _LEGACY_QUEUE_POST_ACTION_MAP.get(raw, raw) or "none"
 
     @field_validator("id", mode="before")
     @classmethod
@@ -330,7 +390,6 @@ class GlobalPresetSettings(BaseModel):
         default="",
         description="自定义 HTTP/SOCKS5 代理地址，例如 http://127.0.0.1:7890，留空则自动跟随系统环境代理"
     )
-    queue_default_post_action: str = "none"  # none | close_emulators | sleep_pc
 
     # 5. 系统托盘与后台保活
     close_to_tray_behavior: str = Field(
@@ -375,8 +434,6 @@ class GABSystemConfig(BaseModel):
     """GAB 全局系统配置"""
     host: str = "127.0.0.1"
     port: int = 8765
-    open_app_window: bool = True
-    check_updates_on_startup: bool = False
     remote: RemoteAccessConfig = Field(default_factory=RemoteAccessConfig)
     settings: GlobalPresetSettings = Field(default_factory=GlobalPresetSettings)
     games: List[GameEntry] = Field(default_factory=list)

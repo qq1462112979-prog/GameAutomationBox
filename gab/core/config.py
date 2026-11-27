@@ -74,16 +74,41 @@ class ConfigManager:
         return GABSystemConfig(
             host="127.0.0.1",
             port=8765,
-            open_app_window=True,
-            check_updates_on_startup=False,
             games=[],
             tools=[],
             queues=[default_queue],
             schedules=[],
         )
 
+    @staticmethod
+    def _scrub_legacy_tool_fields(tool: ToolConfig) -> bool:
+        """清洗已迁移的 ToolConfig/WatchdogConfig 历史字段，防止僵尸字段在运行期复活"""
+        dirty = False
+        if tool.emulator_dir:
+            tool.emulator_dir = ""
+            dirty = True
+        if tool.emulator_index:
+            tool.emulator_index = 0
+            dirty = True
+        if tool.auto_start_emulator:
+            tool.auto_start_emulator = False
+            dirty = True
+        if tool.close_emulator_after:
+            tool.close_emulator_after = False
+            dirty = True
+        if tool.process_policy != "standard":
+            tool.process_policy = "standard"
+            dirty = True
+        if tool.watchdog.kill_game_on_stuck:
+            tool.watchdog.kill_game_on_stuck = False
+            dirty = True
+        if tool.watchdog.game_process_names:
+            tool.watchdog.game_process_names = []
+            dirty = True
+        return dirty
+
     def _ensure_games_migration(self, cfg: GABSystemConfig) -> bool:
-        """若尚未创建游戏条目，根据现有 tools 通用构建游戏一级条目"""
+        """单入口历史配置迁移：归并 ToolConfig 遗留游戏/模拟器字段至 GameEntry 并清洗归零"""
         dirty = False
         if not cfg.games and cfg.tools:
             games_map = {}
@@ -99,12 +124,14 @@ class ConfigManager:
                         icon_key="generic",
                         emulator_dir=t.emulator_dir or "",
                         emulator_index=t.emulator_index,
-                        game_process_names=[],
+                        game_process_names=list(t.watchdog.game_process_names or []),
                         process_policy=ProcessControlPolicy.STANDARD,
                         sort_order=len(games_map) + 1
                     )
                     games_map[gname] = game_entry
                 t.game_id = games_map[gname].id
+                if self._scrub_legacy_tool_fields(t):
+                    dirty = True
             cfg.games = list(games_map.values())
             dirty = True
         else:
@@ -118,6 +145,17 @@ class ConfigManager:
                     elif cfg.games:
                         t.game_id = cfg.games[0].id
                         t.game_name = cfg.games[0].name
+                        dirty = True
+                bound_game = valid_gids.get(t.game_id)
+                if bound_game is not None:
+                    if not bound_game.emulator_dir and t.emulator_dir:
+                        bound_game.emulator_dir = t.emulator_dir
+                        bound_game.emulator_index = t.emulator_index
+                        dirty = True
+                    if not bound_game.game_process_names and t.watchdog.game_process_names:
+                        bound_game.game_process_names = list(t.watchdog.game_process_names)
+                        dirty = True
+                    if self._scrub_legacy_tool_fields(t):
                         dirty = True
         return dirty
 
@@ -280,7 +318,6 @@ class ConfigManager:
     def update_settings(self, settings: GlobalPresetSettings):
         with self._lock:
             self.config.settings = settings
-            self.config.check_updates_on_startup = settings.check_updates_on_startup
             self.save()
 
     def load_history(self, limit: int = 50) -> List[dict]:

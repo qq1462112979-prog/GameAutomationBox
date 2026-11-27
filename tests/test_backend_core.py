@@ -1155,6 +1155,92 @@ class TestSecurityAndDataIntegrityPhase0(unittest.TestCase):
         self.assertEqual(r2.status_code, 403)
 
 
+class TestLegacyContractGovernance(unittest.TestCase):
+    def test_single_entry_model_migrations_and_config_scrubbing(self):
+        from gab.core.config import ConfigManager
+        from gab.core.models import (
+            GABSystemConfig,
+            GameEntry,
+            OnStuckPolicy,
+            ProcessControlPolicy,
+            ScheduleItem,
+            TaskQueueConfig,
+            WatchdogConfig,
+        )
+
+        # 1. 模型入口单次迁移旧值
+        wd = WatchdogConfig.model_validate({"on_stuck_policy": "retry_task", "max_retries": 0})
+        self.assertEqual(wd.on_stuck_policy, OnStuckPolicy.TERMINATE_AND_NEXT)
+        self.assertEqual(wd.max_retries, 1)
+
+        q = TaskQueueConfig.model_validate({"post_action": "close_tools"})
+        self.assertEqual(q.post_action, "close_games")
+        sc = ScheduleItem.model_validate({"post_action": "sleep_pc"})
+        self.assertEqual(sc.post_action, "system_sleep")
+
+        g = GameEntry.model_validate({
+            "name": "G",
+            "process_policy": "night_idle",
+            "policy_custom_config": {"post_action_success": "close_emulator", "post_action_failure": "terminate_all"},
+        })
+        self.assertEqual(g.process_policy, ProcessControlPolicy.STANDARD)
+        self.assertEqual(g.policy_custom_config["post_on_success"], "close_all")
+        self.assertEqual(g.policy_custom_config["post_on_failure"], "kill_all")
+
+        # 2. ConfigManager 加载迁移后自动清洗 ToolConfig 遗留字段，且业务层不再被遗留字段覆盖
+        mgr = ConfigManager.__new__(ConfigManager)
+        cfg = GABSystemConfig(
+            games=[GameEntry(id="g1", name="Game1", platform="emulator", emulator_dir="", process_policy=ProcessControlPolicy.KEEP_ALIVE)],
+            tools=[
+                ToolConfig(
+                    id="t1",
+                    game_id="g1",
+                    name="T1",
+                    emulator_dir=r"D:\LegacyLD",
+                    emulator_index=2,
+                    auto_start_emulator=True,
+                    close_emulator_after=True,
+                    process_policy="standard",
+                    watchdog=WatchdogConfig(kill_game_on_stuck=True, game_process_names=["LegacyGame.exe"]),
+                )
+            ],
+        )
+        dirty = mgr._ensure_games_migration(cfg)
+        self.assertTrue(dirty)
+        self.assertEqual(cfg.games[0].emulator_dir, r"D:\LegacyLD")
+        self.assertEqual(cfg.games[0].emulator_index, 2)
+        self.assertEqual(cfg.games[0].game_process_names, ["LegacyGame.exe"])
+        self.assertEqual(cfg.tools[0].emulator_dir, "")
+        self.assertEqual(cfg.tools[0].emulator_index, 0)
+        self.assertFalse(cfg.tools[0].auto_start_emulator)
+        self.assertFalse(cfg.tools[0].close_emulator_after)
+        self.assertFalse(cfg.tools[0].watchdog.kill_game_on_stuck)
+        self.assertEqual(cfg.tools[0].watchdog.game_process_names, [])
+
+        # 3. 已绑定 GameEntry 时，resolve_game_policy 完全忽略工具级脏遗留字段
+        dirty_tool = ToolConfig(
+            id="t2",
+            game_id="g1",
+            name="T2",
+            emulator_dir=r"D:\ShouldBeIgnored",
+            emulator_index=9,
+            auto_start_emulator=True,
+            close_emulator_after=True,
+        )
+        bound_game = GameEntry(
+            id="g2",
+            name="Game2",
+            platform="pc",
+            emulator_dir="",
+            process_policy=ProcessControlPolicy.KEEP_ALIVE,
+        )
+        policy = game_env_manager.resolve_game_policy(bound_game, dirty_tool)
+        self.assertEqual(policy["emu_dir"], "")
+        self.assertEqual(policy["emu_index"], 0)
+        self.assertFalse(policy["pre_start"])
+        self.assertEqual(policy["post_on_success"], "keep_alive")
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -19,8 +19,10 @@ from typing import List, Optional, Tuple
 NO_WINDOW_FLAGS: int = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0
 DETACHED_FLAGS: int = (0x00000008 | 0x00000200) if os.name == "nt" else 0
 
-GENERIC_SHELL_EXES = frozenset({
-    "python.exe", "pythonw.exe", "cmd.exe", "powershell.exe", "pwsh.exe",
+GENERIC_INTERPRETER_EXES = frozenset({"python.exe", "pythonw.exe", "py.exe", "node.exe", "uv.exe"})
+
+GENERIC_SHELL_EXES = GENERIC_INTERPRETER_EXES | frozenset({
+    "cmd.exe", "powershell.exe", "pwsh.exe",
     "conhost.exe", "autohotkey.exe", "autohotkey64.exe", "autohotkeyu64.exe",
     "autohotkey32.exe", "wscript.exe", "cscript.exe", "explorer.exe",
 })

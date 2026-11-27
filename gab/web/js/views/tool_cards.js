@@ -176,7 +176,7 @@ export function renderSingleToolCardHtml(tool, orderIndex = 0) {
     const wdResident = Boolean(wd.resident_mode);
     const wdGameExitDone = Boolean(wd.treat_game_exit_as_done);
     const wdBlockedKws = (wd.log_blocked_keywords || []).join(", ");
-    const wdPolicy = wd.on_stuck_policy === "retry_task" ? "terminate_and_next" : (wd.on_stuck_policy || "terminate_and_next");
+    const wdPolicy = wd.on_stuck_policy || "terminate_and_next";
 
     const toolAdapterId = tool.adapter_id || "generic";
     const adapterDisplayName = getAdapterDisplayName(toolAdapterId);

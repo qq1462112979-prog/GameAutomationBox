@@ -387,8 +387,6 @@ class QueueSchedulerService:
                 runner_service.emit_system_log(f"[定时执行后置终止异常] {e}")
         elif not dry_run and not was_stopped:
             q_action = getattr(queue, "post_action", "none") or "none"
-            legacy_map = {"close_tools": "close_games", "sleep_pc": "system_sleep"}
-            q_action = legacy_map.get(q_action, q_action)
             if q_action != "none":
                 self.execute_termination_action(
                     action=q_action,
