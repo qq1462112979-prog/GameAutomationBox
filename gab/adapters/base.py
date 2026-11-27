@@ -73,7 +73,7 @@ class BaseAdapter(ABC):
             "author": self.spec.author,
             "description": self.spec.description,
             "has_cli_flags": len(self.spec.cli_parameters.flags) > 0,
-            "supports_help_probe": bool(self.spec.cli_parameters.supports_help_probe),
+            "supports_help_probe": self.spec.cli_parameters.supports_help_probe,
             "supports_schema_edit": self.spec.config_schema.supports_schema_edit,
             "has_config_files": len(self.spec.config_schema.config_files) > 0,
             "has_task_sequence": len(self.spec.config_schema.task_sequences) > 0,
@@ -113,7 +113,7 @@ class BaseAdapter(ABC):
     def is_web_single_instance(self) -> bool:
         """获取是否启用 Web 服务单实例端口防冲突回收"""
         if self.spec.web_service:
-            return bool(self.spec.web_service.single_instance)
+            return self.spec.web_service.single_instance
         return True
 
     def get_console_mode(self) -> str:
@@ -125,7 +125,7 @@ class BaseAdapter(ABC):
     def get_window_title_hints(self) -> List[str]:
         """获取原生 GUI 窗口接管时的窗口标题关键词列表"""
         if self.spec.runtime and self.spec.runtime.window_title_hints:
-            return [str(h).strip() for h in self.spec.runtime.window_title_hints if str(h).strip()]
+            return [h.strip() for h in self.spec.runtime.window_title_hints if h.strip()]
         return []
 
     def get_takeover_mode(self, tool: Optional[Any] = None) -> str:
@@ -209,7 +209,7 @@ class BaseAdapter(ABC):
 
     def requires_game_env(self) -> bool:
         """运行该工具时是否联动所属游戏/模拟器的前置启动与后置清理"""
-        return bool(self.spec.runtime.requires_game_env) if self.spec.runtime else True
+        return self.spec.runtime.requires_game_env if self.spec.runtime else True
 
     @staticmethod
     def _read_dotted_field(data: Any, dotted_key: str) -> Any:
@@ -227,7 +227,7 @@ class BaseAdapter(ABC):
         if not ws or not ws.enabled:
             return "", None
 
-        port: Optional[int] = ws.default_port if 1 <= int(ws.default_port or 0) <= 65535 else None
+        port: Optional[int] = ws.default_port if 1 <= (ws.default_port or 0) <= 65535 else None
         if ws.port_config_path and root_dir:
             cfg_path = os.path.normpath(os.path.join(root_dir, ws.port_config_path))
             if os.path.isfile(cfg_path):
@@ -487,7 +487,7 @@ class BaseAdapter(ABC):
                 "flag": fl.flag,
                 "short": fl.flag if fl.flag.startswith("-") and not fl.flag.startswith("--") else "",
                 "long": fl.alias or (fl.flag if fl.flag.startswith("--") else ""),
-                "takes_value": bool(fl.takes_value),
+                "takes_value": fl.takes_value,
                 "value_hint": fl.value_hint or "",
                 "display": disp,
                 "desc": fl.description or fl.label or "适配器声明参数",
@@ -515,7 +515,7 @@ class BaseAdapter(ABC):
             "adapter_id": self.adapter_id,
             "adapter_name": self.name,
             "execution_mode": exec_mode,
-            "supports_help_probe": bool(self.spec.cli_parameters.supports_help_probe),
+            "supports_help_probe": self.spec.cli_parameters.supports_help_probe,
             "probe_status": probe_status,
             "probe_message": probe_message,
             "exec_path": resolved_exec or exec_path,
@@ -597,7 +597,7 @@ class BaseAdapter(ABC):
         for k, v in (self.spec.runtime.env or {}).items():
             if not k:
                 continue
-            val = str(v or "")
+            val = v or ""
             if "{root_dir}" in val:
                 val = os.path.normpath(val.replace("{root_dir}", norm_root)) if norm_root else val.replace("{root_dir}", "")
             env[k] = val
@@ -694,7 +694,7 @@ class BaseAdapter(ABC):
             if dp > 0 and dp not in web_ports:
                 web_ports.append(dp)
         if self.spec.web_service and self.spec.web_service.default_port > 0:
-            dp = int(self.spec.web_service.default_port)
+            dp = self.spec.web_service.default_port
             if dp not in web_ports:
                 web_ports.append(dp)
 

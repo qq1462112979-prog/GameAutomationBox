@@ -68,7 +68,7 @@ class ProcessMonitorService:
                     cls._adb_cache.pop(key, None)
 
     @staticmethod
-    def extract_script_signatures(configured_tools: list = None) -> List[Dict[str, Any]]:
+    def extract_script_signatures(configured_tools: Optional[list] = None) -> List[Dict[str, Any]]:
         """100% 委托适配器单一事实源提取面向解释器/脚本进程的高精度特征签名"""
         signatures = []
         if not configured_tools:
@@ -97,7 +97,7 @@ class ProcessMonitorService:
         return default
 
     @staticmethod
-    def get_target_process_names(configured_tools: list = None, configured_games: list = None) -> Dict[str, str]:
+    def get_target_process_names(configured_tools: Optional[list] = None, configured_games: Optional[list] = None) -> Dict[str, str]:
         """汇总需要按进程名监控的模拟器、游戏客户端及工具附属关联进程"""
         targets = {**KNOWN_EMULATOR_EXES, **KNOWN_GAME_EXES, **KNOWN_TOOL_EXES}
         primary_exes = set()
@@ -173,8 +173,8 @@ class ProcessMonitorService:
             for conn in psutil.net_connections(kind="inet"):
                 if getattr(conn, "status", "") != psutil.CONN_LISTEN or not conn.laddr:
                     continue
-                pid = int(getattr(conn, "pid", 0) or 0)
-                port = int(getattr(conn.laddr, "port", 0) or 0)
+                pid = getattr(conn, "pid", 0) or 0
+                port = getattr(conn.laddr, "port", 0) or 0
                 if pid > 0 and port > 0:
                     bucket = ports_by_pid.setdefault(pid, [])
                     if port not in bucket:
@@ -298,10 +298,7 @@ class ProcessMonitorService:
         expanded: List[int] = []
         seen = set()
         for raw_pid in pids or []:
-            try:
-                pid = int(raw_pid)
-            except (TypeError, ValueError):
-                continue
+            pid = raw_pid
             if pid <= 0 or pid in seen:
                 continue
             seen.add(pid)
@@ -311,7 +308,7 @@ class ProcessMonitorService:
             try:
                 proc = psutil.Process(pid)
                 for ch in proc.children(recursive=True):
-                    cpid = int(ch.pid)
+                    cpid = ch.pid
                     if cpid > 0 and cpid not in seen:
                         seen.add(cpid)
                         expanded.append(cpid)
@@ -323,7 +320,7 @@ class ProcessMonitorService:
     def find_tool_process_pids(
         configured_tools: list,
         target_tool_id: str,
-        running_tools_summary: Dict[str, Any] = None,
+        running_tools_summary: Optional[Dict[str, Any]] = None,
     ) -> List[int]:
         """基于统一适配器签名评分查找属于目标 tool_id 的活跃进程 PID（按优先级排序）"""
         if not target_tool_id:
@@ -452,10 +449,10 @@ class ProcessMonitorService:
 
     @staticmethod
     def scan_active_processes(
-        target_names: Dict[str, str] = None,
-        configured_tools: list = None,
-        configured_games: list = None,
-        running_tools_summary: Dict[str, Any] = None,
+        target_names: Optional[Dict[str, str]] = None,
+        configured_tools: Optional[list] = None,
+        configured_games: Optional[list] = None,
+        running_tools_summary: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
         全面扫描系统中运行中的目标进程（包含宿主机进程与模拟器内部 ADB Android 游戏进程）
@@ -768,10 +765,10 @@ class ProcessMonitorService:
 
     @staticmethod
     def kill_process(
-        pid: int = None,
-        process_name: str = None,
-        adb_address: str = None,
-        android_package: str = None,
+        pid: Optional[int] = None,
+        process_name: Optional[str] = None,
+        adb_address: Optional[str] = None,
+        android_package: Optional[str] = None,
         emu_dir: str = "",
     ) -> Dict[str, Any]:
         """强行终止指定宿主机进程或通过 ADB 终止模拟器内应用"""
@@ -854,7 +851,7 @@ class ProcessMonitorService:
         return None
 
     @staticmethod
-    def kill_all_game_and_emulator_processes(additional_names: List[str] = None) -> Dict[str, Any]:
+    def kill_all_game_and_emulator_processes(additional_names: Optional[List[str]] = None) -> Dict[str, Any]:
         """一键清理所有游戏与模拟器进程（包含驱动汇总、用户配置及驱动实时 PID）"""
         to_kill = set(KNOWN_EMULATOR_EXES) | set(KNOWN_GAME_EXES)
         emu_dirs: List[str] = []

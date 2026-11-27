@@ -148,7 +148,7 @@ class TestProcessAnchorsAndMultiSignalScan(unittest.TestCase):
         ]
 
         with (
-            patch("gab.services.process_monitor.psutil.process_iter", return_value=fake_procs),
+            patch("psutil.process_iter", return_value=fake_procs),
             patch("gab.services.process_monitor.ProcessMonitorService._collect_listening_ports_by_pid", return_value={}),
             patch("gab.services.process_monitor.ProcessMonitorService._append_adb_game_processes"),
             patch.object(
@@ -175,7 +175,7 @@ class TestProcessAnchorsAndMultiSignalScan(unittest.TestCase):
             _FakeProc(3001, 1, "CustomGame.exe", r"J:\Games\Custom\CustomGame.exe", 512.0),
             _FakeProc(3002, 1, "CrashReporter.exe", r"J:\Games\Custom\CrashReporter.exe", 15.0),
         ]
-        with patch("gab.services.process_anchors.psutil.process_iter", return_value=fake_procs):
+        with patch("psutil.process_iter", return_value=fake_procs):
             res = probe_game_process_candidates(
                 platform="pc",
                 exec_path=r"J:\Games\Custom\Launcher.exe",
@@ -187,7 +187,7 @@ class TestProcessAnchorsAndMultiSignalScan(unittest.TestCase):
         self.assertNotIn("CrashReporter.exe", names)
 
         client = TestClient(app)
-        with patch("gab.services.process_anchors.psutil.process_iter", return_value=[]):
+        with patch("psutil.process_iter", return_value=[]):
             api_res = client.get("/api/games/probe-processes", params={"platform": "pc", "exec_path": r"J:\X\App.exe"})
         self.assertEqual(api_res.status_code, 200)
         self.assertTrue(api_res.json()["success"])

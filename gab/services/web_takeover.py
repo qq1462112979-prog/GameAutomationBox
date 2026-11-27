@@ -57,7 +57,7 @@ class WebTakeoverService:
             for conn in psutil.net_connections(kind="tcp"):
                 if conn.laddr and conn.laddr.port == port and conn.status == psutil.CONN_LISTEN:
                     if conn.pid and conn.pid != curr_pid:
-                        return int(conn.pid)
+                        return conn.pid
         except Exception:
             pass
         return None
@@ -68,7 +68,7 @@ class WebTakeoverService:
             return False
         probe_host = "127.0.0.1" if host in ("", "0.0.0.0", "::") else host
         try:
-            with socket.create_connection((probe_host, int(port)), timeout=timeout):
+            with socket.create_connection((probe_host, port), timeout=timeout):
                 return True
         except OSError:
             return False
@@ -108,14 +108,14 @@ class WebTakeoverService:
                         http_responded = True
                     embeddable, block_reason = cls._inspect_embed_headers(resp.headers)
             except urllib.error.HTTPError as he:
-                if int(getattr(he, "code", 500)) < 500:
+                if getattr(he, "code", 500) < 500:
                     http_responded = True
                 embeddable, block_reason = cls._inspect_embed_headers(he.headers)
             except Exception:
                 pass
 
         return {
-            "ready": bool(http_responded),
+            "ready": http_responded,
             "pid": listening_pid,
             "embeddable": embeddable,
             "block_reason": block_reason,
@@ -141,7 +141,7 @@ class WebTakeoverService:
                 pass
 
         try:
-            root_proc = psutil.Process(int(pid))
+            root_proc = psutil.Process(pid)
             _collect_from_proc(root_proc)
             for child in root_proc.children(recursive=True):
                 _collect_from_proc(child)

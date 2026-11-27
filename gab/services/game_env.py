@@ -59,7 +59,7 @@ class GameEnvironmentManager:
                 "emu_index": tool.emulator_index or 0,
                 "android_package": "",
                 "adb_address": "",
-                "pre_start": bool(tool.auto_start_emulator),
+                "pre_start": tool.auto_start_emulator,
                 "pre_kill_stale": False,
                 "pre_wait_sec": 8,
                 "pre_launch_cmd": "",
@@ -83,16 +83,16 @@ class GameEnvironmentManager:
         else:
             def_pre_start, def_success, def_fail = True, "close_all", "kill_all"
 
-        raw_success = custom.get("post_on_success") or custom.get("post_action_success")
+        raw_success = str(custom.get("post_on_success") or custom.get("post_action_success") or "")
         post_on_success = success_map.get(raw_success, raw_success) or def_success
 
-        raw_fail = custom.get("post_on_failure") or custom.get("post_action_failure")
+        raw_fail = str(custom.get("post_on_failure") or custom.get("post_action_failure") or "")
         post_on_failure = fail_map.get(raw_fail, raw_fail) or def_fail
 
         emu_dir = (getattr(game, "emulator_dir", "") or "") or (tool.emulator_dir or "")
         emu_index_override = getattr(tool, "emulator_index_override", None)
         if emu_index_override is not None:
-            emu_index = int(emu_index_override)
+            emu_index = emu_index_override
         else:
             emu_index = getattr(game, "emulator_index", 0) if getattr(game, "emulator_dir", "") else (tool.emulator_index or 0)
         android_package = (getattr(game, "android_package", "") or "").strip()
@@ -105,7 +105,7 @@ class GameEnvironmentManager:
         return {
             "platform": getattr(game, "platform", "emulator") or "emulator",
             "emu_dir": emu_dir,
-            "emu_index": int(emu_index or 0),
+            "emu_index": emu_index or 0,
             "android_package": android_package,
             "adb_address": adb_address,
             "pre_start": bool(custom.get("pre_start_emulator", def_pre_start)),
@@ -281,7 +281,7 @@ class GameEnvironmentManager:
         """从游戏一级条目直接拉起游戏或模拟器"""
         exec_path = (game.game_exec_path or "").strip()
         emu_dir = (game.emulator_dir or "").strip()
-        emu_idx = int(getattr(game, "emulator_index", 0) or 0)
+        emu_idx = getattr(game, "emulator_index", 0) or 0
         platform = (getattr(game, "platform", "emulator") or "emulator").lower()
         ext = Path(exec_path).suffix.lower() if exec_path else ""
 
@@ -414,7 +414,7 @@ class GameEnvironmentManager:
             else:
                 subprocess.Popen([exec_path], cwd=work_dir, creationflags=DETACHED_FLAGS, close_fds=True)
 
-            buf_sec = max(3, min(120, int(wait_sec or 8)))
+            buf_sec = max(3, min(120, wait_sec or 8))
             deadline = time.time() + max(15, buf_sec)
             while time.time() < deadline:
                 if ctx and ctx.stop_requested:
@@ -449,7 +449,7 @@ class GameEnvironmentManager:
             emit_log(f"未在目录 {emu_dir} 识别到可启动的模拟器主程序或控制台。", tool.id)
             return
 
-        buf_sec = max(3, min(180, int(wait_sec or 8)))
+        buf_sec = max(3, min(180, wait_sec or 8))
         custom_adb = getattr(game, "adb_address", "") if game else ""
         adb_addr = emulator_driver_manager.resolve_adb_address(emu_dir, emu_idx, custom_adb)
         pkg = (getattr(game, "android_package", "") or "").strip() if game else ""

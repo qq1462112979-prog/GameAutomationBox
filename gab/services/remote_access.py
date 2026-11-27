@@ -555,7 +555,7 @@ def allow_firewall_port(port: int) -> Dict[str, Any]:
                 "dir=in",
                 "action=allow",
                 "protocol=TCP",
-                f"localport={int(port)}",
+                f"localport={port}",
                 "profile=any"
             ],
             capture_output=True,
@@ -659,7 +659,7 @@ class RemoteAuthManager:
 
     def issue_token(self) -> str:
         rc = config_manager.config.remote
-        ttl_hours = max(1, int(rc.token_ttl_hours or 168))
+        ttl_hours = max(1, rc.token_ttl_hours or 168)
         exp = int(time.time()) + ttl_hours * 3600
         nonce = secrets.token_hex(8)
         payload = f"{exp}:{nonce}"

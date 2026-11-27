@@ -327,16 +327,12 @@ def taskkill_by_pid(pid: int, tree: bool = False) -> bool:
     """使用无 shell 列表参数强杀指定 PID（可选进程树），避免命令拼接风险"""
     if os.name != "nt":
         return False
-    try:
-        pid_int = int(pid)
-    except (TypeError, ValueError):
-        return False
-    if pid_int <= 0:
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
         return False
     cmd = ["taskkill", "/F"]
     if tree:
         cmd.append("/T")
-    cmd.extend(["/PID", str(pid_int)])
+    cmd.extend(["/PID", str(pid)])
     try:
         res = subprocess.run(cmd, shell=False, capture_output=True, creationflags=NO_WINDOW_FLAGS)
         return res.returncode == 0

@@ -11,7 +11,7 @@ import ctypes
 from ctypes import wintypes
 from collections import OrderedDict
 import threading
-from typing import Any, Optional, Tuple
+from typing import Any, Optional, Tuple, cast
 
 from PIL import Image
 
@@ -174,8 +174,8 @@ def _hicon_to_png_bytes(hicon: int, size: int) -> Optional[bytes]:
         raw_white = _render_hicon_dib(hicon, size, bg_white=True)
         img_b = Image.frombuffer("RGBA", (size, size), raw_black, "raw", "BGRA", 0, 1)
         img_w = Image.frombuffer("RGBA", (size, size), raw_white, "raw", "BGRA", 0, 1)
-        px_b = list(img_b.get_flattened_data())
-        px_w = list(img_w.get_flattened_data())
+        px_b = cast(Any, list(img_b.get_flattened_data()))
+        px_w = cast(Any, list(img_w.get_flattened_data()))
         fixed = [
             (rb, gb, bb, 255) if (rb == rw and gb == gw and bb == bw) else (0, 0, 0, 0)
             for (rb, gb, bb, _), (rw, gw, bw, _) in zip(px_b, px_w)
@@ -234,7 +234,7 @@ def extract_icon_png(file_path: str, size: int = 64) -> Optional[bytes]:
     if not clean or not os.path.isfile(clean):
         return None
 
-    size = max(16, min(256, int(size or 64)))
+    size = max(16, min(256, size or 64))
     ext = os.path.splitext(clean)[1].lower()
     if ext not in ALLOWED_ICON_EXTS:
         return None
@@ -396,7 +396,7 @@ def save_package_icon_bytes(package_name: str, raw_bytes: bytes, size: int = 128
         img = Image.open(io.BytesIO(raw_bytes)).convert("RGBA")
         if img.width <= 0 or img.height <= 0:
             return None
-        target_size = max(32, min(256, int(size or 128)))
+        target_size = max(32, min(256, size or 128))
         if img.width != target_size or img.height != target_size:
             img = img.resize((target_size, target_size), Image.Resampling.LANCZOS)
         os.makedirs(os.path.dirname(cache_path), exist_ok=True)
@@ -473,7 +473,7 @@ def resolve_game_icon_png(
     exec_path: str = "",
     package_name: str = "",
     emu_dir: str = "",
-    configured_games: list = None,
+    configured_games: Optional[list] = None,
     size: int = 64,
 ) -> Optional[bytes]:
     """统一解析游戏图标：本地可执行路径 -> 已缓存包名图标 -> 模拟器宿主机缓存"""

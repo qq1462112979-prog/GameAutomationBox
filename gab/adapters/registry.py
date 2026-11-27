@@ -66,7 +66,7 @@ class AdapterRegistry:
                 self._adapters[aid] = YamlDeclarativeAdapter(
                     spec=spec,
                     raw_yaml=content,
-                    file_path=str(fpath),
+                    file_path=fpath,
                 )
             except Exception as e:
                 print(f"[AdapterRegistry] 加载适配器失败 {fpath}: {e}")

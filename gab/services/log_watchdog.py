@@ -347,7 +347,7 @@ def monitor_active_context(
 
         if ctx.log_event == "semantic_done":
             ctx.game_status_label = "已完成" if ctx.game_alive is False else "收尾中"
-            grace = max(3, int(getattr(wd, "done_grace_seconds", 12) or 12))
+            grace = max(3, getattr(wd, "done_grace_seconds", 12) or 12)
             since_done = now - (ctx.done_detected_ts or ctx.log_event_ts or now)
             if since_done >= grace and idle_sec >= 3.0:
                 ctx.completed_early_by_watchdog = True
@@ -359,8 +359,8 @@ def monitor_active_context(
 
         if not ctx.is_dry_run and ctx.game_alive is False and ctx.game_ever_alive and ctx.game_missing_since is not None:
             missing_sec = now - ctx.game_missing_since
-            crash_confirm = max(5, int(getattr(wd, "game_crash_confirm_seconds", 15) or 15))
-            restart_grace = max(crash_confirm, int(getattr(wd, "game_restart_grace_seconds", 90) or 90))
+            crash_confirm = max(5, getattr(wd, "game_crash_confirm_seconds", 15) or 15)
+            restart_grace = max(crash_confirm, getattr(wd, "game_restart_grace_seconds", 90) or 90)
 
             if wd.enabled and getattr(wd, "treat_game_exit_as_done", False):
                 if missing_sec >= crash_confirm and idle_sec >= 8.0 and elapsed >= max(5, wd.min_runtime_seconds):

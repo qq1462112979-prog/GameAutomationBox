@@ -96,7 +96,7 @@ def write_dotted_value(data: Dict[str, Any], dotted_path: str, value: Any) -> bo
 
 def _ini_to_dict(raw_text: str) -> Dict[str, Dict[str, str]]:
     cp = configparser.ConfigParser(interpolation=None)
-    cp.optionxform = str
+    cp.optionxform = lambda optionstr: optionstr
     cp.read_string(raw_text or "")
     out: Dict[str, Dict[str, str]] = {}
     if cp.defaults():
@@ -108,17 +108,17 @@ def _ini_to_dict(raw_text: str) -> Dict[str, Dict[str, str]]:
 
 def _dict_to_ini_text(data: Dict[str, Any]) -> str:
     cp = configparser.ConfigParser(interpolation=None)
-    cp.optionxform = str
+    cp.optionxform = lambda optionstr: optionstr
     for sec, vals in (data or {}).items():
         if not isinstance(vals, dict):
             continue
-        if str(sec) == "DEFAULT":
+        if sec == "DEFAULT":
             for k, v in vals.items():
                 cp["DEFAULT"][str(k)] = "" if v is None else str(v)
         else:
-            cp.add_section(str(sec))
+            cp.add_section(sec)
             for k, v in vals.items():
-                cp[str(sec)][str(k)] = "" if v is None else str(v)
+                cp[sec][str(k)] = "" if v is None else str(v)
     buf = io.StringIO()
     cp.write(buf)
     return buf.getvalue()
@@ -234,7 +234,7 @@ def _format_task_meta_summary(meta_val: Any, meta_format: str = "auto") -> str:
     if isinstance(meta_val, list):
         return ", ".join(str(x) for x in meta_val)[:500]
     if isinstance(meta_val, dict):
-        fmt = str(meta_format or "auto").strip().lower()
+        fmt = (meta_format or "auto").strip().lower()
         is_mxu = fmt == "mxu_options" or (
             fmt == "auto"
             and any(isinstance(v, dict) and ("caseName" in v or str(v.get("type") or "").lower() == "switch" or "values" in v) for v in meta_val.values())

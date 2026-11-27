@@ -45,7 +45,7 @@ class ConfigSnapshotService:
         return self.snapshot_dir
 
     def _manifest_path(self, snapshot_id: str) -> Path:
-        safe_id = "".join(ch for ch in str(snapshot_id) if ch.isalnum() or ch in ("_", "-"))
+        safe_id = "".join(ch for ch in snapshot_id if ch.isalnum() or ch in ("_", "-"))
         return self._ensure_dir() / f"{safe_id}.json"
 
     def create_snapshot(
@@ -154,7 +154,7 @@ class ConfigSnapshotService:
             if errors:
                 return {"success": False, "error": "; ".join(errors), "restored_files": restored_files}
 
-            should_delete = (manifest.get("kind") == "override") if delete_after is None else bool(delete_after)
+            should_delete = (manifest.get("kind") == "override") if delete_after is None else delete_after
             if should_delete:
                 try:
                     m_path.unlink(missing_ok=True)
@@ -187,7 +187,7 @@ class ConfigSnapshotService:
         raw_candidates = rel_paths or [
             str(getattr(cf, "path", "")) for cf in (getattr(getattr(spec, "config_schema", None), "config_files", None) or [])
         ]
-        unique_rels = list(dict.fromkeys(p.strip().replace("\\", "/") for p in raw_candidates if str(p).strip()))
+        unique_rels = list(dict.fromkeys(p.strip().replace("\\", "/") for p in raw_candidates if p.strip()))
         if not unique_rels:
             return {"success": False, "error": "未指定需要捕获的配置文件相对路径"}
 

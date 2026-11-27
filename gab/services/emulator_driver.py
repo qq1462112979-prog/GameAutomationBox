@@ -92,7 +92,7 @@ class AdbHelper:
 
         cls.run_adb(adb_exe, ["connect", adb_addr], timeout=3.5)
         ok2, state2 = cls.run_adb(adb_exe, ["-s", adb_addr, "get-state"], timeout=2.5)
-        return bool(ok2 and state2.strip().lower() == "device")
+        return ok2 and state2.strip().lower() == "device"
 
     @classmethod
     def is_boot_completed(cls, adb_addr: str, emu_dir: str = "") -> bool:
@@ -472,7 +472,7 @@ class LDPlayerDriver(BaseEmulatorDriver):
             return False
 
     def get_adb_address(self, index: int) -> str:
-        return f"127.0.0.1:{5555 + max(0, int(index)) * 2}"
+        return f"127.0.0.1:{5555 + max(0, index) * 2}"
 
     def launch_app(self, index: int, package_name: str) -> bool:
         try:
@@ -563,7 +563,7 @@ class MuMu12Driver(BaseEmulatorDriver):
             port = info.get("adb_port")
             if port:
                 return f"{host}:{port}"
-        return f"127.0.0.1:{16384 + max(0, int(index)) * 32}"
+        return f"127.0.0.1:{16384 + max(0, index) * 32}"
 
 
 class NoxDriver(BaseEmulatorDriver):
@@ -638,7 +638,7 @@ class NoxDriver(BaseEmulatorDriver):
             return False
 
     def get_adb_address(self, index: int) -> str:
-        idx = max(0, int(index))
+        idx = max(0, index)
         port = 62001 if idx == 0 else 62024 + idx
         return f"127.0.0.1:{port}"
 
@@ -705,7 +705,7 @@ class MEmuDriver(BaseEmulatorDriver):
                 return f"127.0.0.1:{port}"
         except Exception:
             pass
-        return f"127.0.0.1:{21503 + max(0, int(index)) * 10}"
+        return f"127.0.0.1:{21503 + max(0, index) * 10}"
 
 
 class GenericEmulatorDriver(BaseEmulatorDriver):

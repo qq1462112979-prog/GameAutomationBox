@@ -50,7 +50,7 @@ def resolve_execution_target(
 
     adapter = adapter_registry.get_adapter(tool.adapter_id)
     exec_mode = adapter.get_execution_mode(tool)
-    effective_use_gui = bool(use_gui or exec_mode == "gui_observe")
+    effective_use_gui = use_gui or exec_mode == "gui_observe"
     raw_exec_path = (
         tool.gui_exec_path
         if (effective_use_gui and tool.gui_exec_path)
@@ -547,7 +547,7 @@ def execute_single_attempt(
         tool, override_args=override_args, use_gui=use_gui, force_override_args=force_override_args
     )
 
-    is_simulated = bool(dry_run)
+    is_simulated = dry_run
     log_filepath = str(LOGS_DIR / f"{start_dt.strftime('%Y%m%d_%H%M%S')}_{tool.id}.log") if not is_simulated else ""
     cmd_display = f'"{exec_path}" {args_str}'.strip() if not is_simulated else f"[模拟演练模式] {tool.name} {args_str}".strip()
 
