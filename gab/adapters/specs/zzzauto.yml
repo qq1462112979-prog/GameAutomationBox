@@ -253,8 +253,6 @@ versioning:
 # 6. 运行环境与关联进程
 runtime:
   execution_mode: "cli"
-  # OneDragon-Launcher.exe 为 CUI 程序且内部以 cmd /c start 拉起游戏窗口；保留隐藏真实控制台可避免 CREATE_NO_WINDOW 丢失控制台句柄引发游戏窗口异常跳屏
-  console_mode: "hidden_console"
   takeover_mode: "native_window"
   window_title_hints:
     - "绝区零"

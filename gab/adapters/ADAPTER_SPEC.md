@@ -88,7 +88,6 @@
 | 字段 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
 | `execution_mode` | `str` | `"cli"` | 任务执行模式：`cli`（命令行驱动）/ `config_driven`（配置文件驱动/无参直起）/ `gui_observe`（纯 GUI 窗口启动与进程日志观测）/ `auto`（内置自动判定） |
-| `console_mode` | `str` | `"no_window"` | Windows CUI 控制台拉起策略：`no_window`（`CREATE_NO_WINDOW`）/ `hidden_console`（真实隐藏控制台 `SW_HIDE`）/ `minimized_console`（最小化静默控制台 `SW_SHOWMINNOACTIVE`） |
 | `requires_game_env` | `bool` | `true` | 是否联动所属游戏/模拟器的启停与存活监控 |
 | `takeover_mode` | `str` | `"auto"` | 前端接管模式：`auto`（自动推导）/ `webui` / `native_window` / `none` |
 | `window_title_hints` | `list[str]` | `[]` | 原生 GUI 窗口接管时的窗口标题匹配关键词候选（辅助多窗口排序） |

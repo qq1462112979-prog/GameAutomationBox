@@ -7,7 +7,6 @@ import { ICONS } from "../ui/icons.js";
 import { animateDrawerToggle } from "../ui/motion.js";
 import { getCliInspectionFromStorage, renderCliOptionsForContainer } from "./tools.js";
 import { focusRightSection } from "./diagnostics.js";
-import { prepareBackgroundLaunchForTask } from "./settings_modals.js";
 
 export const POST_ACTION_OPTIONS = [
     { value: "none", label: "无动作 (保持运行)" },
@@ -609,14 +608,10 @@ export async function startMainQueue(dryRun = false) {
     try {
         const q = getMainQueue();
         await apiCall("/api/queues", "POST", q);
-        await prepareBackgroundLaunchForTask(false);
         const res = await apiCall(`/api/queues/${q.id}/start?dry_run=${dryRun}`, "POST");
         if (res.success) {
             showToast(dryRun ? "已启动沙盒演练序列" : res.message, "#10b981");
             focusRightSection("terminal");
-            if (!dryRun && (appState.config.settings?.auto_minimize_on_run ?? true)) {
-                await prepareBackgroundLaunchForTask(true);
-            }
         } else {
             showToast(res.error || "启动失败", "#ef4444");
         }

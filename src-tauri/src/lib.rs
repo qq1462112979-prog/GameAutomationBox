@@ -114,39 +114,6 @@ fn reload_child_webview(app: tauri::AppHandle, webview: tauri::Webview) -> Resul
   Ok(())
 }
 
-#[cfg(target_os = "windows")]
-fn allow_foreground_any() {
-  unsafe extern "system" {
-    fn AllowSetForegroundWindow(dw_process_id: u32) -> i32;
-  }
-  // ASFW_ANY (0xFFFFFFFF)：由当前前景桌面窗口显式放行前台焦点锁定，避免后台拉起的子窗口激活受阻
-  unsafe {
-    let _ = AllowSetForegroundWindow(0xFFFF_FFFF);
-  }
-}
-
-#[cfg(not(target_os = "windows"))]
-fn allow_foreground_any() {}
-
-#[tauri::command]
-fn prepare_background_launch(
-  app: tauri::AppHandle,
-  webview: tauri::Webview,
-  minimize: bool,
-) -> Result<(), String> {
-  ensure_main_caller(&webview)?;
-  allow_foreground_any();
-  if minimize {
-    if let Some(main_window) = app.get_window("main") {
-      main_window
-        .minimize()
-        .map_err(|e| format!("最小化主窗口失败: {e}"))?;
-      allow_foreground_any();
-    }
-  }
-  Ok(())
-}
-
 #[tauri::command]
 fn close_child_webview(app: tauri::AppHandle, webview: tauri::Webview) -> Result<(), String> {
   ensure_main_caller(&webview)?;
@@ -166,7 +133,6 @@ pub fn run() {
       set_child_webview_visible,
       reload_child_webview,
       close_child_webview,
-      prepare_background_launch,
     ])
     .setup(|app| {
       if cfg!(debug_assertions) {

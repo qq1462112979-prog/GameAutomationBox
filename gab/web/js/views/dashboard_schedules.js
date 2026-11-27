@@ -7,7 +7,6 @@ import { renderGabTimePickerHtml } from "../ui/timepicker.js";
 import { ICONS } from "../ui/icons.js";
 import { focusRightSection } from "./diagnostics.js";
 import { getMainQueue, POST_ACTION_OPTIONS, ACTION_CONDITION_OPTIONS } from "./dashboard_pipeline.js";
-import { prepareBackgroundLaunchForTask } from "./settings_modals.js";
 
 export function setDashboardGridMode(mode) {
     const grid = document.getElementById("pipelineScheduleGrid");
@@ -268,15 +267,11 @@ export async function saveScheduleIdx(idx) {
 export async function manuallyTriggerSchedule(schedId) {
     try {
         showToast("正在触发定时计划...", "#3b82f6");
-        await prepareBackgroundLaunchForTask(false);
         const res = await apiCall(`/api/schedules/${encodeURIComponent(schedId)}/trigger`, "POST");
         if (res && res.success) {
             showToast(res.message || "已成功触发计划", "#10b981");
             focusRightSection("terminal");
             refreshState();
-            if (appState.config.settings?.auto_minimize_on_run ?? true) {
-                await prepareBackgroundLaunchForTask(true);
-            }
         } else {
             showToast(res?.error || "触发计划失败", "#ef4444");
         }

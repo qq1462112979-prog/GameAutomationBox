@@ -176,6 +176,22 @@ class RunnerService:
             return False
 
     @staticmethod
+    def _auto_minimize_on_run_if_needed(dry_run: bool, ctx: ActiveProcessContext) -> None:
+        """真实任务进入启动阶段前，按全局设置自动最小化可见 GAB 窗口以让出前台焦点锁"""
+        if dry_run or ctx.run_kind == "service":
+            return
+        if not getattr(config_manager.config.settings, "auto_minimize_on_run", True):
+            return
+        try:
+            from gab.services.window_manager import window_manager
+
+            res = window_manager.minimize()
+            if res.get("success") and not res.get("already_minimized"):
+                time.sleep(0.05)
+        except Exception:
+            pass
+
+    @staticmethod
     def _compute_max_attempts(tool: ToolConfig, dry_run: bool) -> int:
         wd = tool.watchdog
         if dry_run or not wd.enabled or wd.on_stuck_policy == OnStuckPolicy.IGNORE:
@@ -567,6 +583,8 @@ class RunnerService:
                         f"[{tool.name}] 已创建运行前快照 ({active_snapshot_id}) 并覆写{ov_desc}: {touched_txt}",
                         tool.id,
                     )
+
+            self._auto_minimize_on_run_if_needed(dry_run, ctx)
 
             if not dry_run and requires_game_env:
                 self.broadcast_event("monitor_tick", self.get_running_tools_summary())

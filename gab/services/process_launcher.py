@@ -17,7 +17,6 @@ from gab.core.models import GameEntry, TaskRunRecord, ToolConfig
 from gab.core.win_utils import (
     DETACHED_FLAGS,
     NO_WINDOW_FLAGS,
-    is_gui_executable,
     is_user_admin,
     resolve_ahk_executable,
     resolve_shortcut_target,
@@ -136,28 +135,6 @@ def _make_show_window_startupinfo(show_window: int) -> Any:
     return si
 
 
-def _build_popen_window_kwargs(
-    target_path: str,
-    effective_use_gui: bool,
-    console_mode: str = "no_window",
-) -> Dict[str, Any]:
-    """按 PE 子系统与适配器 console_mode 构造托管子进程的 creationflags 与 startupinfo"""
-    if os.name != "nt":
-        return {"creationflags": 0}
-    if effective_use_gui:
-        return {"creationflags": 0}
-    if is_gui_executable(target_path):
-        # GUI 进程不分配控制台且绝不传 SW_HIDE，避免隐藏客户端主窗口
-        return {"creationflags": NO_WINDOW_FLAGS}
-
-    mode = (console_mode or "no_window").strip().lower()
-    if mode == "hidden_console":
-        return {"creationflags": 0, "startupinfo": _make_show_window_startupinfo(0)}  # SW_HIDE
-    if mode == "minimized_console":
-        return {"creationflags": 0, "startupinfo": _make_show_window_startupinfo(7)}  # SW_SHOWMINNOACTIVE
-    return {"creationflags": NO_WINDOW_FLAGS}
-
-
 def build_launch_command(
     tool: ToolConfig,
     exec_path: str,
@@ -168,7 +145,10 @@ def build_launch_command(
     from gab.adapters.registry import adapter_registry
 
     adapter = adapter_registry.get_adapter(tool.adapter_id)
-    target_path, final_args, cwd = _resolve_shortcut_target_and_cwd(exec_path, args_str, default_cwd)
+    if os.path.splitext(exec_path)[1].lower() == ".lnk":
+        target_path, final_args, cwd = _resolve_shortcut_target_and_cwd(exec_path, args_str, default_cwd)
+    else:
+        target_path, final_args, cwd = exec_path, args_str, default_cwd
     env, resolved_cwd = _build_adapter_env_and_cwd(adapter, tool, target_path)
     if cwd != default_cwd:
         resolved_cwd = cwd
@@ -575,8 +555,6 @@ def execute_single_attempt(
 
     default_cwd = tool.root_dir if (tool.root_dir and os.path.exists(tool.root_dir)) else os.path.dirname(exec_path)
     try:
-        from gab.adapters.registry import adapter_registry
-
         resolved_exec_path, resolved_args, resolved_cwd = _resolve_shortcut_target_and_cwd(exec_path, args_str, default_cwd)
         full_cmd, proc_env, cwd, cmd_text = build_launch_command(tool, resolved_exec_path, resolved_args, resolved_cwd)
         pre_existing_pid = process_monitor_service.find_existing_instance_pid(resolved_exec_path, tool=tool)
@@ -589,8 +567,6 @@ def execute_single_attempt(
             time.sleep(0.5)
 
         web_takeover_service.reclaim_tool_web_ports(tool, runner)
-        console_mode = adapter_registry.get_adapter(tool.adapter_id).get_console_mode()
-        win_kwargs = _build_popen_window_kwargs(resolved_exec_path, effective_use_gui, console_mode)
         proc = subprocess.Popen(
             full_cmd,
             cwd=cwd,
@@ -600,7 +576,7 @@ def execute_single_attempt(
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             bufsize=0,
-            **win_kwargs,
+            creationflags=(0 if effective_use_gui else NO_WINDOW_FLAGS),
         )
         if tool.web_ui_url:
             web_takeover_service.sniff_and_sync_web_port(tool, proc.pid, runner)

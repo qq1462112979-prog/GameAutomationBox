@@ -92,37 +92,14 @@ function getTauriWindowLabel() {
     return window.__TAURI_INTERNALS__?.metadata?.currentWindow?.label || "main";
 }
 
-export async function prepareBackgroundLaunchForTask(minimize = false) {
-    try {
-        if (typeof window.__TAURI_INTERNALS__?.invoke === "function") {
-            await window.__TAURI_INTERNALS__.invoke("prepare_background_launch", {
-                minimize: Boolean(minimize)
-            });
-            return;
-        }
-        if (minimize) {
-            await minimizeDesktopWindow();
-        }
-    } catch (e) {
-        if (minimize) {
-            await minimizeDesktopWindow();
-        }
-    }
-}
-
 export async function minimizeDesktopWindow() {
     try {
-        if (typeof window.__TAURI_INTERNALS__?.invoke === "function") {
-            try {
-                await window.__TAURI_INTERNALS__.invoke("prepare_background_launch", { minimize: true });
-                return;
-            } catch (_) {
-                await window.__TAURI_INTERNALS__.invoke("plugin:window|minimize", { label: getTauriWindowLabel() });
-                return;
-            }
-        }
         if (window.__TAURI__?.window) {
             await window.__TAURI__.window.getCurrentWindow().minimize();
+            return;
+        }
+        if (typeof window.__TAURI_INTERNALS__?.invoke === "function") {
+            await window.__TAURI_INTERNALS__.invoke("plugin:window|minimize", { label: getTauriWindowLabel() });
             return;
         }
         await apiCall("/api/window/minimize", "POST");

@@ -142,15 +142,17 @@ class WindowManager:
             return {"success": False, "error": str(e)}
 
     def minimize(self) -> Dict[str, Any]:
-        """最小化 GAB 桌面窗口"""
+        """最小化 GAB 桌面窗口（若已处于最小化状态则幂等跳过）"""
         if not HAS_WIN32 or os.name != "nt":
             return {"success": False, "error": "不支持"}
         hwnd = self.find_gab_window_hwnd()
         if not hwnd:
             return {"success": False, "error": "未找到窗口句柄"}
         try:
+            if ctypes.windll.user32.IsIconic(hwnd):
+                return {"success": True, "already_minimized": True}
             win32gui.ShowWindow(hwnd, win32con.SW_MINIMIZE)
-            return {"success": True}
+            return {"success": True, "already_minimized": False}
         except Exception as e:
             return {"success": False, "error": str(e)}
 

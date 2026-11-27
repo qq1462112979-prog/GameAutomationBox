@@ -247,6 +247,79 @@ class TestTrayAndSilentBackend(unittest.TestCase):
             mock_front.assert_called_once_with(12345)
             mock_open.assert_not_called()
 
+    def test_backend_auto_minimize_on_run_and_window_idempotency(self):
+        import os
+        from gab.core.models import TaskRunRecord
+        from gab.services.window_manager import WindowManager, HAS_WIN32, window_manager
+
+        tool = ToolConfig(id="t_min_1", name="TestMinTool", cli_exec_path="cmd.exe", enabled=True)
+        config_manager.config.tools = [tool]
+        fake_rec = TaskRunRecord(tool_id=tool.id, tool_name=tool.name, start_time="2026-01-01 00:00:00", status="completed")
+
+        with (
+            patch("gab.services.runner.preflight_check", return_value=None),
+            patch("gab.services.runner.execute_single_attempt", return_value=(fake_rec, {})),
+            patch.object(config_manager, "add_history_record"),
+            patch.object(config_manager, "patch_tool_fields"),
+            patch.object(runner_service, "broadcast_event"),
+            patch.object(window_manager, "minimize", return_value={"success": True, "already_minimized": True}) as mock_min,
+        ):
+            # 1. 真实执行（manual / schedule / queue）且开关开启 -> 触发后端自动最小化
+            config_manager.config.settings = GlobalPresetSettings(auto_minimize_on_run=True)
+            runner_service.run_tool_sync(tool, dry_run=False, trigger_source="schedule")
+            runner_service.run_tool_sync(tool, dry_run=False, trigger_source="queue")
+            self.assertEqual(mock_min.call_count, 2)
+
+            # 2. 演练模式、WebUI 托管服务、或关闭开关 -> 不应触发最小化
+            runner_service.run_tool_sync(tool, dry_run=True, trigger_source="manual")
+            runner_service.run_tool_sync(tool, dry_run=False, trigger_source="webui_takeover")
+            config_manager.config.settings = GlobalPresetSettings(auto_minimize_on_run=False)
+            runner_service.run_tool_sync(tool, dry_run=False, trigger_source="manual")
+            self.assertEqual(mock_min.call_count, 2)
+
+        # 3. WindowManager.minimize() 幂等保护：已处于最小化时直接返回 already_minimized=True 且不重复调用 ShowWindow
+        if os.name == "nt" and HAS_WIN32:
+            wm = WindowManager()
+            with (
+                patch.object(wm, "find_gab_window_hwnd", return_value=54321),
+                patch("gab.services.window_manager.ctypes.windll.user32.IsIconic", return_value=1),
+                patch("gab.services.window_manager.win32gui.ShowWindow") as mock_show,
+            ):
+                res = wm.minimize()
+                self.assertTrue(res["success"])
+                self.assertTrue(res["already_minimized"])
+                mock_show.assert_not_called()
+
+    def test_restart_backend_waits_for_parent_pid_before_mutex(self):
+        import os
+        import subprocess
+        import sys
+        import time
+        import run_gab
+
+        svc = SystemTrayService()
+        with (
+            patch("gab.services.tray_service.subprocess.Popen") as mock_popen,
+            patch("gab.services.tray_service.request_graceful_shutdown") as mock_shutdown,
+            patch.object(svc, "stop"),
+        ):
+            res = svc.restart_backend_silent(source_label="单测")
+            self.assertTrue(res["success"])
+            mock_popen.assert_called_once()
+            cmd_list = mock_popen.call_args[0][0]
+            self.assertIn("--wait-pid", cmd_list)
+            self.assertEqual(cmd_list[cmd_list.index("--wait-pid") + 1], str(os.getpid()))
+            self.assertIn("--tray", cmd_list)
+            mock_shutdown.assert_called_once()
+
+        # 实测 _wait_for_restarting_parent 会真正等待目标子进程退出后再返回
+        short_child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(0.25)"])
+        t0 = time.monotonic()
+        run_gab._wait_for_restarting_parent(short_child.pid, 0.0)
+        elapsed = time.monotonic() - t0
+        short_child.wait(timeout=2)
+        self.assertGreaterEqual(elapsed, 0.15)
+
 
 if __name__ == "__main__":
     unittest.main()

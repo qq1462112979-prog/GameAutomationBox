@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """安卓移动端与远程访问认证、扫码配对及防火墙路由"""
 
-import subprocess
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -9,12 +8,9 @@ from pydantic import BaseModel
 
 from gab.core.config import config_manager
 from gab.core.win_utils import (
-    DETACHED_FLAGS,
-    build_self_launch_command,
     get_app_base_dir,
     is_frozen_app,
     is_user_admin,
-    request_graceful_shutdown,
 )
 from gab.services.remote_access import (
     allow_firewall_port,
@@ -264,19 +260,7 @@ def restart_gab_server_binding():
     if not is_frozen_app() and not (base_dir / "run_gab.py").exists():
         raise HTTPException(status_code=500, detail="未找到 run_gab.py 启动脚本")
 
-    port = remote_auth_manager.runtime_port or config_manager.config.port or 8765
-    launch_args = ["--port", str(port), "--tray", "--silent", "--delay-start", "0.9"]
-    if not is_user_admin():
-        launch_args.append("--no-elevate")
-
-    target_exe, cmd_args = build_self_launch_command(launch_args, prefer_windowless=True)
-    cmd = [target_exe, *cmd_args]
-
-    try:
-        runner_service.emit_system_log("[安卓远程入口] 正在平滑重启后台监听服务以应用新网络绑定...")
-        tray_service.stop()
-        subprocess.Popen(cmd, cwd=str(base_dir), creationflags=DETACHED_FLAGS, close_fds=True)
-        request_graceful_shutdown(delay_sec=0.35, force_fallback_sec=2.0)
-        return {"success": True, "message": "后台服务正在平滑重启，1~2 秒内自动恢复连接..."}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"重启服务失败: {e}")
+    res = tray_service.restart_backend_silent(source_label="安卓远程入口")
+    if not res.get("success"):
+        raise HTTPException(status_code=500, detail=res.get("error") or "重启服务失败")
+    return {"success": True, "message": "后台服务正在平滑重启，1~2 秒内自动恢复连接..."}

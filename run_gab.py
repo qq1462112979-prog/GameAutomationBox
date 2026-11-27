@@ -183,6 +183,45 @@ def open_gab_desktop_window(url: str):
     window_manager.open_gab_desktop_window(url, wait_ready=True, base_dir=BASE_DIR)
 
 
+def _wait_for_restarting_parent(wait_pid: int, delay_start: float = 0.0) -> None:
+    """平滑重启交接：在申请单实例互斥锁之前，确定性等待旧后端进程退出并释放锁与端口"""
+    if wait_pid > 0 and wait_pid != os.getpid():
+        waited = False
+        if os.name == "nt":
+            try:
+                kernel32 = ctypes.windll.kernel32
+                kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_bool, ctypes.c_uint32]
+                kernel32.OpenProcess.restype = ctypes.c_void_p
+                kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+                kernel32.WaitForSingleObject.restype = ctypes.c_uint32
+                kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+                kernel32.CloseHandle.restype = ctypes.c_bool
+                h_proc = kernel32.OpenProcess(0x00100000, False, wait_pid)  # SYNCHRONIZE
+                if h_proc:
+                    try:
+                        kernel32.WaitForSingleObject(h_proc, 8000)
+                    finally:
+                        kernel32.CloseHandle(h_proc)
+                    waited = True
+            except Exception:
+                waited = False
+
+        if not waited:
+            try:
+                import psutil
+
+                deadline = time.time() + 8.0
+                while time.time() < deadline and psutil.pid_exists(wait_pid):
+                    time.sleep(0.1)
+            except Exception:
+                if delay_start > 0:
+                    time.sleep(min(delay_start, 5.0))
+        return
+
+    if delay_start > 0:
+        time.sleep(min(delay_start, 5.0))
+
+
 def main():
     parser = argparse.ArgumentParser(description="GameAutomationBox (GAB) 启动器")
     parser.add_argument("--host", default=None, help="监听地址 (默认按远程访问配置决定 127.0.0.1 或 0.0.0.0)")
@@ -197,6 +236,7 @@ def main():
     parser.add_argument("--elevated-child", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--relaunched-silent", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--delay-start", type=float, default=0.0, help="延迟绑定端口秒数 (用于平滑重启)")
+    parser.add_argument("--wait-pid", type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument("--trigger-schedule", type=str, default="", help="启动 GAB 并自动触发指定的定时计划 ID")
     parser.add_argument("--run-schedule", type=str, default="", help="兼容旧版计划参数")
     args = parser.parse_args()
@@ -215,8 +255,20 @@ def main():
     target_sched_id = args.trigger_schedule or args.run_schedule
     no_browser_flag = bool(args.no_browser or args.tray)
 
-    # 2. 单实例互斥检查：若锁已被占用，智能区分同目录活跃服务 vs 残留/卡死/跨目录后端进程
-    if not try_acquire_instance_mutex():
+    # 2. 平滑重启交接：必须先等旧后端进程退出释放互斥锁与端口，再进行单实例互斥检查
+    _wait_for_restarting_parent(args.wait_pid, args.delay_start)
+
+    mutex_acquired = try_acquire_instance_mutex()
+    if not mutex_acquired and (args.wait_pid > 0 or args.delay_start > 0):
+        # 旧进程退出后给 Windows 内核短暂窗口完成互斥体句柄回收
+        for _ in range(15):
+            time.sleep(0.1)
+            if try_acquire_instance_mutex():
+                mutex_acquired = True
+                break
+
+    # 3. 单实例互斥检查：若锁已被占用，智能区分同目录活跃服务 vs 残留/卡死/跨目录后端进程
+    if not mutex_acquired:
         resolution = resolve_existing_instance_conflict(
             BASE_DIR,
             target_sched_id,
@@ -243,9 +295,6 @@ def main():
             if trigger_schedule_on_instance(target_sched_id, probe_host, args.port):
                 release_instance_mutex()
                 sys.exit(0)
-
-    if args.delay_start > 0:
-        time.sleep(min(args.delay_start, 5.0))
 
     try:
         release_existing_port(args.port)

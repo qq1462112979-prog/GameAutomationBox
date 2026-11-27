@@ -530,7 +530,7 @@ class SystemTrayService:
 
         base_dir = get_app_base_dir()
         port = remote_auth_manager.runtime_port or config_manager.config.port or 8765
-        launch_args = ["--port", str(port), "--tray", "--silent", "--delay-start", "0.9"]
+        launch_args = ["--port", str(port), "--tray", "--silent", "--wait-pid", str(os.getpid())]
         if not is_user_admin():
             launch_args.append("--no-elevate")
 
@@ -539,7 +539,7 @@ class SystemTrayService:
             runner_service.emit_system_log(f"[{source_label}] 正在平滑重启 GAB 后台服务...")
             self.stop()
             subprocess.Popen([target_exe, *cmd_args], cwd=str(base_dir), creationflags=DETACHED_FLAGS, close_fds=True)
-            request_graceful_shutdown(delay_sec=0.35, force_fallback_sec=2.0)
+            request_graceful_shutdown(delay_sec=0.25, force_fallback_sec=2.0)
             return {"success": True, "message": "后台服务正在平滑重启..."}
         except Exception as e:
             return {"success": False, "error": f"重启服务失败: {e}"}
