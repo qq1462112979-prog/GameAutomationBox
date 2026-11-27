@@ -5,6 +5,22 @@
 
 ---
 
+## [v0.5.1] - 2026-11-28 (定时周期扩展、分栏流程选择器与控制台交互视觉打磨)
+
+### 1. 定时调度周期扩展与统一右键菜单
+* **多周期模式与系统计划任务同步**：`ScheduleEntry`、`gab/services/scheduler.py` 与 `gab/services/windows_scheduler.py` 扩展支持 `daily` / `weekly` / `interval`（含每日生效时段限制 `interval_window_enabled`）/ `monthly`（含月底触发 `monthly_last_day`）/ `once` 五类触发模式，并补齐周期校验与调度单元测试。
+* **定时计划抽屉与全局上下文菜单**：重整定时计划折叠抽屉与组合控件布局（含 `.input-addon` 数值+单位拼合）；提取统一全局上下文菜单组件 `gab/web/js/ui/context_menu.js` 与 Portal 浮层协调工具 `gab/web/js/ui/portal_utils.js`，统一脚本卡与调度项右键交互。
+
+### 2. 分栏流程选择器、设计 Token 与控制台界面精简
+* **一体化游戏/脚本流程选择器**：新增 `gab/web/js/ui/flow_picker.js` 与 `flow_picker.css`，替换原散乱嵌套选择控件，统一 Portal 下拉菜单、时间选择器与下拉选框生命周期。
+* **Design Tokens 与容器边界收口**：在 `tokens.css` 新增 `--fs-2xs/xs/sm/base/md/lg` 字阶、分隔线 Token 并压深 `--bg-input`（`#080c16`）与任务卡内嵌图标/次级按钮底色；将 Watchdog 与定时计划子抽屉中的第 3 层及以下嵌套边框平铺为分隔线，并扩展工作区与卡片留白。
+* **文案精简与关键交互修复**：精简「任务序列 / 定时计划」「起停规则 / 窗口控制」标题并提亮 `.collapsible-sub-header`；移除重复的「环境生效」与「生效链路」横条，将 Watchdog 规则链路整合至悬浮 `title` 提示；根治序列化步骤启用「覆盖参数」开关后被输入框失焦守卫误拦截导致 `readonly` 未切换的缺陷。
+
+### 3. CI 门禁与环境稳定性修复
+* 对齐 `.github/workflows/ci.yml` 中 `pip` 与 `Pyrefly` 的 Python 解释器路径并强制 UTF-8 标准输出；修复 `tests/test_config_schema_engine.py` 在 Windows 8.3 短路径临时目录环境下的路径比对问题。
+
+---
+
 ## [v0.5.0] - 2026-11-28 (PC/模拟器全链路窗口控制、系统托盘保活、安全加固与全栈模块化)
 
 ### 1. PC 游戏与安卓模拟器双端窗口控制体系
