@@ -185,13 +185,26 @@ class WindowsSchedulerService:
 
         # 3. 触发器设置
         now = datetime.now()
+        today_iso = now.strftime("%Y-%m-%d")
+        mode = getattr(sched, "schedule_mode", "daily") or "daily"
+        d_time = sched.daily_time if sched.daily_time else "04:30"
         weekdays = sorted({w for w in (sched.weekdays or []) if 0 <= w <= 6})
-        if sched.schedule_mode == "daily":
-            # 每日固定时间触发（若 weekdays 非全周子集则下沉为 TASK_TRIGGER_WEEKLY）
-            d_time = sched.daily_time if sched.daily_time else "04:30"
+
+        if mode == "weekly":
+            # 每周指定星期触发 (TASK_TRIGGER_WEEKLY = 3)
+            trigger = task_def.Triggers.Create(3)
+            trigger.StartBoundary = f"{today_iso}T{d_time}:00"
+            trigger.WeeksInterval = 1
+            active_days = weekdays if weekdays else [0]
+            day_mask = 0
+            for w in active_days:
+                day_mask |= 1 << ((w + 1) % 7)
+            trigger.DaysOfWeek = day_mask
+        elif mode == "daily":
+            # 每日固定时间触发（兼容旧数据：若 weekdays 非全周子集则下沉为 TASK_TRIGGER_WEEKLY）
             if weekdays and weekdays != [0, 1, 2, 3, 4, 5, 6]:
                 trigger = task_def.Triggers.Create(3)  # 3 = TASK_TRIGGER_WEEKLY
-                trigger.StartBoundary = f"{now.strftime('%Y-%m-%d')}T{d_time}:00"
+                trigger.StartBoundary = f"{today_iso}T{d_time}:00"
                 trigger.WeeksInterval = 1
                 day_mask = 0
                 for w in weekdays:
@@ -199,19 +212,66 @@ class WindowsSchedulerService:
                 trigger.DaysOfWeek = day_mask
             else:
                 trigger = task_def.Triggers.Create(2)  # 2 = TASK_TRIGGER_DAILY
-                trigger.StartBoundary = f"{now.strftime('%Y-%m-%d')}T{d_time}:00"
+                trigger.StartBoundary = f"{today_iso}T{d_time}:00"
                 trigger.DaysInterval = 1
-        elif sched.schedule_mode == "interval":
-            # 周期循环触发
+        elif mode == "monthly":
+            # 每月固定日期触发 (TASK_TRIGGER_MONTHLY = 4)
+            trigger = task_def.Triggers.Create(4)
+            trigger.StartBoundary = f"{today_iso}T{d_time}:00"
+            trigger.MonthsOfYear = 0xFFF
+            m_days = sorted({d for d in (sched.month_days or []) if 1 <= d <= 31})
+            use_last = sched.monthly_last_day
+            if not m_days and not use_last:
+                m_days = [1]
+            days_mask = 0
+            for d in m_days:
+                days_mask |= 1 << (d - 1)
+            trigger.DaysOfMonth = days_mask
+            if use_last:
+                trigger.RunOnLastDayOfMonth = True
+        elif mode == "once":
+            # 单次指定日期时间触发 (TASK_TRIGGER_TIME = 1)
+            trigger = task_def.Triggers.Create(1)
+            once_raw = sched.once_datetime.strip()
+            if once_raw:
+                once_iso = once_raw.replace(" ", "T")
+                if len(once_iso) == 16:
+                    once_iso = f"{once_iso}:00"
+                trigger.StartBoundary = once_iso
+            else:
+                trigger.StartBoundary = f"{today_iso}T{d_time}:00"
+        elif mode == "interval":
+            # 按间隔循环触发（支持限定每日生效时段与 >=1440 分钟长周期）
             mins = max(1, sched.interval_minutes)
+            win_enabled = sched.interval_window_enabled
+            win_start = sched.interval_window_start.strip() or "08:00"
+            win_end = sched.interval_window_end.strip() or "23:00"
+            start_hhmm = win_start if win_enabled else "00:00"
+
             trigger = task_def.Triggers.Create(2)  # 2 = TASK_TRIGGER_DAILY
-            trigger.StartBoundary = f"{now.strftime('%Y-%m-%d')}T00:00:00"
-            trigger.DaysInterval = 1
-            trigger.Repetition.Interval = f"PT{mins}M"
-            trigger.Repetition.Duration = "P1D"
+            trigger.StartBoundary = f"{today_iso}T{start_hhmm}:00"
+            if mins >= 1440:
+                trigger.DaysInterval = max(1, round(mins / 1440))
+            else:
+                trigger.DaysInterval = 1
+                if win_enabled:
+                    try:
+                        sh, sm = win_start.split(":", 1)
+                        eh, em = win_end.split(":", 1)
+                        span_mins = ((int(eh) * 60 + int(em)) - (int(sh) * 60 + int(sm))) % 1440
+                        if span_mins == 0:
+                            span_mins = 1440
+                    except Exception:
+                        span_mins = 1440
+                    if span_mins >= mins:
+                        trigger.Repetition.Interval = f"PT{mins}M"
+                        trigger.Repetition.Duration = "P1D" if span_mins >= 1440 else f"PT{span_mins}M"
+                else:
+                    trigger.Repetition.Interval = f"PT{mins}M"
+                    trigger.Repetition.Duration = "P1D"
         else:
             trigger = task_def.Triggers.Create(2)
-            trigger.StartBoundary = f"{now.strftime('%Y-%m-%d')}T04:30:00"
+            trigger.StartBoundary = f"{today_iso}T{d_time}:00"
             trigger.DaysInterval = 1
 
         # 4. 执行动作设置 (定时唤醒直接启动 GAB 完整应用与监控服务，自动跑日常并完整记入运行历史)
@@ -352,10 +412,39 @@ class WindowsSchedulerService:
 
         weekday_names = {0: "MON", 1: "TUE", 2: "WED", 3: "THU", 4: "FRI", 5: "SAT", 6: "SUN"}
         weekdays = sorted({w for w in (sched.weekdays or []) if 0 <= w <= 6})
+        mode = getattr(sched, "schedule_mode", "daily") or "daily"
 
         schedule_args: list[str]
-        if sched.schedule_mode == "interval":
-            schedule_args = ["/sc", "MINUTE", "/mo", str(max(1, sched.interval_minutes))]
+        if mode == "interval":
+            mins = max(1, sched.interval_minutes)
+            if mins >= 1440:
+                days = max(1, round(mins / 1440))
+                start_t = (sched.interval_window_start or d_time) if sched.interval_window_enabled else d_time
+                schedule_args = ["/sc", "DAILY", "/mo", str(days), "/st", start_t]
+            else:
+                schedule_args = ["/sc", "MINUTE", "/mo", str(mins)]
+                if sched.interval_window_enabled:
+                    schedule_args.extend(["/st", sched.interval_window_start or "08:00"])
+        elif mode == "weekly":
+            active_days = weekdays if weekdays else [0]
+            days_csv = ",".join(weekday_names[w] for w in active_days)
+            schedule_args = ["/sc", "WEEKLY", "/d", days_csv, "/st", d_time]
+        elif mode == "monthly":
+            m_days = sorted({d for d in (sched.month_days or []) if 1 <= d <= 31})
+            if m_days:
+                days_csv = ",".join(str(d) for d in m_days)
+                schedule_args = ["/sc", "MONTHLY", "/d", days_csv, "/st", d_time]
+            elif sched.monthly_last_day:
+                schedule_args = ["/sc", "MONTHLY", "/mo", "LASTDAY", "/m", "*", "/st", d_time]
+            else:
+                schedule_args = ["/sc", "MONTHLY", "/d", "1", "/st", d_time]
+        elif mode == "once":
+            once_raw = sched.once_datetime.strip().replace("T", " ")
+            if " " in once_raw:
+                o_date, o_time = once_raw.split(" ", 1)
+                schedule_args = ["/sc", "ONCE", "/sd", o_date.replace("-", "/"), "/st", o_time[:5]]
+            else:
+                schedule_args = ["/sc", "ONCE", "/st", d_time]
         elif weekdays and weekdays != [0, 1, 2, 3, 4, 5, 6]:
             days_csv = ",".join(weekday_names[w] for w in weekdays)
             schedule_args = ["/sc", "WEEKLY", "/d", days_csv, "/st", d_time]

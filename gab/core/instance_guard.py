@@ -190,7 +190,12 @@ def probe_gab_instance(host: str, port: int, timeout: float = 1.5) -> Dict:
 
 
 def trigger_schedule_on_instance(sched_id: str, host: str, port: int) -> bool:
-    status, _ = _http_request(f"http://{host}:{port}/api/schedules/{sched_id}/trigger", method="POST", data=b"{}", timeout=5.0)
+    status, _ = _http_request(
+        f"http://{host}:{port}/api/schedules/{sched_id}/trigger?scheduled=true",
+        method="POST",
+        data=b"{}",
+        timeout=5.0,
+    )
     if status == 200:
         print(f"[GAB 单实例管理] 已将定时计划 【ID: {sched_id}】 委托给运行中的主服务。")
         return True

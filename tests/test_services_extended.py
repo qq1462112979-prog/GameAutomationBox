@@ -944,6 +944,49 @@ class TestIssue27ServiceFixes(unittest.TestCase):
             self.assertIn("WEEKLY", cmd_used)
             self.assertIn("MON,WED,FRI", cmd_used)
 
+            sched_month = ScheduleItem(
+                id="s_mo",
+                name="Monthly",
+                schedule_mode="monthly",
+                daily_time="04:30",
+                month_days=[1, 16],
+                target_type="queue",
+                target_id="q1",
+            )
+            res_mo = win_svc._register_via_schtasks("GAB_Mo", sched_month, "C:\\GAB.exe", "--run")
+            self.assertTrue(res_mo["success"])
+            cmd_mo = mock_run.call_args[0][0]
+            self.assertIn("MONTHLY", cmd_mo)
+            self.assertIn("1,16", cmd_mo)
+
+            sched_once = ScheduleItem(
+                id="s_once",
+                name="Once",
+                schedule_mode="once",
+                once_datetime="2026-12-01 07:15",
+                target_type="queue",
+                target_id="q1",
+            )
+            res_once = win_svc._register_via_schtasks("GAB_Once", sched_once, "C:\\GAB.exe", "--run")
+            self.assertTrue(res_once["success"])
+            cmd_once = mock_run.call_args[0][0]
+            self.assertIn("ONCE", cmd_once)
+            self.assertIn("2026/12/01", cmd_once)
+
+            sched_long_iv = ScheduleItem(
+                id="s_iv",
+                name="TwoDays",
+                schedule_mode="interval",
+                interval_minutes=2880,
+                target_type="queue",
+                target_id="q1",
+            )
+            res_iv = win_svc._register_via_schtasks("GAB_Iv", sched_long_iv, "C:\\GAB.exe", "--run")
+            self.assertTrue(res_iv["success"])
+            cmd_iv = mock_run.call_args[0][0]
+            self.assertIn("DAILY", cmd_iv)
+            self.assertIn("2", cmd_iv)
+
     def test_log_watchdog_split_utf8_and_resident_mode(self):
         import threading
         import time

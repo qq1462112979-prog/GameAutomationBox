@@ -9,6 +9,7 @@
 
 import os
 import time
+import calendar
 import ctypes
 import threading
 import subprocess
@@ -391,27 +392,89 @@ class QueueSchedulerService:
         runner_service.broadcast_event("queue_update", self.get_queue_state())
 
     @staticmethod
-    def is_schedule_due(sched: ScheduleItem, now: datetime, now_ts: float) -> bool:
+    def _is_in_time_window(now: datetime, start_hhmm: str, end_hhmm: str) -> bool:
+        """判断当前时刻是否落在 [start_hhmm, end_hhmm] 时段内（兼容跨零点时段如 22:00~06:00）"""
+        try:
+            sh, sm = (start_hhmm or "08:00").split(":", 1)
+            eh, em = (end_hhmm or "23:00").split(":", 1)
+            cur_min = now.hour * 60 + now.minute
+            start_min = int(sh) * 60 + int(sm)
+            end_min = int(eh) * 60 + int(em)
+        except Exception:
+            return True
+
+        if start_min <= end_min:
+            return start_min <= cur_min <= end_min
+        return cur_min >= start_min or cur_min <= end_min
+
+    @staticmethod
+    def _is_hhmm_due_today(now: datetime, time_hhmm: str, last_triggered_date: Optional[str]) -> bool:
+        """判断当日固定时间点是否已到且在 5 分钟容错窗内（同日不重复触发）"""
+        today_str = now.strftime("%Y-%m-%d")
+        if last_triggered_date == today_str:
+            return False
+        try:
+            hh_str, mm_str = (time_hhmm or "04:30").split(":", 1)
+            target_dt = now.replace(hour=int(hh_str), minute=int(mm_str), second=0, microsecond=0)
+        except Exception:
+            return False
+        diff = (now - target_dt).total_seconds()
+        return 0 <= diff < 300
+
+    @classmethod
+    def is_schedule_due(cls, sched: ScheduleItem, now: datetime, now_ts: float) -> bool:
         """判断定时计划在当前时刻是否到达触发条件（含 5 分钟时间窗容错，避免轮询抖动漏跑）"""
         if not sched.enabled:
             return False
-        today_str = now.strftime("%Y-%m-%d")
+
+        mode = getattr(sched, "schedule_mode", "daily") or "daily"
         weekday = now.weekday()
 
-        if sched.schedule_mode == "daily":
-            if weekday not in sched.weekdays or sched.last_triggered_date == today_str:
+        if mode == "daily":
+            # 兼容旧配置：若 daily 下设置了非全周 weekdays，依然按 weekdays 过滤
+            weekdays = sched.weekdays if sched.weekdays is not None else [0, 1, 2, 3, 4, 5, 6]
+            if weekday not in weekdays:
+                return False
+            return cls._is_hhmm_due_today(now, sched.daily_time, sched.last_triggered_date)
+
+        if mode == "weekly":
+            weekdays = sched.weekdays or []
+            if weekday not in weekdays:
+                return False
+            return cls._is_hhmm_due_today(now, sched.daily_time, sched.last_triggered_date)
+
+        if mode == "monthly":
+            last_dom = calendar.monthrange(now.year, now.month)[1]
+            month_days = sched.month_days or []
+            matched_day = (now.day in month_days) or (sched.monthly_last_day and now.day == last_dom)
+            if not matched_day:
+                return False
+            return cls._is_hhmm_due_today(now, sched.daily_time, sched.last_triggered_date)
+
+        if mode == "interval":
+            if sched.interval_window_enabled:
+                if not cls._is_in_time_window(
+                    now,
+                    sched.interval_window_start,
+                    sched.interval_window_end,
+                ):
+                    return False
+            interval_sec = max(1, sched.interval_minutes) * 60
+            return (now_ts - sched.last_triggered_ts) >= interval_sec
+
+        if mode == "once":
+            once_raw = sched.once_datetime.strip()
+            if not once_raw:
                 return False
             try:
-                hh_str, mm_str = (sched.daily_time or "04:30").split(":", 1)
-                target_dt = now.replace(hour=int(hh_str), minute=int(mm_str), second=0, microsecond=0)
+                target_dt = datetime.strptime(once_raw.replace("T", " "), "%Y-%m-%d %H:%M")
             except Exception:
                 return False
             diff = (now - target_dt).total_seconds()
-            return 0 <= diff < 300
-
-        if sched.schedule_mode == "interval":
-            interval_sec = max(1, sched.interval_minutes) * 60
-            return (now_ts - sched.last_triggered_ts) >= interval_sec
+            if not (0 <= diff < 300):
+                return False
+            # 防止同一次窗口内重复触发
+            return (sched.last_triggered_ts or 0.0) < target_dt.timestamp()
 
         return False
 
@@ -421,7 +484,6 @@ class QueueSchedulerService:
             try:
                 now = datetime.now()
                 now_ts = time.time()
-                today_str = now.strftime("%Y-%m-%d")
 
                 due_items: List[ScheduleItem] = []
                 with self._lock:
@@ -439,7 +501,7 @@ class QueueSchedulerService:
 
                 for sched in due_items:
                     runner_service.emit_system_log(f"[定时调度触发] 计划任务『{sched.name}』已到达触发时间！")
-                    self.trigger_schedule_now(sched, persist=True)
+                    self.trigger_schedule_now(sched, persist=True, scheduled_run=True)
             except Exception as e:
                 print(f"[GAB Scheduler] 调度轮询异常: {e}")
 
@@ -583,7 +645,12 @@ class QueueSchedulerService:
 
         return {"success": False, "error": f"未知终止行为: {action}"}
 
-    def trigger_schedule_now(self, sched: ScheduleItem, persist: bool = True) -> Dict[str, Any]:
+    def trigger_schedule_now(
+        self,
+        sched: ScheduleItem,
+        persist: bool = True,
+        scheduled_run: bool = False,
+    ) -> Dict[str, Any]:
         """触发指定定时计划（含原子防重入占位、运行态登记、队列/单脚本拉起及后置终止动作）"""
         started_at = datetime.now().strftime("%H:%M:%S")
         with self._lock:
@@ -608,14 +675,24 @@ class QueueSchedulerService:
         def _persist_trigger_mark():
             if not persist:
                 return
+            should_unregister_win = False
             with self._lock:
                 now = datetime.now()
                 sched.last_triggered_date = now.strftime("%Y-%m-%d")
                 sched.last_triggered_ts = time.time()
+                if scheduled_run and sched.schedule_mode == "once":
+                    sched.enabled = False
+                    should_unregister_win = sched.sync_to_windows
                 try:
                     config_manager.save()
                 except Exception as e:
                     print(f"[GAB Scheduler] 保存计划触发状态异常: {e}")
+            if should_unregister_win:
+                try:
+                    from gab.services.windows_scheduler import windows_scheduler_service
+                    windows_scheduler_service.unregister_schedule(sched.id)
+                except Exception as ex:
+                    print(f"[GAB Scheduler] 清理单次计划系统任务异常: {ex}")
 
         def _is_sched_stop_requested() -> bool:
             with self._lock:

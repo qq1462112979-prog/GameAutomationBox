@@ -9,6 +9,7 @@ import {
     POST_ACTION_LABELS,
     showMobileToast,
 } from "./js/mobile_state.js";
+import { formatScheduleCycleSummary } from "./js/shared/formatters.js";
 
 // -------------------------------------------------------------------------
 // 终端日志、异常诊断与运行历史
@@ -235,7 +236,7 @@ export function renderMobileSchedules() {
 
     container.innerHTML = schedules.map((s, idx) => {
         const runState = schedStates[s.id] || null;
-        const modeTxt = s.schedule_mode === "daily" ? `每日 ${escapeHtml(s.daily_time)}` : `每 ${s.interval_minutes} 分`;
+        const modeTxt = formatScheduleCycleSummary(s);
         let targetName = "日常任务序列";
         if (s.target_type === "tool") {
             const mt = tools.find(t => t.id === s.target_id);

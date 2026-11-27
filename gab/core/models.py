@@ -355,10 +355,19 @@ class ScheduleItem(BaseModel):
     enabled: bool = False
     target_type: str = Field(default="queue", description="执行目标类型: 'queue' (任务序列) 或 'tool' (单个工具)")
     target_id: str = Field(default="", description="队列 ID 或工具 ID")
-    schedule_mode: str = Field(default="daily", description="'daily' (每日固定时间) 或 'interval' (每隔 N 分钟循环)")
-    daily_time: str = Field(default="04:30", description="HH:MM 格式的每日触发时间")
-    interval_minutes: int = Field(default=240, description="循环间隔分钟数")
+    schedule_mode: str = Field(
+        default="daily",
+        description="循环周期模式: 'daily' (每日) | 'weekly' (每周指定日) | 'interval' (间隔循环) | 'monthly' (每月固定日) | 'once' (仅执行一次)",
+    )
+    daily_time: str = Field(default="04:30", description="HH:MM 格式的固定触发时间 (daily/weekly/monthly 通用)")
+    interval_minutes: int = Field(default=240, description="间隔循环分钟数")
+    interval_window_enabled: bool = Field(default=False, description="间隔循环是否限定每日生效时段")
+    interval_window_start: str = Field(default="08:00", description="间隔循环每日生效起始时间 (HH:MM)")
+    interval_window_end: str = Field(default="23:00", description="间隔循环每日生效结束时间 (HH:MM)")
     weekdays: List[int] = Field(default_factory=lambda: [0, 1, 2, 3, 4, 5, 6], description="0=周一 ... 6=周日")
+    month_days: List[int] = Field(default_factory=lambda: [1], description="每月触发日期列表 (1..31)")
+    monthly_last_day: bool = Field(default=False, description="每月最后一天是否触发")
+    once_datetime: str = Field(default="", description="单次执行目标日期时间 (YYYY-MM-DD HH:MM)")
     last_triggered_date: Optional[str] = None
     last_triggered_ts: float = 0.0
 
@@ -371,6 +380,36 @@ class ScheduleItem(BaseModel):
         default="always",
         description="终止行为的执行触发条件: 'always' (不论成功失败均执行) | 'on_success' (仅当全部成功完成时) | 'on_failure' (仅当任务异常或失败时)"
     )
+
+    @field_validator("schedule_mode", mode="before")
+    @classmethod
+    def _normalize_schedule_mode(cls, v: Any) -> str:
+        norm = str(v or "daily").strip().lower()
+        return norm if norm in ("daily", "weekly", "interval", "monthly", "once") else "daily"
+
+    @field_validator("interval_minutes", mode="before")
+    @classmethod
+    def _validate_interval_minutes(cls, v: Any) -> int:
+        try:
+            return max(1, int(v))
+        except Exception:
+            return 240
+
+    @field_validator("weekdays", mode="before")
+    @classmethod
+    def _validate_weekdays(cls, v: Any) -> List[int]:
+        if not isinstance(v, list):
+            return [0, 1, 2, 3, 4, 5, 6]
+        cleaned = sorted({int(x) for x in v if isinstance(x, (int, str)) and str(x).lstrip("-").isdigit() and 0 <= int(x) <= 6})
+        return cleaned
+
+    @field_validator("month_days", mode="before")
+    @classmethod
+    def _validate_month_days(cls, v: Any) -> List[int]:
+        if not isinstance(v, list):
+            return [1]
+        cleaned = sorted({int(x) for x in v if isinstance(x, (int, str)) and str(x).lstrip("-").isdigit() and 1 <= int(x) <= 31})
+        return cleaned
 
     @field_validator("post_action", mode="before")
     @classmethod
@@ -395,6 +434,26 @@ class ScheduleItem(BaseModel):
         if not re.match(r"^(?:[01]\d|2[0-3]):[0-5]\d$", cleaned):
             raise ValueError("daily_time 必须为 HH:MM (00:00~23:59) 格式")
         return cleaned
+
+    @field_validator("interval_window_start", "interval_window_end", mode="before")
+    @classmethod
+    def _validate_window_hhmm(cls, v: Any) -> str:
+        cleaned = str(v or "08:00").strip()
+        if not re.match(r"^(?:[01]\d|2[0-3]):[0-5]\d$", cleaned):
+            raise ValueError("时间窗口必须为 HH:MM (00:00~23:59) 格式")
+        return cleaned
+
+    @field_validator("once_datetime", mode="before")
+    @classmethod
+    def _validate_once_datetime(cls, v: Any) -> str:
+        cleaned = str(v or "").strip()
+        if not cleaned:
+            return ""
+        normalized = cleaned.replace("T", " ")
+        m = re.match(r"^(\d{4}-\d{2}-\d{2})\s+((?:[01]\d|2[0-3]):[0-5]\d)(?::[0-5]\d)?$", normalized)
+        if not m:
+            raise ValueError("once_datetime 必须为 YYYY-MM-DD HH:MM 格式")
+        return f"{m.group(1)} {m.group(2)}"
 
     # Windows 系统底层任务计划程序托管 (支持离线唤醒与电脑免常驻拉起)
     sync_to_windows: bool = Field(

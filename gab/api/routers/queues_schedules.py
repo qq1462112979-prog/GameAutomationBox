@@ -77,11 +77,11 @@ def unsync_schedule_from_windows(sched_id: str):
 
 
 @router.post("/api/schedules/{sched_id}/trigger")
-def manually_trigger_schedule(sched_id: str):
+def manually_trigger_schedule(sched_id: str, scheduled: bool = False):
     target = config_manager.get_schedule(sched_id)
     if not target:
         raise HTTPException(status_code=404, detail="未找到定时计划")
-    return scheduler_service.trigger_schedule_now(target)
+    return scheduler_service.trigger_schedule_now(target, scheduled_run=scheduled)
 
 
 @router.post("/api/schedules/{sched_id}/stop")

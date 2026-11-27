@@ -355,7 +355,7 @@ def main():
                         sched = next((s for s in config_manager.config.schedules if s.id == target_sched_id), None)
                         if sched:
                             print(f"[GAB 定时启动] 服务已就绪，正在静默触发定时计划: 【{sched.name}】")
-                            scheduler_service.trigger_schedule_now(sched)
+                            scheduler_service.trigger_schedule_now(sched, scheduled_run=True)
                         else:
                             print(f"[GAB 定时启动] 提示: 未在配置中找到计划 ID={target_sched_id}")
                     except Exception as ex:

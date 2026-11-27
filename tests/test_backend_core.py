@@ -98,6 +98,56 @@ class TestScheduler(unittest.TestCase):
         sched.last_triggered_date = "2026-11-15"
         self.assertFalse(QueueSchedulerService.is_schedule_due(sched, now_exact, now_exact.timestamp()))
 
+    def test_is_schedule_due_weekly_monthly_interval_once(self):
+        # 1. weekly: 2026-11-16 是周一 (weekday=0)
+        wk = ScheduleItem(enabled=True, schedule_mode="weekly", daily_time="09:00", weekdays=[0, 4])
+        self.assertTrue(QueueSchedulerService.is_schedule_due(wk, datetime(2026, 11, 16, 9, 1, 0), 0.0))
+        self.assertFalse(QueueSchedulerService.is_schedule_due(wk, datetime(2026, 11, 17, 9, 1, 0), 0.0))
+
+        # 2. monthly: 指定日期 + 月末最后一天
+        mo = ScheduleItem(enabled=True, schedule_mode="monthly", daily_time="04:30", month_days=[1, 16], monthly_last_day=True)
+        self.assertTrue(QueueSchedulerService.is_schedule_due(mo, datetime(2026, 11, 1, 4, 30, 5), 0.0))
+        self.assertTrue(QueueSchedulerService.is_schedule_due(mo, datetime(2026, 11, 30, 4, 31, 0), 0.0))
+        self.assertTrue(QueueSchedulerService.is_schedule_due(mo, datetime(2024, 2, 29, 4, 30, 0), 0.0))
+        self.assertFalse(QueueSchedulerService.is_schedule_due(mo, datetime(2026, 11, 29, 4, 30, 0), 0.0))
+
+        # 3. interval + 生效时段（含常规日间 & 跨零点）
+        iv_day = ScheduleItem(
+            enabled=True,
+            schedule_mode="interval",
+            interval_minutes=120,
+            interval_window_enabled=True,
+            interval_window_start="08:00",
+            interval_window_end="22:00",
+            last_triggered_ts=datetime(2026, 11, 16, 6, 0, 0).timestamp(),
+        )
+        t_in = datetime(2026, 11, 16, 10, 0, 0)
+        t_out = datetime(2026, 11, 16, 23, 30, 0)
+        self.assertTrue(QueueSchedulerService.is_schedule_due(iv_day, t_in, t_in.timestamp()))
+        self.assertFalse(QueueSchedulerService.is_schedule_due(iv_day, t_out, t_out.timestamp()))
+
+        iv_night = ScheduleItem(
+            enabled=True,
+            schedule_mode="interval",
+            interval_minutes=60,
+            interval_window_enabled=True,
+            interval_window_start="22:00",
+            interval_window_end="06:00",
+            last_triggered_ts=datetime(2026, 11, 16, 20, 0, 0).timestamp(),
+        )
+        t_late = datetime(2026, 11, 17, 1, 30, 0)
+        t_noon = datetime(2026, 11, 17, 12, 0, 0)
+        self.assertTrue(QueueSchedulerService.is_schedule_due(iv_night, t_late, t_late.timestamp()))
+        self.assertFalse(QueueSchedulerService.is_schedule_due(iv_night, t_noon, t_noon.timestamp()))
+
+        # 4. once: 仅目标窗口内触发一次
+        once = ScheduleItem(enabled=True, schedule_mode="once", once_datetime="2026-11-29T07:30")
+        self.assertEqual(once.once_datetime, "2026-11-29 07:30")
+        t_once_ok = datetime(2026, 11, 29, 7, 32, 0)
+        self.assertTrue(QueueSchedulerService.is_schedule_due(once, t_once_ok, t_once_ok.timestamp()))
+        once.last_triggered_ts = t_once_ok.timestamp()
+        self.assertFalse(QueueSchedulerService.is_schedule_due(once, t_once_ok, t_once_ok.timestamp()))
+
     def test_close_games_reads_killed_processes(self):
         svc = QueueSchedulerService()
         with patch(

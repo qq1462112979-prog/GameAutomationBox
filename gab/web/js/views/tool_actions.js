@@ -2,6 +2,7 @@ import { appState, uiState, saveCollapseMemory, collapseMemory } from "../core/s
 import { apiCall, refreshState } from "../core/api.js";
 import { escapeHtml, showToast, showConfirmDialog, getAdapterSummary, resolveToolTakeoverMode } from "../core/utils.js";
 import { getGabSelectVal } from "../ui/select.js";
+import { openGabContextMenu, closeGabContextMenu, isEditableContextTarget } from "../ui/context_menu.js";
 import { ICONS } from "../ui/icons.js";
 import { renderPipeline, renderSchedules, renderHeaderAndBadges, renderLiveCockpit } from "./dashboard.js";
 import { focusRightSection, switchRightFilter, checkSingleToolUpdate } from "./diagnostics.js";
@@ -187,9 +188,7 @@ export async function cloneToolConfig(toolId) {
 }
 
 export function showToolContextMenu(event, toolId) {
-    const target = event.target;
-    // 允许在卡片内部的输入框、文本域内使用浏览器原生的剪贴板菜单
-    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+    if (isEditableContextTarget(event.target)) {
         return;
     }
     event.preventDefault();
@@ -198,26 +197,6 @@ export function showToolContextMenu(event, toolId) {
     const tool = (appState.config.tools || []).find(t => t.id === toolId);
     if (!tool) return;
 
-    let menuEl = document.getElementById("gabContextMenu");
-    if (!menuEl) {
-        menuEl = document.createElement("div");
-        menuEl.id = "gabContextMenu";
-        menuEl.className = "gab-context-menu";
-        document.body.appendChild(menuEl);
-
-        document.addEventListener("pointerdown", (e) => {
-            if (uiState.activeContextMenuToolId && menuEl && !menuEl.contains(e.target)) {
-                closeContextMenu();
-            }
-        });
-        window.addEventListener("scroll", () => closeContextMenu(), true);
-        window.addEventListener("resize", () => closeContextMenu());
-        window.addEventListener("keydown", (e) => {
-            if (e.key === "Escape") closeContextMenu();
-        });
-    }
-
-    uiState.activeContextMenuToolId = toolId;
     const runningMap = appState.running_tools || {};
     const presence = (uiState.toolPresence || {})[tool.id] || null;
     const rt = resolveToolCardRuntimeState(runningMap[tool.id] || null, presence);
@@ -225,99 +204,109 @@ export function showToolContextMenu(event, toolId) {
     const adapterSummary = getAdapterSummary(tool.adapter_id || "generic");
     const hasGuiPath = Boolean((tool.gui_exec_path || tool.cli_exec_path || "").trim());
 
-    menuEl.innerHTML = `
-        <div class="gab-context-menu-header">
-            <div class="gab-context-menu-title">
-                ${ICONS.window}
-                <span>${escapeHtml(tool.name)}</span>
-            </div>
-            <div class="gab-context-menu-sub">快捷操作菜单</div>
-        </div>
-        <button type="button" class="gab-context-menu-item highlight" onclick="closeContextMenu(); cloneToolConfig('${tool.id}')">
-            ${ICONS.copy}
-            <span>复制脚本流程 (生成副本)</span>
-        </button>
-        <div class="gab-context-menu-divider"></div>
-        ${!rt.isTaskRunning ? `
-            <button type="button" class="gab-context-menu-item" onclick="closeContextMenu(); runSingleTool('${tool.id}', false, false)">
-                ${ICONS.play}
-                <span>运行脚本</span>
-            </button>
-            <button type="button" class="gab-context-menu-item" onclick="closeContextMenu(); runSingleTool('${tool.id}', false, true)">
-                ${ICONS.flask}
-                <span>模拟演练</span>
-            </button>
-        ` : `
-            <button type="button" class="gab-context-menu-item danger" onclick="closeContextMenu(); stopSingleTool('${tool.id}')">
-                ${ICONS.stop}
-                <span>终止运行</span>
-            </button>
-        `}
-        ${takeoverMode === "native_window" ? `
-            <button type="button" class="gab-context-menu-item" onclick="closeContextMenu(); takeoverToolNativeWindow('${tool.id}', 'focus', true)">
-                ${ICONS.window}
-                <span>${rt.isGuiRunning ? '前置唤起客户端窗口' : '启动并接管窗口'}</span>
-            </button>
-            ${rt.isGuiRunning ? `
-                <button type="button" class="gab-context-menu-item" onclick="closeContextMenu(); takeoverToolNativeWindow('${tool.id}', 'minimize', false)">
-                    ${ICONS.window}
-                    <span>最小化客户端窗口</span>
-                </button>
-            ` : ""}
-        ` : ""}
-        ${takeoverMode === "webui" ? `
-            ${(hasGuiPath && adapterSummary?.web_launch_mode !== "cli") ? `
-                <button type="button" class="gab-context-menu-item" onclick="closeContextMenu(); launchToolGuiOnly('${tool.id}')">
-                    ${ICONS.window}
-                    <span>${rt.isGuiRunning ? '前置唤起客户端 (GUI)' : '启动客户端 (GUI)'}</span>
-                </button>
-            ` : ""}
-            <button type="button" class="gab-context-menu-item" onclick="closeContextMenu(); openToolWebUiInGab('${tool.id}')">
-                ${ICONS.externalLink}
-                <span>${rt.isWebRunning ? '打开 WebUI 接管面板' : '拉起并接管 WebUI'}</span>
-            </button>
-            ${rt.isWebRunning ? `
-                <button type="button" class="gab-context-menu-item danger" onclick="closeContextMenu(); stopToolWebServiceFromWebui('${tool.id}')">
-                    ${ICONS.stop}
-                    <span>停止 Web 服务</span>
-                </button>
-            ` : ""}
-        ` : ""}
-        <button type="button" class="gab-context-menu-item" onclick="closeContextMenu(); openAdapterSettings('${tool.id}')">
-            ${ICONS.sliders}
-            <span>适配器设置</span>
-        </button>
-        <div class="gab-context-menu-divider"></div>
-        <button type="button" class="gab-context-menu-item danger" onclick="closeContextMenu(); deleteTool('${tool.id}')">
-            ${ICONS.trash}
-            <span>移除脚本</span>
-        </button>
-    `;
+    const game = (appState.config.games || []).find(g => g.id === tool.game_id);
+    const gameLabel = game?.name || tool.game_name || "未归属游戏";
+    const adapterLabel = adapterSummary?.name || tool.adapter_id || "generic";
 
-    menuEl.classList.add("open");
+    const primarySection = [
+        {
+            label: "复制脚本卡片 (生成副本)",
+            iconHtml: ICONS.copy,
+            variant: "highlight",
+            hint: "副本",
+            onClick: () => cloneToolConfig(tool.id),
+        },
+    ];
 
-    // 计算菜单位置，做全屏安全边界防溢出
-    const menuWidth = 210;
-    const menuHeight = menuEl.offsetHeight || 230;
-    let posX = event.clientX;
-    let posY = event.clientY;
+    const runSection = !rt.isTaskRunning
+        ? [
+            {
+                label: "立即运行",
+                iconHtml: ICONS.play,
+                onClick: () => runSingleTool(tool.id, false, false),
+            },
+            {
+                label: "模拟演练",
+                iconHtml: ICONS.flask,
+                onClick: () => runSingleTool(tool.id, false, true),
+            },
+        ]
+        : [
+            {
+                label: "终止运行",
+                iconHtml: ICONS.stop,
+                variant: "danger",
+                onClick: () => stopSingleTool(tool.id),
+            },
+        ];
 
-    if (posX + menuWidth > window.innerWidth - 10) {
-        posX = Math.max(10, window.innerWidth - menuWidth - 10);
-    }
-    if (posY + menuHeight > window.innerHeight - 10) {
-        posY = Math.max(10, window.innerHeight - menuHeight - 10);
+    if (takeoverMode === "native_window") {
+        runSection.push({
+            label: rt.isGuiRunning ? "前置唤起客户端窗口" : "启动并接管窗口",
+            iconHtml: ICONS.window,
+            onClick: () => takeoverToolNativeWindow(tool.id, "focus", true),
+        });
+        if (rt.isGuiRunning) {
+            runSection.push({
+                label: "最小化客户端窗口",
+                iconHtml: ICONS.window,
+                onClick: () => takeoverToolNativeWindow(tool.id, "minimize", false),
+            });
+        }
+    } else if (takeoverMode === "webui") {
+        if (hasGuiPath && adapterSummary?.web_launch_mode !== "cli") {
+            runSection.push({
+                label: rt.isGuiRunning ? "前置唤起客户端 (GUI)" : "启动客户端 (GUI)",
+                iconHtml: ICONS.window,
+                onClick: () => launchToolGuiOnly(tool.id),
+            });
+        }
+        runSection.push({
+            label: rt.isWebRunning ? "打开 WebUI 接管面板" : "拉起并接管 WebUI",
+            iconHtml: ICONS.externalLink,
+            onClick: () => openToolWebUiInGab(tool.id),
+        });
+        if (rt.isWebRunning) {
+            runSection.push({
+                label: "停止 Web 服务",
+                iconHtml: ICONS.stop,
+                variant: "danger",
+                onClick: () => stopToolWebServiceFromWebui(tool.id),
+            });
+        }
     }
 
-    menuEl.style.left = `${posX}px`;
-    menuEl.style.top = `${posY}px`;
+    const configSection = [
+        {
+            label: "适配器与路径设置",
+            iconHtml: ICONS.sliders,
+            onClick: () => window.openAdapterSettings?.(tool.id),
+        },
+    ];
+
+    const dangerSection = [
+        {
+            label: "移除脚本卡片",
+            iconHtml: ICONS.trash,
+            variant: "danger",
+            onClick: () => deleteTool(tool.id),
+        },
+    ];
+
+    uiState.activeContextMenuToolId = toolId;
+    openGabContextMenu({
+        key: "tool",
+        targetId: tool.id,
+        title: tool.name,
+        subtitle: `${gameLabel} · ${adapterLabel}`,
+        iconHtml: ICONS.window,
+        sections: [primarySection, runSection, configSection, dangerSection],
+        event,
+    });
 }
 
 export function closeContextMenu() {
-    const menuEl = document.getElementById("gabContextMenu");
-    if (menuEl) {
-        menuEl.classList.remove("open");
-    }
+    closeGabContextMenu();
     uiState.activeContextMenuToolId = null;
 }
 
