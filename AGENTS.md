@@ -1,6 +1,6 @@
 # GameAutomationBox (GAB) - 项目级工作区规则 (Workspace Rule)
 
-> **适用范围**：仅限本项目 (`j:\二游自动化日常`)，所有 Agent 必须严格遵守。  
+> **适用范围**：仅限本项目 (`j:\GameAutomationBox`)，所有 Agent 必须严格遵守。  
 > **单一事实源与同步红线**：历史归档位于 [`docs/archive/`](./docs/archive/)，不再作为开发依据；发生模块增删、拆分或目录变更时，收尾前须同步更新第 1 节代码地图。
 
 ---
