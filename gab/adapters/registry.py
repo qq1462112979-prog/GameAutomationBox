@@ -16,6 +16,7 @@ GameAutomationBox (GAB) - 统一适配器注册与解析中心 (Adapter Registry
 import glob
 import os
 import re
+import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -38,16 +39,17 @@ class AdapterRegistry:
     """统一脚本适配器注册表与生命周期管理器"""
 
     def __init__(self, specs_dir: Optional[Path] = None):
+        self._lock = threading.RLock()
         self.specs_dir = specs_dir or SPECS_DIR
         self.specs_dir.mkdir(parents=True, exist_ok=True)
         self._adapters: Dict[str, BaseAdapter] = {}
         self.reload()
 
     def reload(self):
-        """重新加载内置适配器及 specs/*.yml 扩展适配器"""
-        self._adapters.clear()
+        """重新加载内置适配器及 specs/*.yml 扩展适配器（原子替换，防止并发读到空字典）"""
+        new_adapters: Dict[str, BaseAdapter] = {}
         generic = GenericScriptAdapter()
-        self._adapters[generic.adapter_id] = generic
+        new_adapters[generic.adapter_id] = generic
 
         pattern_files = sorted(
             glob.glob(str(self.specs_dir / "*.yml")) + glob.glob(str(self.specs_dir / "*.yaml"))
@@ -65,7 +67,7 @@ class AdapterRegistry:
                 if aid == "generic":
                     continue
                 spec = AdapterSpec(**parsed)
-                self._adapters[aid] = YamlDeclarativeAdapter(
+                new_adapters[aid] = YamlDeclarativeAdapter(
                     spec=spec,
                     raw_yaml=content,
                     file_path=fpath,
@@ -73,22 +75,28 @@ class AdapterRegistry:
             except Exception as e:
                 print(f"[AdapterRegistry] 加载适配器失败 {fpath}: {e}")
 
+        with self._lock:
+            self._adapters = new_adapters
+
     def list_adapters(self) -> List[Dict[str, Any]]:
         """返回全部已注册适配器摘要（内置 generic 排在首位）"""
-        items = list(self._adapters.values())
+        with self._lock:
+            items = list(self._adapters.values())
         items.sort(key=lambda a: (0 if a.adapter_id == "generic" else 1, a.name))
         return [a.get_summary() for a in items]
 
     def get_adapter(self, adapter_id: Optional[str]) -> BaseAdapter:
         """获取指定适配器实例；若未找到或为空，自动安全回退到内置 generic 适配器"""
         aid = (adapter_id or "generic").strip()
-        if aid in self._adapters:
-            return self._adapters[aid]
-        return self._adapters["generic"]
+        with self._lock:
+            if aid in self._adapters:
+                return self._adapters[aid]
+            return self._adapters["generic"]
 
     def get_adapter_exact(self, adapter_id: str) -> Optional[BaseAdapter]:
         """精确查找适配器，不回退"""
-        return self._adapters.get(adapter_id)
+        with self._lock:
+            return self._adapters.get(adapter_id)
 
     def resolve_tool_execution_mode(self, tool: Any) -> str:
         """基于适配器与单卡上下文计算工具的有效执行模式（后端单一事实源）"""

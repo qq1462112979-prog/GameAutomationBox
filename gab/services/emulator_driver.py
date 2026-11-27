@@ -308,12 +308,13 @@ class AdbHelper:
         except Exception:
             pass
 
-        remote_tmp = "/data/local/tmp/gab_icon_tmp.bin"
+        remote_tmp = f"/data/local/tmp/gab_icon_{os.getpid()}_{uuid.uuid4().hex[:6]}.bin"
         local_tmp = ""
         try:
             cmd_str = " ".join(unzip_parts)
+            shell_cmd = f"{cmd_str} -p {shlex.quote(apk_path)} {shlex.quote(entry)} > {shlex.quote(remote_tmp)}"
             ok_uz, _ = cls.run_adb(
-                adb_exe, ["-s", adb_addr, "shell", f'{cmd_str} -p "{apk_path}" "{entry}" > {remote_tmp}'], timeout=8.0
+                adb_exe, ["-s", adb_addr, "shell", shell_cmd], timeout=8.0
             )
             if not ok_uz:
                 return None
@@ -461,13 +462,13 @@ class LDPlayerDriver(BaseEmulatorDriver):
 
     def quit(self, index: int) -> bool:
         try:
-            subprocess.run(
+            res = subprocess.run(
                 [self.console_exe, "quit", "--index", str(index)],
                 cwd=self.emu_dir,
                 timeout=8,
                 creationflags=NO_WINDOW_FLAGS,
             )
-            return True
+            return res.returncode == 0
         except Exception:
             return False
 
@@ -546,13 +547,13 @@ class MuMu12Driver(BaseEmulatorDriver):
 
     def quit(self, index: int) -> bool:
         try:
-            subprocess.run(
+            res = subprocess.run(
                 [self.manager_exe, "control", "-v", str(index), "shutdown"],
                 cwd=os.path.dirname(self.manager_exe) or self.emu_dir,
                 timeout=8,
                 creationflags=NO_WINDOW_FLAGS,
             )
-            return True
+            return res.returncode == 0
         except Exception:
             return False
 
@@ -627,13 +628,13 @@ class NoxDriver(BaseEmulatorDriver):
 
     def quit(self, index: int) -> bool:
         try:
-            subprocess.run(
+            res = subprocess.run(
                 [self.console_exe, "quit", f"-index:{index}"],
                 cwd=self.emu_dir,
                 timeout=8,
                 creationflags=NO_WINDOW_FLAGS,
             )
-            return True
+            return res.returncode == 0
         except Exception:
             return False
 
@@ -683,13 +684,13 @@ class MEmuDriver(BaseEmulatorDriver):
 
     def quit(self, index: int) -> bool:
         try:
-            subprocess.run(
+            res = subprocess.run(
                 [self.memuc_exe, "stop", "-i", str(index)],
                 cwd=self.emu_dir,
                 timeout=8,
                 creationflags=NO_WINDOW_FLAGS,
             )
-            return True
+            return res.returncode == 0
         except Exception:
             return False
 
@@ -845,10 +846,9 @@ class EmulatorDriverManager:
         if os.path.isfile(nox_console):
             return NoxDriver(emu_dir, nox_console)
 
-        for memu_rel in ("memuc.exe", "MEmuConsole.exe"):
-            memuc = os.path.join(emu_dir, memu_rel)
-            if os.path.isfile(memuc):
-                return MEmuDriver(emu_dir, memuc)
+        memuc = os.path.join(emu_dir, "memuc.exe")
+        if os.path.isfile(memuc):
+            return MEmuDriver(emu_dir, memuc)
 
         for cand in GENERIC_EMULATOR_EXES:
             for rel in (cand, os.path.join("nx_main", cand)):

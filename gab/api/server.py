@@ -54,9 +54,12 @@ class WSConnectionManager:
             self.active_connections.remove(websocket)
 
     def broadcast_from_thread(self, message: dict):
-        if not self.loop or not self.active_connections:
+        if not self.loop or self.loop.is_closed() or not self.active_connections:
             return
-        asyncio.run_coroutine_threadsafe(self._broadcast_async(message), self.loop)
+        try:
+            asyncio.run_coroutine_threadsafe(self._broadcast_async(message), self.loop)
+        except RuntimeError:
+            pass
 
     async def _broadcast_async(self, message: dict):
         dead = []
@@ -117,9 +120,11 @@ async def _app_lifespan(_app: FastAPI):
         yield
     finally:
         startup_cancel.set()
+        runner_service.remove_ws_listener(ws_manager.broadcast_from_thread)
         scheduler_service.stop_background_scheduler()
         tray_service.stop()
         await ws_manager.close_all()
+        ws_manager.loop = None
 
 
 app = FastAPI(title="GameAutomationBox (GAB)", version=_read_app_version(), lifespan=_app_lifespan)

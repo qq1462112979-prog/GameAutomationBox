@@ -87,7 +87,7 @@ class UpdaterService:
             name = (a.get("name") or "").lower()
             if any(ex in name for ex in exclude_kw):
                 continue
-            if name.endswith((".zip", ".7z", ".rar", ".tar.gz")):
+            if name.endswith(".zip"):
                 candidates.append(a)
 
         if not candidates:
@@ -130,13 +130,14 @@ class UpdaterService:
         if not root_dir or not os.path.exists(root_dir):
             return
 
-        norm_root = os.path.normcase(os.path.abspath(root_dir))
+        norm_root = os.path.normcase(os.path.abspath(root_dir)).rstrip("\\/")
+        root_prefix = norm_root + os.sep
         for p in psutil.process_iter(['pid', 'name', 'exe']):
             try:
                 exe = p.info.get('exe')
                 if exe:
                     norm_exe = os.path.normcase(os.path.abspath(exe))
-                    if norm_exe.startswith(norm_root):
+                    if norm_exe == norm_root or norm_exe.startswith(root_prefix):
                         pid = p.info.get('pid')
                         pname = p.info.get('name')
                         runner_service.emit_system_log(
@@ -156,37 +157,56 @@ class UpdaterService:
     @staticmethod
     def safe_extract_and_merge(extracted_src_dir: str, target_dir: str, tool_name: str) -> None:
         """
-        将解压出的源目录文件同步/覆盖至工具安装目录，严格保护用户现有配置
+        将解压出的源目录文件同步/覆盖至工具安装目录，严格保护用户现有配置；
+        写入过程中若发生异常自动从暂存备份回滚已覆盖文件。
         """
         os.makedirs(target_dir, exist_ok=True)
+        backup_dir = tempfile.mkdtemp(prefix="gab_upd_bak_")
+        backed_up: List[Tuple[str, str, bool]] = []  # (dst_file, bak_file, existed_before)
 
-        for root, dirs, files in os.walk(extracted_src_dir):
-            rel_path = os.path.relpath(root, extracted_src_dir)
-            target_root = os.path.join(target_dir, rel_path) if rel_path != "." else target_dir
-            os.makedirs(target_root, exist_ok=True)
+        try:
+            for root, _dirs, files in os.walk(extracted_src_dir):
+                rel_path = os.path.relpath(root, extracted_src_dir)
+                target_root = os.path.join(target_dir, rel_path) if rel_path != "." else target_dir
+                os.makedirs(target_root, exist_ok=True)
 
-            first_segment = rel_path.split(os.sep)[0].lower() if rel_path != "." else ""
-            is_protected_dir = first_segment in PRESERVED_DIR_NAMES
+                first_segment = rel_path.split(os.sep)[0].lower() if rel_path != "." else ""
+                is_protected_dir = first_segment in PRESERVED_DIR_NAMES
 
-            for f in files:
-                src_file = os.path.join(root, f)
-                dst_file = os.path.join(target_root, f)
+                for f in files:
+                    src_file = os.path.join(root, f)
+                    dst_file = os.path.join(target_root, f)
 
-                # 核心保护逻辑：如果处于配置目录下，且本地已存在该文件，则跳过覆盖！
-                if is_protected_dir and os.path.exists(dst_file):
-                    continue
+                    # 核心保护逻辑：如果处于配置目录下，且本地已存在该文件，则跳过覆盖！
+                    if is_protected_dir and os.path.exists(dst_file):
+                        continue
 
-                try:
-                    if os.path.exists(dst_file):
-                        # 尝试解除只读属性
+                    existed_before = os.path.exists(dst_file)
+                    bak_file = ""
+                    if existed_before:
+                        bak_file = os.path.join(backup_dir, f"bak_{len(backed_up)}")
+                        shutil.copy2(dst_file, bak_file)
                         try:
                             os.chmod(dst_file, 0o777)
                         except Exception:
                             pass
                         os.remove(dst_file)
                     shutil.copy2(src_file, dst_file)
-                except Exception as e:
-                    runner_service.emit_system_log(f"[{tool_name}] 写入文件 {f} 出现警告: {e}")
+                    backed_up.append((dst_file, bak_file, existed_before))
+        except Exception as e:
+            for dst_file, bak_file, existed_before in reversed(backed_up):
+                try:
+                    if os.path.exists(dst_file):
+                        os.chmod(dst_file, 0o777)
+                        os.remove(dst_file)
+                    if existed_before and bak_file and os.path.exists(bak_file):
+                        shutil.copy2(bak_file, dst_file)
+                except Exception:
+                    pass
+            runner_service.emit_system_log(f"[{tool_name}] 覆盖安装失败并已尝试回滚: {e}")
+            raise RuntimeError(f"覆盖文件失败: {e}") from e
+        finally:
+            shutil.rmtree(backup_dir, ignore_errors=True)
 
     # -------------------------------------------------------------------------
     # 版本号比较与 GitHub 远端探测辅助 (支持 API 限流时自动回退网页端解析)
@@ -634,13 +654,11 @@ class UpdaterService:
         2. 若为 Git 仓库部署，异步执行 git pull
         3. 若为 GitHub Release 发行版，异步下载 Asset 并安全解压覆盖
         """
-        with self._lock:
-            existing = self._tasks.get(tool.id)
-            if existing and existing.get("status") in ("downloading", "extracting", "preparing"):
-                return {
-                    "success": False,
-                    "error": f"当前工具已在更新中 ({existing.get('message', '')})"
-                }
+        if runner_service.is_tool_running(tool.id):
+            return {"success": False, "error": f"[{tool.name}] 当前正在运行中，请先停止后再执行更新"}
+        conflict = runner_service.find_root_conflict(tool)
+        if conflict:
+            return {"success": False, "error": f"同工具目录的流程卡 [{conflict['tool_name']}] 正在运行中，禁止并发更新"}
 
         # 1. 优先检查是否有配置内置更新程序
         if tool.update.builtin_updater_cmd:
@@ -658,6 +676,17 @@ class UpdaterService:
 
         # 2. 检查是否可以通过 Git Pull 自动更新
         if tool.root_dir and os.path.exists(os.path.join(tool.root_dir, ".git")):
+            with self._lock:
+                existing = self._tasks.get(tool.id)
+                if existing and existing.get("status") in ("downloading", "extracting", "preparing"):
+                    return {"success": False, "error": f"当前工具已在更新中 ({existing.get('message', '')})"}
+                self._tasks[tool.id] = {
+                    "status": "downloading",
+                    "percent": 30,
+                    "speed_str": "",
+                    "message": "正在执行 git pull 拉取最新代码...",
+                    "error": None,
+                }
             t = threading.Thread(target=self._run_git_pull_update, args=(tool,), daemon=True)
             t.start()
             return {
@@ -668,10 +697,22 @@ class UpdaterService:
 
         # 3. GitHub Release 发行版自动下载解压更新
         repo = (tool.update.github_repo or "").strip().strip("/")
-        if not repo:
+        if not repo or not re.match(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$", repo):
             return {
                 "success": False,
-                "error": "未配置 GitHub 仓库路径或更新方式，无法执行自动更新"
+                "error": "未配置合法的 GitHub 仓库路径 (owner/repo) 或更新方式，无法执行自动更新"
+            }
+
+        with self._lock:
+            existing = self._tasks.get(tool.id)
+            if existing and existing.get("status") in ("downloading", "extracting", "preparing"):
+                return {"success": False, "error": f"当前工具已在更新中 ({existing.get('message', '')})"}
+            self._tasks[tool.id] = {
+                "status": "preparing",
+                "percent": 0,
+                "speed_str": "",
+                "message": "正在获取最新 Release 详情并排查进程占用...",
+                "error": None,
             }
 
         t = threading.Thread(target=self._run_github_release_update, args=(tool,), daemon=True)
@@ -785,7 +826,8 @@ class UpdaterService:
             download_targets.append(download_url)
 
             # 准备临时存储文件
-            temp_zip_path = os.path.join(tempfile.gettempdir(), f"gab_upd_{tool_id}_{int(time.time())}.zip")
+            run_nonce = uuid.uuid4().hex[:6]
+            temp_zip_path = os.path.join(tempfile.gettempdir(), f"gab_upd_{tool_id}_{run_nonce}.zip")
 
             with self._lock:
                 self._tasks[tool_id] = {
@@ -871,10 +913,15 @@ class UpdaterService:
 
             runner_service.emit_system_log(f"[{tool_name}] 下载完成，正在解压更新包并保留用户配置...", tool_id)
 
-            temp_extract_dir = os.path.join(tempfile.gettempdir(), f"gab_ext_{tool_id}_{int(time.time())}")
+            temp_extract_dir = os.path.join(tempfile.gettempdir(), f"gab_ext_{tool_id}_{uuid.uuid4().hex[:6]}")
             os.makedirs(temp_extract_dir, exist_ok=True)
 
+            extract_root_real = os.path.realpath(temp_extract_dir)
             with zipfile.ZipFile(temp_zip_path, 'r') as zip_ref:
+                for member in zip_ref.infolist():
+                    dest_real = os.path.realpath(os.path.join(extract_root_real, member.filename))
+                    if os.path.commonpath([extract_root_real, dest_real]) != extract_root_real:
+                        raise RuntimeError(f"压缩包包含非法越界路径: {member.filename}")
                 zip_ref.extractall(temp_extract_dir)
 
             # 检查解压根层级：若解压目录只包含一个单文件夹且无平级文件，自动下沉一级

@@ -441,17 +441,18 @@ class QueueSchedulerService:
                     schedules = list(config_manager.config.schedules)
                     changed = False
                     for sched in schedules:
-                        if self.is_schedule_due(sched, now, now_ts):
-                            sched.last_triggered_date = today_str
+                        if sched.enabled and sched.schedule_mode == "interval" and (sched.last_triggered_ts or 0.0) <= 0.0:
                             sched.last_triggered_ts = now_ts
                             changed = True
+                            continue
+                        if self.is_schedule_due(sched, now, now_ts):
                             due_items.append(sched)
                     if changed:
                         config_manager.save()
 
                 for sched in due_items:
                     runner_service.emit_system_log(f"[定时调度触发] 计划任务『{sched.name}』已到达触发时间！")
-                    self._trigger_scheduled_item(sched, persist=False)
+                    self._trigger_scheduled_item(sched, persist=True)
             except Exception as e:
                 print(f"[GAB Scheduler] 调度轮询异常: {e}")
 
@@ -504,7 +505,7 @@ class QueueSchedulerService:
         if action in ("system_shutdown", "system_sleep", "exit_gab"):
             with self._lock:
                 queue_running = bool(self.active_queue_state.get("running"))
-            running_tools_count = len(runner_service.get_running_tools_summary())
+            running_tools_count = runner_service.get_running_tasks_count()
             if queue_running or running_tools_count > 0:
                 runner_service.emit_system_log(
                     f"⚠️ [终止预设安全拦截] {source_label} 准备执行终止动作 [{action}]，但检测到当前系统仍有任务在运行中 "
@@ -563,16 +564,8 @@ class QueueSchedulerService:
 
         elif action == "system_shutdown":
             # 电脑自动关机 (带 60 秒倒计时防误触)
-            self.shutdown_pending_until = time.time() + 60.0
-            runner_service.broadcast_event(
-                "shutdown_countdown",
-                {"remaining_seconds": 60, "source_label": source_label},
-            )
-            runner_service.emit_system_log(
-                f"[{source_label} 终止动作] 电脑已触发自动关机！系统将在 60 秒后关机 (若需取消请在 CMD 执行 shutdown /a)..."
-            )
             if os.name == "nt":
-                subprocess.run(
+                proc = subprocess.run(
                     [
                         "shutdown",
                         "/s",
@@ -582,21 +575,48 @@ class QueueSchedulerService:
                         "GAB 定时计划已完成，将在 60 秒后自动关机。运行 shutdown /a 可取消。",
                     ],
                     shell=False,
+                    capture_output=True,
+                    text=True,
+                    errors="replace",
                     creationflags=NO_WINDOW_FLAGS,
                 )
+                if proc.returncode != 0:
+                    err_detail = (proc.stderr or proc.stdout or f"returncode={proc.returncode}").strip()
+                    runner_service.emit_system_log(f"[{source_label} 终止动作失败] 自动关机命令执行失败: {err_detail}")
+                    return {"success": False, "action": action, "executed": False, "reason": err_detail}
+            self.shutdown_pending_until = time.time() + 60.0
+            runner_service.broadcast_event(
+                "shutdown_countdown",
+                {"remaining_seconds": 60, "source_label": source_label},
+            )
+            runner_service.emit_system_log(
+                f"[{source_label} 终止动作] 电脑已触发自动关机！系统将在 60 秒后关机 (若需取消请在 CMD 执行 shutdown /a)..."
+            )
             return {"success": True, "action": action, "executed": True}
 
         return {"success": False, "error": f"未知终止行为: {action}"}
 
     def trigger_schedule_now(self, sched: ScheduleItem, persist: bool = True) -> Dict[str, Any]:
-        """触发指定定时计划（含防重入校验、运行态登记、队列/单脚本拉起及后置终止动作）"""
+        """触发指定定时计划（含原子防重入占位、运行态登记、队列/单脚本拉起及后置终止动作）"""
+        started_at = datetime.now().strftime("%H:%M:%S")
         with self._lock:
             if sched.id in self.active_schedule_states:
                 return {"success": False, "error": f"定时计划【{sched.name}】当前已在运行中"}
+            self.active_schedule_states[sched.id] = {
+                "schedule_id": sched.id,
+                "schedule_name": sched.name,
+                "target_type": sched.target_type,
+                "target_id": sched.target_id,
+                "status": "starting",
+                "phase_label": "准备启动中",
+                "current_tool_id": None,
+                "current_tool_name": "",
+                "started_at": started_at,
+                "stop_requested": False,
+            }
 
         action_name = sched.post_action or "none"
         cond_name = sched.action_condition or "always"
-        started_at = datetime.now().strftime("%H:%M:%S")
 
         def _persist_trigger_mark():
             if not persist:
@@ -670,6 +690,7 @@ class QueueSchedulerService:
         if sched.target_type == "tool":
             tool = config_manager.get_tool(sched.target_id)
             if not tool:
+                self._clear_schedule_state(sched.id)
                 err_msg = f"找不到对应脚本工具: {sched.target_id}"
                 runner_service.emit_system_log(f"[定时执行异常] {err_msg}，终止动作已取消。")
                 return {"success": False, "error": err_msg}
@@ -685,6 +706,7 @@ class QueueSchedulerService:
                 source_label=f"定时 · {sched.name}",
             )
             if not reserved:
+                self._clear_schedule_state(sched.id)
                 conflict = runner_service.find_root_conflict(tool)
                 err_msg = (
                     f"同目录流程卡 [{conflict['tool_name']}] 正在运行中"
@@ -733,6 +755,7 @@ class QueueSchedulerService:
             threading.Thread(target=_run_single_tool, daemon=True).start()
             return {"success": True, "message": f"已启动定时计划 【{sched.name}】"}
 
+        self._clear_schedule_state(sched.id)
         return {"success": False, "error": f"不支持的计划目标类型: {sched.target_type}"}
 
     def _trigger_scheduled_item(self, sched: ScheduleItem, persist: bool = True) -> Dict[str, Any]:

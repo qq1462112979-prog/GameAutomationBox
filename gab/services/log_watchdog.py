@@ -10,7 +10,7 @@ import time
 import subprocess
 import threading
 from datetime import datetime
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from gab.core.models import AnomalyReport, GameEntry, TaskRunRecord, ToolConfig
 from gab.core.win_utils import decode_console_bytes
@@ -70,6 +70,7 @@ class ActiveProcessContext:
         self.completed_early_by_watchdog: bool = False
         self.ignore_anomaly_notified: bool = False
         self.lock = threading.RLock()
+        self._cached_log_contract: Optional[Tuple[List[str], List[str]]] = None
         self._log_fh = None
         self._log_fh_path: str = ""
 
@@ -133,35 +134,38 @@ def inspect_log_event(ctx: ActiveProcessContext, text: str):
     if not wd.enabled or not getattr(wd, "enable_log_events", True) or not text:
         return
 
-    from gab.adapters.registry import adapter_registry
-    contract = adapter_registry.get_adapter(ctx.tool.adapter_id).get_log_contract()
+    with ctx.lock:
+        if ctx._cached_log_contract is None:
+            from gab.adapters.registry import adapter_registry
+            contract = adapter_registry.get_adapter(ctx.tool.adapter_id).get_log_contract()
+            done_kws = list(getattr(wd, "log_complete_keywords", []) or []) + contract.get("complete_keywords", [])
+            blocked_kws = list(getattr(wd, "log_blocked_keywords", []) or []) + contract.get("blocked_keywords", [])
+            ctx._cached_log_contract = (done_kws, blocked_kws)
+        done_kws, blocked_kws = ctx._cached_log_contract
 
-    done_kws = list(getattr(wd, "log_complete_keywords", []) or []) + contract.get("complete_keywords", [])
-    blocked_kws = list(getattr(wd, "log_blocked_keywords", []) or []) + contract.get("blocked_keywords", [])
-
-    if any(k and k in text for k in done_kws):
-        now = time.time()
-        ctx.log_event = "semantic_done"
-        ctx.log_event_reason = text[:80]
-        ctx.log_event_ts = now
-        ctx.done_detected_ts = ctx.done_detected_ts or now
-        ctx.done_detected_reason = text[:80]
-        ctx.blocked_candidate_ts = None
-        ctx.blocked_candidate_reason = ""
-        return
-
-    for k in blocked_kws:
-        if k and k in text:
-            if len(ctx.matched_blocked_lines) < 20:
-                ctx.matched_blocked_lines.append(text[:80])
-            if getattr(wd, "block_action_mode", "soft_alert") == "idle_confirm":
-                ctx.blocked_candidate_ts = time.time()
-                ctx.blocked_candidate_reason = k
+        if any(k and k in text for k in done_kws):
+            now = time.time()
+            ctx.log_event = "semantic_done"
+            ctx.log_event_reason = text[:80]
+            ctx.log_event_ts = now
+            ctx.done_detected_ts = ctx.done_detected_ts or now
+            ctx.done_detected_reason = text[:80]
+            ctx.blocked_candidate_ts = None
+            ctx.blocked_candidate_reason = ""
             return
 
-    if ctx.blocked_candidate_ts is not None:
-        ctx.blocked_candidate_ts = None
-        ctx.blocked_candidate_reason = ""
+        for k in blocked_kws:
+            if k and k in text:
+                if len(ctx.matched_blocked_lines) < 20:
+                    ctx.matched_blocked_lines.append(text[:80])
+                if getattr(wd, "block_action_mode", "soft_alert") == "idle_confirm":
+                    ctx.blocked_candidate_ts = time.time()
+                    ctx.blocked_candidate_reason = k
+                return
+
+        if ctx.blocked_candidate_ts is not None:
+            ctx.blocked_candidate_ts = None
+            ctx.blocked_candidate_reason = ""
 
 
 def stdout_reader_loop(ctx: ActiveProcessContext, broadcast_fn: Callable[[str, Any], None]):
@@ -202,6 +206,7 @@ def external_log_tail_loop(
     from gab.adapters.registry import adapter_registry
 
     file_positions: Dict[str, int] = {}
+    partial_buffers: Dict[str, bytes] = {}
     last_target_scan_ts = 0.0
     adapter = adapter_registry.get_adapter(ctx.tool.adapter_id)
     noise_keywords = adapter.get_log_contract().get("noise_keywords", [])
@@ -227,12 +232,27 @@ def external_log_tail_loop(
                 last_pos = file_positions.get(fpath, 0)
                 if curr_size < last_pos:
                     last_pos = 0
+                    partial_buffers.pop(fpath, None)
                 if curr_size > last_pos:
                     with open(fpath, "rb") as f:
                         f.seek(last_pos)
                         new_bytes = f.read(curr_size - last_pos)
                     file_positions[fpath] = curr_size
-                    text = decode_console_bytes(new_bytes)
+                    buf = partial_buffers.pop(fpath, b"") + new_bytes
+                    last_nl = buf.rfind(b"\n")
+                    if last_nl != -1:
+                        ready_bytes = buf[: last_nl + 1]
+                        rem_bytes = buf[last_nl + 1 :]
+                        if rem_bytes:
+                            partial_buffers[fpath] = rem_bytes
+                    elif len(buf) > 16384:
+                        ready_bytes = buf
+                    else:
+                        partial_buffers[fpath] = buf
+                        ready_bytes = b""
+                    if not ready_bytes:
+                        continue
+                    text = decode_console_bytes(ready_bytes)
                     for raw_ln in text.splitlines():
                         fmt = format_and_filter_external_log(raw_ln, noise_keywords)
                         if fmt:
@@ -262,11 +282,14 @@ def finish_resident_process(
             pass
 
     if is_gui_or_adopted or getattr(wd, "resident_mode", False):
-        if is_gui_or_adopted:
-            msg = "[Watchdog 收尾] 已识别任务完成，保留常驻图形界面运行并自动解除本次监控托管。"
-            line = ctx.append_log(msg)
-            broadcast_fn("log", {"tool_id": ctx.tool.id, "line": line})
-            return
+        msg = (
+            "[Watchdog 收尾] 已识别任务完成，保留常驻图形界面运行并自动解除本次监控托管。"
+            if is_gui_or_adopted
+            else "[Watchdog 收尾] 已开启常驻守护模式 (resident_mode)，保留进程运行并自动解除本次监控托管。"
+        )
+        line = ctx.append_log(msg)
+        broadcast_fn("log", {"tool_id": ctx.tool.id, "line": line})
+        return
 
     if ctx.process and ctx.process.poll() is None:
         msg = "[Watchdog 收尾] 脚本已完成任务但未自动退出，正在安全结束后台 CLI 进程..."

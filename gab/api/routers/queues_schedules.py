@@ -36,7 +36,14 @@ def save_schedule_item(item: ScheduleItem):
 
     if getattr(item, "sync_to_windows", False) and item.enabled:
         win_res = windows_scheduler_service.register_schedule(item)
-        runner_service.emit_system_log(f"已同步计划至 Windows 任务计划: {win_res.get('message', '')}")
+        if win_res.get("success"):
+            runner_service.emit_system_log(f"已同步计划至 Windows 任务计划: {win_res.get('message', '')}")
+        else:
+            config_manager.set_schedule_windows_sync(item.id, False)
+            item.sync_to_windows = False
+            runner_service.emit_system_log(
+                f"同步计划至 Windows 任务计划失败，已回滚同步标记: {win_res.get('error', win_res.get('message', '未知错误'))}"
+            )
     else:
         win_res = windows_scheduler_service.unregister_schedule(item.id)
 
@@ -45,6 +52,8 @@ def save_schedule_item(item: ScheduleItem):
 
 @router.delete("/api/schedules/{sched_id}")
 def delete_schedule_item(sched_id: str):
+    if sched_id in scheduler_service.get_schedule_states():
+        scheduler_service.stop_schedule(sched_id)
     config_manager.delete_schedule(sched_id)
     windows_scheduler_service.unregister_schedule(sched_id)
     return {"success": True}
@@ -57,10 +66,13 @@ def get_windows_schedules_status():
 
 @router.post("/api/schedules/{sched_id}/sync-windows")
 def sync_schedule_to_windows(sched_id: str):
-    target = config_manager.set_schedule_windows_sync(sched_id, True)
+    target = next((s for s in config_manager.config.schedules if s.id == sched_id), None)
     if not target:
         raise HTTPException(status_code=404, detail="未找到定时计划")
-    return windows_scheduler_service.register_schedule(target)
+    win_res = windows_scheduler_service.register_schedule(target)
+    if win_res.get("success"):
+        config_manager.set_schedule_windows_sync(sched_id, True)
+    return win_res
 
 
 @router.post("/api/schedules/{sched_id}/unsync-windows")

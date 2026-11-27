@@ -322,10 +322,10 @@ class GameEnvironmentManager:
                         "mode": "emulator",
                         "message": f"【{game.name}】关联模拟器 ({driver.driver_name} 实例 #{emu_idx}) 已在运行中",
                     }
-                if driver.launch(emu_idx):
+                if emulator_driver_manager.launch_instance(emu_dir, emu_idx):
                     if emit_log:
                         emit_log(f"[{game.name}] 已通过 {driver.driver_name} 驱动启动模拟器 (实例 #{emu_idx})")
-                    if pkg:
+                    if pkg and adb_addr:
                         def _wait_and_launch_pkg():
                             deadline = time.time() + 75.0
                             while time.time() < deadline:
@@ -459,7 +459,7 @@ class GameEnvironmentManager:
             emit_log(f"检测到模拟器 ({driver.driver_name} Index={emu_idx}) 已在运行中。", tool.id)
         else:
             emit_log(f"正在自动启动关联模拟器: {driver.driver_name} (Index={emu_idx}) ...", tool.id)
-            if not driver.launch(emu_idx):
+            if not emulator_driver_manager.launch_instance(emu_dir, emu_idx):
                 emit_log(f"自动启动模拟器 ({driver.driver_name}) 失败。", tool.id)
                 return
 
@@ -511,7 +511,7 @@ class GameEnvironmentManager:
             return
         if emit_log:
             emit_log(f"正在关闭模拟器 ({driver.driver_name} Index={index}) 以释放内存与显存资源...")
-        ok = driver.quit(index)
+        ok = emulator_driver_manager.quit_instance(emulator_dir, index)
         if not ok and emit_log:
             emit_log(f"关闭模拟器 ({driver.driver_name} Index={index}) 未成功响应")
 

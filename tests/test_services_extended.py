@@ -845,3 +845,160 @@ class TestProcessMonitorClassification(unittest.TestCase):
         self.assertEqual([x["name"] for x in results["emulators"]], ["Ld9BoxHeadless.exe"])
         self.assertEqual([x["name"] for x in results["games"]], ["CustomClient.exe"])
         self.assertEqual([x["name"] for x in results["others"]], ["Helper.exe"])
+
+
+class TestIssue27ServiceFixes(unittest.TestCase):
+    def test_updater_asset_zip_only_sibling_dir_and_rollback(self):
+        assets = [
+            {"name": "MaaFgo-win-x64.exe"},
+            {"name": "MaaFgo-win-x64.7z"},
+            {"name": "MaaFgo-win-x64.zip"},
+        ]
+        picked = UpdaterService.select_best_windows_asset(assets, "MaaFgo")
+        self.assertIsNotNone(picked)
+        assert picked is not None
+        self.assertEqual(picked["name"], "MaaFgo-win-x64.zip")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "MaaFgo"
+            sibling = Path(tmp) / "MaaFgoBackup"
+            root.mkdir()
+            sibling.mkdir()
+            sibling_exe = sibling / "worker.exe"
+            sibling_exe.write_text("x", encoding="utf-8")
+
+            from unittest.mock import MagicMock
+
+            mock_proc = MagicMock()
+            mock_proc.info = {"pid": 12345, "name": "worker.exe", "exe": str(sibling_exe)}
+            with patch("gab.services.updater.psutil.process_iter", return_value=[mock_proc]):
+                UpdaterService.release_dir_occupations(str(root), "MaaFgo")
+                mock_proc.terminate.assert_not_called()
+
+            src = Path(tmp) / "src"
+            src.mkdir()
+            (src / "app.exe").write_text("new_v2", encoding="utf-8")
+            (root / "app.exe").write_text("old_v1", encoding="utf-8")
+            with patch("gab.services.updater.shutil.copy2", side_effect=OSError("locked")):
+                with self.assertRaises(RuntimeError):
+                    UpdaterService.safe_extract_and_merge(str(src), str(root), "MaaFgo")
+            self.assertEqual((root / "app.exe").read_text(encoding="utf-8"), "old_v1")
+
+    def test_emulator_driver_memu_and_quit_returncode(self):
+        from gab.services.emulator_driver import EmulatorDriverManager, LDPlayerDriver, MEmuDriver, MuMu12Driver
+
+        with tempfile.TemporaryDirectory() as tmp1, tempfile.TemporaryDirectory() as tmp2:
+            (Path(tmp1) / "MEmuConsole.exe").write_text("", encoding="utf-8")
+            mgr = EmulatorDriverManager()
+            self.assertIsNone(mgr.get_driver(tmp1))
+
+            (Path(tmp2) / "memuc.exe").write_text("", encoding="utf-8")
+            drv = mgr.get_driver(tmp2)
+            self.assertIsInstance(drv, MEmuDriver)
+
+        fail_res = type("ProcRes", (), {"returncode": 1, "stdout": b"", "stderr": b"err"})()
+        ok_res = type("ProcRes", (), {"returncode": 0, "stdout": b"", "stderr": b""})()
+        with patch("gab.services.emulator_driver.subprocess.run", side_effect=[fail_res, ok_res]):
+            self.assertFalse(LDPlayerDriver("C:/LDPlayer", "C:/LDPlayer/dnconsole.exe").quit(0))
+            self.assertTrue(MuMu12Driver("C:/MuMu", "C:/MuMu/MuMuManager.exe").quit(0))
+
+    def test_scheduler_service_exclusion_and_weekdays_schtasks(self):
+        from gab.core.models import ScheduleItem, TaskRunRecord
+        from gab.services.log_watchdog import ActiveProcessContext
+        from gab.services.runner import runner_service
+        from gab.services.scheduler import QueueSchedulerService
+        from gab.services.windows_scheduler import WindowsSchedulerService
+
+        svc = QueueSchedulerService()
+        tool_svc = ToolConfig(id="t_webui", name="WebUIService")
+        ctx_svc = ActiveProcessContext(
+            tool_svc,
+            TaskRunRecord(tool_id="t_webui", tool_name="WebUIService", start_time="2026-01-01 00:00:00"),
+            process=None,
+            run_kind="service",
+        )
+        runner_service.active_contexts["t_webui"] = ctx_svc
+        try:
+            self.assertEqual(runner_service.get_running_tasks_count(), 0)
+            with patch("gab.services.scheduler.os.name", "posix"):
+                res = svc.execute_termination_action("system_shutdown", condition="always", success=True)
+                self.assertTrue(res["executed"])
+        finally:
+            runner_service.active_contexts.pop("t_webui", None)
+
+        sched = ScheduleItem(
+            id="s_wk",
+            name="Weekly",
+            schedule_mode="daily",
+            daily_time="05:15",
+            weekdays=[0, 2, 4],
+            target_type="queue",
+            target_id="q1",
+        )
+        with patch("gab.services.windows_scheduler.subprocess.run") as mock_run:
+            mock_run.return_value = type("ProcRes", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+            win_svc = WindowsSchedulerService()
+            res = win_svc._register_via_schtasks("GAB_Test", sched, "C:\\GAB.exe", "--run")
+            self.assertTrue(res["success"])
+            cmd_used = mock_run.call_args[0][0]
+            self.assertIn("WEEKLY", cmd_used)
+            self.assertIn("MON,WED,FRI", cmd_used)
+
+    def test_log_watchdog_split_utf8_and_resident_mode(self):
+        import threading
+        import time
+        from unittest.mock import MagicMock
+        from gab.core.models import TaskRunRecord, WatchdogConfig
+        from gab.services.log_watchdog import (
+            ActiveProcessContext,
+            external_log_tail_loop,
+            finish_resident_process,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ext_log = Path(tmp) / "2026-11-27-01.log"
+            ext_log.write_bytes(b"")
+
+            tool = ToolConfig(
+                id="t_wd",
+                name="WatchTool",
+                root_dir=tmp,
+                adapter_id="generic",
+                external_log_path=str(ext_log),
+                watchdog=WatchdogConfig(enabled=True, resident_mode=True),
+            )
+            ctx = ActiveProcessContext(
+                tool,
+                TaskRunRecord(tool_id="t_wd", tool_name="WatchTool", start_time="2026-11-27 00:00:00"),
+                process=None,
+            )
+
+            seen_lines = []
+            stop_ev = threading.Event()
+            t = threading.Thread(
+                target=external_log_tail_loop,
+                args=(ctx, lambda ev, data: seen_lines.append(data["line"]) if ev == "log" else None, stop_ev),
+                daemon=True,
+            )
+            t.start()
+            try:
+                time.sleep(0.15)
+                payload = "中文测试成功\n".encode("utf-8")
+                with open(ext_log, "ab") as f:
+                    f.write(payload[:4])
+                time.sleep(1.1)
+                with open(ext_log, "ab") as f:
+                    f.write(payload[4:])
+                deadline = time.time() + 3.0
+                while time.time() < deadline and not seen_lines:
+                    time.sleep(0.1)
+            finally:
+                stop_ev.set()
+                t.join(timeout=2.0)
+
+            self.assertTrue(any("中文测试成功" in ln for ln in seen_lines), f"unexpected lines: {seen_lines}")
+            self.assertFalse(any("\ufffd" in ln for ln in seen_lines))
+
+            terminate_mock = MagicMock()
+            finish_resident_process(ctx, lambda *_args, **_kwargs: None, terminate_mock)
+            terminate_mock.assert_not_called()

@@ -111,7 +111,7 @@ def get_instance_info():
         "base_dir": str(get_app_base_dir()),
         "is_admin": is_user_admin(),
         "web_exists": web_index.is_file(),
-        "running_tools_count": len(runner_service.get_running_tools_summary()),
+        "running_tools_count": runner_service.get_running_tasks_count(),
         "queue_running": bool(scheduler_service.get_queue_state().get("running")),
     }
 

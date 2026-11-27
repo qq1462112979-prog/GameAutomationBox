@@ -179,6 +179,15 @@ class RunnerService:
                 return True
             return False
 
+    def get_running_tasks_count(self) -> int:
+        """统计正在运行中的真实任务卡片数（排除 run_kind == 'service' 的常驻服务）"""
+        with self._lock:
+            return sum(
+                1
+                for ctx in self.active_contexts.values()
+                if ctx.is_active and ctx.run_kind != "service"
+            )
+
     @staticmethod
     def _auto_minimize_on_run_if_needed(dry_run: bool, ctx: ActiveProcessContext) -> None:
         """真实任务进入启动阶段前，按全局设置自动最小化可见 GAB 窗口以让出前台焦点锁"""

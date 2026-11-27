@@ -17,8 +17,9 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections import deque
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, cast
+from typing import Any, Deque, Dict, List, Optional, Tuple, cast
 
 from gab.core.config import LOGS_DIR, config_manager
 from gab.core.win_utils import (
@@ -70,6 +71,8 @@ def _copy_text_to_clipboard(text: str) -> bool:
             kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
             kernel32.GlobalLock.restype = ctypes.c_void_p
             kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+            kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
+            kernel32.GlobalFree.restype = ctypes.c_void_p
             user32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
             user32.SetClipboardData.restype = ctypes.c_void_p
 
@@ -78,12 +81,16 @@ def _copy_text_to_clipboard(text: str) -> bool:
                 return False
             ptr = kernel32.GlobalLock(h_mem)
             if not ptr:
+                kernel32.GlobalFree(h_mem)
                 return False
             try:
                 ctypes.memmove(ptr, data, len(data))
             finally:
                 kernel32.GlobalUnlock(h_mem)
-            return bool(user32.SetClipboardData(13, h_mem))  # CF_UNICODETEXT
+            if not user32.SetClipboardData(13, h_mem):  # CF_UNICODETEXT
+                kernel32.GlobalFree(h_mem)
+                return False
+            return True
         finally:
             user32.CloseClipboard()
     except Exception:
@@ -199,8 +206,9 @@ class SystemTrayService:
         self._icon_temp_dir: Optional[Path] = None
         self._current_icon_state: str = "idle"
         self._current_tooltip: str = "GameAutomationBox (GAB)"
-        self._pending_notify: Optional[Tuple[str, str, int]] = None
+        self._pending_notifications: Deque[Tuple[str, str, int]] = deque(maxlen=16)
         self._last_refresh_ts: float = 0.0
+        self._refresh_timer: Optional[threading.Timer] = None
         self._was_queue_running: bool = False
         self._has_session_alert: bool = False
         self._hide_hint_sent: bool = False
@@ -537,8 +545,8 @@ class SystemTrayService:
         target_exe, cmd_args = build_self_launch_command(launch_args, prefer_windowless=True)
         try:
             runner_service.emit_system_log(f"[{source_label}] 正在平滑重启 GAB 后台服务...")
-            self.stop()
             subprocess.Popen([target_exe, *cmd_args], cwd=str(base_dir), creationflags=DETACHED_FLAGS, close_fds=True)
+            self.stop()
             request_graceful_shutdown(delay_sec=0.25, force_fallback_sec=2.0)
             return {"success": True, "message": "后台服务正在平滑重启..."}
         except Exception as e:
@@ -647,7 +655,7 @@ class SystemTrayService:
 
         info_flag = {"info": _NIIF_INFO, "warning": _NIIF_WARNING, "error": _NIIF_ERROR}.get((level or "info").lower(), _NIIF_INFO)
         with self._lock:
-            self._pending_notify = ((title or "GameAutomationBox")[:62], (message or "")[:240], info_flag)
+            self._pending_notifications.append(((title or "GameAutomationBox")[:62], (message or "")[:240], info_flag))
         try:
             win32gui.PostMessage(self._hwnd, WM_TRAY_NOTIFY, 0, 0)
             return True
@@ -667,15 +675,33 @@ class SystemTrayService:
         )
 
     def request_refresh(self, immediate: bool = False) -> None:
-        """线程安全地通知托盘消息窗口刷新图标与 Tooltip（内置 450ms 节流）"""
-        if not self._active or not self._hwnd:
-            return
-        now = time.time()
-        if not immediate and (now - self._last_refresh_ts) < 0.45:
-            return
-        self._last_refresh_ts = now
+        """线程安全地通知托盘消息窗口刷新图标与 Tooltip（450ms 节流 + 尾沿补偿防丢末态）"""
+        with self._lock:
+            if not self._active or not self._hwnd:
+                return
+            hwnd = self._hwnd
+            now = time.time()
+            elapsed = now - self._last_refresh_ts
+            if not immediate and elapsed < 0.45:
+                if self._refresh_timer is None:
+                    delay = max(0.05, 0.45 - elapsed)
+
+                    def _trailing_fire() -> None:
+                        with self._lock:
+                            self._refresh_timer = None
+                        self.request_refresh(immediate=True)
+
+                    timer = threading.Timer(delay, _trailing_fire)
+                    timer.daemon = True
+                    self._refresh_timer = timer
+                    timer.start()
+                return
+            if self._refresh_timer is not None:
+                self._refresh_timer.cancel()
+                self._refresh_timer = None
+            self._last_refresh_ts = now
         try:
-            win32gui.PostMessage(self._hwnd, WM_TRAY_REFRESH, 0, 0)
+            win32gui.PostMessage(hwnd, WM_TRAY_REFRESH, 0, 0)
         except Exception:
             pass
 
@@ -713,6 +739,9 @@ class SystemTrayService:
                 except Exception:
                     pass
                 self._listener_registered = False
+            if self._refresh_timer is not None:
+                self._refresh_timer.cancel()
+                self._refresh_timer = None
             self._stop_event.set()
             hwnd = self._hwnd
             self._active = False
@@ -725,7 +754,8 @@ class SystemTrayService:
         t = self._thread
         if t and t.is_alive() and t is not threading.current_thread():
             t.join(timeout=2.0)
-        self._cleanup_icons()
+        if not (t and t.is_alive() and t is not threading.current_thread()):
+            self._cleanup_icons()
 
     def _load_icon_handles(self) -> None:
         self._cleanup_icons()
@@ -787,8 +817,8 @@ class SystemTrayService:
         if not self._hwnd:
             return
         with self._lock:
-            payload = self._pending_notify
-            self._pending_notify = None
+            payload = self._pending_notifications.popleft() if self._pending_notifications else None
+            has_more = bool(self._pending_notifications)
         if not payload:
             return
         title, message, info_flag = payload
@@ -799,6 +829,11 @@ class SystemTrayService:
             win32gui.Shell_NotifyIcon(win32gui.NIM_MODIFY, nid)
         except Exception:
             pass
+        if has_more:
+            try:
+                win32gui.PostMessage(self._hwnd, WM_TRAY_NOTIFY, 0, 0)
+            except Exception:
+                pass
 
     def _remove_notify_icon(self) -> None:
         if not self._hwnd:
@@ -816,8 +851,15 @@ class SystemTrayService:
                 win32gui.AppendMenu(hmenu, win32con.MF_SEPARATOR, 0, "")
             elif kind == "submenu":
                 sub_menu = win32gui.CreatePopupMenu()
-                self._populate_hmenu(sub_menu, item.get("children") or [], cmd_map, next_id)
-                win32gui.AppendMenu(hmenu, win32con.MF_POPUP, sub_menu, str(item.get("label") or ""))
+                try:
+                    self._populate_hmenu(sub_menu, item.get("children") or [], cmd_map, next_id)
+                    win32gui.AppendMenu(hmenu, win32con.MF_POPUP, sub_menu, str(item.get("label") or ""))
+                except Exception:
+                    try:
+                        win32gui.DestroyMenu(sub_menu)
+                    except Exception:
+                        pass
+                    raise
             else:
                 cmd_id = next_id[0]
                 next_id[0] += 1

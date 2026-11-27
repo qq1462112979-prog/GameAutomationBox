@@ -320,6 +320,30 @@ class TestTrayAndSilentBackend(unittest.TestCase):
         short_child.wait(timeout=2)
         self.assertGreaterEqual(elapsed, 0.15)
 
+    def test_tray_restart_error_preserves_tray_and_refresh_trailing(self):
+        import time
+
+        svc = SystemTrayService()
+        with (
+            patch("gab.services.tray_service.subprocess.Popen", side_effect=OSError("spawn failed")),
+            patch.object(svc, "stop") as mock_stop,
+        ):
+            res = svc.restart_backend_silent(source_label="单测")
+            self.assertFalse(res["success"])
+            mock_stop.assert_not_called()
+
+        svc._active = True
+        svc._hwnd = 12345
+        svc._last_refresh_ts = time.time()
+        with patch("gab.services.tray_service.win32gui") as mock_w32:
+            if mock_w32 is not None:
+                svc.request_refresh(immediate=False)
+                self.assertIsNotNone(svc._refresh_timer)
+                time.sleep(0.55)
+                self.assertTrue(mock_w32.PostMessage.called)
+        if svc._refresh_timer is not None:
+            svc._refresh_timer.cancel()
+
 
 if __name__ == "__main__":
     unittest.main()

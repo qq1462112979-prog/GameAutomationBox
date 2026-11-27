@@ -185,12 +185,22 @@ class WindowsSchedulerService:
 
         # 3. 触发器设置
         now = datetime.now()
+        weekdays = sorted({w for w in (sched.weekdays or []) if 0 <= w <= 6})
         if sched.schedule_mode == "daily":
-            # 每日固定时间触发
+            # 每日固定时间触发（若 weekdays 非全周子集则下沉为 TASK_TRIGGER_WEEKLY）
             d_time = sched.daily_time if sched.daily_time else "04:30"
-            trigger = task_def.Triggers.Create(2)  # 2 = TASK_TRIGGER_DAILY
-            trigger.StartBoundary = f"{now.strftime('%Y-%m-%d')}T{d_time}:00"
-            trigger.DaysInterval = 1
+            if weekdays and weekdays != [0, 1, 2, 3, 4, 5, 6]:
+                trigger = task_def.Triggers.Create(3)  # 3 = TASK_TRIGGER_WEEKLY
+                trigger.StartBoundary = f"{now.strftime('%Y-%m-%d')}T{d_time}:00"
+                trigger.WeeksInterval = 1
+                day_mask = 0
+                for w in weekdays:
+                    day_mask |= 1 << ((w + 1) % 7)
+                trigger.DaysOfWeek = day_mask
+            else:
+                trigger = task_def.Triggers.Create(2)  # 2 = TASK_TRIGGER_DAILY
+                trigger.StartBoundary = f"{now.strftime('%Y-%m-%d')}T{d_time}:00"
+                trigger.DaysInterval = 1
         elif sched.schedule_mode == "interval":
             # 周期循环触发
             mins = max(1, sched.interval_minutes)
@@ -237,17 +247,19 @@ class WindowsSchedulerService:
         tr_cmd = f'"{target_exe}" {action_args}'
         is_admin = is_user_admin()
 
-        if sched.schedule_mode == "interval":
-            mins = max(1, sched.interval_minutes)
-            sub_params = f'/sc MINUTE /mo {mins}'
-        else:
-            sub_params = f'/sc DAILY /st {d_time}'
+        weekday_names = {0: "MON", 1: "TUE", 2: "WED", 3: "THU", 4: "FRI", 5: "SAT", 6: "SUN"}
+        weekdays = sorted({w for w in (sched.weekdays or []) if 0 <= w <= 6})
 
-        cmd = ["schtasks", "/create", "/tn", task_name, "/tr", tr_cmd, "/f"]
+        schedule_args: list[str]
         if sched.schedule_mode == "interval":
-            cmd.extend(["/sc", "MINUTE", "/mo", str(max(1, sched.interval_minutes))])
+            schedule_args = ["/sc", "MINUTE", "/mo", str(max(1, sched.interval_minutes))]
+        elif weekdays and weekdays != [0, 1, 2, 3, 4, 5, 6]:
+            days_csv = ",".join(weekday_names[w] for w in weekdays)
+            schedule_args = ["/sc", "WEEKLY", "/d", days_csv, "/st", d_time]
         else:
-            cmd.extend(["/sc", "DAILY", "/st", d_time])
+            schedule_args = ["/sc", "DAILY", "/st", d_time]
+
+        cmd = ["schtasks", "/create", "/tn", task_name, "/tr", tr_cmd, "/f", *schedule_args]
         if is_admin:
             cmd.extend(["/rl", "HIGHEST"])
 
@@ -268,12 +280,7 @@ class WindowsSchedulerService:
 
         # 若普通执行因“拒绝访问”失败，且当前非管理员环境，自动唤起单次 UAC 提权执行
         if "拒绝访问" in last_err or "Access is denied" in last_err or not is_admin:
-            elev_cmd = ["/create", "/tn", task_name, "/tr", tr_cmd, "/f"]
-            if sched.schedule_mode == "interval":
-                elev_cmd.extend(["/sc", "MINUTE", "/mo", str(max(1, sched.interval_minutes))])
-            else:
-                elev_cmd.extend(["/sc", "DAILY", "/st", d_time])
-            elev_cmd.extend(["/rl", "HIGHEST"])
+            elev_cmd = ["/create", "/tn", task_name, "/tr", tr_cmd, "/f", *schedule_args, "/rl", "HIGHEST"]
             ok, msg = _run_elevated_schtasks(subprocess.list2cmdline(elev_cmd))
             if ok:
                 return {
