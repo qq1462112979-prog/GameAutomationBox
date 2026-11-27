@@ -16,14 +16,15 @@ description: >-
 2. 代码修改遵循根目录 `AGENTS.md` 中的所有架构与界面红线。
 3. 提交修复时，在 commit message 中包含 `Fix #<编号>` 或 `Close #<编号>`，推送后由 GitHub 自动关闭关联 Issue。
 
-## 2. 发版前版本号同步（4 处单一事实源）
+## 2. 发版前版本号同步（5 处单一事实源）
 
-发版前按语义化版本 `X.Y.Z`（修订 `+0.0.1` / 新功能 `+0.1.0` / 大版本 `+1.0.0`）运行 `py scripts/bump_version.py X.Y.Z`（可加 `--dry-run` 预览，或 `--commit --tag` 一键提交并打标），自动同步以下 4 处版本号：
+发版前按语义化版本 `X.Y.Z`（修订 `+0.0.1` / 新功能 `+0.1.0` / 大版本 `+1.0.0`）运行 `py scripts/bump_version.py X.Y.Z`（可加 `--dry-run` 预览，或 `--commit --tag` 一键提交并打标），自动同步以下 5 处版本号：
 
 1. `package.json` 中的 `"version"`
-2. `src-tauri/Cargo.toml` 中的 `version`
-3. `src-tauri/tauri.conf.json` 中的 `"version"`
-4. `gab/web/index.html` 顶栏徽章（如 `v0.1.1`）
+2. `pyproject.toml` 中的 `version`
+3. `src-tauri/Cargo.toml` 中的 `version`
+4. `src-tauri/tauri.conf.json` 中的 `"version"`
+5. `gab/web/index.html` 顶栏徽章（如 `v0.1.1`）
 
 同时在 `CHANGELOG.md` 顶部补充本版本核心变更摘要。
 

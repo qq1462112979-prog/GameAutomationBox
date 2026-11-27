@@ -32,7 +32,7 @@ def read_project_version() -> str:
                 return ver
         except Exception:
             pass
-    return "0.1.1"
+    return "0.0.0"
 
 
 def ensure_pyinstaller_ready():
@@ -55,7 +55,7 @@ def ensure_tauri_shell_ready():
     print("[打包] 未检测到完整的原生桌面壳 (bin/GameAutomationBox.exe)，正在尝试自动编译...")
     build_script = Path(__file__).resolve().parent / "build_desktop.py"
     res = subprocess.run([sys.executable, str(build_script)], cwd=str(BASE_DIR))
-    if res.returncode != 0 or not tauri_exe.exists():
+    if res.returncode != 0 or not tauri_exe.exists() or not loader_dll.exists():
         print("[错误] 原生桌面壳构建失败，请先单独运行 scripts/build_desktop.py 排查。")
         sys.exit(1)
 
@@ -79,6 +79,7 @@ def build_release(make_zip: bool = False):
         shutil.rmtree(release_dir, ignore_errors=True)
 
     icon_path = BASE_DIR / "src-tauri" / "icons" / "icon.ico"
+    pkg_file = BASE_DIR / "package.json"
     web_src = BASE_DIR / "gab" / "web"
     specs_src = BASE_DIR / "gab" / "adapters" / "specs"
 
@@ -99,6 +100,8 @@ def build_release(make_zip: bool = False):
         str(BUILD_WORK_DIR),
         "--specpath",
         str(BUILD_WORK_DIR),
+        "--add-data",
+        f"{pkg_file}{os.pathsep}.",
         "--add-data",
         f"{web_src}{os.pathsep}gab/web",
         "--add-data",

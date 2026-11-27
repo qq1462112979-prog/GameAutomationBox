@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """
 统一版本号同步脚本 (Single Command Version Bump)
-将 package.json、src-tauri/Cargo.toml、src-tauri/tauri.conf.json 与 gab/web/index.html
-四处版本号同步更新为指定 SemVer（可选自动 commit 与打附注 tag）。
+将 package.json、pyproject.toml、src-tauri/Cargo.toml、src-tauri/tauri.conf.json 与 gab/web/index.html
+五处版本号同步更新为指定 SemVer（可选自动 commit 与打附注 tag）。
 """
 
 import argparse
@@ -33,13 +33,19 @@ def replace_once(text: str, pattern: str, replacement: str, label: str) -> Tuple
 
 
 def update_version_files(version: str, dry_run: bool = False) -> list[Path]:
-    """同步更新 4 处版本号文件，返回发生实际变更的路径列表。"""
+    """同步更新 5 处版本号文件，返回发生实际变更的路径列表。"""
     targets = [
         (
             BASE_DIR / "package.json",
             r'("version"\s*:\s*")[^"]+(")',
             rf"\g<1>{version}\g<2>",
             "package.json",
+        ),
+        (
+            BASE_DIR / "pyproject.toml",
+            r'^(version\s*=\s*")[^"]+(")',
+            rf"\g<1>{version}\g<2>",
+            "pyproject.toml",
         ),
         (
             BASE_DIR / "src-tauri" / "Cargo.toml",
@@ -89,7 +95,7 @@ def run_git(args: list[str]) -> subprocess.CompletedProcess:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="同步更新 GAB 四处版本号并可选执行 commit / tag")
+    parser = argparse.ArgumentParser(description="同步更新 GAB 五处版本号并可选执行 commit / tag")
     parser.add_argument("version", help="目标语义化版本号，例如 0.2.1 或 v0.2.1")
     parser.add_argument("--dry-run", action="store_true", help="仅预览变更，不写入文件或执行 git 操作")
     parser.add_argument("--commit", action="store_true", help="更新后自动 git add 并 commit")

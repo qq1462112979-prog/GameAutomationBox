@@ -14,7 +14,7 @@ description: Use this skill after completing a feature/issue, before merging lar
    - 检查本次变更集是否引入新废弃资产、`.bat` 非 ASCII 字符、`shell=True` 风险、超大文件膨胀或缺失 `AGENTS.md` 地图同步提醒。
 2. **全局深度审计（`--scope global`）**：
    - 每完成 **3~5 个 Issue**、执行跨模块重构后，或执行 **`/release` 发版前**（`gab-release-workflow`）必须执行一次。
-   - 全面体检模块行数阈值、存量静态内联样式债务、Python 依赖清单对齐度、4 处版本号一致性、文档失效链接、以及 Tauri 原生桌面壳二进制新鲜度。
+   - 全面体检模块行数阈值、存量静态内联样式债务、Python 依赖清单对齐度、5 处版本号一致性、文档失效链接、以及 Tauri 原生桌面壳二进制新鲜度。
 
 ## 执行命令
 
@@ -34,7 +34,7 @@ py .agents/skills/gab-architecture-audit/scripts/audit_repo.py --scope global --
 - **硬阻断项（Error）**：
   1. 存在已废弃的旧资产（如 `gab/web/app.js`、Tailwind 残留文件）；
   2. `.bat` / `.cmd` 脚本出现任何非 ASCII 字符；
-  3. 四处版本号（`package.json`、`Cargo.toml`、`tauri.conf.json`、`index.html`）不一致；
+  3. 五处版本号（`package.json`、`pyproject.toml`、`Cargo.toml`、`tauri.conf.json`、`index.html`）不一致；
   4. `AGENTS.md` 第 1 节相对路径链接失效；
   5. `gab/` 中引入了未在 `pyproject.toml` 声明的第三方 Python 依赖。
 - **架构债务告警（Warning）**：

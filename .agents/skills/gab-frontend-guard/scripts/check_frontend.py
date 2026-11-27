@@ -20,15 +20,16 @@ from typing import List, Tuple
 ROOT_DIR = Path(__file__).resolve().parents[4]
 WEB_DIR = ROOT_DIR / "gab" / "web"
 
-STATIC_STYLE_RE = re.compile(r'\bstyle\s*=\s*"([^"]*)"')
+STATIC_STYLE_RE = re.compile(r'\bstyle\s*=\s*(?:"([^"]*)"|\'([^\']*)\')')
 FONT_FAMILY_RE = re.compile(r"font-family\s*:\s*([^;\"']+)", re.IGNORECASE)
 
 
-def check_js_syntax() -> Tuple[bool, List[str]]:
-    """使用 Node.js 对 gab/web/js/ (ES Module) 与 gab/web/mobile.js 执行语法校验"""
+def check_js_syntax(strict: bool = False) -> Tuple[bool, List[str]]:
+    """使用 Node.js 对 gab/web/js/ (ES Module) 与移动端/SW 脚本执行语法校验"""
     node_exe = shutil.which("node")
     if not node_exe:
-        return True, ["[SKIP] 未检测到 node，跳过 JS 语法校验"]
+        msg = "[ERROR] --strict 模式要求安装 node 以执行 JS 语法校验" if strict else "[SKIP] 未检测到 node，跳过 JS 语法校验"
+        return (not strict), [msg]
 
     errors: List[str] = []
     js_dir = WEB_DIR / "js"
@@ -43,12 +44,13 @@ def check_js_syntax() -> Tuple[bool, List[str]]:
             err_msg = proc.stderr.decode("utf-8", errors="replace").strip()
             errors.append(f"[SYNTAX ERROR] {js_file.relative_to(ROOT_DIR)}:\n{err_msg}")
 
-    mobile_js = WEB_DIR / "mobile.js"
-    if mobile_js.is_file():
-        proc = subprocess.run([node_exe, "--check", str(mobile_js)], capture_output=True)
-        if proc.returncode != 0:
-            err_msg = proc.stderr.decode("utf-8", errors="replace").strip()
-            errors.append(f"[SYNTAX ERROR] gab/web/mobile.js:\n{err_msg}")
+    for script_name in ("mobile.js", "mobile_views.js", "mobile_panels.js", "sw.js"):
+        script_file = WEB_DIR / script_name
+        if script_file.is_file():
+            proc = subprocess.run([node_exe, "--check", str(script_file)], capture_output=True)
+            if proc.returncode != 0:
+                err_msg = proc.stderr.decode("utf-8", errors="replace").strip()
+                errors.append(f"[SYNTAX ERROR] gab/web/{script_name}:\n{err_msg}")
 
     return len(errors) == 0, errors
 
@@ -90,7 +92,7 @@ def _scan_lines_for_violations(rel: str, lines: List[str], errors: List[str]) ->
     for line in lines:
         if is_html_or_js:
             for m in STATIC_STYLE_RE.finditer(line):
-                style_val = m.group(1)
+                style_val = m.group(1) if m.group(1) is not None else (m.group(2) or "")
                 if "${" not in style_val:
                     errors.append(
                         f'[INLINE STYLE] {rel} 存在静态内联样式 style="{style_val}"，请收敛至 CSS 类'
@@ -115,6 +117,8 @@ def check_diff_rules() -> Tuple[List[str], List[str]]:
 
     pc_asset_touched = False
     index_touched = False
+    mobile_asset_touched = False
+    mobile_manifest_touched = False
 
     for rel in changed:
         if rel.endswith("/app.js") or rel == "gab/web/app.js":
@@ -125,6 +129,17 @@ def check_diff_rules() -> Tuple[List[str], List[str]]:
             pc_asset_touched = True
         if rel == "gab/web/index.html":
             index_touched = True
+        if rel in (
+            "gab/web/tokens.css",
+            "gab/web/mobile.css",
+            "gab/web/mobile_panels.css",
+            "gab/web/mobile.js",
+            "gab/web/mobile_views.js",
+            "gab/web/mobile_panels.js",
+        ):
+            mobile_asset_touched = True
+        if rel in ("gab/web/mobile.html", "gab/web/sw.js"):
+            mobile_manifest_touched = True
 
         full_path = ROOT_DIR / rel
         if not full_path.is_file():
@@ -144,6 +159,8 @@ def check_diff_rules() -> Tuple[List[str], List[str]]:
 
     if pc_asset_touched and not index_touched:
         warnings.append("[CACHE BUST] 修改了 styles.css / css/ / tokens.css / js/，请同步更新 gab/web/index.html 的 ?v= 参数")
+    if mobile_asset_touched and not mobile_manifest_touched:
+        warnings.append("[CACHE BUST] 修改了移动端资源或 tokens.css，请同步更新 gab/web/mobile.html 的 ?v= 与 sw.js CACHE_NAME")
 
     return errors, warnings
 
@@ -173,7 +190,7 @@ def main() -> int:
     parser.add_argument("--strict", action="store_true", help="全量扫描所有前端文件（阻断任何存量内联样式与裸字体）")
     args = parser.parse_args()
 
-    ok_js, js_msgs = check_js_syntax()
+    ok_js, js_msgs = check_js_syntax(strict=args.strict)
     for msg in js_msgs:
         print(msg)
 

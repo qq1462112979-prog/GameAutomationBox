@@ -58,7 +58,7 @@ GAB 采用 **「Python (FastAPI + Uvicorn) 后端 + Web 前端 (PC 控制台 / �
 
 * `.bat` / `.cmd` **严禁任何非 ASCII 字符**或嵌套 PowerShell 提权，仅作 `cd /d` 与转交执行；中文交互与 UAC 提权（`ShellExecuteW "runas"`）一律下沉至 UTF-8 Python 脚本。
 * 后台子进程统一使用 `gab.core.win_utils` 的 `NO_WINDOW_FLAGS` / `DETACHED_FLAGS`；探测 `--help` / `--version` 前必须经 `is_gui_executable()` 校验 PE 头；路径解析统一使用 `get_app_base_dir()`。
-* 发版须同步 4 处版本号（[`package.json`](./package.json)、[`src-tauri/Cargo.toml`](./src-tauri/Cargo.toml)、[`src-tauri/tauri.conf.json`](./src-tauri/tauri.conf.json)、[`gab/web/index.html`](./gab/web/index.html)，流程见 [`WORKFLOW_GUIDE.md`](./WORKFLOW_GUIDE.md)）；`data/`、`build/`、`dist/` 不入库，日常挂机使用 `build_release.py --zip` 便携目录。
+* 发版须同步 5 处版本号（[`package.json`](./package.json)、[`pyproject.toml`](./pyproject.toml)、[`src-tauri/Cargo.toml`](./src-tauri/Cargo.toml)、[`src-tauri/tauri.conf.json`](./src-tauri/tauri.conf.json)、[`gab/web/index.html`](./gab/web/index.html)，流程见 [`WORKFLOW_GUIDE.md`](./WORKFLOW_GUIDE.md)）；`data/`、`build/`、`dist/` 不入库，日常挂机使用 `build_release.py --zip` 便携目录。
 
 ---
 

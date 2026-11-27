@@ -954,6 +954,35 @@ class TestBattleEditorAdapterAndCleanup(unittest.TestCase):
             self.assertFalse(runner_service.is_tool_running(tool.id))
 
 
+class TestBuildVersionAndAuditParity(unittest.TestCase):
+    def test_app_version_matches_package_json_and_all_five_files_aligned(self):
+        import importlib.util
+        import json
+        from pathlib import Path
+        from gab.api.server import _read_app_version
+        from scripts.bump_version import update_version_files
+
+        root = Path(__file__).resolve().parent.parent
+        pkg_ver = str(json.loads((root / "package.json").read_text(encoding="utf-8")).get("version") or "").strip()
+        self.assertTrue(pkg_ver)
+        self.assertEqual(_read_app_version(), pkg_ver)
+        self.assertEqual(update_version_files(pkg_ver, dry_run=True), [])
+
+        audit_path = root / ".agents" / "skills" / "gab-architecture-audit" / "scripts" / "audit_repo.py"
+        spec = importlib.util.spec_from_file_location("gab_audit_repo", audit_path)
+        self.assertIsNotNone(spec)
+        assert spec is not None and spec.loader is not None
+        audit_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(audit_mod)
+
+        errors: list[str] = []
+        warnings: list[str] = []
+        audit_mod.check_version_parity(errors)
+        audit_mod.check_python_dependencies(errors, warnings)
+        audit_mod.check_agents_links(errors)
+        self.assertEqual(errors, [])
+
+
 if __name__ == "__main__":
     unittest.main()
 

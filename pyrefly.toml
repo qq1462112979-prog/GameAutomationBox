@@ -1,0 +1,6 @@
+search-path = ["."]
+project-includes = ["gab", "tests", "scripts", "run_gab.py"]
+project-excludes = ["build", "dist", "data", "src-tauri", "node_modules"]
+
+[errors]
+untyped-import = "ignore"

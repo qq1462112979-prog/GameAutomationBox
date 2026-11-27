@@ -21,11 +21,12 @@
   * **修订号 `+1`（`0.1.1 -> 0.1.2`）**：修 Bug、小优化、文档或细节调整。
   * **次版本号 `+1`（`0.1.1 -> 0.2.0`）**：新增完整功能、新适配游戏、界面大升级。
   * **主版本号 `+1`（`0.x.y -> 1.0.0`）**：架构彻底定型、首个正式大版本里程碑。
-* **发版前需保持同步的 4 处版本号**：
+* **发版前需保持同步的 5 处版本号**：
   1. `package.json` 中的 `"version"`
-  2. `src-tauri/Cargo.toml` 中的 `version`
-  3. `src-tauri/tauri.conf.json` 中的 `"version"`
-  4. `gab/web/index.html` 顶栏版本徽章（如 `v0.1.1`）
+  2. `pyproject.toml` 中的 `version`
+  3. `src-tauri/Cargo.toml` 中的 `version`
+  4. `src-tauri/tauri.conf.json` 中的 `"version"`
+  5. `gab/web/index.html` 顶栏版本徽章（如 `v0.1.1`）
 
 ---
 

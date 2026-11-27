@@ -16,7 +16,12 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Dict, List, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+try:
+    import tomllib as _tomllib
+except ImportError:
+    _tomllib = None
 
 ROOT_DIR = Path(__file__).resolve().parents[4]
 
@@ -41,6 +46,7 @@ IMPORT_TO_PYPI = {
     "pydantic": "pydantic",
     "psutil": "psutil",
     "requests": "requests",
+    "PyInstaller": "pyinstaller",
 }
 
 STDLIB_NAMES: Set[str] = getattr(sys, "stdlib_module_names", set()) | {
@@ -92,6 +98,12 @@ def check_version_parity(errors: List[str]) -> None:
         except Exception as exc:
             errors.append(f"[VERSION] 解析 package.json 失败: {exc}")
 
+    pyproject = ROOT_DIR / "pyproject.toml"
+    if pyproject.exists():
+        m = re.search(r'^version\s*=\s*"([^"]+)"', pyproject.read_text(encoding="utf-8"), re.MULTILINE)
+        if m:
+            versions["pyproject.toml"] = m.group(1).strip()
+
     cargo = ROOT_DIR / "src-tauri" / "Cargo.toml"
     if cargo.exists():
         m = re.search(r'^version\s*=\s*"([^"]+)"', cargo.read_text(encoding="utf-8"), re.MULTILINE)
@@ -114,8 +126,8 @@ def check_version_parity(errors: List[str]) -> None:
             versions["gab/web/index.html"] = m.group(1).strip()
 
     unique = set(versions.values())
-    if len(versions) < 4 or len(unique) != 1:
-        errors.append(f"[VERSION DRIFT] 4 处版本号不一致: {versions}")
+    if len(versions) < 5 or len(unique) != 1:
+        errors.append(f"[VERSION DRIFT] 5 处版本号不一致: {versions}")
 
 
 def check_agents_links(errors: List[str]) -> None:
@@ -136,15 +148,36 @@ def check_agents_links(errors: List[str]) -> None:
             errors.append(f"[AGENTS BROKEN LINK] AGENTS.md 引用路径不存在: ./{rel}")
 
 
-def check_python_dependencies(errors: List[str], warnings: List[str]) -> None:
-    pyproject = ROOT_DIR / "pyproject.toml"
-    if not pyproject.exists():
-        errors.append("[DEPS] 缺少 pyproject.toml Python 依赖清单")
-        return
+def _norm_pkg_name(spec: str) -> str:
+    base = re.split(r"[<>=!~;\[\s]", spec.strip(), maxsplit=1)[0]
+    return base.strip().lower().replace("_", "-")
 
-    pyproject_text = pyproject.read_text(encoding="utf-8").lower()
+
+def _parse_pyproject_deps(pyproject: Path) -> Tuple[Set[str], Set[str]]:
+    raw = pyproject.read_text(encoding="utf-8")
+    if _tomllib is not None:
+        data: Dict[str, Any] = _tomllib.loads(raw)
+        proj = data.get("project") or {}
+        runtime = {_norm_pkg_name(str(s)) for s in (proj.get("dependencies") or []) if str(s).strip()}
+        opt = proj.get("optional-dependencies") or {}
+        dev: Set[str] = set()
+        for group_items in opt.values():
+            if isinstance(group_items, list):
+                dev.update(_norm_pkg_name(str(s)) for s in group_items if str(s).strip())
+        return runtime, dev
+
+    def _extract_array(key: str) -> Set[str]:
+        m = re.search(rf"^{re.escape(key)}\s*=\s*\[(.*?)\]", raw, re.MULTILINE | re.DOTALL)
+        if not m:
+            return set()
+        return {_norm_pkg_name(item) for item in re.findall(r'"([^"]+)"', m.group(1))}
+
+    return _extract_array("dependencies"), _extract_array("dev")
+
+
+def _collect_third_party_imports(py_files: List[Path], errors: List[str]) -> Set[str]:
     third_party: Set[str] = set()
-    for py_file in (ROOT_DIR / "gab").rglob("*.py"):
+    for py_file in py_files:
         try:
             tree = ast.parse(py_file.read_text(encoding="utf-8"))
         except SyntaxError as exc:
@@ -160,19 +193,56 @@ def check_python_dependencies(errors: List[str], warnings: List[str]) -> None:
                 top = node.module.split(".")[0]
                 if top != "gab" and top not in STDLIB_NAMES:
                     third_party.add(top)
+    return third_party
 
-    for mod in sorted(third_party):
-        pypi = IMPORT_TO_PYPI.get(mod, mod).lower()
-        if pypi not in pyproject_text:
-            errors.append(f"[UNDECLARED DEP] gab/ 导入了 '{mod}' (PyPI: {pypi})，但未在 pyproject.toml 中声明")
 
-    if not (ROOT_DIR / "requirements.txt").exists():
+def check_python_dependencies(errors: List[str], warnings: List[str]) -> None:
+    pyproject = ROOT_DIR / "pyproject.toml"
+    if not pyproject.exists():
+        errors.append("[DEPS] 缺少 pyproject.toml Python 依赖清单")
+        return
+
+    runtime_deps, dev_deps = _parse_pyproject_deps(pyproject)
+    runtime_py = sorted((ROOT_DIR / "gab").rglob("*.py"))
+    if (ROOT_DIR / "run_gab.py").is_file():
+        runtime_py.append(ROOT_DIR / "run_gab.py")
+
+    for mod in sorted(_collect_third_party_imports(runtime_py, errors)):
+        pypi = _norm_pkg_name(IMPORT_TO_PYPI.get(mod, mod))
+        if pypi not in runtime_deps:
+            errors.append(f"[UNDECLARED DEP] 运行时导入了 '{mod}' (PyPI: {pypi})，但未在 pyproject.toml dependencies 中声明")
+
+    scripts_py = sorted((ROOT_DIR / "scripts").rglob("*.py")) if (ROOT_DIR / "scripts").exists() else []
+    for mod in sorted(_collect_third_party_imports(scripts_py, errors)):
+        pypi = _norm_pkg_name(IMPORT_TO_PYPI.get(mod, mod))
+        if pypi not in (runtime_deps | dev_deps):
+            errors.append(f"[UNDECLARED DEP] scripts/ 导入了 '{mod}' (PyPI: {pypi})，但未在 pyproject.toml 中声明")
+
+    req_file = ROOT_DIR / "requirements.txt"
+    if not req_file.exists():
         warnings.append("[DEPS] 建议保留根目录 requirements.txt 方便快速 pip install")
+    else:
+        req_pkgs = {
+            _norm_pkg_name(line)
+            for line in req_file.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        }
+        if req_pkgs != runtime_deps:
+            missing_in_req = sorted(runtime_deps - req_pkgs)
+            extra_in_req = sorted(req_pkgs - runtime_deps)
+            errors.append(
+                f"[DEPS DRIFT] requirements.txt 与 pyproject.toml 不一致 (缺少={missing_in_req}, 多余={extra_in_req})"
+            )
 
 
 def check_shell_true(warnings: List[str]) -> None:
     hits: List[str] = []
-    for py_file in sorted((ROOT_DIR / "gab").rglob("*.py")):
+    targets = sorted((ROOT_DIR / "gab").rglob("*.py"))
+    if (ROOT_DIR / "run_gab.py").is_file():
+        targets.append(ROOT_DIR / "run_gab.py")
+    if (ROOT_DIR / "scripts").exists():
+        targets.extend(sorted((ROOT_DIR / "scripts").rglob("*.py")))
+    for py_file in targets:
         for idx, line in enumerate(py_file.read_text(encoding="utf-8").splitlines(), start=1):
             if "shell=True" in line and not line.lstrip().startswith("#"):
                 hits.append(f"{py_file.relative_to(ROOT_DIR).as_posix()}:{idx}")
@@ -204,16 +274,19 @@ def check_file_sizes(warnings: List[str], target_paths: List[Path] | None = None
 
 
 def check_inline_style_debt(warnings: List[str]) -> None:
-    pat = re.compile(r'\bstyle\s*=\s*"([^"]*)"')
+    pat = re.compile(r'\bstyle\s*=\s*(?:"([^"]*)"|\'([^\']*)\')')
     web_root = ROOT_DIR / "gab" / "web"
-    targets = [web_root / "index.html", web_root / "mobile.html", web_root / "mobile.js"]
-    targets.extend(sorted((web_root / "js").rglob("*.js")))
+    targets = sorted(web_root.rglob("*.html")) + sorted(web_root.rglob("*.js"))
     total = 0
     breakdown: List[str] = []
     for path in targets:
-        if not path.is_file():
+        if not path.is_file() or path.name == "sw.js":
             continue
-        cnt = sum(1 for m in pat.finditer(path.read_text(encoding="utf-8")) if "${" not in m.group(1))
+        cnt = 0
+        for m in pat.finditer(path.read_text(encoding="utf-8")):
+            style_val = m.group(1) if m.group(1) is not None else (m.group(2) or "")
+            if "${" not in style_val:
+                cnt += 1
         if cnt > 0:
             total += cnt
             breakdown.append(f"{path.relative_to(web_root).as_posix()}={cnt}")
