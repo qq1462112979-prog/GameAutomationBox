@@ -1,10 +1,7 @@
 // GameAutomationBox (GAB) - API 请求与 WebSocket / 轮询通道管理
 import { appState } from "./state.js";
-
-let ws = null;
-let wsFailCount = 0;
-let wsReconnectTimer = null;
-let pollFallbackTimer = null;
+import { requestJson } from "../shared/api_client.js";
+import { createRealtimeSync } from "../shared/realtime_sync.js";
 
 // 由 main.js 注入回调，避免循环依赖
 const handlers = {
@@ -29,31 +26,15 @@ export function registerApiHandlers(customHandlers) {
 }
 
 export async function apiCall(url, method = "GET", body = null) {
-    const opts = { method, headers: { "Content-Type": "application/json" } };
-    if (body !== null) opts.body = JSON.stringify(body);
-    const resp = await fetch(url, opts);
-    if (resp.status === 401) {
-        if (window.location.pathname !== "/m") {
-            window.location.href = "/m";
-        }
-        throw new Error("需要访问口令认证");
-    }
-    if (!resp.ok) {
-        const err = await resp.json().catch(() => ({ detail: resp.statusText }));
-        const rawDetail = err.detail ?? err.error ?? err.message;
-        let msg = "请求失败";
-        if (typeof rawDetail === "string" && rawDetail.trim()) {
-            msg = rawDetail;
-        } else if (Array.isArray(rawDetail) && rawDetail.length > 0) {
-            msg = rawDetail
-                .map((item) => (typeof item === "string" ? item : item?.msg || JSON.stringify(item)))
-                .join("; ");
-        } else if (rawDetail && typeof rawDetail === "object") {
-            msg = rawDetail.msg || rawDetail.message || JSON.stringify(rawDetail);
-        }
-        throw new Error(msg);
-    }
-    return await resp.json();
+    return await requestJson(url, {
+        method,
+        body,
+        onUnauthorized: () => {
+            if (window.location.pathname !== "/m") {
+                window.location.href = "/m";
+            }
+        },
+    });
 }
 
 export async function refreshState() {
@@ -67,93 +48,61 @@ export async function refreshState() {
     }
 }
 
-export function startHttpPollFallback() {
-    if (pollFallbackTimer) return;
-    pollFallbackTimer = setInterval(async () => {
-        try {
-            const data = await apiCall("/api/events/poll");
-            if (data.running_tools !== undefined) appState.running_tools = data.running_tools;
-            if (data.queue_state !== undefined) appState.queue_state = data.queue_state;
-            if (data.schedule_states !== undefined) appState.schedule_states = data.schedule_states;
-            if (data.shutdown_remaining_seconds !== undefined) appState.shutdown_remaining_seconds = data.shutdown_remaining_seconds;
-            if (Array.isArray(data.logs)) {
-                const prevLogs = appState.logs || [];
-                const nextLogs = data.logs;
-                const logsChanged = nextLogs.length !== prevLogs.length
-                    || nextLogs[nextLogs.length - 1] !== prevLogs[prevLogs.length - 1];
-                if (logsChanged) {
-                    appState.logs = nextLogs;
-                    handlers.onRenderTerminalLogs();
-                }
+function setWsBadgeState(online, text) {
+    const badge = document.getElementById("wsBadge");
+    const txt = document.getElementById("wsStatusText");
+    if (badge) badge.className = online ? "ws-badge" : "ws-badge offline";
+    if (txt) txt.textContent = text;
+}
+
+const pcRealtimeSync = createRealtimeSync({
+    pollMs: 3000,
+    keepPollWhenConnected: false,
+    stopReconnectWhenPolling: false,
+    fetchPollData: () => apiCall("/api/events/poll"),
+    onOpen: () => {
+        setWsBadgeState(true, "服务在线");
+        refreshState();
+    },
+    onReconnecting: () => {
+        setWsBadgeState(false, "重连中...");
+    },
+    onMessage: (msg) => {
+        handleWsMessage(msg);
+    },
+    onPollData: (data) => {
+        if (data.running_tools !== undefined) appState.running_tools = data.running_tools;
+        if (data.queue_state !== undefined) appState.queue_state = data.queue_state;
+        if (data.schedule_states !== undefined) appState.schedule_states = data.schedule_states;
+        if (data.shutdown_remaining_seconds !== undefined) appState.shutdown_remaining_seconds = data.shutdown_remaining_seconds;
+        if (Array.isArray(data.logs)) {
+            const prevLogs = appState.logs || [];
+            const nextLogs = data.logs;
+            const logsChanged = nextLogs.length !== prevLogs.length
+                || nextLogs[nextLogs.length - 1] !== prevLogs[prevLogs.length - 1];
+            if (logsChanged) {
+                appState.logs = nextLogs;
+                handlers.onRenderTerminalLogs();
             }
-            const badge = document.getElementById("wsBadge");
-            const txt = document.getElementById("wsStatusText");
-            if (badge) badge.className = "ws-badge";
-            if (txt) txt.textContent = "服务在线 (轮询)";
-            handlers.onRenderLiveCockpit();
-            handlers.onRenderPipeline();
-            handlers.onSyncScheduleRunningStates();
-            handlers.onRenderHeaderAndBadges();
-            handlers.onSyncToolRunningStates();
-        } catch (e) {
-            const badge = document.getElementById("wsBadge");
-            const txt = document.getElementById("wsStatusText");
-            if (badge) badge.className = "ws-badge offline";
-            if (txt) txt.textContent = "已断开";
         }
-    }, 3000);
+        setWsBadgeState(true, "服务在线 (轮询)");
+        handlers.onRenderLiveCockpit();
+        handlers.onRenderPipeline();
+        handlers.onSyncScheduleRunningStates();
+        handlers.onRenderHeaderAndBadges();
+        handlers.onSyncToolRunningStates();
+    },
+    onPollError: () => {
+        setWsBadgeState(false, "已断开");
+    },
+});
+
+export function startHttpPollFallback() {
+    pcRealtimeSync.startPollFallback();
 }
 
 export function connectWebSocket() {
-    if (wsReconnectTimer) {
-        clearTimeout(wsReconnectTimer);
-        wsReconnectTimer = null;
-    }
-    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
-        return;
-    }
-    const proto = location.protocol === "https:" ? "wss:" : "ws:";
-    const url = `${proto}//${location.host}/ws`;
-    ws = new WebSocket(url);
-
-    ws.onopen = () => {
-        wsFailCount = 0;
-        if (pollFallbackTimer) {
-            clearInterval(pollFallbackTimer);
-            pollFallbackTimer = null;
-        }
-        const badge = document.getElementById("wsBadge");
-        const txt = document.getElementById("wsStatusText");
-        if (badge) badge.className = "ws-badge";
-        if (txt) txt.textContent = "服务在线";
-        refreshState();
-    };
-
-    ws.onclose = () => {
-        ws = null;
-        wsFailCount++;
-        const badge = document.getElementById("wsBadge");
-        const txt = document.getElementById("wsStatusText");
-        if (wsFailCount >= 2) {
-            startHttpPollFallback();
-        } else {
-            if (badge) badge.className = "ws-badge offline";
-            if (txt) txt.textContent = "重连中...";
-        }
-        if (!wsReconnectTimer) {
-            wsReconnectTimer = setTimeout(() => {
-                wsReconnectTimer = null;
-                connectWebSocket();
-            }, 2500);
-        }
-    };
-
-    ws.onmessage = (event) => {
-        try {
-            const msg = JSON.parse(event.data);
-            handleWsMessage(msg);
-        } catch (e) { }
-    };
+    pcRealtimeSync.connect();
 }
 
 export function handleWsMessage(msg) {

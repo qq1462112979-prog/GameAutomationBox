@@ -79,7 +79,7 @@ input[type="number"]::-webkit-outer-spin-button {
     width: 30px;
     height: 30px;
     background: var(--c-primary);
-    color: #fff;
+    color: var(--text-white);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -155,13 +155,13 @@ input[type="number"]::-webkit-outer-spin-button {
     display: flex;
     align-items: center;
     gap: 6px;
-    color: #fecaca;
+    color: var(--c-danger-tint);
     font-size: 12px;
     font-weight: 600;
 }
 
 .m-install-banner {
-    background: #10192d;
+    background: var(--bg-inset);
     border-bottom: 1px solid var(--border-strong);
     padding: 7px 12px;
     display: flex;
@@ -244,7 +244,7 @@ input[type="number"]::-webkit-outer-spin-button {
 
 .m-active-card {
     border-color: rgba(16, 185, 129, 0.5);
-    background: #111e2a;
+    background: var(--bg-card-subtle);
 }
 
 .m-danger-zone {
@@ -346,19 +346,19 @@ input[type="number"]::-webkit-outer-spin-button {
 .m-tag.primary {
     background: var(--c-primary-soft);
     border-color: rgba(59, 130, 246, 0.45);
-    color: #93c5fd;
+    color: var(--c-primary-text);
 }
 
 .m-tag.danger {
     background: var(--c-danger-soft);
     border-color: rgba(239, 68, 68, 0.45);
-    color: #fca5a5;
+    color: var(--c-danger-text);
 }
 
 .m-tag.warn {
     background: var(--c-warn-soft);
     border-color: rgba(245, 158, 11, 0.45);
-    color: #fcd34d;
+    color: var(--c-warn-tint);
 }
 
 /* 按钮系统 */
@@ -388,13 +388,13 @@ input[type="number"]::-webkit-outer-spin-button {
 .m-btn-primary {
     background: var(--c-primary);
     border-color: var(--c-primary);
-    color: #fff;
+    color: var(--text-white);
 }
 
 .m-btn-danger {
     background: var(--c-danger);
     border-color: var(--c-danger);
-    color: #fff;
+    color: var(--text-white);
 }
 
 .m-btn-sm {
@@ -491,12 +491,12 @@ input[type="number"]::-webkit-outer-spin-button {
 
 .m-step-chip.done {
     border-color: rgba(59, 130, 246, 0.5);
-    color: #93c5fd;
+    color: var(--c-primary-text);
 }
 
 .m-step-chip.failed {
     border-color: var(--c-danger);
-    color: #fca5a5;
+    color: var(--c-danger-text);
 }
 
 .m-step-chip.disabled {
@@ -535,7 +535,7 @@ input[type="number"]::-webkit-outer-spin-button {
     justify-content: space-between;
     gap: 8px;
     padding: 9px 12px;
-    background: #101727;
+    background: var(--bg-inset);
     border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -625,7 +625,7 @@ input[type="number"]::-webkit-outer-spin-button {
 
 .m-meter-track {
     height: 4px;
-    background: #1e293b;
+    background: var(--border-subtle);
     margin-top: 4px;
     overflow: hidden;
 }

@@ -117,7 +117,7 @@
     height: 100%;
     min-height: 540px;
     border: none;
-    background: #0b0f19;
+    background: var(--bg-base);
     flex: 1;
 }
 
@@ -206,12 +206,12 @@
 
 .webui-status-pill.is-online {
     background: var(--c-active-soft);
-    color: #34d399;
+    color: var(--c-active-text);
 }
 
 .webui-status-pill.is-loading {
     background: rgba(59, 130, 246, 0.14);
-    color: #60a5fa;
+    color: var(--c-primary-tint);
 }
 
 .webui-status-dot {
@@ -300,9 +300,9 @@
 }
 
 .adapter-section-title.is-blue { color: var(--c-primary); }
-.adapter-section-title.is-green { color: #10b981; }
-.adapter-section-title.is-amber { color: #f59e0b; }
-.adapter-section-title.is-purple { color: #a78bfa; }
+.adapter-section-title.is-green { color: var(--c-active); }
+.adapter-section-title.is-amber { color: var(--c-warn); }
+.adapter-section-title.is-purple { color: var(--c-accent-purple); }
 .adapter-section-title.is-muted { color: var(--text-secondary); }
 
 .adapter-kv-list {
@@ -345,9 +345,9 @@
     word-break: break-all;
 }
 
-.adapter-chip.is-info { color: #38bdf8; }
-.adapter-chip.is-success { color: #34d399; }
-.adapter-chip.is-warn { color: #fbbf24; }
+.adapter-chip.is-info { color: var(--c-info); }
+.adapter-chip.is-success { color: var(--c-active-text); }
+.adapter-chip.is-warn { color: var(--c-warn-text); }
 
 .adapter-tag-sm {
     font-size: 11px;
@@ -413,7 +413,7 @@
 .adapter-col-default { width: 100px; }
 
 .adapter-flag-code {
-    color: #34d399;
+    color: var(--c-active-text);
     font-family: var(--font-mono);
 }
 
@@ -422,7 +422,7 @@
 }
 
 .adapter-badge-on {
-    color: #10b981;
+    color: var(--c-active);
     font-weight: 600;
 }
 
@@ -474,8 +474,8 @@
     vertical-align: middle;
     border: 1px solid rgba(245, 158, 11, 0.45);
     background: rgba(245, 158, 11, 0.12);
-    color: #f59e0b;
-    border-radius: 0;
+    color: var(--c-warn);
+    border-radius: var(--radius-sm);
     flex-shrink: 0;
 }
 
@@ -494,13 +494,13 @@
 .btn-game-launch {
     background: rgba(16, 185, 129, 0.14);
     border-color: rgba(16, 185, 129, 0.45);
-    color: #34d399;
+    color: var(--c-active-text);
     font-weight: 600;
 }
 
 .btn-game-launch:hover:not(:disabled) {
-    background: #10b981;
-    border-color: #10b981;
-    color: #0b0f19;
+    background: var(--c-active);
+    border-color: var(--c-active);
+    color: var(--bg-base);
 }
 

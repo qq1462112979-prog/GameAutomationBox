@@ -33,7 +33,7 @@
 }
 
 .step-mode-label.is-custom {
-    color: #38bdf8;
+    color: var(--c-info);
 }
 
 .step-row-actions {
@@ -171,7 +171,7 @@
 
 .sched-live-sub {
     font-size: 11px;
-    color: #93c5fd;
+    color: var(--c-primary-text);
     margin-top: 2px;
     white-space: nowrap;
     overflow: hidden;
@@ -179,7 +179,7 @@
 }
 
 .sched-action-accent {
-    color: #38bdf8;
+    color: var(--c-info);
 }
 
 .sched-action-accent.is-danger {
@@ -196,8 +196,8 @@
 }
 
 .sched-win-tag {
-    background: #064e3b;
-    color: #34d399;
+    background: var(--c-active-deep);
+    color: var(--c-active-text);
     border: 1px solid var(--c-active);
     font-size: 11px;
 }
@@ -257,7 +257,7 @@
 }
 
 .sched-win-label {
-    color: #38bdf8;
+    color: var(--c-info);
 }
 
 .sched-win-status {

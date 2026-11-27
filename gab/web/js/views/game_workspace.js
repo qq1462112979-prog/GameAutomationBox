@@ -74,9 +74,9 @@ export function renderToolsGrid() {
         if (baseSettingsContainer) baseSettingsContainer.innerHTML = "";
         if (countTag) countTag.textContent = "0 个脚本";
         toolsContainer.innerHTML = `
-        <div class="u-pc-82834b">
-            <div class="u-pc-19aefc">暂无纳管的游戏与脚本</div>
-            <div class="u-pc-596708">点击右上角【新建游戏】添加游戏后即可挂载脚本。</div>
+        <div class="empty-card-lg">
+            <div class="ws-hero-title">暂无纳管的游戏与脚本</div>
+            <div class="ws-hero-desc">点击右上角【新建游戏】添加游戏后即可挂载脚本。</div>
             <button class="btn btn-primary" onclick="openCreateGameModal()">${ICONS.play} <span>立即新建游戏</span></button>
         </div>`;
         return;
@@ -105,7 +105,7 @@ export function renderToolsGrid() {
             const isUncatActive = uiState.currentActiveGameId === "uncategorized";
             tabsHtml += `
             <div class="game-tab-item ${isUncatActive ? 'active' : ''}" onclick="selectGameTab('uncategorized')" title="未归类脚本">
-                <div class="u-pc-377daa">${ICONS.folder}</div>
+                <div class="ws-icon-slot">${ICONS.folder}</div>
                 <span class="game-tab-name">未归类脚本</span>
                 <span class="game-tab-badge">${uncatTools.length}</span>
             </div>`;
@@ -117,11 +117,11 @@ export function renderToolsGrid() {
     if (baseSettingsContainer) {
         if (uiState.currentActiveGameId === "uncategorized") {
             baseSettingsContainer.innerHTML = `
-            <div class="game-env-header-row u-pc-0bca96">
+            <div class="game-env-header-row u-pb-2">
                 <div class="game-env-info-left">
-                    <div class="game-env-avatar u-pc-8306fa">${ICONS.folder}</div>
+                    <div class="game-env-avatar flex-center text-sub">${ICONS.folder}</div>
                     <div>
-                        <div class="u-pc-492ec0">
+                        <div class="flex-row gap-2">
                             <span class="game-env-title">未归类脚本</span>
                             <span class="tag">共 ${uncatTools.length} 个</span>
                         </div>
@@ -173,7 +173,7 @@ export function renderToolsGrid() {
                             ${ICONS.settings}
                             <span>编辑游戏</span>
                         </button>
-                        <button class="btn-icon danger u-pc-7bed4d" onclick="deleteGame('${activeGame.id}')" title="删除游戏条目">
+                        <button class="btn-icon danger ctrl-sm-square" onclick="deleteGame('${activeGame.id}')" title="删除游戏条目">
                             ${ICONS.trash}
                         </button>
                     </div>
@@ -197,8 +197,8 @@ export function renderToolsGrid() {
         const activeGame = games.find(g => g.id === uiState.currentActiveGameId);
         const gName = activeGame ? activeGame.name : "当前游戏";
         toolsContainer.innerHTML = `
-        <div class="u-pc-b3f62f">
-            <div class="u-pc-1fa7c5">暂未添加脚本。</div>
+        <div class="empty-surface-lg">
+            <div class="ws-section-subtitle">暂未添加脚本。</div>
             <button class="btn btn-primary" onclick="addToolToGame('${uiState.currentActiveGameId}')">+ 为【${escapeHtml(gName)}】添加脚本</button>
         </div>`;
     } else {

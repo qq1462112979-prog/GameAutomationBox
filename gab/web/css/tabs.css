@@ -157,7 +157,7 @@
     flex-shrink: 0;
     height: 100%;
     padding: 0 14px;
-    background: #1e293b;
+    background: var(--border-subtle);
     border: none;
     border-radius: var(--radius-sm) var(--radius-sm) 0 0;
     cursor: pointer;
@@ -250,13 +250,13 @@
 }
 
 .game-tab-item:hover {
-    background: #273549;
+    background: var(--border-hover);
     color: var(--text-primary);
 }
 
 .game-tab-item.active {
-    background: #0f172a;
-    color: #10b981;
+    background: var(--bg-surface);
+    color: var(--c-active);
     font-weight: 700;
     z-index: 2;
 }
@@ -268,7 +268,7 @@
     left: 0;
     right: 0;
     height: 2px;
-    background: #10b981;
+    background: var(--c-active);
     z-index: 3;
     transform-origin: center;
     animation: gabTabLineIn var(--duration-fast) var(--ease-out-expo);
@@ -292,7 +292,7 @@
 
 .game-tab-item.active .game-tab-badge {
     background: rgba(16, 185, 129, 0.15);
-    color: #10b981;
+    color: var(--c-active);
 }
 
 .game-tab-plus-btn {

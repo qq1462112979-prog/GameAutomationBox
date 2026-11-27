@@ -11,9 +11,9 @@
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="icon" type="image/png" sizes="192x192" href="/static/assets/pwa-192.png">
     <link rel="apple-touch-icon" href="/static/assets/pwa-192.png">
-    <link rel="stylesheet" href="/static/tokens.css?v=1.0.3">
-    <link rel="stylesheet" href="/static/mobile.css?v=1.0.10">
-    <link rel="stylesheet" href="/static/mobile_panels.css?v=1.0.1">
+    <link rel="stylesheet" href="/static/tokens.css?v=1.0.4">
+    <link rel="stylesheet" href="/static/mobile.css?v=1.0.11">
+    <link rel="stylesheet" href="/static/mobile_panels.css?v=1.0.2">
 </head>
 <body>
     <!-- 顶部控制栏 -->
@@ -106,7 +106,7 @@
                 </div>
                 <div id="mQueueStepsBar" class="m-step-chips"></div>
                 <div id="mQueueStepsEditor" class="m-step-editor u-hidden"></div>
-                <div class="m-btn-row u-mob-92d173">
+                <div class="m-btn-row m-mt-3">
                     <button id="mBtnQueueStart" class="m-btn m-btn-primary m-flex-1" onclick="mobileStartQueue(false)">
                         <svg class="icon icon-sm" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
                         <span>立即执行序列</span>
@@ -130,7 +130,7 @@
             <div class="m-card m-danger-zone">
                 <div class="m-danger-zone-row">
                     <div>
-                        <div class="m-card-title u-mob-b84c7d">应急进程清理</div>
+                        <div class="m-card-title m-text-md">应急进程清理</div>
                         <div class="m-sub-text">强杀全部模拟器及二游客户端残留进程</div>
                     </div>
                     <button class="m-btn m-btn-danger m-btn-sm" onclick="mobileKillAllGames()">一键清理</button>
@@ -244,7 +244,7 @@
                         <span class="m-kv-k">实时通道</span>
                         <span id="mInfoChannel" class="m-kv-v">-</span>
                     </div>
-                    <div class="m-btn-row u-mob-bb680e">
+                    <div class="m-btn-row m-mt-2">
                         <button class="m-btn m-btn-sm m-flex-1" onclick="openInstallGuideSheet()">添加到安卓桌面</button>
                         <button id="mBtnLogout" class="m-btn m-btn-danger m-btn-sm u-hidden" onclick="mobileLogout()">退出登录</button>
                     </div>
@@ -256,7 +256,7 @@
                     <span class="m-card-title">常用连接地址书签</span>
                     <button class="m-btn m-btn-xs m-btn-primary" onclick="promptSaveCurrentOrCustomEndpoint()">添加节点</button>
                 </div>
-                <div class="m-sub-text u-mob-b30e2c">
+                <div class="m-sub-text m-mb-3">
                     可保存家里 Wi-Fi 局域网地址与外出 Tailscale / FRP 远程地址，一键切换。
                 </div>
                 <div id="mBookmarksList" class="m-stack-sm"></div>
@@ -290,7 +290,7 @@
     <div id="mAuthOverlay" class="m-auth-overlay u-hidden">
         <div class="m-auth-card">
             <div class="m-auth-logo">
-                <svg class="icon u-mob-49061e" viewBox="0 0 24 24">
+                <svg class="icon m-brand-svg" viewBox="0 0 24 24">
                     <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
                     <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
                 </svg>
@@ -299,12 +299,12 @@
             <div id="mAuthHostDesc" class="m-auth-sub">请输入电脑端设定的访问口令</div>
             <div class="m-auth-form">
                 <input id="mAuthPinInput" type="password" inputmode="numeric" class="m-input m-auth-input" placeholder="输入访问口令 (PIN)" onkeydown="if(event.key==='Enter') submitMobilePinAuth()">
-                <label class="m-chk-label u-mob-1962e4">
+                <label class="m-chk-label m-row-center">
                     <input type="checkbox" id="mAuthRemember" checked>
                     <span>在本机记住登录状态</span>
                 </label>
                 <div id="mAuthError" class="m-auth-err u-hidden"></div>
-                <button id="mAuthSubmitBtn" class="m-btn m-btn-primary u-mob-78c453" onclick="submitMobilePinAuth()">解锁控制台</button>
+                <button id="mAuthSubmitBtn" class="m-btn m-btn-primary m-btn-auth" onclick="submitMobilePinAuth()">解锁控制台</button>
             </div>
         </div>
     </div>
@@ -327,7 +327,7 @@
         <div class="m-confirm-box">
             <div id="mConfirmTitle" class="m-confirm-title">确认操作</div>
             <div id="mConfirmMsg" class="m-confirm-msg">确定继续吗？</div>
-            <div class="m-btn-row u-mob-f4e330">
+            <div class="m-btn-row m-mt-4">
                 <button class="m-btn m-flex-1" onclick="resolveMobileConfirm(false)">取消</button>
                 <button id="mConfirmOkBtn" class="m-btn m-btn-danger m-flex-1" onclick="resolveMobileConfirm(true)">确认</button>
             </div>
@@ -348,9 +348,7 @@
     </div>
 
     <div id="mToastContainer" class="m-toast-wrap"></div>
-    <script src="/static/mobile.js?v=1.0.5"></script>
-    <script src="/static/mobile_views.js?v=1.0.2"></script>
-    <script src="/static/mobile_panels.js?v=1.0.1"></script>
+    <script type="module" src="/static/mobile.js?v=1.1.1"></script>
 </body>
 </html>
 

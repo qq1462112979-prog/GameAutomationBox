@@ -1,4 +1,15 @@
 // GameAutomationBox (GAB) - 移动控制台终端日志、异常历史、定时计划与弹窗抽屉
+import {
+    BOOKMARK_STORAGE_KEY,
+    escapeHtml,
+    mApiCall,
+    mSession,
+    mState,
+    mobileHooks,
+    POST_ACTION_LABELS,
+    showMobileToast,
+} from "./js/mobile_state.js";
+
 // -------------------------------------------------------------------------
 // 终端日志、异常诊断与运行历史
 // -------------------------------------------------------------------------
@@ -14,15 +25,15 @@ function classifyLogLine(line) {
 }
 
 function lineMatchesFilter(line) {
-    if (mTermFilter === "all") return true;
+    if (mSession.termFilter === "all") return true;
     const text = String(line || "");
-    if (mTermFilter === "__gab__") {
+    if (mSession.termFilter === "__gab__") {
         return text.includes("[GAB系统]") || text.includes("[模拟器控制]") || text.includes("[GAB]");
     }
-    return text.includes(`[${mTermFilter}]`);
+    return text.includes(`[${mSession.termFilter}]`);
 }
 
-function renderMobileLogs() {
+export function renderMobileLogs() {
     const box = document.getElementById("mTerminalBox");
     if (!box) return;
     const logs = (mState.logs || []).filter(lineMatchesFilter);
@@ -31,7 +42,7 @@ function renderMobileLogs() {
     scrollMobileLogsToBottom();
 }
 
-function appendMobileLogLine(line) {
+export function appendMobileLogLine(line) {
     if (!lineMatchesFilter(line)) return;
     const box = document.getElementById("mTerminalBox");
     if (!box) return;
@@ -45,7 +56,7 @@ function appendMobileLogLine(line) {
     scrollMobileLogsToBottom();
 }
 
-function scrollMobileLogsToBottom() {
+export function scrollMobileLogsToBottom() {
     const chk = document.getElementById("mChkAutoScroll");
     const box = document.getElementById("mTerminalBox");
     if (box && (!chk || chk.checked)) {
@@ -53,15 +64,15 @@ function scrollMobileLogsToBottom() {
     }
 }
 
-function openMobileTerminalFilterPicker() {
+export function openMobileTerminalFilterPicker() {
     const tools = mState.config.tools || [];
     const opts = [
         { value: "all", label: "全部输出" },
         { value: "__gab__", label: "GAB" },
         ...tools.map(t => ({ value: t.name, label: t.name }))
     ];
-    openMobileSheetPicker("筛选终端日志来源", opts, mTermFilter, (val) => {
-        mTermFilter = val;
+    openMobileSheetPicker("筛选终端日志来源", opts, mSession.termFilter, (val) => {
+        mSession.termFilter = val;
         const matched = opts.find(o => o.value === val);
         const lbl = document.getElementById("mTermFilterLabel");
         if (lbl) lbl.textContent = matched ? matched.label : "全部输出";
@@ -69,28 +80,28 @@ function openMobileTerminalFilterPicker() {
     });
 }
 
-function syncMobileStdinTargetLabel() {
+export function syncMobileStdinTargetLabel() {
     const tools = mState.config.tools || [];
     const runningIds = Object.keys(mState.running_tools || {});
-    if (!mStdinTargetId || !tools.some(t => t.id === mStdinTargetId)) {
-        mStdinTargetId = runningIds[0] || (tools[0]?.id || "");
+    if (!mSession.stdinTargetId || !tools.some(t => t.id === mSession.stdinTargetId)) {
+        mSession.stdinTargetId = runningIds[0] || (tools[0]?.id || "");
     }
-    const matched = tools.find(t => t.id === mStdinTargetId);
+    const matched = tools.find(t => t.id === mSession.stdinTargetId);
     const lbl = document.getElementById("mStdinTargetLabel");
     if (lbl) lbl.textContent = matched ? matched.name : "无目标";
 }
 
-function openMobileStdinTargetPicker() {
+export function openMobileStdinTargetPicker() {
     const tools = mState.config.tools || [];
     if (tools.length === 0) return;
     const opts = tools.map(t => ({ value: t.id, label: t.name }));
-    openMobileSheetPicker("选择交互指令目标脚本", opts, mStdinTargetId, (val) => {
-        mStdinTargetId = val;
+    openMobileSheetPicker("选择交互指令目标脚本", opts, mSession.stdinTargetId, (val) => {
+        mSession.stdinTargetId = val;
         syncMobileStdinTargetLabel();
     });
 }
 
-async function mobileClearLogs() {
+export async function mobileClearLogs() {
     try {
         await mApiCall("/api/logs/clear", "POST");
         mState.logs = [];
@@ -100,15 +111,15 @@ async function mobileClearLogs() {
     }
 }
 
-async function mobileSendStdin() {
+export async function mobileSendStdin() {
     const input = document.getElementById("mStdinInput");
     const text = input?.value || "";
-    if (!mStdinTargetId) {
+    if (!mSession.stdinTargetId) {
         showMobileToast("未选择目标脚本", "#f59e0b");
         return;
     }
     try {
-        const res = await mApiCall(`/api/tools/${encodeURIComponent(mStdinTargetId)}/stdin`, "POST", { text });
+        const res = await mApiCall(`/api/tools/${encodeURIComponent(mSession.stdinTargetId)}/stdin`, "POST", { text });
         if (res.success) {
             if (input) input.value = "";
             showMobileToast("指令已发送", "#10b981");
@@ -120,7 +131,7 @@ async function mobileSendStdin() {
     }
 }
 
-function renderMobileAnomalies() {
+export function renderMobileAnomalies() {
     const container = document.getElementById("mAnomalyList");
     if (!container) return;
     const list = mState.anomalies || [];
@@ -130,19 +141,19 @@ function renderMobileAnomalies() {
     }
     container.innerHTML = list.map(a => `
         <div class="m-anom-item">
-            <div class="m-row-between u-mob-29cb11">
-                <span class="u-mob-796899">${escapeHtml(a.tool_name)}</span>
+            <div class="m-row-between m-mb-1">
+                <span class="m-text-danger-bold">${escapeHtml(a.tool_name)}</span>
                 <span class="m-tag danger">${escapeHtml(a.anomaly_type)}</span>
             </div>
             <div class="m-sub-text">${escapeHtml(a.summary)}</div>
-            <div class="m-sub-text u-mob-44ba6e">
+            <div class="m-sub-text m-hint-xs">
                 ${escapeHtml(a.timestamp)} · 耗时 ${Math.round(a.runtime_seconds || 0)}s
             </div>
         </div>
     `).join("");
 }
 
-async function mobileClearAnomalies() {
+export async function mobileClearAnomalies() {
     const ok = await showMobileConfirm("清空异常记录", "确认清空所有历史异常报告吗？", "清空");
     if (!ok) return;
     try {
@@ -156,7 +167,7 @@ async function mobileClearAnomalies() {
     }
 }
 
-function renderMobileHistory() {
+export function renderMobileHistory() {
     const container = document.getElementById("mHistoryList");
     if (!container) return;
     const hist = (mState.history || []).slice(0, 25);
@@ -171,11 +182,11 @@ function renderMobileHistory() {
         <div class="m-hist-item">
             <div class="m-row-between">
                 <div class="u-min-w-0">
-                    <div class="u-mob-8834a2">
-                        <span class="u-mob-eb3a68">${escapeHtml(h.tool_name)}</span>
+                    <div class="m-flex-row">
+                        <span class="m-title-sm">${escapeHtml(h.tool_name)}</span>
                         <span class="m-tag ${tagCls}">${escapeHtml(st)}</span>
                     </div>
-                    <div class="m-sub-text u-mob-327897">
+                    <div class="m-sub-text m-sub-xs">
                         ${escapeHtml(h.start_time || "-")} · 耗时 ${Math.round(h.duration_seconds || 0)}s
                     </div>
                 </div>
@@ -185,7 +196,7 @@ function renderMobileHistory() {
     }).join("");
 }
 
-async function openMobileHistoryLog(runId) {
+export async function openMobileHistoryLog(runId) {
     try {
         const res = await mApiCall(`/api/history/${encodeURIComponent(runId)}/log`);
         const title = document.getElementById("mLogModalTitle");
@@ -199,14 +210,14 @@ async function openMobileHistoryLog(runId) {
     }
 }
 
-function closeMobileLogModal() {
+export function closeMobileLogModal() {
     document.getElementById("mLogModalBackdrop")?.classList.remove("open");
 }
 
 // -------------------------------------------------------------------------
 // 定时计划与书签节点管理
 // -------------------------------------------------------------------------
-function renderMobileSchedules() {
+export function renderMobileSchedules() {
     const container = document.getElementById("mSchedulesList");
     const countTag = document.getElementById("mSchedCountTag");
     if (!container) return;
@@ -265,23 +276,25 @@ function renderMobileSchedules() {
     }).join("");
 }
 
-async function stopMobileSchedule(schedId) {
+export async function stopMobileSchedule(schedId) {
     try {
         const res = await mApiCall(`/api/schedules/${encodeURIComponent(schedId)}/stop`, "POST");
         showMobileToast(res.message || "已发送中止指令", res.success ? "#ef4444" : "#f59e0b");
-        manualRefreshAll();
+        mobileHooks.manualRefreshAll();
     } catch (e) {
         showMobileToast("中止失败: " + e.message, "#ef4444");
     }
 }
 
-async function toggleMobileSchedule(idx, enabled) {
+export async function toggleMobileSchedule(idx, enabled) {
     const sched = (mState.config.schedules || [])[idx];
     if (!sched) return;
     sched.enabled = Boolean(enabled);
     try {
         await mApiCall("/api/schedules", "POST", sched);
-        renderMobileOverviewDynamic();
+        if (typeof window.renderMobileOverviewDynamic === "function") {
+            window.renderMobileOverviewDynamic();
+        }
         renderMobileSchedules();
         showMobileToast(enabled ? `已启用计划 [${sched.name}]` : `已停用计划 [${sched.name}]`, "#10b981");
     } catch (e) {
@@ -289,7 +302,7 @@ async function toggleMobileSchedule(idx, enabled) {
     }
 }
 
-async function triggerMobileSchedule(idx) {
+export async function triggerMobileSchedule(idx) {
     const sched = (mState.config.schedules || [])[idx];
     if (!sched) return;
     const postTxt = POST_ACTION_LABELS[sched.post_action || "none"] || "无动作";
@@ -304,7 +317,7 @@ async function triggerMobileSchedule(idx) {
         const res = await mApiCall(`/api/schedules/${encodeURIComponent(sched.id)}/trigger`, "POST");
         if (res && res.success) {
             showMobileToast(res.message || "已触发定时计划", "#10b981");
-            manualRefreshAll();
+            mobileHooks.manualRefreshAll();
         } else {
             showMobileToast(res?.error || "触发失败", "#ef4444");
         }
@@ -325,7 +338,7 @@ function loadBookmarks() {
     }
 }
 
-function saveBookmarkAutomatically(originUrl, label) {
+export function saveBookmarkAutomatically(originUrl, label) {
     if (!originUrl) return;
     const list = loadBookmarks();
     if (!list.some(item => item.url === originUrl)) {
@@ -336,7 +349,7 @@ function saveBookmarkAutomatically(originUrl, label) {
     }
 }
 
-function renderBookmarks() {
+export function renderBookmarks() {
     const container = document.getElementById("mBookmarksList");
     if (!container) return;
     const list = loadBookmarks();
@@ -350,11 +363,11 @@ function renderBookmarks() {
         <div class="m-sched-item">
             <div class="m-row-between">
                 <div class="u-min-w-0">
-                    <div class="u-mob-8834a2">
-                        <span class="u-mob-eb3a68">${escapeHtml(b.label)}</span>
+                    <div class="m-flex-row">
+                        <span class="m-title-sm">${escapeHtml(b.label)}</span>
                         ${isCurrent ? `<span class="m-tag active">当前</span>` : ""}
                     </div>
-                    <div class="m-sub-text u-mob-5121c3">${escapeHtml(b.url)}/m</div>
+                    <div class="m-sub-text m-mono-wrap">${escapeHtml(b.url)}/m</div>
                 </div>
                 <div class="m-inline-actions">
                     ${isCurrent ? "" : `<button class="m-btn m-btn-primary m-btn-xs" data-url="${escapeHtml(b.url)}" onclick="jumpToBookmark(this.dataset.url)">切换</button>`}
@@ -365,20 +378,20 @@ function renderBookmarks() {
     }).join("");
 }
 
-function jumpToBookmark(baseUrl) {
+export function jumpToBookmark(baseUrl) {
     const clean = String(baseUrl || "").replace(/\/+$/, "");
     if (!clean) return;
     window.location.href = `${clean}/m`;
 }
 
-function removeBookmark(idx) {
+export function removeBookmark(idx) {
     const list = loadBookmarks();
     list.splice(idx, 1);
     localStorage.setItem(BOOKMARK_STORAGE_KEY, JSON.stringify(list));
     renderBookmarks();
 }
 
-function promptSaveCurrentOrCustomEndpoint() {
+export function promptSaveCurrentOrCustomEndpoint() {
     const titleEl = document.getElementById("mSheetTitle");
     const bodyEl = document.getElementById("mSheetBody");
     const bd = document.getElementById("mSheetBackdrop");
@@ -395,7 +408,7 @@ function promptSaveCurrentOrCustomEndpoint() {
     bd.classList.add("open");
 }
 
-function confirmSaveBookmark() {
+export function confirmSaveBookmark() {
     const label = (document.getElementById("mNewBmLabel")?.value || "").trim() || "远程节点";
     let url = (document.getElementById("mNewBmUrl")?.value || "").trim().replace(/\/+$/, "");
     if (!url) {
@@ -415,7 +428,7 @@ function confirmSaveBookmark() {
 // -------------------------------------------------------------------------
 // 通用底部选择抽屉 & 确认框
 // -------------------------------------------------------------------------
-function openMobileSheetPicker(title, options, currentVal, onPick) {
+export function openMobileSheetPicker(title, options, currentVal, onPick) {
     const titleEl = document.getElementById("mSheetTitle");
     const bodyEl = document.getElementById("mSheetBody");
     const bd = document.getElementById("mSheetBackdrop");
@@ -441,13 +454,13 @@ function openMobileSheetPicker(title, options, currentVal, onPick) {
     bd.classList.add("open");
 }
 
-function closeMobileSheet() {
+export function closeMobileSheet() {
     document.getElementById("mSheetBackdrop")?.classList.remove("open");
 }
 
-function showMobileConfirm(title, message, confirmText = "确认", isDanger = true) {
+export function showMobileConfirm(title, message, confirmText = "确认", isDanger = true) {
     return new Promise((resolve) => {
-        mConfirmResolver = resolve;
+        mSession.confirmResolver = resolve;
         const tEl = document.getElementById("mConfirmTitle");
         const mEl = document.getElementById("mConfirmMsg");
         const okBtn = document.getElementById("mConfirmOkBtn");
@@ -462,11 +475,11 @@ function showMobileConfirm(title, message, confirmText = "确认", isDanger = tr
     });
 }
 
-function resolveMobileConfirm(result) {
+export function resolveMobileConfirm(result) {
     document.getElementById("mConfirmBackdrop")?.classList.remove("open");
-    if (mConfirmResolver) {
-        const fn = mConfirmResolver;
-        mConfirmResolver = null;
+    if (mSession.confirmResolver) {
+        const fn = mSession.confirmResolver;
+        mSession.confirmResolver = null;
         fn(Boolean(result));
     }
 }

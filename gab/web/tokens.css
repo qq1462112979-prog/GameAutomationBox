@@ -10,8 +10,12 @@
     color-scheme: dark;
     /* 背景层级 (由深至浅形成克制的明度差) */
     --bg-base: #0b0f19;
+    --bg-terminal: #070a10;
+    --bg-inset: #0d1320;
     --bg-surface: #0f172a;
     --bg-card: #141b2c;
+    --bg-card-subtle: #131a2b;
+    --bg-card-hover: #1f293d;
     --bg-card-elevated: #1c2438;
     --bg-card-alt: #1a2338;
     --bg-input: #0b101d;
@@ -20,12 +24,18 @@
 
     /* 边框层级 */
     --border-subtle: #1e293b;
+    --border-hover: #273549;
     --border-strong: #334155;
+    --border-muted: #475569;
     --border-hairline: rgba(148, 163, 184, 0.12);
     --border-color: var(--border-subtle);
 
     /* 文本层级 */
+    --text-white: #ffffff;
+    --text-bright: #f8fafc;
     --text-primary: #f1f5f9;
+    --text-subtle-light: #e2e8f0;
+    --text-soft: #cbd5e1;
     --text-secondary: #94a3b8;
     --text-muted: #64748b;
     --text-tertiary: var(--text-muted);
@@ -35,6 +45,8 @@
     --accent-color: var(--c-primary);
     --c-primary-hover: #2563eb;
     --c-primary-active: #2563eb;
+    --c-primary-tint: #60a5fa;
+    --c-primary-text: #93c5fd;
     --c-primary-soft: rgba(59, 130, 246, 0.14);
 
     --c-neutral-btn: #1e2636;
@@ -42,14 +54,26 @@
     --c-neutral: #1e2636;
 
     --c-active: #10b981;
+    --c-active-text: #34d399;
+    --c-active-deep: #064e3b;
+    --c-active-ink: #052e16;
     --c-active-soft: rgba(16, 185, 129, 0.14);
 
     --c-danger: #ef4444;
     --c-danger-hover: #dc2626;
+    --c-danger-light: #f87171;
+    --c-danger-text: #fca5a5;
+    --c-danger-tint: #fecaca;
     --c-danger-soft: rgba(239, 68, 68, 0.14);
 
     --c-warn: #f59e0b;
+    --c-warn-text: #fbbf24;
+    --c-warn-tint: #fcd34d;
     --c-warn-soft: rgba(245, 158, 11, 0.14);
+
+    --c-info: #38bdf8;
+    --c-accent-purple: #a78bfa;
+    --c-accent-pink: #ec4899;
 
     /* 圆角规范 (Refined Radii) */
     --radius-lg: 8px;   /* 顶层卡片、主容器、模态弹窗 */

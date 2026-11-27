@@ -102,7 +102,7 @@
     height: 100%;
     border-radius: 0;
     border: none !important;
-    background: #1e293b;
+    background: var(--border-subtle);
     color: var(--text-secondary);
     font-size: 12px;
     font-weight: 500;
@@ -121,20 +121,20 @@
 }
 
 .right-tab-btn:hover {
-    background: #273549;
+    background: var(--border-hover);
     color: var(--text-primary);
 }
 
 /* 激活状态 - 深黑背景，文字与图标亮绿高亮 */
 .right-tab-btn.active {
-    background: #0f172a !important;
-    color: #10b981 !important;
+    background: var(--bg-surface) !important;
+    color: var(--c-active) !important;
     font-weight: 700;
     z-index: 2;
 }
 
 .right-tab-btn.active .icon {
-    color: #10b981 !important;
+    color: var(--c-active) !important;
 }
 
 /* 激活标签底部翠绿横线指示条 */
@@ -145,7 +145,7 @@
     left: 0;
     right: 0;
     height: 2px;
-    background: #10b981;
+    background: var(--c-active);
     z-index: 3;
     transform-origin: center;
     animation: gabTabLineIn var(--duration-fast) var(--ease-out-expo);
@@ -164,7 +164,7 @@
 
 .right-tab-btn.active .nav-badge {
     background: rgba(16, 185, 129, 0.15) !important;
-    color: #10b981 !important;
+    color: var(--c-active) !important;
 }
 
 .right-sidebar-scroll {
@@ -188,7 +188,7 @@ details[open] > :not(summary) {
    右侧栏内部：实时终端与内嵌画面滚动视口
 ------------------------------------------------------------------------- */
 .terminal-box {
-    background: #070a0f;
+    background: var(--bg-terminal);
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-md);
     height: 310px;
@@ -199,17 +199,17 @@ details[open] > :not(summary) {
     font-family: var(--font-mono);
     font-size: var(--terminal-font-size, 12.5px);
     line-height: 1.5;
-    color: #cbd5e1;
+    color: var(--text-soft);
     overflow-y: scroll;
     overflow-x: auto;
     white-space: pre-wrap;
     word-break: break-all;
 }
 
-.log-line-error { color: #f87171; }
-.log-line-warn { color: #93c5fd; }
-.log-line-ok { color: #34d399; }
-.log-line-sys { color: #60a5fa; }
+.log-line-error { color: var(--c-danger-light); }
+.log-line-warn { color: var(--c-primary-text); }
+.log-line-ok { color: var(--c-active-text); }
+.log-line-sys { color: var(--c-primary-tint); }
 
 
 /* 看门狗监控与自愈面板专用轻量布局 (Clean & Breathing Room, 适度圆角与极简层次) */
@@ -219,8 +219,8 @@ details[open] > :not(summary) {
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 8px 12px;
-    background: #0f172a;
-    border: 1px solid #1e293b;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
     border-radius: 6px;
     padding: 10px 16px;
 }
@@ -232,13 +232,13 @@ details[open] > :not(summary) {
     cursor: pointer;
     font-size: 13px;
     font-weight: 600;
-    color: #f8fafc;
+    color: var(--text-bright);
     user-select: none;
 }
 
 .wd-master-hint {
     font-size: 11.5px;
-    color: #64748b;
+    color: var(--text-muted);
 }
 
 .wd-sections-container {
@@ -257,8 +257,8 @@ details[open] > :not(summary) {
 }
 
 .wd-section-card {
-    background: #111827;
-    border: 1px solid #1f293d;
+    background: var(--bg-card-subtle);
+    border: 1px solid var(--bg-card-hover);
     border-radius: 6px;
     padding: 14px 16px;
     display: flex;
@@ -277,7 +277,7 @@ details[open] > :not(summary) {
 .wd-section-title {
     font-size: 12px;
     font-weight: 700;
-    color: #e2e8f0;
+    color: var(--text-subtle-light);
     letter-spacing: 0.5px;
     display: flex;
     align-items: center;
@@ -290,8 +290,8 @@ details[open] > :not(summary) {
     justify-content: center;
     width: 20px;
     height: 20px;
-    background: #1e293b;
-    color: #38bdf8;
+    background: var(--border-subtle);
+    color: var(--c-info);
     font-size: 11px;
     font-family: var(--font-mono);
     font-weight: 700;
@@ -312,7 +312,7 @@ details[open] > :not(summary) {
 
 .wd-field-label {
     font-size: 11.5px;
-    color: #94a3b8;
+    color: var(--text-secondary);
     margin-bottom: 5px;
     display: flex;
     align-items: center;
@@ -324,7 +324,7 @@ details[open] > :not(summary) {
 
 .wd-field-unit {
     font-size: 10.5px;
-    color: #64748b;
+    color: var(--text-muted);
     font-weight: normal;
 }
 
@@ -334,13 +334,13 @@ details[open] > :not(summary) {
     gap: 8px;
     cursor: pointer;
     font-size: 12px;
-    color: #cbd5e1;
+    color: var(--text-soft);
     user-select: none;
 }
 
 .wd-mode-card {
-    background: #0b0f19;
-    border: 1px solid #1e293b;
+    background: var(--bg-base);
+    border: 1px solid var(--border-subtle);
     border-radius: 4px;
     padding: 8px 12px;
     display: flex;
@@ -358,7 +358,7 @@ details[open] > :not(summary) {
 .wd-section-lead {
     font-size: 11px;
     font-weight: 600;
-    color: #64748b;
+    color: var(--text-muted);
     display: flex;
     align-items: center;
     gap: 6px;
@@ -366,11 +366,11 @@ details[open] > :not(summary) {
 }
 
 .wd-section-lead.red {
-    color: #f87171;
+    color: var(--c-danger-light);
 }
 
 .wd-section-lead.green {
-    color: #34d399;
+    color: var(--c-active-text);
 }
 
 .tactical-pill-group.is-disabled {
@@ -415,13 +415,13 @@ details[open] > :not(summary) {
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: #10b981;
+    background: var(--c-active);
     box-shadow: 0 0 6px rgba(16, 185, 129, 0.6);
     flex-shrink: 0;
 }
 
 .proc-dot.offline {
-    background: #64748b;
+    background: var(--text-muted);
     box-shadow: none;
 }
 

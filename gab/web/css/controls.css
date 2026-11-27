@@ -27,7 +27,7 @@
 
 .btn:hover:not(:disabled) {
     background: var(--c-neutral-hover);
-    border-color: #47597a;
+    border-color: var(--border-muted);
 }
 
 .btn:active:not(:disabled) {
@@ -43,7 +43,7 @@
 .btn-primary {
     background: var(--c-primary);
     border-color: var(--c-primary);
-    color: #ffffff;
+    color: var(--text-white);
     font-weight: 600;
 }
 
@@ -56,13 +56,13 @@
 .btn-danger {
     background: var(--c-danger-soft);
     border-color: rgba(239, 68, 68, 0.4);
-    color: #fca5a5;
+    color: var(--c-danger-text);
 }
 
 .btn-danger:hover:not(:disabled) {
     background: var(--c-danger);
     border-color: var(--c-danger);
-    color: #ffffff;
+    color: var(--text-white);
 }
 
 .btn-sm {
@@ -113,7 +113,7 @@
 
 .btn-icon.primary:hover:not(:disabled) {
     background: var(--c-primary);
-    color: #fff;
+    color: var(--text-white);
 }
 
 .btn-icon:disabled {
@@ -138,7 +138,7 @@
 
 .tag-primary {
     background: var(--c-primary-soft);
-    color: #93c5fd;
+    color: var(--c-primary-text);
     border-color: rgba(59, 130, 246, 0.35);
 }
 
@@ -150,7 +150,7 @@
 
 .tag-danger {
     background: var(--c-danger-soft);
-    color: #fca5a5;
+    color: var(--c-danger-text);
     border-color: rgba(239, 68, 68, 0.35);
 }
 
@@ -256,8 +256,8 @@ input[type="checkbox"] {
     margin: 0;
     padding: 0;
     border-radius: var(--radius-sm);
-    background: #0b101d;
-    border: 1px solid #334155;
+    background: var(--bg-input);
+    border: 1px solid var(--border-strong);
     cursor: pointer;
     vertical-align: middle;
     transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
@@ -270,8 +270,8 @@ input[type="checkbox"]::after {
     top: 1.5px;
     width: 5px;
     height: 9px;
-    border-right: 2px solid #0b0f19;
-    border-bottom: 2px solid #0b0f19;
+    border-right: 2px solid var(--bg-base);
+    border-bottom: 2px solid var(--bg-base);
     opacity: 0;
     transform: rotate(45deg) scale(0.7);
     transition: transform 0.12s ease, opacity 0.12s ease;
@@ -279,14 +279,14 @@ input[type="checkbox"]::after {
 }
 
 input[type="checkbox"]:hover:not(:disabled) {
-    border-color: #64748b;
-    background: #141b2c;
+    border-color: var(--text-muted);
+    background: var(--bg-card);
     box-shadow: 0 0 0 2px rgba(148, 163, 184, 0.12);
 }
 
 input[type="checkbox"]:checked {
-    background: #10b981;
-    border-color: #10b981;
+    background: var(--c-active);
+    border-color: var(--c-active);
 }
 
 input[type="checkbox"]:checked::after {
@@ -295,14 +295,14 @@ input[type="checkbox"]:checked::after {
 }
 
 input[type="checkbox"]:checked:hover:not(:disabled) {
-    background: #34d399;
-    border-color: #34d399;
+    background: var(--c-active-text);
+    border-color: var(--c-active-text);
     box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
 }
 
 input[type="checkbox"]:focus-visible {
     outline: none;
-    border-color: #10b981;
+    border-color: var(--c-active);
     box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.28);
 }
 
@@ -324,8 +324,8 @@ label:has(> input[type="checkbox"]):hover {
 }
 
 label:has(> input[type="checkbox"]):hover input[type="checkbox"]:not(:checked):not(:disabled) {
-    border-color: #64748b;
-    background: #141b2c;
+    border-color: var(--text-muted);
+    background: var(--bg-card);
 }
 
 /* 设置项与序列步骤专用工业风开关滑块 (.setting-control / .gab-switch) */
@@ -335,8 +335,8 @@ input[type="checkbox"].gab-switch {
     min-width: 38px;
     height: 20px;
     border-radius: 999px;
-    background: #0b101d;
-    border: 1px solid #334155;
+    background: var(--bg-input);
+    border: 1px solid var(--border-strong);
 }
 
 .setting-control input[type="checkbox"]::before,
@@ -348,7 +348,7 @@ input[type="checkbox"].gab-switch::before {
     left: 2px;
     top: 2px;
     border-radius: 50%;
-    background: #64748b;
+    background: var(--text-muted);
     transition: transform 0.15s ease, background-color 0.15s ease;
 }
 
@@ -359,31 +359,31 @@ input[type="checkbox"].gab-switch::after {
 
 .setting-control input[type="checkbox"]:hover:not(:disabled),
 input[type="checkbox"].gab-switch:hover:not(:disabled) {
-    border-color: #64748b;
-    background: #141b2c;
+    border-color: var(--text-muted);
+    background: var(--bg-card);
 }
 
 .setting-control input[type="checkbox"]:hover:not(:checked):not(:disabled)::before,
 input[type="checkbox"].gab-switch:hover:not(:checked):not(:disabled)::before {
-    background: #94a3b8;
+    background: var(--text-secondary);
 }
 
 .setting-control input[type="checkbox"]:checked,
 input[type="checkbox"].gab-switch:checked {
     background: rgba(16, 185, 129, 0.2);
-    border-color: #10b981;
+    border-color: var(--c-active);
 }
 
 .setting-control input[type="checkbox"]:checked::before,
 input[type="checkbox"].gab-switch:checked::before {
     transform: translateX(18px);
-    background: #10b981;
+    background: var(--c-active);
 }
 
 .setting-control input[type="checkbox"]:checked:hover:not(:disabled),
 input[type="checkbox"].gab-switch:checked:hover:not(:disabled) {
     background: rgba(16, 185, 129, 0.28);
-    border-color: #34d399;
+    border-color: var(--c-active-text);
 }
 
 /* 序列化流水线步骤条 (支持单步展开高级参数) */
@@ -502,7 +502,7 @@ input[type="checkbox"].gab-switch:checked:hover:not(:disabled) {
 
 .pipeline-step-box.is-dragging {
     opacity: 0.35;
-    border: 1px dashed var(--c-active, #10b981) !important;
+    border: 1px dashed var(--c-active) !important;
     background: rgba(16, 185, 129, 0.06) !important;
 }
 
@@ -512,11 +512,11 @@ input[type="checkbox"].gab-switch:checked:hover:not(:disabled) {
 }
 
 .pipeline-step-box.drag-over-top {
-    box-shadow: inset 0 3px 0 0 var(--c-active, #10b981), 0 0 0 1px rgba(16, 185, 129, 0.35) !important;
+    box-shadow: inset 0 3px 0 0 var(--c-active), 0 0 0 1px rgba(16, 185, 129, 0.35) !important;
 }
 
 .pipeline-step-box.drag-over-bottom {
-    box-shadow: inset 0 -3px 0 0 var(--c-active, #10b981), 0 0 0 1px rgba(16, 185, 129, 0.35) !important;
+    box-shadow: inset 0 -3px 0 0 var(--c-active), 0 0 0 1px rgba(16, 185, 129, 0.35) !important;
 }
 
 .pipeline-step-ghost {
@@ -524,8 +524,8 @@ input[type="checkbox"].gab-switch:checked:hover:not(:disabled) {
     z-index: 9999;
     pointer-events: none;
     opacity: 0.92;
-    background: #141b2c;
-    border: 1px solid var(--c-active, #10b981);
+    background: var(--bg-card);
+    border: 1px solid var(--c-active);
     box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
 }
 
@@ -607,7 +607,7 @@ th {
 
 /* 启动参数 Help 对照表与复选框勾选面板 */
 .cli-options-checklist {
-    background: #080c14;
+    background: var(--bg-terminal);
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-md);
     max-height: 200px;

@@ -210,7 +210,7 @@
 }
 .cfg-instance-tab:hover {
     color: var(--text-primary);
-    border-color: #334155;
+    border-color: var(--border-strong);
 }
 .cfg-instance-tab.active {
     color: var(--text-primary);
@@ -276,7 +276,7 @@
     transition: border-color 0.15s ease, opacity 0.15s ease;
 }
 .cfg-seq-item:hover {
-    border-color: #334155;
+    border-color: var(--border-strong);
 }
 .cfg-seq-item.is-disabled {
     opacity: 0.65;

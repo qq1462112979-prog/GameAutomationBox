@@ -47,7 +47,15 @@ def check_js_syntax(strict: bool = False) -> Tuple[bool, List[str]]:
     for script_name in ("mobile.js", "mobile_views.js", "mobile_panels.js", "sw.js"):
         script_file = WEB_DIR / script_name
         if script_file.is_file():
-            proc = subprocess.run([node_exe, "--check", str(script_file)], capture_output=True)
+            if script_name.startswith("mobile"):
+                content = script_file.read_text(encoding="utf-8")
+                proc = subprocess.run(
+                    [node_exe, "--input-type=module", "--check"],
+                    input=content.encode("utf-8"),
+                    capture_output=True,
+                )
+            else:
+                proc = subprocess.run([node_exe, "--check", str(script_file)], capture_output=True)
             if proc.returncode != 0:
                 err_msg = proc.stderr.decode("utf-8", errors="replace").strip()
                 errors.append(f"[SYNTAX ERROR] gab/web/{script_name}:\n{err_msg}")

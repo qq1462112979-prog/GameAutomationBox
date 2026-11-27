@@ -52,7 +52,7 @@ export function mountGabSelect(id, options, value, onChangeFn) {
         </button>`;
 }
 
-export function renderGabSelectHtml(id, options, value, onChangeCode, styleAttr = "", extraClass = "") {
+export function renderGabSelectHtml(id, options, value, onChangeCode, extraClassOrLegacyStyle = "", maybeExtraClass = "") {
     const valStr = value !== undefined && value !== null ? String(value) : (options[0]?.value ?? "");
     const matched = options.find(o => String(o.value) === valStr) || options[0];
     const finalVal = matched ? String(matched.value) : valStr;
@@ -61,8 +61,18 @@ export function renderGabSelectHtml(id, options, value, onChangeCode, styleAttr 
             onChangeCode(newVal);
         }
     });
+    const classParts = [];
+    if (extraClassOrLegacyStyle === "width:100%;") {
+        classParts.push("u-w-full");
+    } else if (extraClassOrLegacyStyle) {
+        classParts.push(extraClassOrLegacyStyle);
+    }
+    if (maybeExtraClass) {
+        classParts.push(maybeExtraClass);
+    }
+    const clsSuffix = classParts.join(" ").trim();
     return `
-    <div id="${escapeHtml(id)}" class="gab-select ${extraClass}" style="${styleAttr}" data-val="${escapeHtml(finalVal)}">
+    <div id="${escapeHtml(id)}" class="gab-select ${clsSuffix}" data-val="${escapeHtml(finalVal)}">
         <button type="button" class="gab-select-trigger" onclick="toggleGabSelectMenu('${escapeHtml(id)}', event)">
             <span class="gab-select-label">${escapeHtml(matched ? matched.label : (finalVal || "请选择"))}</span>
             <svg class="gab-select-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"></polyline></svg>

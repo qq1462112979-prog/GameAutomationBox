@@ -57,7 +57,7 @@
     padding: 22px 24px !important;
     border-radius: var(--radius-lg);
     border: 1px solid var(--border-strong);
-    background: #0d131f !important;
+    background: var(--bg-inset) !important;
     box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
     animation: modalPopIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -80,7 +80,7 @@
     border-radius: var(--radius-md);
     background: rgba(239, 68, 68, 0.15);
     border: 1px solid rgba(239, 68, 68, 0.35);
-    color: #ef4444;
+    color: var(--c-danger);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -90,7 +90,7 @@
 .confirm-modal-icon.info {
     background: rgba(59, 130, 246, 0.15);
     border-color: rgba(59, 130, 246, 0.35);
-    color: #3b82f6;
+    color: var(--c-primary);
 }
 
 .confirm-modal-title {
@@ -123,9 +123,9 @@
     position: fixed;
     z-index: 4000;
     min-width: 200px;
-    background: #0f172a;
-    border: 1px solid #334155;
-    border-radius: 0;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
     box-shadow: 0 14px 36px rgba(0, 0, 0, 0.78);
     padding: 4px;
     display: none;
@@ -182,11 +182,11 @@
     padding: 6px 10px;
     font-size: 12px;
     font-weight: 500;
-    color: #cbd5e1;
+    color: var(--text-soft);
     cursor: pointer;
     background: transparent;
     border: none;
-    border-radius: 0;
+    border-radius: var(--radius-sm);
     width: 100%;
     text-align: left;
     transition: background 0.1s ease, color 0.1s ease;
@@ -194,8 +194,8 @@
 }
 
 .gab-context-menu-item:hover {
-    background: #1e293b;
-    color: #ffffff;
+    background: var(--border-subtle);
+    color: var(--text-white);
 }
 
 .gab-context-menu-item .icon {
@@ -210,30 +210,30 @@
 }
 
 .gab-context-menu-item.highlight {
-    color: #34d399;
+    color: var(--c-active-text);
     font-weight: 600;
 }
 
 .gab-context-menu-item.highlight .icon {
-    color: #10b981;
+    color: var(--c-active);
 }
 
 .gab-context-menu-item.highlight:hover {
     background: rgba(16, 185, 129, 0.14);
-    color: #10b981;
+    color: var(--c-active);
 }
 
 .gab-context-menu-item.danger {
-    color: #fca5a5;
+    color: var(--c-danger-text);
 }
 
 .gab-context-menu-item.danger .icon {
-    color: #ef4444;
+    color: var(--c-danger);
 }
 
 .gab-context-menu-item.danger:hover {
     background: rgba(239, 68, 68, 0.15);
-    color: #f87171;
+    color: var(--c-danger-light);
 }
 
 .gab-context-menu-divider {

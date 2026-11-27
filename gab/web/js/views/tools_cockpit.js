@@ -1,14 +1,23 @@
 import { appState, uiState, setCollapsibleState } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
-import { escapeHtml, showToast, showConfirmDialog, resolveToolTakeoverMode } from "../core/utils.js";
+import { escapeHtml, showToast } from "../core/utils.js";
+import { buildGameIconUrl } from "../shared/formatters.js";
 import { mountGabSelect } from "../ui/select.js";
 import { ICONS } from "../ui/icons.js";
 import { renderHeaderAndBadges, renderLiveCockpit } from "./dashboard.js";
 import { previewUiCustomizations } from "./settings_modals.js";
 import { renderToolsGrid, syncToolsMasonryColumns } from "./game_workspace.js";
-import { syncToolCardsRunningState } from "./tool_cards.js";
 import { onGamePlatformChange } from "./game_modals.js";
 import { animateDrawerToggle, animateTabEnter } from "../ui/motion.js";
+
+export {
+    processPollingTimer,
+    isProcessPollingBusy,
+    startProcessMonitorAutoPolling,
+    refreshProcessStatus,
+    killProcess,
+    killAllGamesDialog,
+} from "./process_monitor_ui.js";
 
 export function initStaticGabSelects() {
     mountGabSelect("setUiDensity", [
@@ -32,24 +41,6 @@ export function initStaticGabSelects() {
         { value: "emulator", label: "安卓模拟器" },
         { value: "pc", label: "PC 客户端" }
     ], "emulator", () => onGamePlatformChange());
-}
-
-export let processPollingTimer = null;
-export let isProcessPollingBusy = false;
-
-export function startProcessMonitorAutoPolling() {
-    if (processPollingTimer) return;
-    // 启动 2 秒高频心跳轮询，毫秒级快速识别二游模拟器、客户端及脚本真实运行状态
-    processPollingTimer = setInterval(async () => {
-        if (document.hidden) return; // 窗口最小化或不可见时避免空转
-        if (isProcessPollingBusy) return;
-        isProcessPollingBusy = true;
-        try {
-            await refreshProcessStatus();
-        } finally {
-            isProcessPollingBusy = false;
-        }
-    }, 2000);
 }
 
 export function initToolsViewMode() {
@@ -125,13 +116,7 @@ export function onGameExeIconError(imgEl, gameId, isTab) {
     }
 }
 
-export function buildGameIconUrl(execPath, androidPkg, emuDir, size = 64) {
-    const qs = new URLSearchParams({ size: String(size) });
-    if (execPath) qs.set("path", execPath);
-    if (androidPkg) qs.set("package", androidPkg);
-    if (emuDir) qs.set("emu_dir", emuDir);
-    return `/api/games/icon?${qs.toString()}`;
-}
+export { buildGameIconUrl };
 
 export function getGameIconHtml(game, isTab = false) {
     const execPath = (game?.game_exec_path || "").trim();
@@ -290,7 +275,7 @@ export function renderPolicySelectorHtml(game) {
                     ${POLICY_PRESET_ITEMS.map(p => `
                     <div class="dropdown-menu-item ${p.key === curPolicy ? 'active' : ''}" onclick="selectPolicyFromDropdown('${game.id}', '${p.key}')">
                         <div class="dropdown-menu-item-top">
-                            <div class="u-pc-8834a2">
+                            <div class="flex-row gap-sm">
                                 <span class="policy-dot" data-policy="${escapeHtml(p.key)}"></span>
                                 <span class="dropdown-menu-item-name">${escapeHtml(p.name)}</span>
                             </div>
@@ -300,10 +285,10 @@ export function renderPolicySelectorHtml(game) {
                     </div>`).join("")}
                 </div>
             </div>
-            <span class="u-pc-31e7e3">${escapeHtml(activePreset.desc)}</span>
+            <span class="text-muted-sm u-ml-1">${escapeHtml(activePreset.desc)}</span>
         </div>
         <div class="policy-bar-right">
-            <button id="triggerRulesBtn_${game.id}" class="btn btn-sm ${isTriggerOpen ? 'btn-primary' : ''} u-pc-ac516c" onclick="toggleTriggerRulesPanel('${game.id}')" title="展开或编辑具体起停条件">
+            <button id="triggerRulesBtn_${game.id}" class="btn btn-sm ${isTriggerOpen ? 'btn-primary' : ''} ctrl-md" onclick="toggleTriggerRulesPanel('${game.id}')" title="展开或编辑具体起停条件">
                 ${ICONS.sliders}
                 <span>${isTriggerOpen ? '收起规则' : '起停规则'}</span>
             </button>
@@ -318,12 +303,12 @@ export function renderTriggerRulesPanelHtml(game, isOpen = true) {
 
     return `
     <div id="triggerRulesPanel_${game.id}" class="trigger-rules-panel ${isOpen ? '' : 'u-hidden'}">
-        <div class="u-pc-1abd3b">
-            <div class="u-pc-4c3eeb">
+        <div class="cockpit-head-bar">
+            <div class="tool-header-title">
                 ${ICONS.sliders}
                 <span>游戏起停规则</span>
             </div>
-            <div class="u-pc-19b310">仅管游戏/模拟器；脚本重试与看门狗在下方脚本卡配置</div>
+            <div class="text-sub-xs">仅管游戏/模拟器；脚本重试与看门狗在下方脚本卡配置</div>
         </div>
 
         <div class="trigger-rules-grid">
@@ -333,24 +318,24 @@ export function renderTriggerRulesPanelHtml(game, isOpen = true) {
                     <span>启动前 (Pre-Run)</span>
                 </div>
                 <div class="trigger-rule-item">
-                    <label class="u-pc-487eae">
+                    <label class="check-row-sm">
                         <input type="checkbox" id="chk_pre_start_${game.id}" ${meta.preStart ? 'checked' : ''}>
                         <span>拉起模拟器与游戏</span>
                     </label>
                 </div>
                 <div class="trigger-rule-item">
-                    <label class="u-pc-487eae">
+                    <label class="check-row-sm">
                         <input type="checkbox" id="chk_pre_kill_${game.id}" ${meta.preKill ? 'checked' : ''}>
                         <span>启动前清理旧残留进程</span>
                     </label>
                 </div>
-                <div class="trigger-rule-item u-pc-5d95e8">
+                <div class="trigger-rule-item grid-label-110">
                     <label>就绪缓冲(秒):</label>
                     <input type="number" id="input_pre_wait_${game.id}" class="input input-sm" value="${meta.preWait}" min="3" max="180">
                 </div>
                 <div class="trigger-rule-item">
                     <label>前置命令 (可选):</label>
-                    <input id="input_pre_cmd_${game.id}" class="input u-pc-33acc0" value="${escapeHtml(meta.preCmd)}" placeholder="如前置初始化命令">
+                    <input id="input_pre_cmd_${game.id}" class="input ctrl-sm-xs" value="${escapeHtml(meta.preCmd)}" placeholder="如前置初始化命令">
                 </div>
             </div>
 
@@ -377,18 +362,18 @@ export function renderTriggerRulesPanelHtml(game, isOpen = true) {
                     </div>
                 </div>
 
-                <div class="trigger-rule-item u-pc-5d95e8">
+                <div class="trigger-rule-item grid-label-110">
                     <label>关前等待(秒):</label>
                     <input type="number" id="input_post_delay_${game.id}" class="input input-sm" value="${meta.postDelay}" min="0" max="60">
                 </div>
                 <div class="trigger-rule-item">
                     <label>受控进程 (逗号分隔):</label>
-                    <input id="input_post_procs_${game.id}" class="input u-pc-33acc0" value="${escapeHtml(procsStr)}" placeholder="如 dnplayer.exe, ZenlessZoneZero.exe">
+                    <input id="input_post_procs_${game.id}" class="input ctrl-sm-xs" value="${escapeHtml(procsStr)}" placeholder="如 dnplayer.exe, ZenlessZoneZero.exe">
                 </div>
             </div>
         </div>
 
-        <div class="u-pc-1775ce">
+        <div class="cockpit-foot-bar">
             <button class="btn btn-sm" onclick="toggleTriggerRulesPanel('${game.id}')">收起</button>
             <button class="btn btn-sm btn-primary" onclick="saveCustomTriggerRules('${game.id}')">
                 ${ICONS.save}
@@ -472,196 +457,6 @@ export async function switchGamePolicy(gameId, policyKey) {
         await refreshState();
     } catch (e) {
         showToast("切换策略失败: " + e.message, "#ef4444");
-    }
-}
-
-export async function refreshProcessStatus() {
-    const container = document.getElementById("processListContainer");
-    const summaryTag = document.getElementById("procSummaryTag");
-    const badgeProcCount = document.getElementById("badgeProcCount");
-
-    try {
-        const res = await apiCall("/api/system/game-processes");
-        uiState.lastProcessList = res;
-
-        const data = res.data || res;
-        uiState.toolPresence = data.tool_presence || {};
-        syncToolCardsRunningState();
-
-        const summary = data.summary || {};
-        const activeCount = summary.total_running !== undefined ? summary.total_running : (res.active_count || 0);
-        const totalMem = summary.total_memory_mb !== undefined ? summary.total_memory_mb : (res.total_memory_mb || 0);
-
-        if (summaryTag) {
-            summaryTag.textContent = `${activeCount} 运行 · ${totalMem} MB`;
-            summaryTag.className = activeCount > 0 ? "tag tag-active" : "tag";
-        }
-        if (badgeProcCount) {
-            badgeProcCount.textContent = activeCount;
-            badgeProcCount.className = activeCount > 0 ? "nav-badge active-state" : "nav-badge";
-        }
-
-        if (!container) return;
-
-        if (activeCount === 0) {
-            container.innerHTML = `
-            <div class="proc-empty-box">
-                <div class="u-pc-1aef3b">未检测到活跃的游戏或模拟器进程</div>
-                <div class="u-pc-19b310">当模拟器（雷电/MuMu）、游戏客户端或脚本启动时，此处将实时展示 PID、内存及状态。</div>
-            </div>`;
-            return;
-        }
-
-        let html = "";
-
-        const renderGroup = (title, list, typeClass) => {
-            if (!list || list.length === 0) return "";
-            return `
-            <div class="u-pc-c58d5b">
-                <div class="u-pc-8c0694">
-                    ${title} (${list.length})
-                </div>
-                <div class="u-pc-f652c6">
-                    ${list.map(p => {
-                let subText = "";
-                if (p.is_adb) {
-                    subText = `${p.name ? `<code>${escapeHtml(p.name)}</code> · ` : ""}Android PID: ${p.pid} · ADB ${escapeHtml(p.adb_address || '')}`;
-                } else {
-                    const metaParts = [];
-                    if (p.name) metaParts.push(`<code>${escapeHtml(p.name)}</code>`);
-                    if (p.entry_label && p.entry_label.toLowerCase() !== (p.name || "").toLowerCase()) {
-                        metaParts.push(`<code>${escapeHtml(p.entry_label)}</code>`);
-                    }
-                    if (Array.isArray(p.ports) && p.ports.length > 0) {
-                        metaParts.push(p.ports.map(pt => `<code>:${escapeHtml(String(pt))}</code>`).join(" "));
-                    }
-                    metaParts.push(`PID: ${p.pid}`);
-                    metaParts.push(`运行时长 ${escapeHtml(p.uptime_str || p.running_duration || '0m')}`);
-                    subText = metaParts.join(" · ");
-                }
-                const dotCls = p.role === "web_service"
-                    ? "is-service"
-                    : (p.role === "task"
-                        ? "is-task"
-                        : (p.role === "gui"
-                            ? "is-gui"
-                            : (typeClass === "emu"
-                                ? "is-emu"
-                                : (typeClass === "game"
-                                    ? "is-game"
-                                    : (typeClass === "script" ? "is-script" : "is-other")))));
-                const memLabel = p.is_adb ? "ADB" : `${p.memory_mb || 0} MB`;
-                let takeoverBtnsHtml = "";
-                if (!p.is_adb && p.tool_id && typeClass === "script") {
-                    const matchedTool = (appState.config?.tools || []).find(t => t.id === p.tool_id) || null;
-                    const mode = matchedTool
-                        ? resolveToolTakeoverMode(matchedTool)
-                        : (p.role === "web_service" ? "webui" : (p.role === "gui" ? "native_window" : "none"));
-                    const safeTid = escapeHtml(p.tool_id);
-                    if (mode === "webui" && (p.role === "web_service" || (Array.isArray(p.ports) && p.ports.length > 0))) {
-                        takeoverBtnsHtml = `<button class="btn btn-sm proc-takeover-btn" onclick="openToolWebUiInGab('${safeTid}', false)" title="在 GAB WebUI 面板中接管该服务">接管</button>`;
-                    } else if (mode === "native_window" || (mode !== "none" && p.role === "gui")) {
-                        takeoverBtnsHtml = `
-                                    <button class="btn btn-sm proc-takeover-btn" onclick="takeoverToolNativeWindow('${safeTid}', 'focus', false)" title="恢复并前置唤起该客户端窗口">唤起</button>
-                                    <button class="btn btn-sm proc-takeover-btn" onclick="takeoverToolNativeWindow('${safeTid}', 'minimize', false)" title="最小化该客户端窗口">最小化</button>
-                                `;
-                    }
-                }
-                const killCall = p.is_adb
-                    ? `killProcess(${p.pid}, '${encodeURIComponent(p.name || '')}', '${encodeURIComponent(p.adb_address || '')}', '${encodeURIComponent(p.android_package || '')}', '${encodeURIComponent(p.emu_dir || '')}')`
-                    : `killProcess(${p.pid}, '${encodeURIComponent(p.name || '')}')`;
-                return `
-                    <div class="proc-row">
-                        <div class="proc-left">
-                            <span class="proc-dot ${dotCls}"></span>
-                            <div>
-                                <div class="proc-name" title="${escapeHtml(p.name || p.display_name || '')}">${escapeHtml(p.display_name || p.name)}</div>
-                                <div class="proc-sub">${subText}</div>
-                            </div>
-                        </div>
-                        <div class="proc-right">
-                            <span class="proc-mem-badge">${memLabel}</span>
-                            ${takeoverBtnsHtml}
-                            <button class="btn btn-sm btn-danger proc-kill-btn" onclick="${killCall}" title="${p.is_adb ? '通过 ADB 仅关闭模拟器内游戏' : '强制终止此进程'}">终止</button>
-                        </div>
-                    </div>`;
-            }).join("")}
-                </div>
-            </div>`;
-        };
-
-        html += renderGroup("模拟器核心进程", data.emulators, "emu");
-        html += renderGroup("游戏客户端进程", data.games, "game");
-        html += renderGroup("自动化脚本与引擎", data.tools || data.scripts, "script");
-        if (data.others && data.others.length > 0) {
-            html += renderGroup("相关联进程", data.others, "other");
-        }
-
-        container.innerHTML = html;
-    } catch (e) {
-        if (container) {
-            container.innerHTML = `<div class="u-pc-853069">获取进程状态失败: ${escapeHtml(e.message)}</div>`;
-        }
-    }
-}
-
-export async function killProcess(pid, rawName, rawAdbAddr = "", rawAndroidPkg = "", rawEmuDir = "") {
-    const safeDecode = (v) => {
-        if (!v) return "";
-        try { return decodeURIComponent(v); } catch { return v; }
-    };
-    const name = safeDecode(rawName);
-    const adb_address = safeDecode(rawAdbAddr);
-    const android_package = safeDecode(rawAndroidPkg);
-    const emu_dir = safeDecode(rawEmuDir);
-    const isAdb = Boolean(adb_address && android_package);
-
-    const ok = await showConfirmDialog({
-        title: isAdb ? "终止模拟器内游戏" : "强制终止进程",
-        message: isAdb
-            ? `确定要通过 ADB 结束模拟器内的游戏 [${android_package}] (${adb_address}) 吗？模拟器本身将继续保持运行。`
-            : `确定要强制结束进程 [${name}] (PID: ${pid}) 吗？若为游戏或模拟器，可能会导致当前运行中的任务中断。`,
-        confirmText: isAdb ? "关闭游戏" : "强制终止",
-        isDanger: true
-    });
-    if (!ok) return;
-
-    try {
-        const payload = isAdb
-            ? { pid, name, adb_address, android_package, emu_dir }
-            : { pid, name };
-        const res = await apiCall("/api/system/kill-process", "POST", payload);
-        if (res.success) {
-            showToast(res.message || `已成功终止进程 [${name}]`, "#10b981");
-            refreshProcessStatus();
-        } else {
-            showToast(res.error || "终止进程失败", "#ef4444");
-        }
-    } catch (e) {
-        showToast("终止操作失败: " + e.message, "#ef4444");
-    }
-}
-
-export async function killAllGamesDialog() {
-    const ok = await showConfirmDialog({
-        title: "清理全部游戏与模拟器进程",
-        message: "确定要强制终止所有检测到的模拟器（雷电/MuMu等）、游戏客户端及脚本残留进程吗？此操作将立即释放系统内存，通常用于紧急清理卡死残留。",
-        confirmText: "一键清理",
-        isDanger: true
-    });
-    if (!ok) return;
-
-    try {
-        const res = await apiCall("/api/system/kill-all-games", "POST", {});
-        if (res.success) {
-            showToast(res.message || "已清理残留进程", "#10b981");
-            refreshProcessStatus();
-            refreshState();
-        } else {
-            showToast(res.error || "清理失败", "#ef4444");
-        }
-    } catch (e) {
-        showToast("清理操作失败: " + e.message, "#ef4444");
     }
 }
 

@@ -1,4 +1,4 @@
-// GameAutomationBox (GAB) - 前端 ES Modules 主入口与全局事件桥接
+// GameAutomationBox (GAB) - 前端 ES Modules 主入口与受控全局事件桥接
 import * as stateMod from "./core/state.js";
 import * as apiMod from "./core/api.js";
 import * as utilsMod from "./core/utils.js";
@@ -10,8 +10,62 @@ import * as toolsMod from "./views/tools.js";
 import * as diagMod from "./views/diagnostics.js";
 import * as settingsMod from "./views/settings_modals.js";
 import * as webuiMod from "./views/webui.js";
+import { mountAppModalsShell } from "./views/modals_shell.js";
 
-// 桥接模块间全局交互函数至 window，兼容静态 HTML 及动态模板字符串中的事件绑定
+// 优先挂载全局静态模态框 DOM 模板，确保后续监听器与选择器初始化可定位全部 ID
+mountAppModalsShell();
+
+// 仅将静态 HTML 与模板事件属性实际引用的处理器绑定至 window，防止隐式全局掩盖缺失 import
+const HTML_EVENT_HANDLER_NAMES = new Set([
+    "addNewSchedule", "addToolToActiveGame", "addToolToGame", "allowRemoteFirewallNow",
+    "applyAdapterSelectionFromModal", "applyPresetFromEl", "cancelShutdownFromPc",
+    "captureToolBlackboxProfile", "checkAllToolsUpdate", "checkSingleToolUpdate",
+    "clearAllAnomalies", "clearStepTaskOverrideDirect", "clearStepTaskOverrideFromModal",
+    "clearTerminalLogs", "clearToolBlackboxProfile", "clearToolCardPresetOverride",
+    "cloneToolConfig", "closeAllTabsPopovers", "closeConfigFileSlotPreview",
+    "closeContextMenu", "closeDesktopWindow", "closeModal", "closeWebuiTab",
+    "confirmAddStep", "confirmSaveGameModal", "copyConfigFileSlotContent",
+    "copyCurrentHistoryLog", "copyRemoteMobileUrl", "copyToolArgsToAddStepInput",
+    "deleteActiveAdapter", "deleteGame", "deleteSchedule", "deleteTool",
+    "executeSingleToolUpdate", "exitGabCompletelyFromUI", "fillStepWithToolArgs",
+    "focusRightSection", "getGabSelectVal", "killAllGamesDialog", "launchGameClient",
+    "launchToolGuiOnly", "loadAdaptersList", "manuallyTriggerSchedule",
+    "minimizeDesktopWindow", "moveConfigTaskItem", "onCardDrawerClick",
+    "onGabTimePickerBlur", "onGabTimePickerKeydown", "onGameExeIconError",
+    "onModalGameExecPathInput", "onRemoteFieldPreviewChange", "onToolAvatarError",
+    "onWatchdogLogEvToggle", "onWatchdogMasterToggle", "onWatchdogMonGameToggle",
+    "onWatchdogRetriesChange", "openAdapterCenterModal", "openAdapterSettings",
+    "openAddStepModal", "openConfigFileSlotPreview", "openCreateGameModal",
+    "openCurrentHistoryLogInEditor", "openEditGameModal", "openGabTimePickerMenu",
+    "openHistoryLogInEditor", "openRemotePortalModal", "openStepTaskOverrideModal",
+    "openToolConfigModal", "openToolGithubVersion", "openToolWebUiInGab",
+    "openWebuiTab", "pickFileFromBtn", "pickFolderForField", "pickGameExecForModal",
+    "previewMobilePortalLocally", "probeGameProcessesForModal", "promptCreateAdapter",
+    "refreshCliOptionsForTool", "refreshDisplayMetrics", "refreshModalGameIconPreview",
+    "refreshProcessStatus", "refreshSelectedRemoteQr", "refreshState",
+    "refreshToolSummaryLive", "refreshTrayStatus", "regenerateRemotePinNow",
+    "reloadSimpleWebuiFrame", "removeStep", "resolveConfirmDialog",
+    "restartGabBackendFromSettings", "restartGabRemoteBinding", "restoreToolConfigBackupSnapshot",
+    "runAdapterDirectoryTest", "runSingleTool", "saveActiveAdapterYaml",
+    "saveCustomTriggerRules", "saveGlobalSettingsFromUI", "saveQueueChanges",
+    "saveRemotePortalConfig", "saveScheduleIdx", "saveToolConfigFromCard",
+    "saveToolConfigSequenceModal", "scanEmulatorPackagesForModal", "scrollTabsTray",
+    "selectAdapter", "selectGameTab", "selectPolicyFromDropdown", "selectScannedPackage",
+    "selectSimpleWebuiTab", "selectTacticalPill", "sendStdinCommand", "setStepParamMode",
+    "showToolContextMenu", "startMainQueue", "stopActiveQueue", "stopCurrentActiveTask",
+    "stopRunningSchedule", "stopSingleTool", "stopToolWebServiceFromWebui",
+    "switchAdapterTab", "switchRightFilter", "switchToolConfigInstance",
+    "switchToolConfigModalTab", "switchView", "syncCheckboxesFromInput",
+    "syncToolConfigFromDisk", "takeoverToolNativeWindow", "takeoverToolWebService",
+    "toggleAllConfigTasks", "toggleAllToolCards", "toggleArgFlag", "toggleCollapsible",
+    "toggleConfigTaskItem", "toggleGabSelectMenu", "toggleGabTimePickerMenu",
+    "toggleGameTabsOverflowMenu", "toggleMaximizeDesktopWindow", "togglePolicyDropdown",
+    "toggleProbedGameProcess", "toggleRightSidebar", "toggleRightSidebarWidth",
+    "toggleSidebarCollapse", "toggleStepEnabled", "toggleToolsViewMode",
+    "toggleTriggerRulesPanel", "toggleWebuiTabsMenu", "updateScheduleField",
+    "updateStepField", "viewHistoryLog",
+]);
+
 const modulesToExpose = [
     stateMod,
     apiMod,
@@ -23,12 +77,12 @@ const modulesToExpose = [
     toolsMod,
     diagMod,
     settingsMod,
-    webuiMod
+    webuiMod,
 ];
 
 for (const mod of modulesToExpose) {
     for (const [key, val] of Object.entries(mod)) {
-        if (typeof val === "function") {
+        if (typeof val === "function" && HTML_EVENT_HANDLER_NAMES.has(key)) {
             window[key] = val;
         }
     }
@@ -49,7 +103,7 @@ apiMod.registerApiHandlers({
     onRenderAnomaliesOnly: diagMod.renderAnomaliesOnly,
     onRenderTerminalLogs: diagMod.renderTerminalLogs,
     onAppendLogLine: diagMod.appendSingleLogLine,
-    onRefreshProcessStatus: toolsMod.refreshProcessStatus
+    onRefreshProcessStatus: toolsMod.refreshProcessStatus,
 });
 
 // 初始化全局监听器与启动流程
@@ -58,6 +112,7 @@ selectMod.initGabSelectGlobalListeners();
 timepickerMod.initGabTimePickerGlobalListeners();
 
 window.addEventListener("DOMContentLoaded", () => {
+    mountAppModalsShell();
     tabsTrayMod.initTabsTrayListeners();
     toolsMod.initToolsGlobalListeners();
     if (localStorage.getItem("gab_sidebar_collapsed") === "1") {
@@ -72,4 +127,3 @@ window.addEventListener("DOMContentLoaded", () => {
     apiMod.connectWebSocket();
     toolsMod.startProcessMonitorAutoPolling();
 });
-

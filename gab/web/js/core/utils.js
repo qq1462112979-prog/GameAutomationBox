@@ -2,27 +2,9 @@
 import { appState } from "./state.js";
 import { apiCall } from "./api.js";
 import { ICONS } from "../ui/icons.js";
+import { buildToolIconUrl, escapeHtml, escapeRegex, fmtSecClock } from "../shared/formatters.js";
 
-export function escapeHtml(str) {
-    if (str === null || str === undefined) return "";
-    return String(str)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#39;");
-}
-
-export function escapeRegex(str) {
-    return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-export function fmtSecClock(sec) {
-    const s = Math.max(0, Math.floor(sec || 0));
-    const m = Math.floor(s / 60);
-    const rem = s % 60;
-    return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
-}
+export { escapeHtml, escapeRegex, fmtSecClock };
 
 export function getAdapterSummary(adapterId) {
     const aid = adapterId || "generic";
@@ -123,7 +105,7 @@ export function getToolAvatarHtml(tool) {
     if (!tool) {
         return `<span class="game-avatar tool-avatar-fallback">${ICONS.window}</span>`;
     }
-    const iconUrl = `/api/tools/${encodeURIComponent(tool.id)}/icon?size=48`;
+    const iconUrl = buildToolIconUrl(tool.id, 48);
     return `<img class="game-avatar" src="${iconUrl}" alt="" onerror="onToolAvatarError(this)">`;
 }
 

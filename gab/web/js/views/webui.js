@@ -4,6 +4,7 @@ import { escapeHtml, showToast, getToolAvatarHtml, resolveToolTakeoverMode } fro
 import { ICONS } from "../ui/icons.js";
 import { syncTabsTray, toggleTabsPopover, closeAllTabsPopovers } from "../ui/tabs_tray.js";
 import { animateTabEnter } from "../ui/motion.js";
+import { switchView } from "./dashboard_cockpit.js";
 
 const nativeChildState = {
     unsupported: false,
@@ -180,30 +181,29 @@ export function initWebuiViewportSync() {
 
     window.addEventListener("resize", () => scheduleNativeWebuiSync(60));
 
-    if (typeof MutationObserver !== "undefined" && document.body) {
+    if (typeof MutationObserver !== "undefined") {
         const mo = new MutationObserver((mutations) => {
             for (const m of mutations) {
-                if (m.type === "attributes" && m.attributeName === "class") {
-                    const target = m.target;
-                    if (!(target instanceof Element)) continue;
-                    if (
-                        target.id === "view-webui" ||
-                        target.id === "leftAppSidebar" ||
-                        target.id === "rightMonitorSidebar" ||
-                        target.id === "gabContextMenu" ||
-                        target.classList.contains("modal-backdrop") ||
-                        target.classList.contains("gab-context-menu") ||
-                        target.classList.contains("tabs-tray-popover")
-                    ) {
-                        const needTransitionDelay =
-                            target.id === "leftAppSidebar" || target.id === "rightMonitorSidebar";
-                        scheduleNativeWebuiSync(needTransitionDelay ? 240 : 0);
-                        break;
-                    }
-                }
+                if (m.type !== "attributes" || m.attributeName !== "class") continue;
+                const target = m.target;
+                if (!(target instanceof Element)) continue;
+                const needTransitionDelay =
+                    target.id === "leftAppSidebar" || target.id === "rightMonitorSidebar";
+                scheduleNativeWebuiSync(needTransitionDelay ? 240 : 0);
+                break;
             }
         });
-        mo.observe(document.body, { attributes: true, subtree: true, attributeFilter: ["class"] });
+        const directWatchSelectors = [
+            "#view-webui",
+            "#leftAppSidebar",
+            "#rightMonitorSidebar",
+            "#gabContextMenu",
+            ".modal-backdrop",
+            ".tabs-tray-popover",
+        ];
+        document.querySelectorAll(directWatchSelectors.join(", ")).forEach((el) => {
+            mo.observe(el, { attributes: true, attributeFilter: ["class"] });
+        });
     }
 }
 

@@ -389,7 +389,7 @@ export function renderHistoryTable() {
     if (histTag) histTag.textContent = `${list.length} 条记录`;
 
     if (list.length === 0) {
-        tbody.innerHTML = `<tr><td class="u-pc-9fad94" colspan="7">暂无运行记录，可点击顶部【沙盒演练】或【一键启动日常序列】。</td></tr>`;
+        tbody.innerHTML = `<tr><td class="cockpit-empty-center" colspan="7">暂无运行记录，可点击顶部【沙盒演练】或【一键启动日常序列】。</td></tr>`;
         return;
     }
     tbody.innerHTML = list.slice(0, 20).map(item => {
@@ -403,21 +403,21 @@ export function renderHistoryTable() {
         const runId = item.run_id || "";
         return `
         <tr>
-            <td class="u-pc-dfdde1" onclick="viewHistoryLog('${runId}')" title="点击查看终端留档日志">
-                <span class="u-pc-519908">${escapeHtml(item.tool_name)}</span>
+            <td class="fw-600 u-pointer" onclick="viewHistoryLog('${runId}')" title="点击查看终端留档日志">
+                <span class="cockpit-dashed-link">${escapeHtml(item.tool_name)}</span>
             </td>
             <td>${escapeHtml(item.start_time)}</td>
             <td>${escapeHtml(item.end_time || "-")}</td>
             <td>${item.duration_seconds ? item.duration_seconds + "s" : "-"}</td>
-            <td><code class="u-pc-1ca006" title="${escapeHtml(item.command_line)}">${escapeHtml(item.command_line)}</code></td>
+            <td><code class="truncate-260-sub" title="${escapeHtml(item.command_line)}">${escapeHtml(item.command_line)}</code></td>
             <td class="u-pointer" onclick="viewHistoryLog('${runId}')" title="点击查看日志">${badge}</td>
             <td>
-                <div class="u-pc-b3e546">
-                    <button class="btn btn-sm u-pc-d2016f" onclick="viewHistoryLog('${runId}')" title="查看本次运行的监控终端完整留档">
+                <div class="flex-row gap-5px">
+                    <button class="btn btn-sm btn-24-gap" onclick="viewHistoryLog('${runId}')" title="查看本次运行的监控终端完整留档">
                         ${ICONS.fileText}
                         <span>查看日志</span>
                     </button>
-                    <button class="btn-icon u-pc-83bfeb" onclick="openHistoryLogInEditor('${runId}')" title="使用系统记事本打开本地 .log 留档文件">
+                    <button class="btn-icon icon-24" onclick="openHistoryLogInEditor('${runId}')" title="使用系统记事本打开本地 .log 留档文件">
                         ${ICONS.externalLink}
                     </button>
                 </div>

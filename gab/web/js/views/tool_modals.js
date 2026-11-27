@@ -6,6 +6,7 @@ import { getGabSelectVal, renderGabSelectHtml } from '../ui/select.js';
 import { ICONS } from '../ui/icons.js';
 import { renderAdapterContractHtml } from '../ui/adapter_contract.js';
 import { buildToolPayloadFromCard } from './tool_actions.js';
+import { openAdapterCenterModal } from './adapter_center.js';
 
 export function isFlagPresentInArgs(argsStr, flagsInput) {
     if (!argsStr || !flagsInput) return false;
@@ -108,14 +109,14 @@ export async function initCliChecklistForTool(tool, forceRefresh = false, allowP
                 if (options.length === 0) {
                     if (presetsEl) presetsEl.innerHTML = "";
                     if (res.execution_mode === "config_driven" || execMode === "config_driven") {
-                        container.innerHTML = `<div class="u-pc-d8575b">当前为配置驱动模式，通常无需额外命令行参数。</div>`;
+                        container.innerHTML = `<div class="text-sub-115-py">当前为配置驱动模式，通常无需额外命令行参数。</div>`;
                     } else if (res.supports_help_probe === false || res.probe_status === "skipped_gui_binary" || res.probe_status === "disabled_by_adapter") {
-                        container.innerHTML = `<div class="u-pc-d8575b">${escapeHtml(res.probe_message || "当前工具已禁用后台 --help 探测，如需参数可手动填写。")}</div>`;
+                        container.innerHTML = `<div class="text-sub-115-py">${escapeHtml(res.probe_message || "当前工具已禁用后台 --help 探测，如需参数可手动填写。")}</div>`;
                     } else {
                         container.innerHTML = `
-                            <div class="u-pc-6dca1c">
+                            <div class="flex-between text-sub-115 py-15">
                                 <span>未缓存参数对照表，可点击右侧「探测」</span>
-                                <button type="button" class="btn btn-sm u-pc-0e0671" onclick="refreshCliOptionsForTool('${tool.id}')">探测参数</button>
+                                <button type="button" class="btn btn-sm btn-xs-compact" onclick="refreshCliOptionsForTool('${tool.id}')">探测参数</button>
                             </div>
                         `;
                     }
@@ -137,21 +138,21 @@ export async function initCliChecklistForTool(tool, forceRefresh = false, allowP
         if (presetsEl) {
             const presets = res.presets || [];
             presetsEl.innerHTML = presets.map(p => `
-                <button type="button" class="btn btn-sm u-pc-be41c6" title="${escapeHtml(p.desc || '')}" data-input-id="tool_cli_args_${escapeHtml(tool.id)}" data-args="${escapeHtml(p.args || '')}" data-name="${escapeHtml(p.name || '')}" data-sync-tool="${escapeHtml(tool.id)}" onclick="applyPresetFromEl(this)">
-                    <span class="u-pc-3b31e0">+</span> <span>${escapeHtml(p.name)}</span>
+                <button type="button" class="btn btn-sm btn-chip-card" title="${escapeHtml(p.desc || '')}" data-input-id="tool_cli_args_${escapeHtml(tool.id)}" data-args="${escapeHtml(p.args || '')}" data-name="${escapeHtml(p.name || '')}" data-sync-tool="${escapeHtml(tool.id)}" onclick="applyPresetFromEl(this)">
+                    <span class="text-accent-bold">+</span> <span>${escapeHtml(p.name)}</span>
                 </button>
             `).join("");
         }
         const options = res.options || [];
         if (options.length === 0) {
             if (res.raw_help) {
-                container.innerHTML = `<pre class="u-pc-93e63f">${escapeHtml(res.raw_help)}</pre>`;
+                container.innerHTML = `<pre class="modal-help-pre">${escapeHtml(res.raw_help)}</pre>`;
             } else if (res.probe_message) {
-                container.innerHTML = `<div class="u-pc-d8575b">${escapeHtml(res.probe_message)}</div>`;
+                container.innerHTML = `<div class="text-sub-115-py">${escapeHtml(res.probe_message)}</div>`;
             } else if (res.execution_mode === "config_driven" || execMode === "config_driven") {
-                container.innerHTML = `<div class="u-pc-d8575b">当前为配置驱动模式，无需强制填写 CLI 参数。</div>`;
+                container.innerHTML = `<div class="text-sub-115-py">当前为配置驱动模式，无需强制填写 CLI 参数。</div>`;
             } else {
-                container.innerHTML = `<div class="u-pc-d8575b">该程序无需额外命令行参数或为纯图形客户端。</div>`;
+                container.innerHTML = `<div class="text-sub-115-py">该程序无需额外命令行参数或为纯图形客户端。</div>`;
             }
             return res;
         }
@@ -162,8 +163,8 @@ export async function initCliChecklistForTool(tool, forceRefresh = false, allowP
             const flagsStr = aliasList.join(",");
             const defaultFlag = opt.long || opt.flag || opt.short || "";
             const isChecked = isFlagPresentInArgs(currentArgs, flagsStr);
-            const subTag = opt.kind === "subcommand" ? `<span class="tag tag-primary u-pc-3acb29">子命令</span>` : "";
-            const recTag = opt.recommended ? `<span class="tag tag-active u-pc-3acb29">推荐</span>` : "";
+            const subTag = opt.kind === "subcommand" ? `<span class="tag tag-primary tag-xs-ml">子命令</span>` : "";
+            const recTag = opt.recommended ? `<span class="tag tag-active tag-xs-ml">推荐</span>` : "";
             return `
             <label class="cli-option-check-item">
                 <input type="checkbox" data-flags="${escapeHtml(flagsStr)}" data-default="${escapeHtml(defaultFlag)}" ${isChecked ? 'checked' : ''} onchange="toggleArgFlag('${tool.id}', '${escapeHtml(flagsStr)}', '${escapeHtml(defaultFlag)}', this.checked)">
@@ -173,7 +174,7 @@ export async function initCliChecklistForTool(tool, forceRefresh = false, allowP
         }).join("");
         return res;
     } catch (e) {
-        container.innerHTML = `<div class="u-pc-d8575b">获取参数对照表异常: ${escapeHtml(e.message)}</div>`;
+        container.innerHTML = `<div class="text-sub-115-py">获取参数对照表异常: ${escapeHtml(e.message)}</div>`;
         return null;
     }
 }
@@ -185,7 +186,7 @@ export async function refreshCliOptionsForTool(toolId, overrideAdapterId = null)
     const rootDir = document.getElementById(`tool_root_dir_${toolId}`)?.value || (tool && tool.root_dir) || "";
     const container = document.getElementById(`tool_cli_checklist_${toolId}`);
     if (container) {
-        container.innerHTML = `<div class="u-pc-cd4144">正在探测可用参数 (可能短暂拉起探测进程)...</div>`;
+        container.innerHTML = `<div class="text-sub-xs-p">正在探测可用参数 (可能短暂拉起探测进程)...</div>`;
     }
     const res = await initCliChecklistForTool({
         id: toolId,
@@ -246,7 +247,7 @@ export function renderCliOptionsForContainer(presetsElId, optionsElId, inputElId
         }
         optionsEl.innerHTML = options.map(opt => {
             const flag = opt.long || opt.flag || opt.short || "";
-            const subTag = opt.kind === "subcommand" ? `<span class="tag tag-primary u-pc-3acb29">子命令</span>` : "";
+            const subTag = opt.kind === "subcommand" ? `<span class="tag tag-primary tag-xs-ml">子命令</span>` : "";
             return `
             <div class="add-step-opt-item" data-input-id="${escapeHtml(inputElId)}" data-args="${escapeHtml(flag)}" data-name="${escapeHtml(opt.display || flag)}" onclick="applyPresetFromEl(this)">
                 <span class="add-step-opt-code">${escapeHtml(opt.display || flag)}${subTag}</span>
@@ -430,35 +431,35 @@ export async function openAdapterSettings(toolId) {
     ];
 
     body.innerHTML = `
-    <div class="card u-pc-e2d6ac">
-        <div class="u-pc-ad1f7e">
-            <div class="u-pc-ffb91b">绑定适配器</div>
-            <div class="u-pc-5dc26b">
-                ${renderGabSelectHtml("modalToolAdapterSelect", adapterOptions, toolAdapterId, (val) => previewSelectedAdapterInModal(val), "width:100%;", "compact")}
+    <div class="card surface-step-panel">
+        <div class="flex-between flex-wrap gap-3">
+            <div class="step-index-label">绑定适配器</div>
+            <div class="flex-1-min-220">
+                ${renderGabSelectHtml("modalToolAdapterSelect", adapterOptions, toolAdapterId, (val) => previewSelectedAdapterInModal(val), "u-w-full compact")}
             </div>
         </div>
-        <div class="u-pc-ad1f7e">
-            <div class="u-pc-ffb91b">探测根目录</div>
-            <div class="input-group u-pc-5dc26b">
-                <input id="modalAdapterRootDir" class="input u-pc-a239ee" value="${escapeHtml(cardRootDir)}" placeholder="如 D:\\Tools\\MyScript（保存选择后将立即触发探测）">
-                <button class="btn-icon u-pc-7bed4d" onclick="pickFolderForField('modalAdapterRootDir')" title="浏览目录">${ICONS.folder}</button>
+        <div class="flex-between flex-wrap gap-3">
+            <div class="step-index-label">探测根目录</div>
+            <div class="input-group flex-1-min-220">
+                <input id="modalAdapterRootDir" class="input ctrl-sm" value="${escapeHtml(cardRootDir)}" placeholder="如 D:\\Tools\\MyScript（保存选择后将立即触发探测）">
+                <button class="btn-icon ctrl-sm-square" onclick="pickFolderForField('modalAdapterRootDir')" title="浏览目录">${ICONS.folder}</button>
             </div>
         </div>
-        <div class="u-pc-ad1f7e">
-            <div class="u-pc-ffb91b">单卡执行模式</div>
-            <div class="u-pc-5dc26b">
-                ${renderGabSelectHtml("modalToolExecModeOverride", execModeOverrideOptions, currentOverride, null, "width:100%;", "compact")}
+        <div class="flex-between flex-wrap gap-3">
+            <div class="step-index-label">单卡执行模式</div>
+            <div class="flex-1-min-220">
+                ${renderGabSelectHtml("modalToolExecModeOverride", execModeOverrideOptions, currentOverride, null, "u-w-full compact")}
             </div>
         </div>
     </div>
 
-    <div class="u-pc-157a9c" id="modalAdapterContractBox">
-        <div class="u-pc-162c51">正在读取适配器信息...</div>
+    <div class="u-mb-4" id="modalAdapterContractBox">
+        <div class="modal-empty-center">正在读取适配器信息...</div>
     </div>
 
-    <div class="u-pc-7954e8">
+    <div class="flex-between flex-wrap gap-2">
         <button class="btn" onclick="const sel = getGabSelectVal('modalToolAdapterSelect'); const targetId = (!sel || sel === '__auto__') ? '${escapeHtml(toolAdapterId)}' : sel; closeModal('adapterModal'); openAdapterCenterModal(targetId);">前往适配器中心编辑</button>
-        <div class="u-pc-1732ea">
+        <div class="flex gap-2">
             <button class="btn" onclick="closeModal('adapterModal')">取消</button>
             <button class="btn btn-primary" onclick="applyAdapterSelectionFromModal('${escapeHtml(toolId)}')">${ICONS.save}<span>保存并探测</span></button>
         </div>

@@ -1,11 +1,11 @@
-import { appState, uiState, GAB_STORAGE_KEYS, collapseMemory, saveCollapseMemory } from "../core/state.js";
+import { appState, uiState, GAB_STORAGE_KEYS, collapseMemory, saveCollapseMemory, setCollapsibleState } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
 import { escapeHtml, showToast, showConfirmDialog } from "../core/utils.js";
 import { ICONS } from "../ui/icons.js";
 import { mountGabSelect, getGabSelectVal, setGabSelectVal } from "../ui/select.js";
 import { animateTabEnter } from "../ui/motion.js";
 import { renderHeaderAndBadges } from "./dashboard.js";
-import { renderToolsGrid } from "./tools.js";
+import { renderToolsGrid, refreshProcessStatus } from "./tools.js";
 
 export function toggleRightSidebar() {
     const sb = document.getElementById("rightMonitorSidebar");
@@ -240,7 +240,7 @@ export function renderAnomaliesOnly() {
     }
 
     if (anomalies.length === 0) {
-        anomContainer.innerHTML = `<div class="u-pc-17dc30">运行平稳，暂无异常报告。</div>`;
+        anomContainer.innerHTML = `<div class="diag-empty-box">运行平稳，暂无异常报告。</div>`;
         return;
     }
 
@@ -249,23 +249,23 @@ export function renderAnomaliesOnly() {
         const anomCollapsed = isCollapsed(anomSubId, aIdx > 0);
 
         return `
-        <div id="${anomSubId}" class="collapsible-sub ${anomCollapsed ? 'is-collapsed' : ''} u-pc-cd7eb7">
+        <div id="${anomSubId}" class="collapsible-sub ${anomCollapsed ? 'is-collapsed' : ''} diag-danger-box">
             <div class="collapsible-sub-header" onclick="toggleCollapsible('${anomSubId}')">
-                <div class="u-pc-1e67f2">
+                <div class="flex-row gap-sm min-w-0">
                     ${ICONS.chevron}
                     <span class="tag tag-danger">${escapeHtml(a.anomaly_type)}</span>
-                    <b class="u-pc-b8aec6">${escapeHtml(a.tool_name)}</b>
+                    <b class="text-primary-ellipsis">${escapeHtml(a.tool_name)}</b>
                 </div>
-                <span class="u-pc-2dc012">${escapeHtml(a.timestamp)}</span>
+                <span class="text-sub-xs u-shrink-0">${escapeHtml(a.timestamp)}</span>
             </div>
-            <div class="collapsible-sub-body u-pc-9bd93d">
-                <div class="u-pc-2d3446">
+            <div class="collapsible-sub-body text-sm">
+                <div class="u-mb-2 lh-snug">
                     <b>诊断摘要</b>：${escapeHtml(a.summary)}<br>
-                    <span class="u-pc-9155c9">运行时长: ${a.runtime_seconds}s · 退出码: ${a.exit_code ?? "N/A"} · 处置: ${escapeHtml(a.policy_taken)}</span>
+                    <span class="text-sub">运行时长: ${a.runtime_seconds}s · 退出码: ${a.exit_code ?? "N/A"} · 处置: ${escapeHtml(a.policy_taken)}</span>
                 </div>
-                <details class="u-pc-7a4c4c">
-                    <summary class="u-pc-473599">查看日志快照</summary>
-                    <pre class="u-pc-832a23">${escapeHtml((a.tail_logs || []).join("\n"))}</pre>
+                <details class="text-sub-115">
+                    <summary class="u-pointer text-primary-link">查看日志快照</summary>
+                    <pre class="diag-err-pre">${escapeHtml((a.tail_logs || []).join("\n"))}</pre>
                 </details>
             </div>
         </div>`;

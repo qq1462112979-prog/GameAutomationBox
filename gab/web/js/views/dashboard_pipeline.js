@@ -7,6 +7,7 @@ import { ICONS } from "../ui/icons.js";
 import { animateDrawerToggle } from "../ui/motion.js";
 import { getCliInspectionFromStorage, renderCliOptionsForContainer } from "./tools.js";
 import { focusRightSection } from "./diagnostics.js";
+import { openStepTaskOverrideModal } from "./tool_config.js";
 
 export const POST_ACTION_OPTIONS = [
     { value: "none", label: "无动作 (保持运行)" },
@@ -115,7 +116,7 @@ export function renderPipeline() {
                         <div class="step-row-info">
                             <div class="step-select-row">${stepSelectHtml}</div>
                             <div class="step-meta-row">
-                                ${escapeHtml(tool.game_name || "未指定")} · <span class="step-mode-label ${isPreset ? "is-preset" : "is-custom"}">${isPreset ? "预设参数" : "自定义参数"}</span>${hasTaskOverride ? ` · <span class="step-seq-override-tag">步骤序列覆写 ${overrideOnCount}/${step.task_overrides.length}</span>` : (hasCardBlackbox ? ` · <span class="step-seq-preset-tag">跟随卡片黑盒模板 ${tool.blackbox_profile_files.length} 个文件</span>` : (hasCardTaskPreset ? ` · <span class="step-seq-preset-tag">跟随卡片预设 ${cardPresetOnCount}/${tool.task_overrides.length}</span>` : ""))} · 间隔 ${step.wait_after_seconds || 0}s
+                                ${escapeHtml(tool.game_name || "未指定")} · <span class="step-mode-label ${isPreset ?"is-preset" : "is-custom"}">${isPreset ? "预设参数" : "自定义参数"}</span>${hasTaskOverride ? ` · <span class="step-seq-override-tag">步骤序列覆写 ${overrideOnCount}/${step.task_overrides.length}</span>` : (hasCardBlackbox ? ` · <span class="step-seq-preset-tag">跟随卡片黑盒模板 ${tool.blackbox_profile_files.length} 个文件</span>` : (hasCardTaskPreset ? ` · <span class="step-seq-preset-tag">跟随卡片预设 ${cardPresetOnCount}/${tool.task_overrides.length}</span>` : ""))} · 间隔 ${step.wait_after_seconds || 0}s
                             </div>
                         </div>
                     </div>
@@ -125,10 +126,10 @@ export function renderPipeline() {
                         <input type="checkbox" class="gab-switch" ${step.enabled ? "checked" : ""} onchange="toggleStepEnabled(${idx}, this.checked)" title="启用/跳过">
                     </div>
                 </div>
-                <div id="${drawerKey}" class="pipeline-step-drawer step-drawer-body ${drawerCollapsed ? "u-hidden" : ""}" onclick="event.stopPropagation();">
+                <div id="${drawerKey}" class="pipeline-step-drawer step-drawer-body ${drawerCollapsed ?"u-hidden" : ""}" onclick="event.stopPropagation();">
                     <label class="step-drawer-check" onclick="event.stopPropagation();" title="开启后启用右侧的覆盖参数，不开启则使用脚本预设的参数">
                         <input type="checkbox" class="gab-switch" ${!isPreset ? "checked" : ""} onclick="event.stopPropagation();" onchange="setStepParamMode(${idx}, this.checked ? 'custom' : 'preset')">
-                        <span class="step-drawer-check-txt ${!isPreset ? "is-custom" : ""}">覆盖参数</span>
+                        <span class="step-drawer-check-txt ${!isPreset ?"is-custom" : ""}">覆盖参数</span>
                     </label>
                     <div class="step-args-wrap">
                         ${isPreset ? `
@@ -147,7 +148,7 @@ export function renderPipeline() {
                     </div>
                     ${(adSummary?.has_task_sequence || adSummary?.supports_schema_edit) ? `
                     <div class="step-seq-override-wrap">
-                        <button type="button" class="btn btn-sm ${hasTaskOverride ? "btn-primary" : ""}" onclick="openStepTaskOverrideModal(${idx}, getMainQueue)" title="配置本步骤运行前的临时任务序列覆写（运行前快照备份，结束后自动还原）">
+                        <button type="button" class="btn btn-sm ${hasTaskOverride ?"btn-primary" : ""}" onclick="openStepTaskOverrideModal(${idx}, getMainQueue)" title="配置本步骤运行前的临时任务序列覆写（运行前快照备份，结束后自动还原）">
                             ${ICONS.listChecks}
                             <span>${hasTaskOverride ? `序列覆写 (${overrideOnCount}/${step.task_overrides.length})` : (hasCardTaskPreset ? `临时覆写 (当前跟随卡片 ${cardPresetOnCount}/${tool.task_overrides.length})` : "临时覆写序列")}</span>
                         </button>
@@ -181,8 +182,8 @@ export function renderPipeline() {
         );
         footerEl.innerHTML = `
         <div class="queue-footer-bar">
-            <span class="u-pc-fb85f9">序列结束后动作</span>
-            <div class="u-pc-8b3546">
+            <span class="text-sub fw-600">序列结束后动作</span>
+            <div class="flex-row flex-wrap gap-2">
                 ${postSelHtml}
                 ${condSelHtml}
             </div>
@@ -527,9 +528,9 @@ export async function onAddStepToolChange() {
         const hasExecPath = Boolean((tool.cli_exec_path || tool.gui_exec_path || "").trim());
         preview.innerHTML = `
             ${getToolAvatarHtml(tool)}
-            <div class="u-pc-e2cc31">
-                <div class="u-pc-f670d9">${escapeHtml(tool.name)} <span class="tag ${execModeMeta.tagClass}">${escapeHtml(execModeMeta.shortLabel)}</span></div>
-                <div class="u-pc-6df1d6">
+            <div class="flex-1">
+                <div class="title-13-primary">${escapeHtml(tool.name)} <span class="tag ${execModeMeta.tagClass}">${escapeHtml(execModeMeta.shortLabel)}</span></div>
+                <div class="text-sub-115 mt-2px">
                     游戏：${escapeHtml(tool.game_name || "未指定")} · 适配器：${escapeHtml(getAdapterDisplayName(tool.adapter_id))} · 路径：${hasExecPath ? "已配置" : "未配置"}
                 </div>
             </div>
