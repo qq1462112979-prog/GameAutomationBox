@@ -137,7 +137,7 @@ export async function initCliChecklistForTool(tool, forceRefresh = false, allowP
         if (presetsEl) {
             const presets = res.presets || [];
             presetsEl.innerHTML = presets.map(p => `
-                <button type="button" class="btn btn-sm u-pc-be41c6" title="${escapeHtml(p.desc || '')}" onclick="applyPresetToInput('tool_cli_args_${tool.id}', '${escapeHtml(p.args)}', '${escapeHtml(p.name)}'); syncCheckboxesFromInput('${tool.id}');">
+                <button type="button" class="btn btn-sm u-pc-be41c6" title="${escapeHtml(p.desc || '')}" data-input-id="tool_cli_args_${escapeHtml(tool.id)}" data-args="${escapeHtml(p.args || '')}" data-name="${escapeHtml(p.name || '')}" data-sync-tool="${escapeHtml(tool.id)}" onclick="applyPresetFromEl(this)">
                     <span class="u-pc-3b31e0">+</span> <span>${escapeHtml(p.name)}</span>
                 </button>
             `).join("");
@@ -210,6 +210,14 @@ export function applyPresetToInput(inputId, argsVal, presetName) {
     showToast(`已应用参数预设: ${presetName}`, "#10b981");
 }
 
+export function applyPresetFromEl(el) {
+    if (!el) return;
+    applyPresetToInput(el.dataset.inputId || "", el.dataset.args || "", el.dataset.name || "");
+    if (el.dataset.syncTool) {
+        syncCheckboxesFromInput(el.dataset.syncTool);
+    }
+}
+
 export function renderCliOptionsForContainer(presetsElId, optionsElId, inputElId, res) {
     const presetsEl = document.getElementById(presetsElId);
     const optionsEl = document.getElementById(optionsElId);
@@ -219,7 +227,7 @@ export function renderCliOptionsForContainer(presetsElId, optionsElId, inputElId
 
     if (presetsEl) {
         presetsEl.innerHTML = presets.map(p => `
-            <button type="button" class="btn btn-sm add-step-preset-btn" title="${escapeHtml(p.desc || '')}" onclick="applyPresetToInput('${escapeHtml(inputElId)}', '${escapeHtml(p.args || '')}', '${escapeHtml(p.name || '')}')">
+            <button type="button" class="btn btn-sm add-step-preset-btn" title="${escapeHtml(p.desc || '')}" data-input-id="${escapeHtml(inputElId)}" data-args="${escapeHtml(p.args || '')}" data-name="${escapeHtml(p.name || '')}" onclick="applyPresetFromEl(this)">
                 <span>+ ${escapeHtml(p.name || '')}</span>
             </button>
         `).join("");
@@ -240,7 +248,7 @@ export function renderCliOptionsForContainer(presetsElId, optionsElId, inputElId
             const flag = opt.long || opt.flag || opt.short || "";
             const subTag = opt.kind === "subcommand" ? `<span class="tag tag-primary u-pc-3acb29">子命令</span>` : "";
             return `
-            <div class="add-step-opt-item" onclick="applyPresetToInput('${escapeHtml(inputElId)}', '${escapeHtml(flag)}', '${escapeHtml(opt.display || flag)}')">
+            <div class="add-step-opt-item" data-input-id="${escapeHtml(inputElId)}" data-args="${escapeHtml(flag)}" data-name="${escapeHtml(opt.display || flag)}" onclick="applyPresetFromEl(this)">
                 <span class="add-step-opt-code">${escapeHtml(opt.display || flag)}${subTag}</span>
                 <span class="add-step-opt-desc">${escapeHtml(opt.desc || "")}</span>
             </div>`;

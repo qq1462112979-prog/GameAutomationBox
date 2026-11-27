@@ -86,7 +86,10 @@ def _run_elevated_schtasks(params: str, timeout_sec: int = 15) -> tuple:
         if not hProcess:
             return True, "提权指令已提交"
 
-        ctypes.windll.kernel32.WaitForSingleObject(hProcess, timeout_sec * 1000)
+        wait_rc = ctypes.windll.kernel32.WaitForSingleObject(hProcess, timeout_sec * 1000)
+        if wait_rc == 0x00000102:  # WAIT_TIMEOUT
+            ctypes.windll.kernel32.CloseHandle(hProcess)
+            return False, f"提权执行等待超时 ({timeout_sec}s)"
         exit_code = wintypes.DWORD()
         ctypes.windll.kernel32.GetExitCodeProcess(hProcess, ctypes.byref(exit_code))
         ctypes.windll.kernel32.CloseHandle(hProcess)
@@ -265,8 +268,13 @@ class WindowsSchedulerService:
 
         # 若普通执行因“拒绝访问”失败，且当前非管理员环境，自动唤起单次 UAC 提权执行
         if "拒绝访问" in last_err or "Access is denied" in last_err or not is_admin:
-            elev_params = f'/create /tn "{task_name}" /tr "{tr_cmd}" {sub_params} /rl HIGHEST /f'
-            ok, msg = _run_elevated_schtasks(elev_params)
+            elev_cmd = ["/create", "/tn", task_name, "/tr", tr_cmd, "/f"]
+            if sched.schedule_mode == "interval":
+                elev_cmd.extend(["/sc", "MINUTE", "/mo", str(max(1, sched.interval_minutes))])
+            else:
+                elev_cmd.extend(["/sc", "DAILY", "/st", d_time])
+            elev_cmd.extend(["/rl", "HIGHEST"])
+            ok, msg = _run_elevated_schtasks(subprocess.list2cmdline(elev_cmd))
             if ok:
                 return {
                     "success": True,
@@ -502,8 +510,8 @@ class WindowsSchedulerService:
             last_err = str(e)
 
         if "拒绝访问" in last_err or "Access is denied" in last_err or not is_admin:
-            elev_params = f'/create /tn "{task_name}" /tr "{tr_cmd}" /sc ONLOGON /rl HIGHEST /f'
-            ok, msg = _run_elevated_schtasks(elev_params)
+            elev_cmd = ["/create", "/tn", task_name, "/tr", tr_cmd, "/sc", "ONLOGON", "/rl", "HIGHEST", "/f"]
+            ok, msg = _run_elevated_schtasks(subprocess.list2cmdline(elev_cmd))
             if ok:
                 return {
                     "success": True,

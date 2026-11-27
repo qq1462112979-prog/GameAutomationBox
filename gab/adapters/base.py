@@ -222,8 +222,12 @@ class BaseAdapter(ABC):
 
         port: Optional[int] = ws.default_port if 1 <= (ws.default_port or 0) <= 65535 else None
         if ws.port_config_path and root_dir:
-            cfg_path = os.path.normpath(os.path.join(root_dir, ws.port_config_path))
-            if os.path.isfile(cfg_path):
+            try:
+                from gab.adapters.config_engine import resolve_safe_tool_path
+                cfg_path = resolve_safe_tool_path(root_dir, ws.port_config_path)
+            except ValueError:
+                cfg_path = ""
+            if cfg_path and os.path.isfile(cfg_path):
                 try:
                     with open(cfg_path, "r", encoding="utf-8-sig") as f:
                         cfg_data = yaml.safe_load(f) if cfg_path.lower().endswith((".yml", ".yaml")) else json.load(f)

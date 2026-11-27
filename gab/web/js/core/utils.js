@@ -244,6 +244,11 @@ export async function pickFileForField(fieldId, fallbackInitDir = "") {
     }
 }
 
+export async function pickFileFromBtn(btn) {
+    if (!btn) return;
+    return pickFileForField(btn.dataset.field || "", btn.dataset.initDir || "");
+}
+
 export function initConfirmModalKeybindings() {
     window.addEventListener("keydown", (e) => {
         const confirmModal = document.getElementById("confirmModal");

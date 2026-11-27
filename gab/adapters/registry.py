@@ -15,6 +15,7 @@ GameAutomationBox (GAB) - 统一适配器注册与解析中心 (Adapter Registry
 
 import glob
 import os
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -30,6 +31,7 @@ from gab.adapters.base import (
 
 SPECS_DIR = get_resource_root() / "gab" / "adapters" / "specs"
 TEMPLATE_FILENAME = "template_adapter.yml"
+_SAFE_ADAPTER_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
 
 
 class AdapterRegistry:
@@ -117,24 +119,30 @@ class AdapterRegistry:
 
     def save_adapter_yaml(self, adapter_id: str, raw_yaml: str) -> Dict[str, Any]:
         """保存用户编辑的 YAML 适配器并通过 AdapterSpec 严格校验"""
-        if adapter_id == "generic":
+        clean_aid = (adapter_id or "").strip()
+        if clean_aid == "generic":
             return {"success": False, "error": "内置基准适配器 (generic) 受保护，不可直接修改，请新建自定义适配器。"}
+        if not _SAFE_ADAPTER_ID_RE.match(clean_aid):
+            return {"success": False, "error": "adapter_id 非法，仅允许字母、数字、下划线与连字符"}
 
         try:
             parsed = yaml.safe_load(raw_yaml)
             if not isinstance(parsed, dict):
                 return {"success": False, "error": "YAML 解析结果必须是键值对字典"}
             if "adapter_id" not in parsed:
-                parsed["adapter_id"] = adapter_id
-            if str(parsed["adapter_id"]).strip() != adapter_id:
+                parsed["adapter_id"] = clean_aid
+            if str(parsed["adapter_id"]).strip() != clean_aid:
                 return {
                     "success": False,
-                    "error": f"YAML 内部 adapter_id ({parsed['adapter_id']}) 与目标 ({adapter_id}) 不一致"
+                    "error": f"YAML 内部 adapter_id ({parsed['adapter_id']}) 与目标 ({clean_aid}) 不一致"
                 }
 
             spec = AdapterSpec(**parsed)
             safe_slug = spec.adapter_id.replace("adapter_", "")
-            fpath = self.specs_dir / f"{safe_slug}.yml"
+            specs_root = self.specs_dir.resolve()
+            fpath = (specs_root / f"{safe_slug}.yml").resolve()
+            if fpath.parent != specs_root:
+                return {"success": False, "error": "适配器目标路径越界"}
             with open(fpath, "w", encoding="utf-8") as f:
                 f.write(raw_yaml)
 
@@ -151,8 +159,8 @@ class AdapterRegistry:
         """基于标准模板创建新的声明式适配器"""
         clean_id = (adapter_id or "").strip().lower()
         clean_id = "".join(ch if (ch.isalnum() or ch in ("_", "-")) else "_" for ch in clean_id).strip("_-")
-        if not clean_id:
-            return {"success": False, "error": "适配器 ID 不能为空"}
+        if not clean_id or not _SAFE_ADAPTER_ID_RE.match(clean_id):
+            return {"success": False, "error": "适配器 ID 不能为空且必须以字母或数字开头"}
         if clean_id == "generic":
             return {"success": False, "error": "generic 为系统保留 ID"}
 
@@ -160,26 +168,33 @@ class AdapterRegistry:
             return {"success": False, "error": f"适配器 ID [{clean_id}] 已存在"}
 
         template_file = self.specs_dir / TEMPLATE_FILENAME
+        parsed_tmpl: Optional[Dict[str, Any]] = None
         if template_file.exists():
-            with open(template_file, "r", encoding="utf-8") as f:
-                content = f.read()
-        else:
-            content = ""
+            try:
+                loaded = yaml.safe_load(template_file.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    parsed_tmpl = loaded
+            except Exception:
+                parsed_tmpl = None
 
-        if content:
-            content = content.replace('adapter_id: "example_script"', f'adapter_id: "{clean_id}"')
-            content = content.replace('name: "示例脚本适配器"', f'name: "{name.strip()}"')
-            if description:
-                content = content.replace(
-                    'description: "标准脚本适配器模板：按需声明特征文件、CLI参数、外部日志与版本探测规则。"',
-                    f'description: "{description.strip()}"'
-                )
+        clean_name = (name or "").strip() or clean_id
+        clean_desc = (description or "").strip()
+        if parsed_tmpl is not None:
+            parsed_tmpl["adapter_id"] = clean_id
+            parsed_tmpl["name"] = clean_name
+            if clean_desc:
+                parsed_tmpl["description"] = clean_desc
+            spec = AdapterSpec(**parsed_tmpl)
+            content = yaml.safe_dump(parsed_tmpl, allow_unicode=True, sort_keys=False)
         else:
-            spec = AdapterSpec(adapter_id=clean_id, name=name.strip(), description=description.strip())
+            spec = AdapterSpec(adapter_id=clean_id, name=clean_name, description=clean_desc)
             content = yaml.safe_dump(spec.model_dump(), allow_unicode=True, sort_keys=False)
 
         safe_slug = clean_id.replace("adapter_", "")
-        fpath = self.specs_dir / f"{safe_slug}.yml"
+        specs_root = self.specs_dir.resolve()
+        fpath = (specs_root / f"{safe_slug}.yml").resolve()
+        if fpath.parent != specs_root:
+            return {"success": False, "error": "适配器目标路径越界"}
         with open(fpath, "w", encoding="utf-8") as f:
             f.write(content)
 

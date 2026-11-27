@@ -208,7 +208,7 @@ function renderMobileOverviewDynamic() {
                     <div class="u-min-w-0">
                         <div class="u-mob-ecda71">${idx + 1}. ${escapeHtml(tName)}</div>
                         <div class="m-sub-text u-mob-643a7c">
-                            <span style="color:${isPreset ? '#10b981' : '#38bdf8'}; font-weight:600;">${argsLabel}</span> · 等待 ${st.wait_after_seconds || 0}s
+                            <span style="color:${isPreset ? '#10b981' : '#38bdf8'}; font-weight:600;">${escapeHtml(argsLabel)}</span> · 等待 ${st.wait_after_seconds || 0}s
                         </div>
                     </div>
                     <label class="m-switch">
@@ -506,17 +506,36 @@ function renderMobileProcessList() {
                         ${escapeHtml(p.name)} · PID ${p.pid} · ${p.memory_mb || 0} MB · 运行 ${escapeHtml(p.uptime || "-")}
                     </div>
                 </div>
-                <button class="m-btn m-btn-danger m-btn-xs" onclick="mobileKillSingleProcess(${Number(p.pid)}, '${escapeHtml(p.name)}')">强杀</button>
+                <button class="m-btn m-btn-danger m-btn-xs" data-pid="${Number(p.pid) || 0}" data-name="${escapeHtml(p.name || '')}" data-adb="${escapeHtml(p.adb_address || '')}" data-pkg="${escapeHtml(p.android_package || '')}" data-emu="${escapeHtml(p.emu_dir || '')}" onclick="mobileKillProcessFromBtn(this)">强杀</button>
             </div>
         </div>
     `).join("");
 }
 
-async function mobileKillSingleProcess(pid, name) {
-    const ok = await showMobileConfirm("强杀进程", `确认终止进程 ${name} (PID: ${pid}) 吗？`, "强杀");
+function mobileKillProcessFromBtn(btn) {
+    if (!btn) return;
+    mobileKillSingleProcess(
+        Number(btn.dataset.pid || 0),
+        btn.dataset.name || "",
+        btn.dataset.adb || "",
+        btn.dataset.pkg || "",
+        btn.dataset.emu || ""
+    );
+}
+
+async function mobileKillSingleProcess(pid, name, adbAddress = "", androidPackage = "", emuDir = "") {
+    const isAdb = Boolean(adbAddress && androidPackage);
+    const title = isAdb ? "终止模拟器内游戏" : "强杀进程";
+    const msg = isAdb
+        ? `确认通过 ADB 结束模拟器内游戏 ${androidPackage} (${adbAddress}) 吗？`
+        : `确认终止进程 ${name} (PID: ${pid}) 吗？`;
+    const ok = await showMobileConfirm(title, msg, isAdb ? "关闭游戏" : "强杀");
     if (!ok) return;
     try {
-        const res = await mApiCall("/api/system/kill-process", "POST", { pid });
+        const payload = isAdb
+            ? { pid, name, adb_address: adbAddress, android_package: androidPackage, emu_dir: emuDir }
+            : { pid, name };
+        const res = await mApiCall("/api/system/kill-process", "POST", payload);
         showMobileToast(res.message || "已终止进程", "#10b981");
         mobileRefreshProcesses();
     } catch (e) {

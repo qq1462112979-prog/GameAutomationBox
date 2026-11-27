@@ -1068,6 +1068,93 @@ class TestRemoteSecurityBoundaries(unittest.TestCase):
             config_manager.config.remote = orig_remote
 
 
+class TestSecurityAndDataIntegrityPhase0(unittest.TestCase):
+    def test_adapter_traversal_and_create_injection_blocked(self):
+        import tempfile
+        from pathlib import Path
+        from gab.adapters.registry import AdapterRegistry
+        from gab.adapters.schema import AdapterSpec
+
+        with self.assertRaises(Exception):
+            AdapterSpec(adapter_id="../../evil", name="Evil")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            reg = AdapterRegistry(specs_dir=Path(tmp))
+            bad = reg.save_adapter_yaml("../../evil", "adapter_id: ../../evil\nname: Evil\n")
+            self.assertFalse(bad["success"])
+
+            created = reg.create_adapter("my_custom_tool", 'Quote"Tool', "desc: with 'quotes'")
+            self.assertTrue(created["success"])
+            detail = reg.get_adapter_detail("my_custom_tool")
+            self.assertIsNotNone(detail)
+            assert detail is not None
+            self.assertEqual(detail["name"], 'Quote"Tool')
+
+    def test_snapshot_restore_rejects_cross_tool_idor(self):
+        import tempfile
+        from fastapi.testclient import TestClient
+        from gab.api.server import app
+        from gab.core.config import config_manager
+        from gab.services.config_snapshot import config_snapshot_service
+
+        orig_tools = list(config_manager.config.tools)
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_file = os.path.join(tmp, "cfg.json")
+            with open(cfg_file, "w", encoding="utf-8") as f:
+                f.write('{"a": 1}')
+
+            t_a = ToolConfig(id="tool_snap_a", name="A", root_dir=tmp)
+            t_b = ToolConfig(id="tool_snap_b", name="B", root_dir=tmp)
+            config_manager.config.tools = [t_a, t_b]
+            try:
+                snap = config_snapshot_service.create_snapshot(
+                    tool_id="tool_snap_a",
+                    root_dir=tmp,
+                    rel_paths=["cfg.json"],
+                    kind="manual_backup",
+                )
+                self.assertTrue(snap["success"])
+                snap_id = snap["snapshot_id"]
+
+                client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
+                resp = client.post(f"/api/tools/tool_snap_b/config-snapshots/{snap_id}/restore")
+                self.assertEqual(resp.status_code, 400)
+            finally:
+                config_manager.config.tools = orig_tools
+
+    def test_corrupt_config_creates_backup_and_schedule_id_validated(self):
+        import tempfile
+        from pathlib import Path
+        from gab.core import config as cfg_mod
+        from gab.core.models import ScheduleItem
+
+        with self.assertRaises(Exception):
+            ScheduleItem(id='bad" /rl HIGHEST', name="Inject")
+        with self.assertRaises(Exception):
+            ScheduleItem(id="ok_id", name="BadTime", daily_time="99:99")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_cfg = Path(tmp) / "gab_config.json"
+            tmp_cfg.write_text("{corrupt json", encoding="utf-8")
+            with patch.object(cfg_mod, "CONFIG_FILE", tmp_cfg):
+                mgr = object.__new__(cfg_mod.ConfigManager)
+                mgr._lock = __import__("threading").RLock()
+                mgr.config = mgr._load_or_create_default()
+                backups = list(Path(tmp).glob("gab_config.corrupt.*.json"))
+                self.assertEqual(len(backups), 1)
+                self.assertEqual(backups[0].read_text(encoding="utf-8"), "{corrupt json")
+
+    def test_icon_endpoint_rejects_unconfigured_host_paths(self):
+        from fastapi.testclient import TestClient
+        from gab.api.server import app
+
+        client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
+        r1 = client.get("/api/games/icon", params={"path": r"C:\Windows\System32\notepad.exe"})
+        self.assertEqual(r1.status_code, 403)
+        r2 = client.get("/api/games/icon", params={"package": "com.foo.bar", "emu_dir": r"C:\Windows"})
+        self.assertEqual(r2.status_code, 403)
+
+
 if __name__ == "__main__":
     unittest.main()
 

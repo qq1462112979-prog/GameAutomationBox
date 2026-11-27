@@ -121,7 +121,12 @@ class ConfigSnapshotService:
             except Exception:
                 pass
 
-    def restore_snapshot(self, snapshot_id: str, delete_after: Optional[bool] = None) -> Dict[str, Any]:
+    def restore_snapshot(
+        self,
+        snapshot_id: str,
+        delete_after: Optional[bool] = None,
+        expected_tool_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """根据快照清单按原字节写回还原，默认清理临时覆写型快照文件"""
         with self._lock:
             m_path = self._manifest_path(snapshot_id)
@@ -131,6 +136,9 @@ class ConfigSnapshotService:
                 manifest = json.loads(m_path.read_text(encoding="utf-8"))
             except Exception as exc:
                 return {"success": False, "error": f"读取快照清单失败: {exc}"}
+
+            if expected_tool_id and manifest.get("tool_id") != expected_tool_id:
+                return {"success": False, "error": f"快照 {snapshot_id} 不属于当前工具 ({expected_tool_id})"}
 
             root_dir = manifest.get("root_dir", "")
             restored_files: List[str] = []

@@ -522,14 +522,14 @@ export function renderSingleToolCardHtml(tool, orderIndex = 0) {
                             <label class="u-pc-07f085">执行程序 (CLI)</label>
                             <div class="input-group">
                                 <input id="tool_cli_path_${tool.id}" class="input u-pc-a239ee" value="${escapeHtml(tool.cli_exec_path || '')}" placeholder="run.py / script.exe">
-                                <button class="btn-icon u-pc-7bed4d" onclick="pickFileForField('tool_cli_path_${tool.id}', '${escapeHtml(tool.root_dir || '')}')" title="浏览">${ICONS.folder}</button>
+                                <button class="btn-icon u-pc-7bed4d" data-field="tool_cli_path_${escapeHtml(tool.id)}" data-init-dir="${escapeHtml(tool.root_dir || '')}" onclick="pickFileFromBtn(this)" title="浏览">${ICONS.folder}</button>
                             </div>
                         </div>
                         <div>
                             <label class="u-pc-07f085">前端程序 (GUI)</label>
                             <div class="input-group">
                                 <input id="tool_gui_path_${tool.id}" class="input u-pc-a239ee" value="${escapeHtml(tool.gui_exec_path || '')}" placeholder="gui.exe (选填)">
-                                <button class="btn-icon u-pc-7bed4d" onclick="pickFileForField('tool_gui_path_${tool.id}', '${escapeHtml(tool.root_dir || '')}')" title="浏览">${ICONS.folder}</button>
+                                <button class="btn-icon u-pc-7bed4d" data-field="tool_gui_path_${escapeHtml(tool.id)}" data-init-dir="${escapeHtml(tool.root_dir || '')}" onclick="pickFileFromBtn(this)" title="浏览">${ICONS.folder}</button>
                             </div>
                         </div>
                     </div>
@@ -538,7 +538,7 @@ export function renderSingleToolCardHtml(tool, orderIndex = 0) {
                         <label class="u-pc-07f085">外部日志路径 (选填，留空则用控制台流)</label>
                         <div class="input-group">
                             <input id="tool_ext_log_${tool.id}" class="input u-pc-a239ee" value="${escapeHtml(tool.external_log_path || '')}" placeholder="如 .log/log.txt">
-                            <button class="btn-icon u-pc-7bed4d" onclick="pickFileForField('tool_ext_log_${tool.id}', '${escapeHtml(tool.root_dir || '')}')" title="浏览">${ICONS.folder}</button>
+                            <button class="btn-icon u-pc-7bed4d" data-field="tool_ext_log_${escapeHtml(tool.id)}" data-init-dir="${escapeHtml(tool.root_dir || '')}" onclick="pickFileFromBtn(this)" title="浏览">${ICONS.folder}</button>
                         </div>
                     </div>
                 </div>

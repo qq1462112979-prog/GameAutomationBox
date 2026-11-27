@@ -84,8 +84,13 @@ def lookup_version_field(data: Any, field: str, allow_toml_project: bool = False
 
 def probe_version_files(root_dir: str, files: List[str], field: str) -> str:
     """扫描版本配置文件提取版本号"""
+    from gab.adapters.config_engine import resolve_safe_tool_path
+
     for rel in files:
-        fpath = os.path.join(root_dir, rel)
+        try:
+            fpath = resolve_safe_tool_path(root_dir, rel)
+        except ValueError:
+            continue
         if not os.path.isfile(fpath):
             continue
         try:

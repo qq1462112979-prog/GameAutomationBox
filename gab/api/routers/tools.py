@@ -12,7 +12,7 @@ from gab.adapters.tool_inspector import ToolInspector
 from gab.core.config import config_manager
 from gab.core.models import ToolConfig
 from gab.services.config_snapshot import config_snapshot_service
-from gab.services.icon_extractor import extract_tool_icon_png, load_cached_package_icon
+from gab.services.icon_extractor import extract_tool_icon_png, is_path_within_configured_roots, load_cached_package_icon
 from gab.services.process_monitor import process_monitor_service
 from gab.services.runner import runner_service
 from gab.services.updater import updater_service
@@ -105,6 +105,13 @@ def get_tool_executable_icon(tool_id: str, size: int = 48):
 def get_tool_icon_by_query(tool_id: str = "", path: str = "", root_dir: str = "", size: int = 48):
     if tool_id:
         return get_tool_executable_icon(tool_id=tool_id, size=size)
+
+    games = config_manager.config.games
+    tools = config_manager.config.tools
+    if (path and not is_path_within_configured_roots(path, games, tools)) or (
+        root_dir and not is_path_within_configured_roots(root_dir, games, tools)
+    ):
+        raise HTTPException(status_code=403, detail="图标路径不在已配置的游戏或工具目录范围内")
 
     class _DummyTool:
         def __init__(self, p: str, r: str):
@@ -298,7 +305,7 @@ def restore_tool_config_snapshot(tool_id: str, snapshot_id: str):
     if not tool:
         raise HTTPException(status_code=404, detail="未找到该工具")
     _ensure_tool_disk_writable(tool, "还原快照")
-    res = config_snapshot_service.restore_snapshot(snapshot_id, delete_after=False)
+    res = config_snapshot_service.restore_snapshot(snapshot_id, delete_after=False, expected_tool_id=tool_id)
     if not res.get("success"):
         raise HTTPException(status_code=400, detail=res.get("error", "还原配置快照失败"))
     return res

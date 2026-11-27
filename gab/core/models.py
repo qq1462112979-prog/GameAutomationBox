@@ -7,6 +7,7 @@
 from enum import Enum
 from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, Field, field_validator, model_validator
+import re
 import secrets
 import uuid
 
@@ -242,6 +243,24 @@ class ScheduleItem(BaseModel):
         default="always",
         description="终止行为的执行触发条件: 'always' (不论成功失败均执行) | 'on_success' (仅当全部成功完成时) | 'on_failure' (仅当任务异常或失败时)"
     )
+
+    @field_validator("id", mode="before")
+    @classmethod
+    def _validate_schedule_id(cls, v: Any) -> str:
+        cleaned = str(v or "").strip()
+        if not cleaned:
+            return str(uuid.uuid4())[:8]
+        if not re.match(r"^[A-Za-z0-9_-]{1,64}$", cleaned):
+            raise ValueError("定时计划 id 仅允许字母、数字、下划线或连字符")
+        return cleaned
+
+    @field_validator("daily_time", mode="before")
+    @classmethod
+    def _validate_daily_time(cls, v: Any) -> str:
+        cleaned = str(v or "04:30").strip()
+        if not re.match(r"^(?:[01]\d|2[0-3]):[0-5]\d$", cleaned):
+            raise ValueError("daily_time 必须为 HH:MM (00:00~23:59) 格式")
+        return cleaned
 
     # Windows 系统底层任务计划程序托管 (支持离线唤醒与电脑免常驻拉起)
     sync_to_windows: bool = Field(

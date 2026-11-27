@@ -136,54 +136,75 @@ def _clean_path(raw_path: str) -> str:
 
 
 def _render_hicon_dib(hicon: int, size: int, bg_white: bool = False) -> bytes:
-    """将 HICON 绘制到 32-bit 自顶向下 DIB 内存缓冲"""
+    """将 HICON 绘制到 32-bit 自顶向下 DIB 内存缓冲（带完整 GDI 空句柄与异常清理保护）"""
     hdc_screen = _user32.GetDC(0)
-    hdc_mem = _gdi32.CreateCompatibleDC(hdc_screen)
-
-    bmi = _BITMAPINFO()
-    bmi.bmiHeader.biSize = ctypes.sizeof(_BITMAPINFOHEADER)
-    bmi.bmiHeader.biWidth = size
-    bmi.bmiHeader.biHeight = -size
-    bmi.bmiHeader.biPlanes = 1
-    bmi.bmiHeader.biBitCount = 32
-    bmi.bmiHeader.biCompression = 0  # BI_RGB
-
-    bits_ptr = ctypes.c_void_p()
-    hbmp = _gdi32.CreateDIBSection(hdc_mem, ctypes.byref(bmi), 0, ctypes.byref(bits_ptr), None, 0)
-    old_bmp = _gdi32.SelectObject(hdc_mem, hbmp)
-
-    buf_len = size * size * 4
+    if not hdc_screen:
+        return b""
+    hdc_mem = None
+    hbmp = None
+    old_bmp = None
     try:
+        hdc_mem = _gdi32.CreateCompatibleDC(hdc_screen)
+        if not hdc_mem:
+            return b""
+
+        bmi = _BITMAPINFO()
+        bmi.bmiHeader.biSize = ctypes.sizeof(_BITMAPINFOHEADER)
+        bmi.bmiHeader.biWidth = size
+        bmi.bmiHeader.biHeight = -size
+        bmi.bmiHeader.biPlanes = 1
+        bmi.bmiHeader.biBitCount = 32
+        bmi.bmiHeader.biCompression = 0  # BI_RGB
+
+        bits_ptr = ctypes.c_void_p()
+        hbmp = _gdi32.CreateDIBSection(hdc_mem, ctypes.byref(bmi), 0, ctypes.byref(bits_ptr), None, 0)
+        if not hbmp or not bits_ptr.value:
+            return b""
+
+        old_bmp = _gdi32.SelectObject(hdc_mem, hbmp)
+        buf_len = size * size * 4
         ctypes.memset(bits_ptr, 0xFF if bg_white else 0x00, buf_len)
         _user32.DrawIconEx(hdc_mem, 0, 0, hicon, size, size, 0, None, 0x0003)  # DI_NORMAL
         return ctypes.string_at(bits_ptr, buf_len)
     finally:
-        _gdi32.SelectObject(hdc_mem, old_bmp)
-        _gdi32.DeleteObject(hbmp)
-        _gdi32.DeleteDC(hdc_mem)
+        if hdc_mem and old_bmp:
+            _gdi32.SelectObject(hdc_mem, old_bmp)
+        if hbmp:
+            _gdi32.DeleteObject(hbmp)
+        if hdc_mem:
+            _gdi32.DeleteDC(hdc_mem)
         _user32.ReleaseDC(0, hdc_screen)
 
 
 def _hicon_to_png_bytes(hicon: int, size: int) -> Optional[bytes]:
     raw_black = _render_hicon_dib(hicon, size, bg_white=False)
+    if not raw_black:
+        return None
     # DrawIconEx 在零填充 32bpp DIB 上输出预乘 alpha (BGRa)，转换为直通 RGBA
     img = Image.frombuffer("RGBa", (size, size), raw_black, "raw", "BGRa", 0, 1).convert("RGBA")
 
     if img.getchannel("A").getextrema() == (0, 0):
-        # 兼容无 alpha 通道的旧式 1-bit 掩码图标
+        # 兼容无 alpha 通道的旧式 1-bit 掩码图标（使用 Pillow >=10 通用 tobytes）
         raw_white = _render_hicon_dib(hicon, size, bg_white=True)
+        if not raw_white:
+            return None
         img_b = Image.frombuffer("RGBA", (size, size), raw_black, "raw", "BGRA", 0, 1)
         img_w = Image.frombuffer("RGBA", (size, size), raw_white, "raw", "BGRA", 0, 1)
-        px_b = cast(Any, list(img_b.get_flattened_data()))
-        px_w = cast(Any, list(img_w.get_flattened_data()))
-        fixed = [
-            (rb, gb, bb, 255) if (rb == rw and gb == gw and bb == bw) else (0, 0, 0, 0)
-            for (rb, gb, bb, _), (rw, gw, bw, _) in zip(px_b, px_w)
-        ]
-        if not any(a > 0 for _, _, _, a in fixed):
+        bytes_b = img_b.tobytes()
+        bytes_w = img_w.tobytes()
+        out_buf = bytearray(len(bytes_b))
+        has_opaque = False
+        for off in range(0, len(bytes_b), 4):
+            rb, gb, bb = bytes_b[off], bytes_b[off + 1], bytes_b[off + 2]
+            if rb == bytes_w[off] and gb == bytes_w[off + 1] and bb == bytes_w[off + 2]:
+                out_buf[off] = rb
+                out_buf[off + 1] = gb
+                out_buf[off + 2] = bb
+                out_buf[off + 3] = 255
+                has_opaque = True
+        if not has_opaque:
             return None
-        img = Image.new("RGBA", (size, size))
-        img.putdata(fixed)
+        img = Image.frombytes("RGBA", (size, size), bytes(out_buf))
 
     out = io.BytesIO()
     img.save(out, format="PNG")
@@ -467,6 +488,58 @@ def find_local_emulator_cached_icon(emu_dir: str, package_name: str, size: int =
                 save_package_icon_bytes(package_name, png, size=128)
                 return png
     return None
+
+
+def is_path_within_configured_roots(raw_path: str, games: Optional[list] = None, tools: Optional[list] = None) -> bool:
+    """校验传入的宿主机路径是否属于已配置的游戏或工具合法根目录/可执行路径范围内"""
+    cleaned = _clean_path(raw_path)
+    if not cleaned:
+        return True
+    try:
+        target = os.path.normcase(os.path.realpath(cleaned))
+    except Exception:
+        return False
+
+    allowed_dirs: list[str] = []
+    allowed_files: list[str] = []
+
+    def _get(obj: Any, key: str) -> str:
+        return str((obj.get(key) if isinstance(obj, dict) else getattr(obj, key, "")) or "").strip()
+
+    for g in (games or []):
+        for attr in ("emulator_dir",):
+            d = _clean_path(_get(g, attr))
+            if d:
+                allowed_dirs.append(os.path.normcase(os.path.realpath(d)))
+        for attr in ("game_exec_path",):
+            f = _clean_path(_get(g, attr))
+            if f:
+                allowed_files.append(os.path.normcase(os.path.realpath(f)))
+                parent = os.path.dirname(f)
+                if parent:
+                    allowed_dirs.append(os.path.normcase(os.path.realpath(parent)))
+
+    for t in (tools or []):
+        for attr in ("root_dir", "emulator_dir"):
+            d = _clean_path(_get(t, attr))
+            if d:
+                allowed_dirs.append(os.path.normcase(os.path.realpath(d)))
+        for attr in ("cli_exec_path", "gui_exec_path"):
+            f = _clean_path(_get(t, attr))
+            if f:
+                allowed_files.append(os.path.normcase(os.path.realpath(f)))
+
+    if target in allowed_files:
+        return True
+    for root in allowed_dirs:
+        if not root:
+            continue
+        try:
+            if os.path.commonpath([root, target]) == root:
+                return True
+        except ValueError:
+            continue
+    return False
 
 
 def resolve_game_icon_png(

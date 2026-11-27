@@ -357,7 +357,7 @@ function renderBookmarks() {
                     <div class="m-sub-text u-mob-5121c3">${escapeHtml(b.url)}/m</div>
                 </div>
                 <div class="m-inline-actions">
-                    ${isCurrent ? "" : `<button class="m-btn m-btn-primary m-btn-xs" onclick="jumpToBookmark('${escapeHtml(b.url)}')">切换</button>`}
+                    ${isCurrent ? "" : `<button class="m-btn m-btn-primary m-btn-xs" data-url="${escapeHtml(b.url)}" onclick="jumpToBookmark(this.dataset.url)">切换</button>`}
                     <button class="m-btn m-btn-xs" onclick="removeBookmark(${idx})">删</button>
                 </div>
             </div>

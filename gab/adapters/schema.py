@@ -4,9 +4,10 @@ GameAutomationBox (GAB) - 脚本适配器数据契约模型 (Adapter Specificati
 Single Source of Truth: 定义适配器 YAML 规范的 7 大核心契约维度。
 """
 
+import re
 from typing import Any, Dict, List
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class AdapterDetectionSpec(BaseModel):
@@ -163,6 +164,14 @@ class AdapterSpec(BaseModel):
     adapter_id: str
     name: str
     version: str = "1.0.0"
+
+    @field_validator("adapter_id", mode="before")
+    @classmethod
+    def _validate_adapter_id(cls, v: Any) -> str:
+        cleaned = str(v or "").strip()
+        if not re.match(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$", cleaned):
+            raise ValueError("adapter_id 仅允许字母、数字、下划线或连字符，且必须以字母或数字开头")
+        return cleaned
     author: str = "GAB"
     description: str = ""
     detection: AdapterDetectionSpec = Field(default_factory=AdapterDetectionSpec)

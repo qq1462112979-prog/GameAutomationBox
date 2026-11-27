@@ -5,6 +5,10 @@
 
 import json
 import hashlib
+import os
+import tempfile
+import time
+from pathlib import Path
 from typing import Any, List, Optional
 import threading
 
@@ -28,6 +32,25 @@ REPORTS_DIR = DATA_DIR / "reports"
 CONFIG_FILE = DATA_DIR / "gab_config.json"
 HISTORY_FILE = DATA_DIR / "run_history.json"
 ANOMALIES_FILE = DATA_DIR / "anomalies.json"
+
+
+def _write_text_atomic(path: Path, text: str) -> None:
+    """原子写入文本文件：先落同目录临时文件并 fsync，再通过 os.replace 替换目标"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except Exception:
+            pass
+        raise
 
 
 class ConfigManager:
@@ -109,7 +132,12 @@ class ConfigManager:
                         self.save(cfg)
                     return cfg
                 except Exception as e:
-                    print(f"[GAB] 配置文件读取异常，将使用默认配置: {e}")
+                    backup_path = CONFIG_FILE.with_name(f"gab_config.corrupt.{int(time.time())}.json")
+                    try:
+                        os.replace(CONFIG_FILE, backup_path)
+                        print(f"[GAB] 配置文件读取异常，已备份损坏文件至 {backup_path.name}: {e}")
+                    except Exception:
+                        print(f"[GAB] 配置文件读取异常，将使用默认配置: {e}")
             cfg = self._create_default_config()
             self.save(cfg)
             return cfg
@@ -118,9 +146,9 @@ class ConfigManager:
         with self._lock:
             if cfg is not None:
                 self.config = cfg
-            CONFIG_FILE.write_text(
+            _write_text_atomic(
+                CONFIG_FILE,
                 json.dumps(self.config.model_dump(), ensure_ascii=False, indent=2),
-                encoding="utf-8"
             )
 
     def get_games(self) -> List[GameEntry]:
@@ -276,9 +304,9 @@ class ConfigManager:
                     break
             if not updated:
                 items.insert(0, record.model_dump())
-            HISTORY_FILE.write_text(
+            _write_text_atomic(
+                HISTORY_FILE,
                 json.dumps(items[:200], ensure_ascii=False, indent=2),
-                encoding="utf-8"
             )
 
     def load_anomalies(self, limit: int = 50) -> List[dict]:
@@ -295,9 +323,9 @@ class ConfigManager:
         with self._lock:
             items = self.load_anomalies(limit=200)
             items.insert(0, report.model_dump())
-            ANOMALIES_FILE.write_text(
+            _write_text_atomic(
+                ANOMALIES_FILE,
                 json.dumps(items[:200], ensure_ascii=False, indent=2),
-                encoding="utf-8"
             )
             md_path = REPORTS_DIR / f"anomaly_{report.id}_{report.tool_id}.md"
             tail_text = "\n".join(report.tail_logs[-40:])
@@ -320,7 +348,7 @@ class ConfigManager:
 
     def clear_anomalies(self):
         with self._lock:
-            ANOMALIES_FILE.write_text("[]", encoding="utf-8")
+            _write_text_atomic(ANOMALIES_FILE, "[]")
 
 
 config_manager = ConfigManager()

@@ -47,13 +47,13 @@ def normalize_format(fmt: str, path: str = "") -> str:
 
 
 def resolve_safe_tool_path(root_dir: str, rel_path: str) -> str:
-    """将工具相对路径解析为受限于 root_dir 内部的绝对路径，阻止目录穿越"""
+    """将工具相对路径解析为受限于 root_dir 内部的真实绝对路径，阻止目录穿越及符号链接/联接逃逸"""
     if not root_dir or not rel_path:
         raise ValueError("工具根目录或目标配置路径为空")
-    norm_root = os.path.abspath(root_dir.strip('"').strip("'"))
+    norm_root = os.path.realpath(root_dir.strip('"').strip("'"))
     if os.path.isabs(rel_path):
         raise ValueError(f"配置文件路径必须为相对路径: {rel_path}")
-    target = os.path.abspath(os.path.join(norm_root, rel_path))
+    target = os.path.realpath(os.path.join(norm_root, rel_path))
     try:
         common = os.path.commonpath([os.path.normcase(norm_root), os.path.normcase(target)])
     except ValueError as exc:
