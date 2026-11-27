@@ -29,19 +29,6 @@ class ExtractEmulatorIconRequest(BaseModel):
     force: bool = False
 
 
-@router.get("/api/games")
-def get_all_games():
-    """获取所有游戏一级条目及每个游戏名下包含的脚本列表"""
-    games = config_manager.get_games()
-    tools = config_manager.config.tools
-    result = []
-    for g in games:
-        g_data = g.model_dump()
-        g_data["tools"] = [t.model_dump() for t in tools if t.game_id == g.id]
-        result.append(g_data)
-    return {"success": True, "games": result}
-
-
 @router.post("/api/games")
 def save_game_entry(game: GameEntry):
     config_manager.upsert_game(game)

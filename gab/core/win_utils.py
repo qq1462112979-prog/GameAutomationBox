@@ -146,7 +146,7 @@ def resolve_tool_python(root_dir: str = "", prefer_windowless: bool = False) -> 
     return resolve_python_executable(prefer_windowless=prefer_windowless)
 
 
-def resolve_tool_executable_path(exec_path: str, root_dir: str = "", prefer_windowless: bool = False) -> str:
+def resolve_tool_executable_path(exec_path: str, root_dir: str = "") -> str:
     """
     智能解析工具可执行文件路径：
     1. 若填入纯解释器名 (如 pythonw / python / pythonw.exe)，自动优先探测工具目录下的专属解释器；

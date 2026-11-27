@@ -391,12 +391,6 @@ input[type="number"]::-webkit-outer-spin-button {
     color: #fff;
 }
 
-.m-btn-active {
-    background: #065f46;
-    border-color: var(--c-active);
-    color: #ecfdf5;
-}
-
 .m-btn-danger {
     background: var(--c-danger);
     border-color: var(--c-danger);
@@ -581,19 +575,6 @@ input[type="number"]::-webkit-outer-spin-button {
     font-size: 13px;
     font-weight: 700;
     color: var(--text-primary);
-}
-
-.m-tool-pickers {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 7px;
-    margin-bottom: 8px;
-}
-
-.m-tool-actions-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 7px;
 }
 
 /* 监控与进程项 */

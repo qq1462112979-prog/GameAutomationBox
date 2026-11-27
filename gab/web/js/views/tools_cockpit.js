@@ -86,14 +86,6 @@ export function toggleSidebarCollapse() {
 }
 
 
-export function toggleAllGameCards(expand) {
-    const games = appState.config.games || [];
-    games.forEach(g => {
-        setCollapsibleState(`game_card_${g.id}`, !expand);
-    });
-    setCollapsibleState("game_card_uncategorized", !expand);
-}
-
 export function toggleAllToolCards(expand) {
     const tools = appState.config.tools || [];
     const currentTools = uiState.currentActiveGameId === "uncategorized"

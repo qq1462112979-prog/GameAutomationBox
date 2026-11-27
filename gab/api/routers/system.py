@@ -62,10 +62,6 @@ class TrayNotifyRequest(BaseModel):
     level: str = "info"
 
 
-class BootAutoStartRequest(BaseModel):
-    enabled: bool = False
-
-
 def _sanitized_config_dump() -> Dict[str, Any]:
     cfg_data = config_manager.config.model_dump()
     tools_list = config_manager.config.tools
@@ -275,26 +271,6 @@ def send_system_tray_notification(req: TrayNotifyRequest):
 
     sent = tray_service.notify(req.title or "GameAutomationBox", req.message, level=req.level)
     return {"success": True, "sent": sent, "tray_active": tray_service.is_active}
-
-
-@router.post("/api/system/autostart", dependencies=[Depends(require_local_request)])
-def toggle_windows_boot_autostart(req: BootAutoStartRequest):
-    """独立切换 Windows 登录静默自启并立即同步系统任务计划程序"""
-    res = windows_scheduler_service.sync_boot_autostart(req.enabled)
-    if res.get("success"):
-        new_settings = config_manager.config.settings.model_copy(update={"auto_start_on_boot": req.enabled})
-        config_manager.update_settings(new_settings)
-        runner_service.emit_system_log(f"[开机静默自启] {res.get('message', '')}")
-    return {
-        **res,
-        "autostart": windows_scheduler_service.get_boot_autostart_status(),
-    }
-
-
-@router.post("/api/system/focus-window", dependencies=[Depends(require_local_request)])
-def focus_or_open_desktop_window():
-    """按需聚焦或重新拉起本机桌面控制台窗口"""
-    return window_manager.open_or_focus_desktop_window(wait_ready=False)
 
 
 @router.post("/api/logs/clear")

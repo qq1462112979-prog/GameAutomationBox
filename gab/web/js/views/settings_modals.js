@@ -23,12 +23,6 @@ export function previewUiCustomizations() {
     document.documentElement.style.setProperty("--terminal-font-size", `${fontSize}px`);
 }
 
-export function openGlobalSettingsModal() {
-    switchView("settings");
-    refreshDisplayMetrics();
-    refreshTrayStatus();
-}
-
 export async function refreshTrayStatus() {
     try {
         const res = await apiCall("/api/system/tray-status");

@@ -8,19 +8,6 @@ import { ICONS } from "../ui/icons.js";
 import { focusRightSection } from "./diagnostics.js";
 import { getMainQueue, POST_ACTION_OPTIONS, ACTION_CONDITION_OPTIONS } from "./dashboard_pipeline.js";
 
-export function setDashboardGridMode(mode) {
-    const grid = document.getElementById("pipelineScheduleGrid");
-    const btnCols = document.getElementById("btnDashLayoutCols");
-    const btnStack = document.getElementById("btnDashLayoutStack");
-    if (!grid) return;
-    const isStack = mode === "stack";
-    grid.classList.toggle("stacked-mode", isStack);
-    if (btnCols && btnStack) {
-        btnCols.className = !isStack ? "btn btn-sm btn-primary" : "btn btn-sm";
-        btnStack.className = isStack ? "btn btn-sm btn-primary" : "btn btn-sm";
-    }
-}
-
 export function buildScheduleStatusTagsHtml(s, runState) {
     const winSyncTag = s.sync_to_windows
         ? `<span class="tag sched-win-tag" title="已托管至 Windows 任务计划">Win 托管</span>`
@@ -292,36 +279,6 @@ export async function stopRunningSchedule(schedId) {
         }
     } catch (e) {
         showToast("中止计划失败: " + e.message, "#ef4444");
-    }
-}
-
-export async function syncScheduleToWindows(schedId) {
-    try {
-        showToast("正在同步注册至 Windows 任务计划程序...", "#3b82f6");
-        const res = await apiCall(`/api/schedules/${schedId}/sync-windows`, "POST");
-        if (res && res.success) {
-            showToast(res.message || "已成功同步至 Windows 任务计划程序！", "#10b981");
-            await refreshState();
-        } else {
-            showToast(res?.error || "同步 Windows 任务计划失败", "#ef4444");
-        }
-    } catch (e) {
-        showToast("同步 Windows 任务计划失败: " + e.message, "#ef4444");
-    }
-}
-
-export async function unsyncScheduleFromWindows(schedId) {
-    try {
-        showToast("正在从 Windows 任务计划程序移除...", "#3b82f6");
-        const res = await apiCall(`/api/schedules/${schedId}/unsync-windows`, "POST");
-        if (res && res.success) {
-            showToast(res.message || "已从 Windows 任务计划注销", "#10b981");
-            await refreshState();
-        } else {
-            showToast(res?.error || "注销失败", "#ef4444");
-        }
-    } catch (e) {
-        showToast("注销失败: " + e.message, "#ef4444");
     }
 }
 

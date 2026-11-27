@@ -284,7 +284,7 @@ export function renderHeaderAndBadges() {
     const toolBadge = document.getElementById("badgeToolCount");
     if (toolBadge) toolBadge.textContent = tools.length;
 
-    ["badgeAnomalyCount", "topAnomalyBadge", "railAnomalyBadge"].forEach(id => {
+    ["badgeAnomalyCount", "railAnomalyBadge"].forEach(id => {
         const el = document.getElementById(id);
         if (el) {
             el.textContent = anomalyCount;
@@ -312,10 +312,6 @@ export function renderHeaderAndBadges() {
 
     const qState = appState.queue_state || {};
     const qRunning = Boolean(qState.running);
-    const bqq = document.getElementById("btnQuickQueue");
-    const bsq = document.getElementById("btnStopQueue");
-    if (bqq) bqq.classList.toggle("u-hidden", qRunning);
-    if (bsq) bsq.classList.toggle("u-hidden", !qRunning);
 
     const btnPipelineRun = document.getElementById("btnPipelineRun");
     const btnPipelineStop = document.getElementById("btnPipelineStop");

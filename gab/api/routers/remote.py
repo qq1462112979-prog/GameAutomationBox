@@ -237,11 +237,6 @@ def build_mobile_pairing_qr(req: PairingQrRequest, request: Request):
     return {"success": True, "url": target_url, "svg": svg, "ttl_seconds": ttl_seconds}
 
 
-@router.get("/api/remote/qr")
-def render_qr_svg_image(text: str):
-    return Response(content=generate_qr_svg(text, pixel_size=220, border=2), media_type="image/svg+xml")
-
-
 @router.post("/api/remote/firewall-allow", dependencies=[Depends(require_local_request)])
 def allow_windows_firewall_for_remote():
     port = remote_auth_manager.runtime_port or config_manager.config.port or 8765

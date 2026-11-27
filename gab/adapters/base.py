@@ -169,7 +169,7 @@ class BaseAdapter(ABC):
         if not cli_exec and gui_exec:
             return "gui_observe"
 
-        resolved_exec = resolve_tool_executable_path(cli_exec or gui_exec, root_dir, prefer_windowless=False)
+        resolved_exec = resolve_tool_executable_path(cli_exec or gui_exec, root_dir)
         if resolved_exec and os.path.isfile(resolved_exec) and is_gui_executable(resolved_exec):
             return "gui_observe"
         return "cli"
@@ -184,7 +184,7 @@ class BaseAdapter(ABC):
         if not self.spec.cli_parameters.supports_help_probe:
             return False, "disabled_by_adapter", "适配器已禁用后台 --help 探测 (supports_help_probe: false)"
 
-        resolved_exec = resolve_tool_executable_path(exec_path, root_dir, prefer_windowless=False) if exec_path else ""
+        resolved_exec = resolve_tool_executable_path(exec_path, root_dir) if exec_path else ""
         if resolved_exec and os.path.isfile(resolved_exec):
             if is_gui_executable(resolved_exec):
                 return (
@@ -444,7 +444,7 @@ class BaseAdapter(ABC):
             if not exec_path:
                 exec_path, _ = self._discover_generic_entries(root_dir)
 
-        resolved_exec = resolve_tool_executable_path(exec_path, root_dir, prefer_windowless=False) if exec_path else ""
+        resolved_exec = resolve_tool_executable_path(exec_path, root_dir) if exec_path else ""
         tool_hint = {
             "root_dir": root_dir,
             "cli_exec_path": resolved_exec or exec_path,
@@ -525,7 +525,7 @@ class BaseAdapter(ABC):
 
     def _run_help_probe(self, exec_path: str, root_dir: str = "") -> str:
         """支持命令行帮助的可执行程序探测（仅在显式触发探测且 PE 头校验非纯 GUI 时调用，超时 4 秒）"""
-        resolved_exec = resolve_tool_executable_path(exec_path, root_dir, prefer_windowless=False) if exec_path else ""
+        resolved_exec = resolve_tool_executable_path(exec_path, root_dir) if exec_path else ""
         if not resolved_exec or not os.path.isfile(resolved_exec) or is_gui_executable(resolved_exec):
             return ""
 
@@ -741,35 +741,6 @@ class BaseAdapter(ABC):
             "observation": self.spec.observation.model_dump(),
             "cli_parameters": self.spec.cli_parameters.model_dump(),
         }
-
-    def write_config(self, tool: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
-        """通用配置写回入口（支持任务序列写回与声明式配置文件槽位写回）"""
-        if not self.spec.config_schema.supports_schema_edit:
-            return {
-                "success": False,
-                "error": f"适配器 [{self.name}] 当前未启用结构化配置文件写入能力",
-            }
-        from gab.adapters.config_engine import apply_task_sequence_update, write_config_file_slot
-
-        root_dir = str(self._tool_field(tool, "root_dir", "") or "").strip()
-        if isinstance(payload, dict) and "tasks" in payload:
-            return apply_task_sequence_update(
-                self.spec,
-                root_dir,
-                tasks_payload=list(payload.get("tasks") or []),
-                instance_id=str(payload.get("instance_id") or ""),
-                sequence_key=str(payload.get("sequence_key") or ""),
-                set_active=bool(payload.get("set_active", False)),
-            )
-        if isinstance(payload, dict) and payload.get("key"):
-            return write_config_file_slot(
-                self.spec,
-                root_dir,
-                key=str(payload["key"]),
-                content=payload.get("content"),
-                raw_text=payload.get("raw_text"),
-            )
-        return {"success": False, "error": "无效的配置写入载荷，请提供 tasks 或 key 字段"}
 
     # --- 目标 5：通用本地版本探测 ---
     def probe_version(self, root_dir: str = "", exec_path: str = "") -> str:

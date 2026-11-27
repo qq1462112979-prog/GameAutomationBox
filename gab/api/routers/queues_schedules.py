@@ -59,11 +59,6 @@ def delete_schedule_item(sched_id: str):
     return {"success": True}
 
 
-@router.get("/api/schedules/windows-status")
-def get_windows_schedules_status():
-    return windows_scheduler_service.get_all_schedules_status()
-
-
 @router.post("/api/schedules/{sched_id}/sync-windows")
 def sync_schedule_to_windows(sched_id: str):
     target = next((s for s in config_manager.config.schedules if s.id == sched_id), None)

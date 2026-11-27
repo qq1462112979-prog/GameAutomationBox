@@ -1,0 +1,247 @@
+# -*- coding: utf-8 -*-
+"""
+远程鉴权中间件、WebSocket 鉴权、适配器/调度路由及执行链路补充单元测试
+所有配置修改均在临时隔离状态中完成并在 tearDown 还原，避免污染工作区 data/ 目录。
+"""
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any, cast
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from gab.adapters.registry import AdapterRegistry
+from gab.api.server import app
+from gab.core.config import config_manager
+from gab.core.models import OnStuckPolicy, ScheduleItem, TaskQueueConfig, TaskRunRecord, ToolConfig, WatchdogConfig
+from gab.services.log_watchdog import ActiveProcessContext, finish_resident_process
+from gab.services.process_launcher import build_launch_command
+from gab.services.remote_access import remote_auth_manager
+from gab.services.scheduler import scheduler_service
+
+
+class TestRemoteAuthMiddlewareAndWebSocket(unittest.TestCase):
+    def setUp(self):
+        self._orig_remote = config_manager.config.remote.model_copy(deep=True)
+
+    def tearDown(self):
+        config_manager.config.remote = self._orig_remote
+
+    def test_http_auth_middleware_and_pair_lifecycle(self):
+        config_manager.config.remote.enabled = True
+        config_manager.config.remote.require_pin = True
+        config_manager.config.remote.pin_code = "135790"
+        config_manager.config.remote.auth_secret = "unit-test-secret-key"
+
+        remote_client = TestClient(app, base_url="http://192.168.1.50", client=("192.168.1.50", 51000))
+        local_client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 51000))
+
+        # 未登录远程访问受保护 API 返回 401
+        r_unauth = remote_client.get("/api/state")
+        self.assertEqual(r_unauth.status_code, 401)
+        self.assertTrue(r_unauth.json()["auth_required"])
+
+        # auth-status 公开可达
+        r_status = remote_client.get("/api/remote/auth-status")
+        self.assertEqual(r_status.status_code, 200)
+        self.assertTrue(r_status.json()["auth_required"])
+        self.assertFalse(r_status.json()["authenticated"])
+
+        # PIN 登录签发 token 并写入 cookie，Header/Cookie 均可通过校验
+        r_auth = remote_client.post("/api/remote/auth", json={"pin": "135790", "remember": True})
+        self.assertEqual(r_auth.status_code, 200)
+        token = r_auth.json()["token"]
+        self.assertEqual(remote_client.get("/api/state", headers={"X-GAB-Token": token}).status_code, 200)
+        self.assertEqual(remote_client.get("/api/state").status_code, 200)
+
+        # 登出后清除 cookie，再次访问需鉴权接口恢复 401
+        r_logout = remote_client.post("/api/remote/logout")
+        self.assertEqual(r_logout.status_code, 200)
+        self.assertEqual(remote_client.get("/api/state").status_code, 401)
+
+        # 一次性配对码兑换会话凭证
+        pair = remote_auth_manager.create_pairing_code(ttl_sec=60)
+        r_pair = remote_client.post("/api/remote/pair", json={"code": pair["code"]})
+        self.assertEqual(r_pair.status_code, 200)
+        self.assertEqual(remote_client.get("/api/state").status_code, 200)
+        # 配对码只能使用一次
+        self.assertEqual(remote_client.post("/api/remote/pair", json={"code": pair["code"]}).status_code, 401)
+
+        # 本机回环免密直通
+        self.assertEqual(local_client.get("/api/state").status_code, 200)
+
+    def test_websocket_auth_rejects_unauthenticated_and_accepts_valid_token(self):
+        config_manager.config.remote.enabled = True
+        config_manager.config.remote.require_pin = True
+        config_manager.config.remote.pin_code = "246810"
+        config_manager.config.remote.auth_secret = "ws-test-secret-key"
+
+        remote_client = TestClient(app, base_url="http://192.168.1.50", client=("192.168.1.50", 51000))
+        with self.assertRaises(WebSocketDisconnect) as ctx:
+            with remote_client.websocket_connect("/ws"):
+                pass
+        self.assertEqual(ctx.exception.code, 4401)
+
+        token = remote_auth_manager.issue_token()
+        with remote_client.websocket_connect(f"/ws?token={token}") as ws:
+            hello = ws.receive_json()
+            self.assertEqual(hello["type"], "init_logs")
+            self.assertIn("running_tools", hello["data"])
+
+
+class TestAdaptersAndScheduleRouters(unittest.TestCase):
+    def setUp(self):
+        self._orig_queues = list(config_manager.config.queues)
+        self._orig_schedules = list(config_manager.config.schedules)
+
+    def tearDown(self):
+        config_manager.config.queues = self._orig_queues
+        config_manager.config.schedules = self._orig_schedules
+
+    def test_adapter_router_crud_and_directory_test(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            specs_dir = Path(tmp) / "specs"
+            tool_dir = Path(tmp) / "sample_tool"
+            tool_dir.mkdir(parents=True)
+            (tool_dir / "marker.txt").write_text("ok", encoding="utf-8")
+
+            iso_reg = AdapterRegistry(specs_dir=specs_dir)
+            client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
+
+            with patch("gab.api.routers.adapters.adapter_registry", iso_reg):
+                r_list = client.get("/api/adapters")
+                self.assertEqual(r_list.status_code, 200)
+                self.assertGreaterEqual(len(r_list.json()["adapters"]), 1)
+
+                r_create = client.post(
+                    "/api/adapters/create",
+                    json={"adapter_id": "demo_ad", "name": "Demo Adapter", "description": "unit test"},
+                )
+                self.assertEqual(r_create.status_code, 200)
+
+                r_detail = client.get("/api/adapters/demo_ad")
+                self.assertEqual(r_detail.status_code, 200)
+
+                new_yaml = (
+                    "adapter_id: demo_ad\n"
+                    "name: Demo Updated\n"
+                    "detection:\n"
+                    "  signature_files:\n"
+                    "    - marker.txt\n"
+                )
+                r_save = client.post("/api/adapters/demo_ad", json={"raw_yaml": new_yaml})
+                self.assertEqual(r_save.status_code, 200)
+
+                r_test = client.post("/api/adapters/demo_ad/test", json={"root_dir": str(tool_dir)})
+                self.assertEqual(r_test.status_code, 200)
+                self.assertTrue(r_test.json()["matched"])
+
+                r_del = client.delete("/api/adapters/demo_ad")
+                self.assertEqual(r_del.status_code, 200)
+                self.assertEqual(client.get("/api/adapters/demo_ad").status_code, 404)
+
+    def test_queue_and_schedule_crud_router(self):
+        client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
+        with (
+            patch.object(config_manager, "save"),
+            patch("gab.api.routers.queues_schedules.windows_scheduler_service.unregister_schedule", return_value={"success": True}),
+            patch.object(scheduler_service, "get_schedule_states", return_value={"sched_ut": {"running": True}}),
+            patch.object(scheduler_service, "stop_schedule") as mock_stop,
+        ):
+            r_q = client.post("/api/queues", json=TaskQueueConfig(id="q_ut", name="UT Queue").model_dump())
+            self.assertEqual(r_q.status_code, 200)
+
+            r_s = client.post(
+                "/api/schedules",
+                json=ScheduleItem(id="sched_ut", name="UT Sched", sync_to_windows=False).model_dump(),
+            )
+            self.assertEqual(r_s.status_code, 200)
+
+            r_del = client.delete("/api/schedules/sched_ut")
+            self.assertEqual(r_del.status_code, 200)
+            mock_stop.assert_called_once_with("sched_ut")
+
+
+class TestLauncherAndResidentWatchdog(unittest.TestCase):
+    def test_build_launch_command_python_and_bat_and_exe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            py_script = os.path.join(tmp, "run.py")
+            bat_script = os.path.join(tmp, "run.bat")
+            exe_bin = os.path.join(tmp, "app.exe")
+            for p in (py_script, bat_script, exe_bin):
+                Path(p).write_text("", encoding="utf-8")
+
+            tool = ToolConfig(id="t_cmd", name="CmdTool", root_dir=tmp)
+
+            cmd_py, env_py, cwd_py, _ = build_launch_command(tool, py_script, '--flag "a b"', tmp)
+            self.assertIsInstance(cmd_py, str)
+            self.assertIn(f'-u "{py_script}" --flag "a b"', cmd_py)
+            self.assertEqual(env_py["PYTHONUNBUFFERED"], "1")
+            self.assertEqual(cwd_py, tmp)
+
+            cmd_bat, _, _, _ = build_launch_command(tool, bat_script, "--auto", tmp)
+            self.assertTrue(cmd_bat.startswith("cmd.exe /d /c "))
+            self.assertIn(bat_script, cmd_bat)
+
+            cmd_exe, _, _, _ = build_launch_command(tool, exe_bin, "--headless", tmp)
+            self.assertEqual(cmd_exe, f'"{exe_bin}" --headless')
+
+    def test_finish_resident_process_cli_vs_gui(self):
+        events: list[tuple[str, object]] = []
+        terminated: list[int] = []
+
+        tool_res = ToolConfig(
+            id="t_res_cli",
+            name="ResCli",
+            watchdog=WatchdogConfig(resident_mode=True, on_stuck_policy=OnStuckPolicy.TERMINATE_AND_NEXT),
+        )
+        run_rec = TaskRunRecord(tool_id=tool_res.id, tool_name=tool_res.name, start_time="2026-01-01T00:00:00")
+        ctx = ActiveProcessContext(tool=tool_res, run_record=run_rec, process=None, use_gui=False)
+        finish_resident_process(
+            ctx=ctx,
+            broadcast_fn=lambda evt, payload: events.append((evt, payload)),
+            terminate_fn=lambda pid, _names: terminated.append(pid),
+        )
+        self.assertTrue(any("resident_mode" in log for log in ctx.log_lines))
+        self.assertTrue(any(evt == "log" for evt, _ in events))
+        self.assertEqual(terminated, [])
+
+        class _StubProc:
+            def __init__(self, pid: int):
+                self.pid = pid
+                self.stdin = None
+                self.terminate_called = False
+
+            def poll(self):
+                return None
+
+            def terminate(self):
+                self.terminate_called = True
+
+            def wait(self, timeout: float = 0.0):
+                raise TimeoutError("still alive")
+
+        tool_cli = ToolConfig(
+            id="t_nonres_cli",
+            name="NonResCli",
+            watchdog=WatchdogConfig(resident_mode=False, on_stuck_policy=OnStuckPolicy.TERMINATE_AND_NEXT),
+        )
+        run_rec2 = TaskRunRecord(tool_id=tool_cli.id, tool_name=tool_cli.name, start_time="2026-01-01T00:00:00")
+        stub_proc = _StubProc(4242)
+        ctx2 = ActiveProcessContext(tool=tool_cli, run_record=run_rec2, process=cast(Any, stub_proc), use_gui=False)
+        finish_resident_process(
+            ctx=ctx2,
+            broadcast_fn=lambda evt, payload: events.append((evt, payload)),
+            terminate_fn=lambda pid, _names: terminated.append(pid),
+        )
+        self.assertTrue(stub_proc.terminate_called)
+        self.assertEqual(terminated, [4242])
+
+
+if __name__ == "__main__":
+    unittest.main()
+

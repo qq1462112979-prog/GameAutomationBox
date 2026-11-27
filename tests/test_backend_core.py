@@ -1049,8 +1049,6 @@ class TestRemoteSecurityBoundaries(unittest.TestCase):
                 ("POST", "/api/dialog/pick", {"mode": "folder"}),
                 ("POST", "/api/system/exit", None),
                 ("POST", "/api/system/tray-notify", {"message": "hi"}),
-                ("POST", "/api/system/autostart", {"enabled": False}),
-                ("POST", "/api/system/focus-window", None),
                 ("POST", "/api/window/minimize", None),
                 ("POST", "/api/history/nonexistent/open-file", None),
                 ("POST", "/api/adapters/create", {"adapter_id": "x", "name": "x"}),

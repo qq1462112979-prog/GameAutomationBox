@@ -14,7 +14,7 @@ py -c "import sys" >nul 2>nul
 if not errorlevel 1 set "PY_CMD=py"
 if not defined PY_CMD goto no_python
 :launch
-start "" "%PY_CMD%" "%~dp0run_gab.py" --elevate --silent %*
+start "" "%PY_CMD%" "%~dp0run_gab.py" --silent %*
 exit /b 0
 :no_python
 echo [GAB] Python interpreter not found. Please install Python 3 first.

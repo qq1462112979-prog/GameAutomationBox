@@ -12,7 +12,7 @@ from gab.adapters.tool_inspector import ToolInspector
 from gab.core.config import config_manager
 from gab.core.models import OnStuckPolicy, ToolConfig, WatchdogConfig
 from gab.services.config_snapshot import config_snapshot_service
-from gab.services.icon_extractor import extract_tool_icon_png, is_path_within_configured_roots, load_cached_package_icon
+from gab.services.icon_extractor import extract_tool_icon_png, load_cached_package_icon
 from gab.services.process_monitor import process_monitor_service
 from gab.services.runner import runner_service
 from gab.services.updater import updater_service
@@ -58,11 +58,6 @@ class StdinRequest(BaseModel):
     text: str
 
 
-@router.get("/api/tools/discover")
-def auto_discover_tools_on_drives():
-    return {"discovered": ToolInspector.auto_discover_on_drives()}
-
-
 @router.post("/api/tools/inspect")
 def inspect_tool_directory(req: InspectDirRequest):
     return ToolInspector.inspect_directory(req.path, adapter_id=req.adapter_id)
@@ -93,36 +88,6 @@ def get_tool_executable_icon(tool_id: str, size: int = 48):
         png_bytes = load_cached_package_icon(parent_game.android_package, size=size)
     if not png_bytes:
         raise HTTPException(status_code=404, detail="未能提取到该脚本执行程序的图标")
-
-    return Response(
-        content=png_bytes,
-        media_type="image/png",
-        headers={"Cache-Control": "private, max-age=120"},
-    )
-
-
-@router.get("/api/tools/icon")
-def get_tool_icon_by_query(tool_id: str = "", path: str = "", root_dir: str = "", size: int = 48):
-    if tool_id:
-        return get_tool_executable_icon(tool_id=tool_id, size=size)
-
-    games = config_manager.config.games
-    tools = config_manager.config.tools
-    if (path and not is_path_within_configured_roots(path, games, tools)) or (
-        root_dir and not is_path_within_configured_roots(root_dir, games, tools)
-    ):
-        raise HTTPException(status_code=403, detail="图标路径不在已配置的游戏或工具目录范围内")
-
-    class _DummyTool:
-        def __init__(self, p: str, r: str):
-            self.gui_exec_path = p
-            self.cli_exec_path = p
-            self.root_dir = r
-            self.name = ""
-
-    png_bytes = extract_tool_icon_png(_DummyTool(path, root_dir), size=size)
-    if not png_bytes:
-        raise HTTPException(status_code=404, detail="未能提取到目标图标")
 
     return Response(
         content=png_bytes,
@@ -162,17 +127,6 @@ def remove_tool_config(tool_id: str):
         raise HTTPException(status_code=400, detail="该工具正在运行中，请先停止后再删除")
     ok = config_manager.delete_tool(tool_id)
     return {"success": ok}
-
-
-@router.get("/api/tools/{tool_id}/adapter-settings")
-def get_tool_adapter_settings(tool_id: str, instance_id: str = "", sequence_key: str = ""):
-    tool = config_manager.get_tool(tool_id)
-    if not tool:
-        raise HTTPException(status_code=404, detail="未找到该工具")
-    return {
-        "success": True,
-        "data": ToolInspector.read_tool_config(tool, instance_id=instance_id, sequence_key=sequence_key),
-    }
 
 
 @router.get("/api/tools/{tool_id}/config-schema")

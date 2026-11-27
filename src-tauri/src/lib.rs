@@ -19,11 +19,6 @@ fn parse_http_url(raw: &str) -> Result<Url, String> {
 }
 
 #[tauri::command]
-fn is_native_child_webview_supported(webview: tauri::Webview) -> bool {
-  webview.label() == "main"
-}
-
-#[tauri::command]
 async fn mount_child_webview(
   app: tauri::AppHandle,
   webview: tauri::Webview,
@@ -106,15 +101,6 @@ fn set_child_webview_visible(
 }
 
 #[tauri::command]
-fn reload_child_webview(app: tauri::AppHandle, webview: tauri::Webview) -> Result<(), String> {
-  ensure_main_caller(&webview)?;
-  if let Some(child) = app.get_webview(CHILD_WEBVIEW_LABEL) {
-    child.reload().map_err(|e| e.to_string())?;
-  }
-  Ok(())
-}
-
-#[tauri::command]
 fn close_child_webview(app: tauri::AppHandle, webview: tauri::Webview) -> Result<(), String> {
   ensure_main_caller(&webview)?;
   if let Some(child) = app.get_webview(CHILD_WEBVIEW_LABEL) {
@@ -127,11 +113,9 @@ fn close_child_webview(app: tauri::AppHandle, webview: tauri::Webview) -> Result
 pub fn run() {
   tauri::Builder::default()
     .invoke_handler(tauri::generate_handler![
-      is_native_child_webview_supported,
       mount_child_webview,
       resize_child_webview,
       set_child_webview_visible,
-      reload_child_webview,
       close_child_webview,
     ])
     .setup(|app| {

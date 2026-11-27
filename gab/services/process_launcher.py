@@ -58,7 +58,6 @@ def resolve_execution_target(
     exec_path = resolve_tool_executable_path(
         raw_exec_path,
         tool.root_dir,
-        prefer_windowless=False,
     )
     if force_override_args or override_args != "":
         args_str = override_args or ""
@@ -226,7 +225,7 @@ def launch_tool_client(tool: ToolConfig, runner: Any, background: bool = False) 
     else:
         raw_gui_path = tool.cli_exec_path or tool.gui_exec_path
 
-    gui_path = resolve_tool_executable_path(raw_gui_path, tool.root_dir, prefer_windowless=False)
+    gui_path = resolve_tool_executable_path(raw_gui_path, tool.root_dir)
     if not gui_path or not os.path.exists(gui_path):
         return {"success": False, "error": f"未找到可执行程序: {raw_gui_path or '未填写'}", "status_code": 400}
 

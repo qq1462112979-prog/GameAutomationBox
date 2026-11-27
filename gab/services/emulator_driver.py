@@ -873,23 +873,23 @@ class EmulatorDriverManager:
         driver = self.get_driver(emu_dir)
         return driver.is_running(index) if driver else None
 
-    def launch_instance(self, emu_dir: str, index: int = 0) -> Tuple[bool, str]:
-        """按驱动启动指定索引的模拟器实例，返回 (是否发起成功, 驱动名称)"""
+    def launch_instance(self, emu_dir: str, index: int = 0) -> bool:
+        """按驱动启动指定索引的模拟器实例，返回是否发起成功"""
         driver = self.get_driver(emu_dir)
         if not driver:
-            return False, ""
+            return False
         ok = driver.launch(index)
         self.invalidate_pid_cache(emu_dir)
-        return ok, driver.driver_name
+        return ok
 
-    def quit_instance(self, emu_dir: str, index: int = 0) -> Tuple[bool, str]:
-        """按驱动优雅关闭指定索引的模拟器实例，返回 (是否执行成功, 驱动名称)"""
+    def quit_instance(self, emu_dir: str, index: int = 0) -> bool:
+        """按驱动优雅关闭指定索引的模拟器实例，返回是否执行成功"""
         driver = self.get_driver(emu_dir)
         if not driver:
-            return False, ""
+            return False
         ok = driver.quit(index)
         self.invalidate_pid_cache(emu_dir)
-        return ok, driver.driver_name
+        return ok
 
 
 emulator_driver_manager = EmulatorDriverManager()

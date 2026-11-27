@@ -450,7 +450,7 @@ class QueueSchedulerService:
 
                 for sched in due_items:
                     runner_service.emit_system_log(f"[定时调度触发] 计划任务『{sched.name}』已到达触发时间！")
-                    self._trigger_scheduled_item(sched, persist=True)
+                    self.trigger_schedule_now(sched, persist=True)
             except Exception as e:
                 print(f"[GAB Scheduler] 调度轮询异常: {e}")
 
@@ -755,9 +755,6 @@ class QueueSchedulerService:
 
         self._clear_schedule_state(sched.id)
         return {"success": False, "error": f"不支持的计划目标类型: {sched.target_type}"}
-
-    def _trigger_scheduled_item(self, sched: ScheduleItem, persist: bool = True) -> Dict[str, Any]:
-        return self.trigger_schedule_now(sched, persist=persist)
 
     def stop_schedule(self, schedule_id: str) -> Dict[str, Any]:
         """手动中止正在运行的定时计划及其关联的任务序列或单脚本"""

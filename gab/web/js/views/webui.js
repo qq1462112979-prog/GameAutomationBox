@@ -347,11 +347,6 @@ export function openToolWebUiInGab(toolId, autoStart = true) {
     takeoverToolWebService(toolId, autoStart);
 }
 
-export function restoreConfiguredWebUiUrl(toolId) {
-    delete uiState.webuiSessionUrls[toolId];
-    renderSimpleWebuiView();
-}
-
 export function selectSimpleWebuiTab(toolId) {
     const changed = uiState.activeWebuiToolId !== toolId;
     uiState.activeWebuiToolId = toolId;

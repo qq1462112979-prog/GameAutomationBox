@@ -169,20 +169,6 @@ def relaunch_as_windowless_if_needed(silent: bool, already_relaunched: bool):
         pass
 
 
-def wait_for_server_ready(url: str, timeout: float = 15.0) -> bool:
-    """转发至 window_manager.wait_for_server_ready，保持历史导入兼容"""
-    from gab.services.window_manager import window_manager
-
-    return window_manager.wait_for_server_ready(url, timeout=timeout)
-
-
-def open_gab_desktop_window(url: str):
-    """转发至 window_manager.open_gab_desktop_window，与系统托盘共享同一前端拉起逻辑"""
-    from gab.services.window_manager import window_manager
-
-    window_manager.open_gab_desktop_window(url, wait_ready=True, base_dir=BASE_DIR)
-
-
 def _wait_for_restarting_parent(wait_pid: int, delay_start: float = 0.0) -> None:
     """平滑重启交接：在申请单实例互斥锁之前，确定性等待旧后端进程退出并释放锁与端口"""
     if wait_pid > 0 and wait_pid != os.getpid():
@@ -229,7 +215,6 @@ def main():
     parser.add_argument("--no-browser", action="store_true", help="启动时不自动打开前端界面窗口")
     parser.add_argument("--tray", action="store_true", help="静默驻留系统托盘启动（不自动弹出前端界面窗口）")
     parser.add_argument("--no-tray", action="store_true", help="禁用系统托盘图标（调试或无桌面会话使用）")
-    parser.add_argument("--elevate", action="store_true", help="请求以 Windows 管理员权限启动")
     parser.add_argument("--no-elevate", action="store_true", help="禁用管理员提权请求")
     parser.add_argument("--silent", action="store_true", help="静默启动后端（无 Python 终端窗口，日志写入 data/logs/gab_backend.log）")
     parser.add_argument("--console", action="store_true", help="强制保留控制台终端输出（调试排错用）")
@@ -238,7 +223,6 @@ def main():
     parser.add_argument("--delay-start", type=float, default=0.0, help="延迟绑定端口秒数 (用于平滑重启)")
     parser.add_argument("--wait-pid", type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument("--trigger-schedule", type=str, default="", help="启动 GAB 并自动触发指定的定时计划 ID")
-    parser.add_argument("--run-schedule", type=str, default="", help="兼容旧版计划参数")
     args = parser.parse_args()
 
     silent_mode = (not args.console) and (args.silent or is_windowless_python() or is_frozen_app())
@@ -252,7 +236,7 @@ def main():
     relaunch_as_windowless_if_needed(silent=silent_mode, already_relaunched=args.relaunched_silent)
 
     probe_host = "127.0.0.1" if (not args.host or args.host in ("0.0.0.0", "::")) else args.host
-    target_sched_id = args.trigger_schedule or args.run_schedule
+    target_sched_id = args.trigger_schedule
     no_browser_flag = bool(args.no_browser or args.tray)
 
     # 2. 平滑重启交接：必须先等旧后端进程退出释放互斥锁与端口，再进行单实例互斥检查
@@ -269,12 +253,17 @@ def main():
 
     # 3. 单实例互斥检查：若锁已被占用，智能区分同目录活跃服务 vs 残留/卡死/跨目录后端进程
     if not mutex_acquired:
+        from gab.services.window_manager import window_manager
+
+        def _open_window(target_url: str) -> None:
+            window_manager.open_gab_desktop_window(target_url, wait_ready=True, base_dir=BASE_DIR)
+
         resolution = resolve_existing_instance_conflict(
             BASE_DIR,
             target_sched_id,
             probe_host,
             args.port,
-            open_gab_desktop_window,
+            _open_window,
             no_browser=no_browser_flag,
         )
         if resolution == "exit_handled":
@@ -302,6 +291,7 @@ def main():
         from gab.core.config import config_manager
         from gab.services.remote_access import remote_auth_manager, get_lan_addresses
         from gab.services.tray_service import tray_service
+        from gab.services.window_manager import window_manager
 
         if args.host:
             listen_host = args.host
@@ -325,7 +315,7 @@ def main():
         start_min_to_tray = getattr(settings, "start_minimized_to_tray", False)
         should_open_window = not (no_browser_flag or silent_for_sched or start_min_to_tray)
 
-        admin_tag = "已获取管理员权限" if is_user_admin() else "普通用户权限 (如需操控绝区零可加 --elevate 参数)"
+        admin_tag = "已获取管理员权限" if is_user_admin() else "普通用户权限 (如受限于游戏权限，请以管理员身份运行)"
         url = f"http://{local_host}:{actual_port}"
 
         print("=" * 68)
@@ -348,19 +338,24 @@ def main():
         print("=" * 68)
 
         if should_open_window:
-            threading.Thread(target=open_gab_desktop_window, args=(url,), daemon=True).start()
+            threading.Thread(
+                target=window_manager.open_gab_desktop_window,
+                args=(url,),
+                kwargs={"wait_ready": True, "base_dir": BASE_DIR},
+                daemon=True,
+            ).start()
 
         # 若由系统任务计划定时开启 GAB，待完整服务就绪后自动触发该计划任务
         if target_sched_id:
             def auto_trigger_worker():
-                if wait_for_server_ready(url, timeout=25.0):
+                if window_manager.wait_for_server_ready(url, timeout=25.0):
                     time.sleep(1.2)
                     try:
                         from gab.services.scheduler import scheduler_service
                         sched = next((s for s in config_manager.config.schedules if s.id == target_sched_id), None)
                         if sched:
                             print(f"[GAB 定时启动] 服务已就绪，正在静默触发定时计划: 【{sched.name}】")
-                            scheduler_service._trigger_scheduled_item(sched)
+                            scheduler_service.trigger_schedule_now(sched)
                         else:
                             print(f"[GAB 定时启动] 提示: 未在配置中找到计划 ID={target_sched_id}")
                     except Exception as ex:

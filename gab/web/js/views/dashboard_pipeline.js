@@ -460,14 +460,6 @@ export function updateStepField(idx, field, val) {
     if (field === "wait_after_seconds" || field === "tool_id") renderPipeline();
 }
 
-export function moveStep(idx, dir) {
-    const steps = getMainQueue().steps;
-    const target = idx + dir;
-    if (target < 0 || target >= steps.length) return;
-    [steps[idx], steps[target]] = [steps[target], steps[idx]];
-    renderPipeline();
-}
-
 export async function removeStep(idx) {
     if (appState.config.settings?.confirm_before_delete !== false) {
         const ok = await showConfirmDialog({
