@@ -3,11 +3,13 @@
 
 import os
 
+from typing import List
+
 from fastapi import APIRouter, HTTPException, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from gab.core.config import config_manager
-from gab.core.models import GameEntry
+from gab.core.models import GameEntry, WindowControlConfig
 from gab.services.game_env import GameLaunchError, game_env_manager
 from gab.services.icon_extractor import (
     find_local_emulator_cached_icon,
@@ -27,6 +29,13 @@ class ExtractEmulatorIconRequest(BaseModel):
     adb_address: str = ""
     android_package: str = ""
     force: bool = False
+
+
+class TestPcWindowRequest(BaseModel):
+    name: str = "PC测试"
+    game_exec_path: str = ""
+    game_process_names: List[str] = Field(default_factory=list)
+    window_control: WindowControlConfig = Field(default_factory=WindowControlConfig)
 
 
 @router.post("/api/games")
@@ -113,6 +122,31 @@ def probe_game_processes(platform: str = "emulator", exec_path: str = "", emu_di
         emu_dir=emu_dir,
         configured_tools=config_manager.config.tools,
     )
+
+
+@router.get("/api/games/probe-pc-launch")
+def probe_pc_launch(exec_path: str = "", process_names: str = ""):
+    """自查 PC 游戏引擎指纹、快捷方式参数及运行态进程脱敏命令行"""
+    from gab.services.pc_launch_inspector import probe_pc_launch_profile
+
+    procs = [p.strip() for p in (process_names or "").replace("，", ",").split(",") if p.strip()]
+    return probe_pc_launch_profile(exec_path=exec_path, process_names=procs)
+
+
+@router.post("/api/games/test-pc-window")
+def test_pc_window(req: TestPcWindowRequest):
+    """使用当前 PC 自启动与窗口预设测试拉起游戏，并返回真实 HWND 客户区尺寸"""
+    draft_game = GameEntry(
+        name=req.name or "PC测试",
+        platform="pc",
+        game_exec_path=req.game_exec_path,
+        game_process_names=req.game_process_names,
+        window_control=req.window_control,
+    )
+    try:
+        return game_env_manager.test_pc_window_launch(draft_game, emit_log=runner_service.emit_system_log)
+    except GameLaunchError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail)
 
 
 @router.post("/api/emulators/extract-icon")

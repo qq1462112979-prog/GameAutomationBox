@@ -376,7 +376,8 @@ export async function confirmSaveGameModal() {
         adb_address: adb_address,
         game_process_names: game_process_names,
         process_policy: process_policy,
-        policy_custom_config: policy_custom_config
+        policy_custom_config: policy_custom_config,
+        ...(existingGame?.window_control ? { window_control: existingGame.window_control } : {}),
     };
 
     try {

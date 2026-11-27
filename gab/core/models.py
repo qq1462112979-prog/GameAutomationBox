@@ -43,6 +43,70 @@ _LEGACY_CUSTOM_FAIL_MAP = {"terminate_all": "kill_all"}
 _LEGACY_QUEUE_POST_ACTION_MAP = {"close_tools": "close_games", "sleep_pc": "system_sleep"}
 
 
+class WindowControlConfig(BaseModel):
+    """游戏/模拟器自启动参数与桌面窗口控制预设"""
+    apply_scope: str = Field(
+        default="automation_only",
+        description="生效范围: off(关闭) | automation_only(仅任务自动拉起时) | always(含手动点击启动)",
+    )
+    engine_hint: str = Field(
+        default="auto",
+        description="PC 游戏引擎指纹: auto(自动识别) | unity | unreal | custom",
+    )
+    launch_args_mode: str = Field(
+        default="preset",
+        description="PC 启动参数模式: preset(按预设生成) | custom(仅自定义参数) | none(不注入参数)",
+    )
+    window_mode: str = Field(
+        default="keep",
+        description="目标窗口模式: keep(不干预) | borderless(无边框窗口) | windowed(窗口化) | fullscreen(全屏)",
+    )
+    target_width: int = Field(default=0, ge=0, le=7680, description="目标画面客户区宽度 (0=不限制)")
+    target_height: int = Field(default=0, ge=0, le=4320, description="目标画面客户区高度 (0=不限制)")
+    target_monitor: int = Field(default=0, ge=0, le=16, description="目标显示器序号 (0=跟随系统默认，1..N=指定显示器)")
+    custom_launch_args: str = Field(default="", description="自定义追加或覆写 CLI 启动参数")
+    win32_enforce: bool = Field(
+        default=False,
+        description="启动后是否启用 Win32 句柄强制校准窗口尺寸与无边框样式",
+    )
+    post_launch_state: str = Field(
+        default="normal",
+        description="游戏启动后窗口状态: normal(保持正常) | no_activate(不抢焦点) | minimize(最小化游戏)",
+    )
+    pos_x: Optional[int] = Field(default=None, description="可选：Win32 校准目标左上角 X 坐标")
+    pos_y: Optional[int] = Field(default=None, description="可选：Win32 校准目标左上角 Y 坐标")
+
+    @field_validator("apply_scope", mode="before")
+    @classmethod
+    def _normalize_apply_scope(cls, v: Any) -> str:
+        norm = str(v or "automation_only").strip().lower()
+        return norm if norm in ("off", "automation_only", "always") else "automation_only"
+
+    @field_validator("engine_hint", mode="before")
+    @classmethod
+    def _normalize_engine_hint(cls, v: Any) -> str:
+        norm = str(v or "auto").strip().lower()
+        return norm if norm in ("auto", "unity", "unreal", "custom") else "auto"
+
+    @field_validator("launch_args_mode", mode="before")
+    @classmethod
+    def _normalize_launch_args_mode(cls, v: Any) -> str:
+        norm = str(v or "preset").strip().lower()
+        return norm if norm in ("preset", "custom", "none") else "preset"
+
+    @field_validator("window_mode", mode="before")
+    @classmethod
+    def _normalize_window_mode(cls, v: Any) -> str:
+        norm = str(v or "keep").strip().lower()
+        return norm if norm in ("keep", "borderless", "windowed", "fullscreen") else "keep"
+
+    @field_validator("post_launch_state", mode="before")
+    @classmethod
+    def _normalize_post_launch_state(cls, v: Any) -> str:
+        norm = str(v or "normal").strip().lower()
+        return norm if norm in ("normal", "no_activate", "minimize") else "normal"
+
+
 class GameEntry(BaseModel):
     """游戏一级条目 (支持脚本分级归集与游戏进程管控)"""
     id: str = Field(default_factory=lambda: "game_" + str(uuid.uuid4())[:8])
@@ -57,6 +121,7 @@ class GameEntry(BaseModel):
     game_process_names: List[str] = Field(default_factory=list, description="游戏进程名列表，如 ['ZenlessZoneZero.exe']")
     process_policy: ProcessControlPolicy = ProcessControlPolicy.STANDARD
     policy_custom_config: Dict[str, Any] = Field(default_factory=dict, description="自定义启动与终止触发条件配置")
+    window_control: WindowControlConfig = Field(default_factory=WindowControlConfig, description="游戏自启动参数与窗口控制预设")
     sort_order: int = Field(default=0)
     enabled: bool = True
 

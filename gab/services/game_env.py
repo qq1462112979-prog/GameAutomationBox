@@ -14,11 +14,11 @@ import ctypes
 import subprocess
 import threading
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import psutil
 
-from gab.core.models import GameEntry, ToolConfig
+from gab.core.models import GameEntry, ToolConfig, WindowControlConfig
 from gab.core.win_utils import (
     DETACHED_FLAGS,
     NO_WINDOW_FLAGS,
@@ -31,7 +31,15 @@ from gab.services.emulator_driver import (
     AdbHelper,
     emulator_driver_manager,
 )
+from gab.services.pc_launch_inspector import (
+    build_pc_window_cli_args,
+    detect_pc_engine_fingerprint,
+    format_windows_cmdline_args,
+    resolve_pc_launch_target,
+    should_apply_window_control,
+)
 from gab.services.process_monitor import KNOWN_EMULATOR_EXES, process_monitor_service
+from gab.services.window_manager import window_manager
 
 IMAGE_EXTS = {".ico", ".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 SHORTCUT_EXTS = {".lnk", ".bat", ".cmd", ".url"}
@@ -157,68 +165,131 @@ class GameEnvironmentManager:
             pass
         return None
 
+    @staticmethod
+    def _resolve_pc_launch_plan(
+        exec_path: str,
+        win_cfg: Optional[WindowControlConfig],
+        is_automation: bool,
+    ) -> Dict[str, Any]:
+        """解析 PC 游戏启动目标、原有快捷方式参数及按策略生成的窗口 CLI 参数"""
+        target_info = resolve_pc_launch_target(exec_path)
+        apply_win = should_apply_window_control(win_cfg, is_automation=is_automation)
+        fingerprint = detect_pc_engine_fingerprint(exec_path) if apply_win else {"engine": "unknown"}
+        injected_args = (
+            build_pc_window_cli_args(win_cfg, detected_engine=str(fingerprint.get("engine") or "unknown"))
+            if apply_win
+            else []
+        )
+        return {
+            **target_info,
+            "apply_window_control": apply_win,
+            "engine": str(fingerprint.get("engine") or "unknown"),
+            "injected_args": injected_args,
+        }
+
     def launch_local_executable(
         self,
         exec_path: str,
         label: str,
         emit_log: Optional[Callable[[str], None]] = None,
+        extra_args: Optional[List[str]] = None,
+        skip_if_running: bool = True,
     ) -> Dict[str, Any]:
-        """直接启动本地游戏可执行文件或快捷方式"""
-        ext = Path(exec_path).suffix.lower()
-        work_dir = os.path.dirname(exec_path) or None
+        """统一启动本地游戏可执行文件或快捷方式（支持参数注入与 UAC 提权兜底）"""
+        raw_path = (exec_path or "").strip()
+        ext = Path(raw_path).suffix.lower()
+        injected = [a for a in (extra_args or []) if a.strip()]
 
-        if ext == ".exe":
-            running_pid = self.find_running_exe_pid(exec_path)
-            if running_pid:
+        target_exe = raw_path
+        sc_args: List[str] = []
+        work_dir: Optional[str] = os.path.dirname(raw_path) or None
+
+        if ext == ".lnk" and os.path.isfile(raw_path):
+            sc_target, sc_raw_args, sc_dir = resolve_shortcut_target(raw_path)
+            if sc_target and os.path.exists(sc_target):
+                target_exe = sc_target
+                sc_args = split_safe_command(sc_raw_args)
+                work_dir = sc_dir or os.path.dirname(sc_target) or work_dir
+            elif not injected and os.name == "nt" and hasattr(os, "startfile"):
+                os.startfile(raw_path)
+                if emit_log:
+                    emit_log(f"已通过快捷方式启动游戏 [{label}]: {raw_path}")
                 return {
                     "success": True,
-                    "already_running": True,
-                    "pid": running_pid,
-                    "message": f"【{label}】已在运行中 (PID: {running_pid})",
+                    "already_running": False,
+                    "target_exe": raw_path,
+                    "merged_args": [],
+                    "message": f"已启动游戏【{label}】",
                 }
+
+        target_ext = Path(target_exe).suffix.lower()
+        merged_args = [*sc_args, *injected]
+
+        if target_ext == ".exe":
+            if skip_if_running:
+                running_pid = self.find_running_exe_pid(target_exe)
+                if running_pid:
+                    return {
+                        "success": True,
+                        "already_running": True,
+                        "pid": running_pid,
+                        "target_exe": target_exe,
+                        "merged_args": merged_args,
+                        "message": f"【{label}】已在运行中 (PID: {running_pid})",
+                    }
             try:
                 proc = subprocess.Popen(
-                    [exec_path],
+                    [target_exe, *merged_args],
                     cwd=work_dir,
                     creationflags=DETACHED_FLAGS,
                     close_fds=True,
                 )
                 if emit_log:
-                    emit_log(f"已启动游戏 [{label}]: {exec_path} (PID: {proc.pid})")
+                    arg_note = f" 参数: {' '.join(merged_args)}" if merged_args else ""
+                    emit_log(f"已启动游戏 [{label}]: {target_exe} (PID: {proc.pid}){arg_note}")
                 return {
                     "success": True,
                     "already_running": False,
                     "pid": proc.pid,
+                    "target_exe": target_exe,
+                    "merged_args": merged_args,
                     "message": f"已启动游戏【{label}】",
                 }
             except OSError as e:
                 if getattr(e, "winerror", None) == 740 and os.name == "nt":
-                    ret = ctypes.windll.shell32.ShellExecuteW(None, "runas", exec_path, None, work_dir, 1)
+                    lp_params = format_windows_cmdline_args(merged_args) or None
+                    ret = ctypes.windll.shell32.ShellExecuteW(None, "runas", target_exe, lp_params, work_dir, 1)
                     if ret > 32:
                         if emit_log:
-                            emit_log(f"已通过系统提权启动游戏 [{label}]: {exec_path}")
+                            emit_log(f"已通过系统提权启动游戏 [{label}]: {target_exe}")
                         return {
                             "success": True,
                             "already_running": False,
+                            "target_exe": target_exe,
+                            "merged_args": merged_args,
                             "message": f"已请求启动游戏【{label}】",
                         }
                 raise
 
-        if os.name == "nt" and hasattr(os, "startfile"):
-            os.startfile(exec_path)
+        if os.name == "nt" and hasattr(os, "startfile") and not merged_args:
+            os.startfile(target_exe)
             if emit_log:
-                emit_log(f"已通过快捷方式启动游戏 [{label}]: {exec_path}")
+                emit_log(f"已通过系统关联启动游戏 [{label}]: {target_exe}")
             return {
                 "success": True,
                 "already_running": False,
+                "target_exe": target_exe,
+                "merged_args": [],
                 "message": f"已启动游戏【{label}】",
             }
 
-        proc = subprocess.Popen([exec_path], cwd=work_dir, creationflags=DETACHED_FLAGS, close_fds=True)
+        proc = subprocess.Popen([target_exe, *merged_args], cwd=work_dir, creationflags=DETACHED_FLAGS, close_fds=True)
         return {
             "success": True,
             "already_running": False,
             "pid": proc.pid,
+            "target_exe": target_exe,
+            "merged_args": merged_args,
             "message": f"已启动游戏【{label}】",
         }
 
@@ -367,9 +438,119 @@ class GameEnvironmentManager:
             raise GameLaunchError(f"未找到游戏程序文件: {exec_path}", status_code=400)
 
         try:
-            return self.launch_local_executable(exec_path, game.name, emit_log=emit_log)
+            plan = self._resolve_pc_launch_plan(exec_path, getattr(game, "window_control", None), is_automation=False)
+            res = self.launch_local_executable(
+                exec_path,
+                game.name,
+                emit_log=emit_log,
+                extra_args=plan["injected_args"],
+            )
+            win_cfg = getattr(game, "window_control", None)
+            if (
+                plan["apply_window_control"]
+                and not res.get("already_running")
+                and win_cfg is not None
+                and (win_cfg.win32_enforce or win_cfg.post_launch_state != "normal")
+            ):
+                launched_pid = res.get("pid")
+                proc_names = list(getattr(game, "game_process_names", []) or [])
+
+                def _calibrate_async():
+                    cal = window_manager.apply_window_profile(
+                        seed_pids=[int(launched_pid)] if launched_pid else None,
+                        process_names=proc_names,
+                        win_cfg=win_cfg,
+                        title_hints=[game.name],
+                        wait_sec=12.0,
+                    )
+                    if emit_log and cal.get("found"):
+                        after = cal.get("after") or {}
+                        if cal.get("degraded"):
+                            emit_log(f"[{game.name}] 窗口校准降级: {cal.get('reason')}")
+                        elif cal.get("applied"):
+                            emit_log(
+                                f"[{game.name}] 已校准游戏窗口: {after.get('client_w', 0)}×{after.get('client_h', 0)}"
+                                + (" (无边框)" if after.get("borderless") else "")
+                            )
+
+                threading.Thread(target=_calibrate_async, daemon=True).start()
+            return res
         except Exception as e:
             raise GameLaunchError(f"启动游戏失败: {e}", status_code=500)
+
+    def test_pc_window_launch(
+        self,
+        game: GameEntry,
+        emit_log: Optional[Callable[[str], None]] = None,
+    ) -> Dict[str, Any]:
+        """测试使用当前 PC 启动参数与窗口控制配置拉起游戏并实测返回真实 HWND 尺寸"""
+        exec_path = (game.game_exec_path or "").strip()
+        if not exec_path:
+            raise GameLaunchError("请先填写游戏可执行文件路径 (.exe / .lnk)", status_code=400)
+        ext = Path(exec_path).suffix.lower()
+        if ext in IMAGE_EXTS:
+            raise GameLaunchError("当前路径仅为图标文件，无法执行启动测试", status_code=400)
+        if not os.path.exists(exec_path):
+            raise GameLaunchError(f"未找到游戏程序文件: {exec_path}", status_code=400)
+
+        win_cfg = getattr(game, "window_control", None)
+        plan = self._resolve_pc_launch_plan(exec_path, win_cfg, is_automation=True)
+        try:
+            launch_res = self.launch_local_executable(
+                exec_path,
+                game.name or "PC测试",
+                emit_log=emit_log,
+                extra_args=plan["injected_args"],
+            )
+        except Exception as e:
+            raise GameLaunchError(f"测试启动游戏失败: {e}", status_code=500)
+
+        launched_pid = launch_res.get("pid")
+        proc_names = list(getattr(game, "game_process_names", []) or [])
+        target_bname = os.path.basename(plan.get("target_exe") or "").strip()
+        if target_bname and target_bname not in proc_names:
+            proc_names.append(target_bname)
+
+        effective_cfg = win_cfg if plan["apply_window_control"] else None
+        cal = window_manager.apply_window_profile(
+            seed_pids=[int(launched_pid)] if launched_pid else None,
+            process_names=proc_names,
+            win_cfg=effective_cfg,
+            title_hints=[game.name] if game.name else None,
+            wait_sec=2.0 if launch_res.get("already_running") else 8.0,
+        )
+        after = cal.get("after") or cal.get("inspect") or {}
+        found = bool(cal.get("found"))
+        cw = int(after.get("client_w", 0) or 0)
+        ch = int(after.get("client_h", 0) or 0)
+
+        if found:
+            mode_txt = "无边框" if after.get("borderless") else "带边框窗口"
+            note = f"实测客户区 {cw}×{ch} ({mode_txt})"
+            if cal.get("degraded") and cal.get("reason"):
+                note += f" · {cal.get('reason')}"
+            elif cal.get("applied"):
+                note += " · 已应用 Win32 校准"
+        else:
+            note = "已发起启动，暂未捕获到游戏主窗口（可能仍在加载或由启动器托管）"
+
+        return {
+            "success": True,
+            "already_running": bool(launch_res.get("already_running")),
+            "pid": cal.get("pid") or launched_pid,
+            "engine": plan.get("engine", "unknown"),
+            "cli_args": launch_res.get("merged_args") or [],
+            "found": found,
+            "hwnd": cal.get("hwnd"),
+            "title": after.get("title") or cal.get("title") or "",
+            "client_w": cw,
+            "client_h": ch,
+            "borderless": bool(after.get("borderless")),
+            "applied": bool(cal.get("applied")),
+            "degraded": bool(cal.get("degraded")),
+            "reason": cal.get("reason", ""),
+            "message": note,
+        }
 
     def launch_pc_game_client(
         self,
@@ -380,9 +561,23 @@ class GameEnvironmentManager:
         emit_log: Callable[[str, str], None],
         interruptible_sleep: Callable[[Any, float], bool],
     ):
-        """PC 桌面客户端自动前置启动并等待主进程出现"""
-        if self.check_game_alive(game, tool) is True:
+        """PC 桌面客户端自动前置启动、注入自启动参数并等待主进程/窗口就绪"""
+        already_alive = self.check_game_alive(game, tool) is True
+        win_cfg = getattr(game, "window_control", None)
+        apply_win = should_apply_window_control(win_cfg, is_automation=True)
+        proc_names = list(getattr(game, "game_process_names", []) or [])
+
+        if already_alive:
             emit_log(f"[{game.name}] 检测到 PC 客户端已在运行中。", tool.id)
+            if apply_win and win_cfg is not None and (win_cfg.win32_enforce or win_cfg.post_launch_state != "normal"):
+                cal = window_manager.apply_window_profile(
+                    process_names=proc_names,
+                    win_cfg=win_cfg,
+                    title_hints=[game.name],
+                    wait_sec=2.0,
+                )
+                if cal.get("found") and cal.get("degraded"):
+                    emit_log(f"[{game.name}] 窗口校准降级: {cal.get('reason')}", tool.id)
             return
 
         exec_path = (getattr(game, "game_exec_path", "") or "").strip()
@@ -392,27 +587,54 @@ class GameEnvironmentManager:
         if ext in IMAGE_EXTS:
             return
 
-        work_dir = os.path.dirname(exec_path) or None
         try:
-            emit_log(f"[{game.name}] 正在自动启动 PC 游戏客户端: {os.path.basename(exec_path)} ...", tool.id)
-            if ext == ".lnk":
-                sc_target, sc_args, sc_dir = resolve_shortcut_target(exec_path)
-                if sc_target and os.path.exists(sc_target):
-                    cmd = f'"{sc_target}" {sc_args}'.strip()
-                    subprocess.Popen(cmd, cwd=sc_dir or work_dir, shell=False, creationflags=DETACHED_FLAGS, close_fds=True)
-                elif os.name == "nt" and hasattr(os, "startfile"):
-                    os.startfile(exec_path)
+            plan = self._resolve_pc_launch_plan(exec_path, win_cfg, is_automation=True)
+            injected_args = plan["injected_args"]
+            if injected_args:
+                emit_log(
+                    f"[{game.name}] 正在自动启动 PC 客户端 ({plan.get('engine', 'unknown')}): "
+                    f"{os.path.basename(exec_path)}，注入参数: {' '.join(injected_args)}",
+                    tool.id,
+                )
             else:
-                subprocess.Popen([exec_path], cwd=work_dir, creationflags=DETACHED_FLAGS, close_fds=True)
+                emit_log(f"[{game.name}] 正在自动启动 PC 游戏客户端: {os.path.basename(exec_path)} ...", tool.id)
+
+            launch_res = self.launch_local_executable(
+                exec_path,
+                game.name,
+                extra_args=injected_args,
+            )
+            launched_pid = launch_res.get("pid")
+            target_exe = str(plan.get("target_exe") or exec_path)
 
             buf_sec = max(3, min(120, wait_sec or 8))
             deadline = time.time() + max(15, buf_sec)
             while time.time() < deadline:
                 if ctx and ctx.stop_requested:
                     return
-                if self.check_game_alive(game, tool) is True:
+                alive_flag = self.check_game_alive(game, tool)
+                if alive_flag is True or (alive_flag is None and self.find_running_exe_pid(target_exe)):
                     emit_log(f"[{game.name}] 客户端进程已就绪，缓冲等待 {min(buf_sec, 8)} 秒...", tool.id)
-                    interruptible_sleep(ctx, min(buf_sec, 8))
+                    if not interruptible_sleep(ctx, min(buf_sec, 8)):
+                        return
+                    if apply_win and win_cfg is not None and (win_cfg.win32_enforce or win_cfg.post_launch_state != "normal"):
+                        cal = window_manager.apply_window_profile(
+                            seed_pids=[int(launched_pid)] if launched_pid else None,
+                            process_names=proc_names,
+                            win_cfg=win_cfg,
+                            title_hints=[game.name],
+                            wait_sec=5.0,
+                        )
+                        if cal.get("found"):
+                            after = cal.get("after") or {}
+                            if cal.get("degraded"):
+                                emit_log(f"[{game.name}] Win32 窗口校准受限已降级放行: {cal.get('reason')}", tool.id)
+                            elif cal.get("applied"):
+                                emit_log(
+                                    f"[{game.name}] 已完成 Win32 窗口校准: {after.get('client_w', 0)}×{after.get('client_h', 0)}"
+                                    + (" (无边框)" if after.get("borderless") else ""),
+                                    tool.id,
+                                )
                     return
                 if not interruptible_sleep(ctx, 1.5):
                     return

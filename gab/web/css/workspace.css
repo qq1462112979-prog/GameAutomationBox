@@ -301,6 +301,14 @@
     flex-wrap: wrap;
 }
 
+.policy-bar-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-left: auto;
+}
+
 .policy-bar-label {
     font-size: 12px;
     font-weight: 700;
@@ -421,10 +429,10 @@
     line-height: 1.35;
 }
 
-/* 自定义进程启动终止触发条件面板 (Trigger Rules Panel) */
+/* 自定义进程启动终止触发条件面板 & PC 窗口控制面板 (统一折叠舱规范) */
 .trigger-rules-panel {
     background: var(--bg-inset);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    border: 1px solid var(--border-subtle);
     border-radius: var(--radius-md);
     padding: 12px 14px;
     display: flex;
@@ -436,11 +444,59 @@
 .trigger-rules-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 14px;
+    gap: 12px;
+    align-items: stretch;
 }
 
-@media (max-width: 860px) {
-    .trigger-rules-grid {
+.env-form-grid {
+    display: grid;
+    gap: 10px 12px;
+    align-items: end;
+}
+
+.env-form-grid.cols-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.env-form-grid.cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.env-form-grid.cols-2-wide {
+    grid-template-columns: 1.25fr 1fr;
+}
+
+.env-section-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
+}
+
+.env-inline-checks {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    min-height: var(--control-h-sm);
+}
+
+.env-split-fail-delay {
+    display: grid;
+    grid-template-columns: 1fr 112px;
+    gap: 10px;
+    align-items: end;
+}
+
+@media (max-width: 900px) {
+    .trigger-rules-grid,
+    .env-form-grid.cols-3,
+    .env-form-grid.cols-2,
+    .env-form-grid.cols-2-wide,
+    .env-split-fail-delay {
         grid-template-columns: 1fr;
     }
 }
@@ -448,9 +504,9 @@
 .trigger-rule-box {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
     background: rgba(255, 255, 255, 0.02);
-    border: 1px solid rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--border-hairline);
     border-radius: var(--radius-sm);
     padding: 10px 12px;
 }
@@ -458,37 +514,37 @@
 .trigger-rule-box-title {
     font-size: 11.5px;
     font-weight: 700;
-    color: var(--c-primary);
+    color: var(--c-primary-tint);
     display: flex;
     align-items: center;
     gap: 6px;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    margin-bottom: 2px;
+    letter-spacing: 0.3px;
 }
 
 .trigger-rule-item {
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 4px;
 }
 
 .trigger-rule-item label {
     font-size: 11.5px;
     color: var(--text-secondary);
+    font-weight: 500;
     margin-bottom: 0;
 }
 
-/* 战术扁平单选按钮组 (Flat Industrial 单选控件) */
+/* 扁平分段单选组 (shadcn/ui Dark Segmented Control) */
 .tactical-pill-group {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     background: var(--bg-base);
     border: 1px solid var(--border-subtle);
-    border-radius: 4px;
-    padding: 3px;
-    gap: 3px;
+    border-radius: var(--radius-sm);
+    padding: 2px;
+    gap: 2px;
     width: 100%;
+    min-height: var(--control-h-sm);
     box-sizing: border-box;
 }
 
@@ -502,18 +558,19 @@
     justify-content: center;
     gap: 5px;
     text-align: center;
-    padding: 6px 6px;
-    font-size: 11px;
+    height: calc(var(--control-h-sm) - 6px);
+    padding: 0 8px;
+    font-size: 11.5px;
     font-weight: 500;
     font-family: inherit;
     color: var(--text-secondary);
-    background: var(--border-subtle);
-    border: 1px solid var(--border-strong);
+    background: transparent;
+    border: 1px solid transparent;
     border-radius: 3px;
     cursor: pointer;
     user-select: none;
-    transition: all 0.15s ease;
-    line-height: 1.25;
+    transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+    line-height: 1;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -521,24 +578,107 @@
 }
 
 .tactical-pill:hover {
-    color: var(--text-bright);
-    background: var(--border-hover);
-    border-color: var(--border-muted);
+    color: var(--text-primary);
+    background: rgba(255, 255, 255, 0.04);
 }
 
 .tactical-pill.active {
-    background: var(--bg-surface);
-    color: var(--c-active);
-    border: 1px solid var(--c-active);
-    box-shadow: inset 0 -2px 0 var(--c-active);
-    font-weight: 700;
+    background: var(--bg-card-elevated);
+    color: var(--c-active-text);
+    border-color: rgba(16, 185, 129, 0.42);
+    font-weight: 600;
 }
 
 .tactical-pill.active::before {
     content: "";
     display: inline-block;
-    width: 6px;
-    height: 6px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--c-active);
+    flex-shrink: 0;
+}
+
+.pc-win-res-combo {
+    display: grid;
+    grid-template-columns: 146px 1fr 14px 1fr;
+    align-items: center;
+    gap: 6px;
+}
+
+.pc-win-res-x {
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
+.pc-win-probe-box {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.pc-win-probe-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.pc-win-test-bar {
+    background: var(--bg-card-elevated);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    padding: 8px 12px;
+    font-size: 12px;
+    color: var(--text-primary);
+}
+
+.pc-win-warn {
+    color: var(--c-warn-text);
+    font-size: 11.5px;
+    line-height: 1.5;
+}
+
+.win32-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.trigger-rule-box.is-win32-active {
+    border-color: rgba(16, 185, 129, 0.32);
+    background: rgba(16, 185, 129, 0.03);
+}
+
+.win32-sub-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    transition: opacity var(--transition-fast), filter var(--transition-fast);
+}
+
+.win32-sub-fields.is-disabled {
+    opacity: 0.42;
+    filter: grayscale(0.65);
+    pointer-events: none;
+    user-select: none;
+}
+
+.tactical-pill.active::before {
+    content: "";
+    display: inline-block;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
     background: var(--c-active);
     flex-shrink: 0;
 }

@@ -9,6 +9,7 @@ import { previewUiCustomizations } from "./settings_modals.js";
 import { renderToolsGrid, syncToolsMasonryColumns } from "./game_workspace.js";
 import { onGamePlatformChange } from "./game_modals.js";
 import { animateDrawerToggle, animateTabEnter } from "../ui/motion.js";
+import { renderWindowControlPanelHtml } from "./game_window_panel.js";
 
 export {
     processPollingTimer,
@@ -168,6 +169,19 @@ export const POLICY_PRESET_ITEMS = [
 export function toggleTriggerRulesPanel(gameId) {
     const nextOpen = !uiState.triggerPanelOpenMap[gameId];
     uiState.triggerPanelOpenMap[gameId] = nextOpen;
+
+    if (nextOpen && uiState.windowPanelOpenMap[gameId]) {
+        uiState.windowPanelOpenMap[gameId] = false;
+        const winPanel = document.getElementById(`windowControlPanel_${gameId}`);
+        const winBtn = document.getElementById(`windowControlBtn_${gameId}`);
+        if (winPanel) animateDrawerToggle(winPanel, true);
+        if (winBtn) {
+            winBtn.classList.remove("btn-primary");
+            const lbl = winBtn.querySelector("span");
+            if (lbl) lbl.textContent = "窗口控制";
+        }
+    }
+
     const panelEl = document.getElementById(`triggerRulesPanel_${gameId}`);
     const btnEl = document.getElementById(`triggerRulesBtn_${gameId}`);
     if (!panelEl) {
@@ -257,6 +271,13 @@ export function renderPolicySelectorHtml(game) {
     const curPolicy = game.process_policy || "standard";
     const activePreset = POLICY_PRESET_ITEMS.find(p => p.key === curPolicy) || POLICY_PRESET_ITEMS[0];
     const isTriggerOpen = Boolean(uiState.triggerPanelOpenMap[game.id]);
+    const isWindowOpen = Boolean(uiState.windowPanelOpenMap[game.id]);
+    const windowBtnHtml = game.platform === "pc"
+        ? `<button id="windowControlBtn_${game.id}" class="btn btn-sm ${isWindowOpen ? 'btn-primary' : ''} ctrl-md" onclick="toggleWindowControlPanel('${game.id}')" title="展开或配置 PC 自启动参数与窗口控制">
+                ${ICONS.window}
+                <span>${isWindowOpen ? '收起窗口' : '窗口控制'}</span>
+            </button>`
+        : "";
 
     return `
     <div class="policy-control-bar">
@@ -288,13 +309,15 @@ export function renderPolicySelectorHtml(game) {
             <span class="text-muted-sm u-ml-1">${escapeHtml(activePreset.desc)}</span>
         </div>
         <div class="policy-bar-right">
+            ${windowBtnHtml}
             <button id="triggerRulesBtn_${game.id}" class="btn btn-sm ${isTriggerOpen ? 'btn-primary' : ''} ctrl-md" onclick="toggleTriggerRulesPanel('${game.id}')" title="展开或编辑具体起停条件">
                 ${ICONS.sliders}
                 <span>${isTriggerOpen ? '收起规则' : '起停规则'}</span>
             </button>
         </div>
     </div>
-    ${renderTriggerRulesPanelHtml(game, isTriggerOpen)}`;
+    ${renderTriggerRulesPanelHtml(game, isTriggerOpen)}
+    ${renderWindowControlPanelHtml(game, isWindowOpen)}`;
 }
 
 export function renderTriggerRulesPanelHtml(game, isOpen = true) {
@@ -317,25 +340,23 @@ export function renderTriggerRulesPanelHtml(game, isOpen = true) {
                     <svg class="icon icon-sm" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
                     <span>启动前 (Pre-Run)</span>
                 </div>
-                <div class="trigger-rule-item">
+                <div class="env-inline-checks">
                     <label class="check-row-sm">
                         <input type="checkbox" id="chk_pre_start_${game.id}" ${meta.preStart ? 'checked' : ''}>
                         <span>拉起模拟器与游戏</span>
                     </label>
-                </div>
-                <div class="trigger-rule-item">
                     <label class="check-row-sm">
                         <input type="checkbox" id="chk_pre_kill_${game.id}" ${meta.preKill ? 'checked' : ''}>
                         <span>启动前清理旧残留进程</span>
                     </label>
                 </div>
-                <div class="trigger-rule-item grid-label-110">
-                    <label>就绪缓冲(秒):</label>
+                <div class="trigger-rule-item">
+                    <label>就绪缓冲 (秒):</label>
                     <input type="number" id="input_pre_wait_${game.id}" class="input input-sm" value="${meta.preWait}" min="3" max="180">
                 </div>
                 <div class="trigger-rule-item">
                     <label>前置命令 (可选):</label>
-                    <input id="input_pre_cmd_${game.id}" class="input ctrl-sm-xs" value="${escapeHtml(meta.preCmd)}" placeholder="如前置初始化命令">
+                    <input id="input_pre_cmd_${game.id}" class="input input-sm" value="${escapeHtml(meta.preCmd)}" placeholder="如前置初始化命令">
                 </div>
             </div>
 
@@ -354,21 +375,22 @@ export function renderTriggerRulesPanelHtml(game, isOpen = true) {
                     </div>
                 </div>
 
-                <div class="trigger-rule-item">
-                    <label>最终失败/卡死 (重试耗尽后):</label>
-                    <div class="tactical-pill-group" id="group_post_fail_${game.id}" data-val="${meta.postFail}">
-                        <button type="button" class="tactical-pill ${meta.postFail === 'kill_all' ? 'active' : ''}" data-val="kill_all" onclick="selectTacticalPill('group_post_fail_${game.id}', 'kill_all')">全杀释放</button>
-                        <button type="button" class="tactical-pill ${meta.postFail === 'keep_alive' ? 'active' : ''}" data-val="keep_alive" onclick="selectTacticalPill('group_post_fail_${game.id}', 'keep_alive')">保持现场</button>
+                <div class="env-split-fail-delay">
+                    <div class="trigger-rule-item">
+                        <label>最终失败 / 卡死 (重试耗尽后):</label>
+                        <div class="tactical-pill-group" id="group_post_fail_${game.id}" data-val="${meta.postFail}">
+                            <button type="button" class="tactical-pill ${meta.postFail === 'kill_all' ? 'active' : ''}" data-val="kill_all" onclick="selectTacticalPill('group_post_fail_${game.id}', 'kill_all')">全杀释放</button>
+                            <button type="button" class="tactical-pill ${meta.postFail === 'keep_alive' ? 'active' : ''}" data-val="keep_alive" onclick="selectTacticalPill('group_post_fail_${game.id}', 'keep_alive')">保持现场</button>
+                        </div>
                     </div>
-                </div>
-
-                <div class="trigger-rule-item grid-label-110">
-                    <label>关前等待(秒):</label>
-                    <input type="number" id="input_post_delay_${game.id}" class="input input-sm" value="${meta.postDelay}" min="0" max="60">
+                    <div class="trigger-rule-item">
+                        <label>关前等待 (秒):</label>
+                        <input type="number" id="input_post_delay_${game.id}" class="input input-sm" value="${meta.postDelay}" min="0" max="60">
+                    </div>
                 </div>
                 <div class="trigger-rule-item">
                     <label>受控进程 (逗号分隔):</label>
-                    <input id="input_post_procs_${game.id}" class="input ctrl-sm-xs" value="${escapeHtml(procsStr)}" placeholder="如 dnplayer.exe, ZenlessZoneZero.exe">
+                    <input id="input_post_procs_${game.id}" class="input input-sm" value="${escapeHtml(procsStr)}" placeholder="如 dnplayer.exe, ZenlessZoneZero.exe">
                 </div>
             </div>
         </div>

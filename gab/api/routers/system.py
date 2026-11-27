@@ -321,6 +321,12 @@ def get_window_display_metrics():
     return window_manager.get_display_metrics()
 
 
+@router.get("/api/window/monitors")
+def list_window_monitors():
+    """枚举当前主机所有可用显示器，供 PC 多显示器启动与窗口定位选择"""
+    return {"success": True, "monitors": window_manager.list_monitors()}
+
+
 @router.post("/api/window/minimize", dependencies=[Depends(require_local_request)])
 def minimize_desktop_window():
     return window_manager.minimize()

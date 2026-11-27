@@ -6,4 +6,5 @@ export * from "./tool_watchdog.js";
 export * from "./tool_actions.js";
 export * from "./tool_modals.js";
 export * from "./game_modals.js";
+export * from "./game_window_panel.js";
 export * from "./tool_config.js";
