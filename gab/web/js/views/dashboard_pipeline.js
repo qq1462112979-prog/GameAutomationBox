@@ -1,13 +1,29 @@
 // 集中执行序列 (Pipeline) 编排、步骤弹窗与 Pointer Events 拖拽排序
 import { appState, collapseMemory, saveCollapseMemory, isCollapsed } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
-import { escapeHtml, showToast, showConfirmDialog, openModal, closeModal, getToolAvatarHtml, getAdapterDisplayName, getAdapterSummary, resolveToolExecutionMode, getExecutionModeMeta, buildCliCacheKey } from "../core/utils.js";
+import {
+    escapeHtml,
+    showToast,
+    showConfirmDialog,
+    openModal,
+    closeModal,
+    getToolAvatarHtml,
+    getAdapterDisplayName,
+    resolveToolExecutionMode,
+    getExecutionModeMeta,
+    buildCliCacheKey,
+} from "../core/utils.js";
 import { mountGabSelect, getGabSelectVal, renderGabSelectHtml, closeAllGabSelects } from "../ui/select.js";
+import {
+    renderFlowPickerHtml,
+    mountFlowPicker,
+    getFlowPickerVal,
+    closeAllFlowPickers,
+} from "../ui/flow_picker.js";
 import { ICONS } from "../ui/icons.js";
 import { animateDrawerToggle } from "../ui/motion.js";
 import { getCliInspectionFromStorage, renderCliOptionsForContainer } from "./tools.js";
 import { focusRightSection } from "./diagnostics.js";
-import { openStepTaskOverrideModal } from "./tool_config.js";
 
 export const POST_ACTION_OPTIONS = [
     { value: "none", label: "无动作 (保持运行)" },
@@ -41,11 +57,16 @@ export function getMainQueue() {
 }
 
 export function renderPipeline() {
-    if (stepDragState && stepDragState.active) {
+    const container = document.getElementById("pipelineContainer");
+    if (stepDragState) {
         pendingPipelineRender = true;
         return;
     }
-    const container = document.getElementById("pipelineContainer");
+    const activeEl = document.activeElement;
+    if (container && activeEl && container.contains(activeEl) && activeEl.matches("input, textarea")) {
+        pendingPipelineRender = true;
+        return;
+    }
     const footerEl = document.getElementById("queueFooterControls");
     if (!container) return;
     const queue = getMainQueue();
@@ -68,7 +89,6 @@ export function renderPipeline() {
     if (!queue.steps || queue.steps.length === 0) {
         container.innerHTML = `<div class="step-empty-box">序列为空，请添加步骤。</div>` + addStepFooterHtml;
     } else {
-        const toolOpts = tools.map(t => ({ value: t.id, label: t.name }));
         const stepsHtml = queue.steps.map((step, idx) => {
             const tool = toolsMap[step.tool_id] || { name: `未知工具(${step.tool_id})`, game_name: "", adapter_id: "generic" };
             const st = resultsByStepId[step.step_id] || "pending";
@@ -84,23 +104,30 @@ export function renderPipeline() {
             const isPreset = stepParamMode === "preset";
             const execMode = resolveToolExecutionMode(tool);
             const execModeMeta = getExecutionModeMeta(execMode);
-            const adSummary = getAdapterSummary(tool.adapter_id || "generic");
-            const hasTaskOverride = Boolean(step.config_override_enabled && Array.isArray(step.task_overrides) && step.task_overrides.length > 0);
-            const overrideOnCount = hasTaskOverride ? step.task_overrides.filter(t => t && t.enabled).length : 0;
             const toolOverrideMode = (tool.config_override_mode || "sequence").toLowerCase();
             const hasCardBlackbox = Boolean(tool.config_override_enabled && toolOverrideMode === "blackbox" && Array.isArray(tool.blackbox_profile_files) && tool.blackbox_profile_files.length > 0);
             const hasCardTaskPreset = Boolean(tool.config_override_enabled && toolOverrideMode !== "blackbox" && Array.isArray(tool.task_overrides) && tool.task_overrides.length > 0);
             const cardPresetOnCount = hasCardTaskPreset ? tool.task_overrides.filter(t => t && t.enabled).length : 0;
             const liveToolArgs = ((step.use_gui_mode || execMode === "gui_observe") ? (tool.gui_args || tool.cli_args) : tool.cli_args) || "";
 
-            const stepSelectHtml = renderGabSelectHtml(
-                `step_tool_sel_${idx}`,
-                toolOpts.length ? toolOpts : [{ value: step.tool_id, label: tool.name }],
-                step.tool_id,
-                (val) => changeStepTool(idx, val),
-                "min-width:170px; max-width:260px;",
-                "compact"
-            );
+            const stepSelectHtml = renderFlowPickerHtml(`step_tool_sel_${idx}`, {
+                mode: "tool",
+                value: step.tool_id,
+                compact: true,
+                extraClass: "step-flow-picker",
+                onChange: (val) => changeStepTool(idx, val),
+            });
+
+            let presetSummaryBadge = "";
+            if (hasCardBlackbox) {
+                presetSummaryBadge = `<span class="step-meta-pill is-preset">卡片黑盒 ${tool.blackbox_profile_files.length} 文件</span>`;
+            } else if (hasCardTaskPreset) {
+                presetSummaryBadge = `<span class="step-meta-pill is-preset">卡片预设 ${cardPresetOnCount}/${tool.task_overrides.length}</span>`;
+            }
+
+            const argsPreviewText = isPreset
+                ? (liveToolArgs.trim() || execModeMeta.emptyArgsLabel)
+                : ((step.override_args || "").trim() || "(空参数)");
 
             return `
             <div class="pipeline-step-box ${st}"
@@ -116,7 +143,9 @@ export function renderPipeline() {
                         <div class="step-row-info">
                             <div class="step-select-row">${stepSelectHtml}</div>
                             <div class="step-meta-row">
-                                ${escapeHtml(tool.game_name || "未指定")} · <span class="step-mode-label ${isPreset ?"is-preset" : "is-custom"}">${isPreset ? "预设参数" : "自定义参数"}</span>${hasTaskOverride ? ` · <span class="step-seq-override-tag">步骤序列覆写 ${overrideOnCount}/${step.task_overrides.length}</span>` : (hasCardBlackbox ? ` · <span class="step-seq-preset-tag">跟随卡片黑盒模板 ${tool.blackbox_profile_files.length} 个文件</span>` : (hasCardTaskPreset ? ` · <span class="step-seq-preset-tag">跟随卡片预设 ${cardPresetOnCount}/${tool.task_overrides.length}</span>` : ""))} · 间隔 ${step.wait_after_seconds || 0}s
+                                <span class="step-mode-label ${isPreset ? "is-preset" : "is-custom"}" title="${escapeHtml(argsPreviewText)}">${isPreset ? "库预设参数" : "自定义参数"}</span>
+                                ${presetSummaryBadge}
+                                <span class="step-meta-wait">间隔 ${step.wait_after_seconds || 0}s</span>
                             </div>
                         </div>
                     </div>
@@ -126,34 +155,29 @@ export function renderPipeline() {
                         <input type="checkbox" class="gab-switch" ${step.enabled ? "checked" : ""} onchange="toggleStepEnabled(${idx}, this.checked)" title="启用/跳过">
                     </div>
                 </div>
-                <div id="${drawerKey}" class="pipeline-step-drawer step-drawer-body ${drawerCollapsed ?"u-hidden" : ""}" onclick="event.stopPropagation();">
-                    <label class="step-drawer-check" onclick="event.stopPropagation();" title="开启后启用右侧的覆盖参数，不开启则使用脚本预设的参数">
-                        <input type="checkbox" class="gab-switch" ${!isPreset ? "checked" : ""} onclick="event.stopPropagation();" onchange="setStepParamMode(${idx}, this.checked ? 'custom' : 'preset')">
-                        <span class="step-drawer-check-txt ${!isPreset ?"is-custom" : ""}">覆盖参数</span>
-                    </label>
-                    <div class="step-args-wrap">
-                        ${isPreset ? `
-                            <span class="step-field-label">生效参数:</span>
-                            <input class="input font-mono step-args-input is-preset" readonly value="${escapeHtml(liveToolArgs || execModeMeta.emptyArgsLabel)}" title="当前动态跟随脚本库配置。若在脚本库修改启动参数，任务序列将实时生效">
-                            <span class="tag step-preset-badge">跟随库中设置</span>
-                        ` : `
-                            <span class="step-field-label">自定义参数:</span>
-                            <input id="step_custom_args_${idx}" class="input font-mono step-args-input" value="${escapeHtml(step.override_args || "")}" onchange="updateStepField(${idx}, 'override_args', this.value)" placeholder="输入自定义命令行参数，如 -o -c">
-                            <button type="button" class="btn btn-sm step-copy-btn" title="将当前脚本库设置的参数复制到此输入框" onclick="fillStepWithToolArgs(${idx})">复制库参数</button>
-                        `}
+                <div id="${drawerKey}" class="pipeline-step-drawer step-drawer-body ${drawerCollapsed ? "u-hidden" : ""}" onclick="event.stopPropagation();">
+                    <div class="step-drawer-row">
+                        <label class="step-drawer-check" onclick="event.stopPropagation();" title="开启后启用右侧的覆盖参数，不开启则使用脚本预设的参数">
+                            <input type="checkbox" class="gab-switch" ${!isPreset ? "checked" : ""} onclick="event.stopPropagation();" onchange="setStepParamMode(${idx}, this.checked ? 'custom' : 'preset')">
+                            <span class="step-drawer-check-txt ${!isPreset ? "is-custom" : ""}">覆盖参数</span>
+                        </label>
+                        <div class="step-args-wrap">
+                            ${isPreset ? `
+                                <span class="step-field-label">生效参数:</span>
+                                <input class="input font-mono step-args-input is-preset" readonly value="${escapeHtml(liveToolArgs || execModeMeta.emptyArgsLabel)}" title="当前动态跟随脚本库配置。若在脚本库修改启动参数，任务序列将实时生效">
+                                <span class="tag step-preset-badge">跟随库中设置</span>
+                            ` : `
+                                <span class="step-field-label">自定义参数:</span>
+                                <input id="step_custom_args_${idx}" class="input font-mono step-args-input" value="${escapeHtml(step.override_args || "")}" onchange="updateStepField(${idx}, 'override_args', this.value)" onblur="onStepInputBlur()" placeholder="输入自定义命令行参数，如 -o -c">
+                                <button type="button" class="btn btn-sm step-copy-btn" title="将当前脚本库设置的参数复制到此输入框" onclick="fillStepWithToolArgs(${idx})">复制库参数</button>
+                            `}
+                        </div>
+                        <div class="step-wait-wrap">
+                            <span class="step-field-label">步间等待:</span>
+                            <input type="number" class="input input-sm input-w-xs" min="0" max="3600" value="${step.wait_after_seconds}" onchange="updateStepField(${idx}, 'wait_after_seconds', Math.max(0, parseInt(this.value||0, 10) || 0))" onblur="onStepInputBlur()">
+                            <span class="step-field-label">秒</span>
+                        </div>
                     </div>
-                    <div class="step-wait-wrap">
-                        <span class="step-field-label">步间等待(秒):</span>
-                        <input type="number" class="input input-sm input-w-xs" value="${step.wait_after_seconds}" onchange="updateStepField(${idx}, 'wait_after_seconds', parseInt(this.value||0))">
-                    </div>
-                    ${(adSummary?.has_task_sequence || adSummary?.supports_schema_edit) ? `
-                    <div class="step-seq-override-wrap">
-                        <button type="button" class="btn btn-sm ${hasTaskOverride ?"btn-primary" : ""}" onclick="openStepTaskOverrideModal(${idx}, getMainQueue)" title="配置本步骤运行前的临时任务序列覆写（运行前快照备份，结束后自动还原）">
-                            ${ICONS.listChecks}
-                            <span>${hasTaskOverride ? `序列覆写 (${overrideOnCount}/${step.task_overrides.length})` : (hasCardTaskPreset ? `临时覆写 (当前跟随卡片 ${cardPresetOnCount}/${tool.task_overrides.length})` : "临时覆写序列")}</span>
-                        </button>
-                        ${hasTaskOverride ? `<button type="button" class="btn btn-sm" onclick="clearStepTaskOverrideDirect(${idx})" title="清除步骤覆写，恢复跟随卡片预设或工具配置">还原</button>` : ""}
-                    </div>` : ""}
                 </div>
             </div>`;
         }).join("");
@@ -169,7 +193,7 @@ export function renderPipeline() {
             POST_ACTION_OPTIONS,
             qPost,
             (val) => { queue.post_action = val; saveQueueChanges(true); },
-            "width:175px;",
+            "w-175",
             "compact"
         );
         const condSelHtml = renderGabSelectHtml(
@@ -177,7 +201,7 @@ export function renderPipeline() {
             ACTION_CONDITION_OPTIONS,
             qCond,
             (val) => { queue.action_condition = val; saveQueueChanges(true); },
-            "width:115px;",
+            "w-118",
             "compact"
         );
         footerEl.innerHTML = `
@@ -191,13 +215,29 @@ export function renderPipeline() {
     }
 }
 
+export function onStepInputBlur() {
+    if (pendingPipelineRender && !stepDragState) {
+        setTimeout(() => {
+            const container = document.getElementById("pipelineContainer");
+            const activeEl = document.activeElement;
+            if (container && activeEl && container.contains(activeEl) && activeEl.matches("input, textarea")) {
+                return;
+            }
+            if (pendingPipelineRender && !stepDragState) {
+                pendingPipelineRender = false;
+                renderPipeline();
+            }
+        }, 0);
+    }
+}
+
 export let stepDragState = null;
 export let pendingPipelineRender = false;
 export let suppressStepCardClick = false;
 
 export function onStepPointerDown(e, idx) {
     if (e.button !== undefined && e.button !== 0) return;
-    if (e.target.closest("input, button, select, textarea, a, label, .gab-select, .pipeline-step-drawer")) {
+    if (e.target.closest("input, button, select, textarea, a, label, .gab-select, .flow-picker, .pipeline-step-drawer")) {
         return;
     }
 
@@ -208,7 +248,7 @@ export function onStepPointerDown(e, idx) {
     if (!box) return;
 
     const fromHandle = Boolean(e.target.closest(".step-drag-handle"));
-    if (fromHandle) e.preventDefault();
+    e.preventDefault();
 
     cleanupStepDrag(false);
     const rect = box.getBoundingClientRect();
@@ -229,6 +269,7 @@ export function onStepPointerDown(e, idx) {
     window.addEventListener("pointermove", onStepPointerMove);
     window.addEventListener("pointerup", onStepPointerUp);
     window.addEventListener("pointercancel", onStepPointerCancel);
+    window.addEventListener("blur", onStepPointerCancel);
     window.addEventListener("keydown", onStepDragKeyDown);
 }
 
@@ -242,6 +283,7 @@ export function onStepPointerMove(e) {
         stepDragState.active = true;
         window.getSelection()?.removeAllRanges();
         closeAllGabSelects();
+        closeAllFlowPickers();
         document.body.classList.add("is-step-dragging");
         stepDragState.sourceBox.classList.add("is-dragging");
 
@@ -341,6 +383,7 @@ export function cleanupStepDrag(flushPending = true) {
     window.removeEventListener("pointermove", onStepPointerMove);
     window.removeEventListener("pointerup", onStepPointerUp);
     window.removeEventListener("pointercancel", onStepPointerCancel);
+    window.removeEventListener("blur", onStepPointerCancel);
     window.removeEventListener("keydown", onStepDragKeyDown);
 
     if (stepDragState?.ghostEl) stepDragState.ghostEl.remove();
@@ -361,14 +404,15 @@ export async function changeStepTool(idx, newToolId) {
     const queue = getMainQueue();
     if (!queue || !queue.steps || !queue.steps[idx]) return;
     const step = queue.steps[idx];
+    const changed = step.tool_id !== newToolId;
     step.tool_id = newToolId;
 
     const newTool = (appState.config.tools || []).find(t => t.id === newToolId);
-    if (step.param_mode === "custom" && !step.override_args && newTool) {
-        step.override_args = newTool.cli_args || "";
+    if (changed && step.param_mode === "custom" && newTool) {
+        step.override_args = newTool.cli_args || newTool.gui_args || "";
     }
 
-    await saveQueueChanges();
+    await saveQueueChanges(true);
     renderPipeline();
     showToast(`步骤 ${idx + 1} 已切换为: ${newTool ? newTool.name : newToolId}`, "#10b981");
 }
@@ -402,7 +446,7 @@ export function fillStepWithToolArgs(idx) {
 }
 
 export function copyToolArgsToAddStepInput() {
-    const toolId = getGabSelectVal("addStepToolSelect");
+    const toolId = getFlowPickerVal("addStepToolSelect");
     const tool = (appState.config.tools || []).find(t => t.id === toolId);
     const args = tool ? (tool.cli_args || tool.gui_args || "") : "";
     const input = document.getElementById("addStepOverrideArgs");
@@ -414,15 +458,16 @@ export function onAddStepParamModeChange(val) {
     const isPreset = val === "preset";
     const presetNotice = document.getElementById("addStepPresetNotice");
     const customContainer = document.getElementById("addStepCustomContainer");
-    if (presetNotice) presetNotice.style.display = isPreset ? "flex" : "none";
-    if (customContainer) customContainer.style.display = isPreset ? "none" : "block";
+    if (presetNotice) presetNotice.classList.toggle("u-hidden", !isPreset);
+    if (customContainer) customContainer.classList.toggle("u-hidden", isPreset);
 
     if (!isPreset) {
-        const toolId = getGabSelectVal("addStepToolSelect");
+        const toolId = getFlowPickerVal("addStepToolSelect");
         const tool = (appState.config.tools || []).find(t => t.id === toolId);
         const argsInput = document.getElementById("addStepOverrideArgs");
-        if (argsInput && !argsInput.value && tool) {
+        if (argsInput && tool && (argsInput.dataset.toolId !== tool.id || !argsInput.value)) {
             argsInput.value = tool.cli_args || tool.gui_args || "";
+            argsInput.dataset.toolId = tool.id;
         }
     }
 }
@@ -432,7 +477,7 @@ export function onCardDrawerClick(e, drawerKey) {
         suppressStepCardClick = false;
         return;
     }
-    if (e.target.closest("input, button, select, textarea, a, label, .gab-select, .step-drag-handle, .pipeline-step-drawer")) {
+    if (e.target.closest("input, button, select, textarea, a, label, .gab-select, .flow-picker, .step-drag-handle, .pipeline-step-drawer")) {
         return;
     }
     toggleStepDrawer(drawerKey);
@@ -456,9 +501,14 @@ export async function toggleStepEnabled(idx, val) {
     await saveQueueChanges(true);
 }
 
-export function updateStepField(idx, field, val) {
-    getMainQueue().steps[idx][field] = val;
-    if (field === "wait_after_seconds" || field === "tool_id") renderPipeline();
+export async function updateStepField(idx, field, val) {
+    const steps = getMainQueue().steps;
+    if (!steps || !steps[idx]) return;
+    steps[idx][field] = val;
+    await saveQueueChanges(true);
+    if (field === "wait_after_seconds" || field === "tool_id") {
+        renderPipeline();
+    }
 }
 
 export async function removeStep(idx) {
@@ -483,11 +533,18 @@ export function openAddStepModal() {
         return;
     }
 
-    const opts = tools.map(t => ({
-        value: t.id,
-        label: `${t.name} · ${t.game_name || getAdapterDisplayName(t.adapter_id)}`
-    }));
-    mountGabSelect("addStepToolSelect", opts, tools[0].id, () => onAddStepToolChange());
+    const argsInput = document.getElementById("addStepOverrideArgs");
+    if (argsInput) {
+        argsInput.value = "";
+        delete argsInput.dataset.toolId;
+    }
+
+    mountFlowPicker("addStepToolSelect", {
+        mode: "tool",
+        value: tools[0].id,
+        fullWidth: true,
+        onChange: () => onAddStepToolChange(),
+    });
     mountGabSelect(
         "addStepParamModeSelect",
         [
@@ -509,7 +566,7 @@ export function openAddStepModal() {
 }
 
 export async function onAddStepToolChange() {
-    const toolId = getGabSelectVal("addStepToolSelect");
+    const toolId = getFlowPickerVal("addStepToolSelect");
     const tool = (appState.config.tools || []).find(t => t.id === toolId);
     if (!tool) return;
 
@@ -521,17 +578,22 @@ export async function onAddStepToolChange() {
     if (presetValEl) presetValEl.textContent = liveArgs || execModeMeta.emptyArgsLabel;
 
     const argsInput = document.getElementById("addStepOverrideArgs");
-    if (argsInput && !argsInput.value) argsInput.value = liveArgs;
+    if (argsInput && argsInput.dataset.toolId !== tool.id) {
+        argsInput.value = liveArgs;
+        argsInput.dataset.toolId = tool.id;
+    }
 
     const preview = document.getElementById("addStepToolPreview");
     if (preview) {
+        const game = (appState.config.games || []).find(g => g.id === tool.game_id);
+        const gameName = game ? game.name : (tool.game_name || "未指定");
         const hasExecPath = Boolean((tool.cli_exec_path || tool.gui_exec_path || "").trim());
         preview.innerHTML = `
             ${getToolAvatarHtml(tool)}
             <div class="flex-1">
                 <div class="title-13-primary">${escapeHtml(tool.name)} <span class="tag ${execModeMeta.tagClass}">${escapeHtml(execModeMeta.shortLabel)}</span></div>
                 <div class="text-sub-115 mt-2px">
-                    游戏：${escapeHtml(tool.game_name || "未指定")} · 适配器：${escapeHtml(getAdapterDisplayName(tool.adapter_id))} · 路径：${hasExecPath ? "已配置" : "未配置"}
+                    游戏：${escapeHtml(gameName)} · 适配器：${escapeHtml(getAdapterDisplayName(tool.adapter_id))} · 路径：${hasExecPath ? "已配置" : "未配置"}
                 </div>
             </div>
         `;
@@ -559,7 +621,7 @@ export async function onAddStepToolChange() {
 }
 
 export async function confirmAddStep() {
-    const toolId = getGabSelectVal("addStepToolSelect");
+    const toolId = getFlowPickerVal("addStepToolSelect");
     if (!toolId) {
         showToast("请选择脚本", "#ef4444");
         return;
@@ -579,7 +641,7 @@ export async function confirmAddStep() {
         param_mode: paramMode,
         override_args: overrideArgs,
         use_gui_mode: false,
-        wait_after_seconds: isNaN(waitSeconds) ? 10 : waitSeconds
+        wait_after_seconds: isNaN(waitSeconds) ? 10 : Math.max(0, waitSeconds)
     });
     await saveQueueChanges();
     renderPipeline();
@@ -622,4 +684,3 @@ export async function stopActiveQueue() {
         showToast(e.message, "#ef4444");
     }
 }
-

@@ -3,6 +3,7 @@ import { apiCall, refreshState } from "../core/api.js";
 import { escapeHtml, showToast } from "../core/utils.js";
 import { buildGameIconUrl } from "../shared/formatters.js";
 import { mountGabSelect } from "../ui/select.js";
+import { closeOtherFloatingMenus } from "../ui/portal_utils.js";
 import { ICONS } from "../ui/icons.js";
 import { renderHeaderAndBadges, renderLiveCockpit } from "./dashboard.js";
 import { previewUiCustomizations } from "./settings_modals.js";
@@ -171,6 +172,7 @@ export function togglePolicyDropdown(gameId, event) {
     const dropdown = document.getElementById(`policyDropdown_${gameId}`);
     if (!dropdown) return;
     const wasOpen = dropdown.classList.contains("open");
+    closeOtherFloatingMenus("policy");
     document.querySelectorAll(".custom-policy-dropdown.open").forEach(el => el.classList.remove("open"));
     if (!wasOpen) {
         dropdown.classList.add("open");
@@ -192,6 +194,11 @@ export function initToolsGlobalListeners() {
     policyMenuListenerBound = true;
     document.addEventListener("click", (e) => {
         if (!e.target.closest(".custom-policy-dropdown")) {
+            document.querySelectorAll(".custom-policy-dropdown.open").forEach(el => el.classList.remove("open"));
+        }
+    });
+    window.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
             document.querySelectorAll(".custom-policy-dropdown.open").forEach(el => el.classList.remove("open"));
         }
     });

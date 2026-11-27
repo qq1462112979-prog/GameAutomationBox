@@ -1,5 +1,11 @@
 // 通用扁平定制下拉组件 (GABSelect) - 彻底替代浏览器原生 <select>
 import { escapeHtml } from "../core/utils.js";
+import {
+    bindPortalLifecycle,
+    closeOtherFloatingMenus,
+    positionPortalPopover,
+    registerFloatingMenuCloser,
+} from "./portal_utils.js";
 
 const gabSelectRegistry = {};
 let activeGabSelectId = null;
@@ -87,6 +93,8 @@ export function closeAllGabSelects() {
     activeGabSelectId = null;
 }
 
+registerFloatingMenuCloser("select", closeAllGabSelects);
+
 export function toggleGabSelectMenu(id, event) {
     if (event) event.stopPropagation();
     const portal = document.getElementById("gabSelectPortalMenu");
@@ -95,9 +103,7 @@ export function toggleGabSelectMenu(id, event) {
 
     const wasSame = activeGabSelectId === id && portal.classList.contains("open");
     closeAllGabSelects();
-    document.querySelectorAll(".gab-timepicker.open").forEach(n => n.classList.remove("open"));
-    const tpPortal = document.getElementById("gabTimePickerPortalMenu");
-    if (tpPortal) tpPortal.classList.remove("open");
+    closeOtherFloatingMenus("select");
     if (wasSame) return;
 
     const reg = gabSelectRegistry[id];
@@ -122,27 +128,17 @@ export function toggleGabSelectMenu(id, event) {
         };
     });
 
-    const rect = el.getBoundingClientRect();
-    portal.style.width = `${rect.width}px`;
-    portal.style.minWidth = `${rect.width}px`;
-    portal.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - rect.width - 8))}px`;
     portal.classList.add("open");
-
-    const menuHeight = Math.min(portal.scrollHeight, 260);
-    const spaceBelow = window.innerHeight - rect.bottom - 8;
-    if (spaceBelow < menuHeight && rect.top > menuHeight + 12) {
-        portal.style.top = `${rect.top - menuHeight - 3}px`;
-    } else {
-        portal.style.top = `${rect.bottom + 3}px`;
-    }
+    positionPortalPopover(el, portal, { maxHeight: 260, gap: 3 });
 }
 
 export function initGabSelectGlobalListeners() {
-    document.addEventListener("click", (e) => {
-        if (!e.target.closest(".gab-select") && !e.target.closest("#gabSelectPortalMenu")) {
-            closeAllGabSelects();
-        }
+    bindPortalLifecycle({
+        isOpen: () => Boolean(activeGabSelectId),
+        getPortal: () => document.getElementById("gabSelectPortalMenu"),
+        getAnchor: () => (activeGabSelectId ? document.getElementById(activeGabSelectId) : null),
+        onReposition: (anchor, portal) => positionPortalPopover(anchor, portal, { maxHeight: 260, gap: 3 }),
+        onClose: closeAllGabSelects,
+        ignoreClickSelector: ".gab-select, #gabSelectPortalMenu",
     });
-    window.addEventListener("resize", closeAllGabSelects);
 }
-

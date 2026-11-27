@@ -98,7 +98,7 @@ const APP_MODALS_HTML = `
             <div class="flex-col gap-35 u-mt-4">
                 <div class="form-group">
                     <label class="u-fw-600">选择脚本</label>
-                    <div id="addStepToolSelect" class="gab-select u-w-full" data-val=""></div>
+                    <div id="addStepToolSelect" class="flow-picker u-w-full" data-val=""></div>
                 </div>
 
                 <div class="surface-notice-card" id="addStepToolPreview"></div>

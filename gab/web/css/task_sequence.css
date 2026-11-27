@@ -47,20 +47,6 @@
     color: var(--text-muted);
 }
 
-.step-seq-override-tag {
-    color: var(--c-primary);
-    font-weight: 600;
-}
-.step-seq-preset-tag {
-    color: var(--c-active);
-    font-weight: 600;
-}
-.step-seq-override-wrap {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-}
-
 .cfg-modal-shell {
     width: min(760px, 92vw);
     max-height: 86vh;

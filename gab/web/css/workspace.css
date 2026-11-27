@@ -367,22 +367,28 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    height: 32px;
-    padding: 0 12px;
-    background: var(--bg-card-subtle);
-    border: 1px solid rgba(255, 255, 255, 0.14);
+    height: var(--control-h-md);
+    padding: 0 10px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
     color: var(--text-primary);
     cursor: pointer;
     user-select: none;
-    transition: all 0.15s ease;
-    font-size: 12.5px;
+    transition: border-color var(--transition-fast), background-color var(--transition-fast), box-shadow var(--transition-fast);
+    font-size: 12px;
     font-weight: 600;
 }
 
 .custom-dropdown-trigger:hover {
-    border-color: var(--c-primary);
-    background: var(--bg-card-subtle);
+    border-color: var(--border-strong);
+    background: var(--bg-inset);
+}
+
+.custom-policy-dropdown.open .custom-dropdown-trigger {
+    border-color: var(--c-active);
+    background: var(--bg-surface);
+    box-shadow: 0 0 0 1px var(--c-active);
 }
 
 .dropdown-trigger-content {
@@ -407,44 +413,45 @@
 
 .custom-policy-dropdown.open .dropdown-chevron {
     transform: rotate(180deg);
+    color: var(--c-active);
 }
 
 .custom-dropdown-menu {
     display: none;
     position: absolute;
-    top: calc(100% + 4px);
+    top: calc(100% + 3px);
     left: 0;
     width: 100%;
     box-sizing: border-box;
-    background: var(--bg-card-subtle);
-    border: 1px solid rgba(59, 130, 246, 0.35);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
     border-radius: var(--radius-md);
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
-    padding: 5px;
-    z-index: 100;
+    box-shadow: var(--shadow-popover);
+    padding: 4px;
+    z-index: 120;
 }
 
 .custom-policy-dropdown.open .custom-dropdown-menu {
     display: flex;
     flex-direction: column;
-    gap: 3px;
-    animation: fadeIn 0.12s ease;
+    gap: 2px;
+    animation: fadeIn var(--duration-fast) var(--ease-out-expo);
 }
 
 .dropdown-menu-item {
-    padding: 8px 10px;
+    padding: 7px 10px;
     border-radius: var(--radius-sm);
     cursor: pointer;
-    transition: background 0.12s ease;
+    transition: background-color 0.12s ease, color 0.12s ease;
     user-select: none;
 }
 
 .dropdown-menu-item:hover {
-    background: rgba(255, 255, 255, 0.06);
+    background: var(--border-subtle);
 }
 
 .dropdown-menu-item.active {
-    background: rgba(59, 130, 246, 0.15);
+    background: var(--border-subtle);
 }
 
 .dropdown-menu-item-top {

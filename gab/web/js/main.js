@@ -3,6 +3,7 @@ import * as stateMod from "./core/state.js";
 import * as apiMod from "./core/api.js";
 import * as utilsMod from "./core/utils.js";
 import * as selectMod from "./ui/select.js";
+import * as flowPickerMod from "./ui/flow_picker.js";
 import * as timepickerMod from "./ui/timepicker.js";
 import * as tabsTrayMod from "./ui/tabs_tray.js";
 import * as dashboardMod from "./views/dashboard.js";
@@ -20,7 +21,7 @@ const HTML_EVENT_HANDLER_NAMES = new Set([
     "addNewSchedule", "addToolToActiveGame", "addToolToGame", "allowRemoteFirewallNow",
     "applyAdapterSelectionFromModal", "applyPcResolutionPresetForGame", "applyPresetFromEl", "applySuggestedPcPresetForGame", "cancelShutdownFromPc",
     "captureToolBlackboxProfile", "checkAllToolsUpdate", "checkSingleToolUpdate",
-    "clearAllAnomalies", "clearStepTaskOverrideDirect", "clearStepTaskOverrideFromModal",
+    "clearAllAnomalies",
     "clearTerminalLogs", "clearToolBlackboxProfile", "clearToolCardPresetOverride",
     "cloneToolConfig", "closeAllTabsPopovers", "closeConfigFileSlotPreview",
     "closeContextMenu", "closeDesktopWindow", "closeModal", "closeWebuiTab",
@@ -31,14 +32,14 @@ const HTML_EVENT_HANDLER_NAMES = new Set([
     "focusRightSection", "getGabSelectVal", "killAllGamesDialog", "launchGameClient",
     "launchToolGuiOnly", "loadAdaptersList", "manuallyTriggerSchedule",
     "minimizeDesktopWindow", "moveConfigTaskItem", "onCardDrawerClick",
-    "onGabTimePickerBlur", "onGabTimePickerKeydown", "onGameExeIconError",
+    "onFlowPickerIconError", "onGabTimePickerBlur", "onGabTimePickerKeydown", "onGameExeIconError",
     "onEmulatorResInput", "onEmulatorResPresetSelect", "onEmulatorSyncToggle",
-    "onModalGameExecPathInput", "onPcResolutionInput", "onPcWin32EnforceToggle", "onRemoteFieldPreviewChange", "onToolAvatarError",
+    "onModalGameExecPathInput", "onPcResolutionInput", "onPcWin32EnforceToggle", "onRemoteFieldPreviewChange", "onStepInputBlur", "onStepPointerDown", "onToolAvatarError",
     "onWatchdogLogEvToggle", "onWatchdogMasterToggle", "onWatchdogMonGameToggle",
     "onWatchdogRetriesChange", "openAdapterCenterModal", "openAdapterSettings",
     "openAddStepModal", "openConfigFileSlotPreview", "openCreateGameModal",
     "openCurrentHistoryLogInEditor", "openEditGameModal", "openGabTimePickerMenu",
-    "openHistoryLogInEditor", "openRemotePortalModal", "openStepTaskOverrideModal",
+    "openHistoryLogInEditor", "openRemotePortalModal",
     "openToolConfigModal", "openToolGithubVersion", "openToolWebUiInGab",
     "openWebuiTab", "pickFileFromBtn", "pickFolderForField", "pickGameExecForModal",
     "previewMobilePortalLocally", "probeEmulatorWindowForGame", "probeGameProcessesForModal", "probePcLaunchForGame", "promptCreateAdapter",
@@ -59,7 +60,7 @@ const HTML_EVENT_HANDLER_NAMES = new Set([
     "switchToolConfigModalTab", "switchView", "syncCheckboxesFromInput",
     "syncToolConfigFromDisk", "takeoverToolNativeWindow", "takeoverToolWebService", "testEmulatorWindowForGame", "testPcWindowForGame",
     "toggleAllConfigTasks", "toggleAllToolCards", "toggleArgFlag", "toggleCollapsible",
-    "toggleConfigTaskItem", "toggleGabSelectMenu", "toggleGabTimePickerMenu", "toggleGameWindowSubPanel",
+    "toggleConfigTaskItem", "toggleFlowPickerSegment", "toggleGabSelectMenu", "toggleGabTimePickerMenu", "toggleGameWindowSubPanel",
     "toggleGameTabsOverflowMenu", "toggleMaximizeDesktopWindow", "togglePolicyDropdown",
     "toggleProbedGameProcess", "toggleRightSidebar", "toggleRightSidebarWidth",
     "toggleSidebarCollapse", "toggleStepEnabled", "toggleToolsViewMode",
@@ -72,6 +73,7 @@ const modulesToExpose = [
     apiMod,
     utilsMod,
     selectMod,
+    flowPickerMod,
     timepickerMod,
     tabsTrayMod,
     dashboardMod,
@@ -110,6 +112,7 @@ apiMod.registerApiHandlers({
 // 初始化全局监听器与启动流程
 utilsMod.initConfirmModalKeybindings();
 selectMod.initGabSelectGlobalListeners();
+flowPickerMod.initFlowPickerGlobalListeners();
 timepickerMod.initGabTimePickerGlobalListeners();
 
 window.addEventListener("DOMContentLoaded", () => {

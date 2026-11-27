@@ -1,6 +1,11 @@
 // 通用扁平暗色时间选择器组件 (GABTimePicker) - 替代浏览器原生 <input type="time">
 import { escapeHtml } from "../core/utils.js";
-import { closeAllGabSelects } from "./select.js";
+import {
+    bindPortalLifecycle,
+    closeOtherFloatingMenus,
+    positionPortalPopover,
+    registerFloatingMenuCloser,
+} from "./portal_utils.js";
 
 const gabTimePickerRegistry = {};
 let activeTimePickerId = null;
@@ -116,6 +121,8 @@ export function closeAllGabTimePickers() {
     activeTimePickerId = null;
 }
 
+registerFloatingMenuCloser("timepicker", closeAllGabTimePickers);
+
 export function toggleGabTimePickerMenu(id, event) {
     if (event) event.stopPropagation();
     const portal = document.getElementById("gabTimePickerPortalMenu");
@@ -132,7 +139,7 @@ export function openGabTimePickerMenu(id, event) {
     const el = document.getElementById(id);
     if (!portal || !el) return;
 
-    closeAllGabSelects();
+    closeOtherFloatingMenus("timepicker");
     document.querySelectorAll(".gab-timepicker.open").forEach(node => {
         if (node.id !== id) node.classList.remove("open");
     });
@@ -187,19 +194,8 @@ export function openGabTimePickerMenu(id, event) {
         };
     });
 
-    const rect = el.getBoundingClientRect();
-    const menuWidth = Math.max(rect.width, 136);
-    portal.style.width = `${menuWidth}px`;
-    portal.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8))}px`;
     portal.classList.add("open");
-
-    const menuHeight = portal.offsetHeight || 228;
-    const spaceBelow = window.innerHeight - rect.bottom - 8;
-    if (spaceBelow < menuHeight && rect.top > menuHeight + 12) {
-        portal.style.top = `${Math.max(8, rect.top - menuHeight - 4)}px`;
-    } else {
-        portal.style.top = `${rect.bottom + 4}px`;
-    }
+    positionPortalPopover(el, portal, { minWidth: 136, maxHeight: 240, gap: 3 });
 
     // 展开时将当前选中的时/分滚动至可视区居中
     portal.querySelectorAll(".gab-timepicker-option.active").forEach(activeOpt => {
@@ -208,11 +204,12 @@ export function openGabTimePickerMenu(id, event) {
 }
 
 export function initGabTimePickerGlobalListeners() {
-    document.addEventListener("click", () => {
-        closeAllGabTimePickers();
+    bindPortalLifecycle({
+        isOpen: () => Boolean(activeTimePickerId),
+        getPortal: () => document.getElementById("gabTimePickerPortalMenu"),
+        getAnchor: () => (activeTimePickerId ? document.getElementById(activeTimePickerId) : null),
+        onReposition: (anchor, portal) => positionPortalPopover(anchor, portal, { minWidth: 136, maxHeight: 240, gap: 3 }),
+        onClose: closeAllGabTimePickers,
+        ignoreClickSelector: ".gab-timepicker, #gabTimePickerPortalMenu",
     });
-    document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") closeAllGabTimePickers();
-    });
-    window.addEventListener("resize", closeAllGabTimePickers);
 }

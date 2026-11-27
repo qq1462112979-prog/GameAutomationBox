@@ -255,17 +255,7 @@ class QueueSchedulerService:
                 else:
                     mode_desc = f"脚本库预设: {tool_preset_args or '(默认)'}"
 
-                step_config_override = None
-                if getattr(step, "config_override_enabled", False) and getattr(step, "task_overrides", None):
-                    step_config_override = {
-                        "enabled": True,
-                        "sequence_key": getattr(step, "config_sequence_key", "") or "",
-                        "instance_id": getattr(step, "config_instance_id", "") or "",
-                        "tasks": list(step.task_overrides or []),
-                        "set_active": bool(getattr(step, "config_instance_id", "")),
-                    }
-                    mode_desc += " · 步骤序列覆写"
-                elif getattr(tool, "config_override_enabled", False):
+                if getattr(tool, "config_override_enabled", False):
                     ov_mode = (getattr(tool, "config_override_mode", "sequence") or "sequence").lower()
                     if ov_mode == "blackbox" and getattr(tool, "blackbox_profile_files", None):
                         mode_desc += " · 卡片黑盒模板"
@@ -293,7 +283,6 @@ class QueueSchedulerService:
                     trigger_source=src_type,
                     source_id=src_id,
                     source_label=src_label,
-                    config_override=step_config_override,
                     force_override_args=is_custom_args,
                 )
 

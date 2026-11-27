@@ -581,7 +581,7 @@ body.is-step-dragging * {
     overflow-x: auto;
     overflow-y: auto;
     scrollbar-gutter: stable;
-    max-height: 260px;
+    max-height: 380px;
 }
 
 table {

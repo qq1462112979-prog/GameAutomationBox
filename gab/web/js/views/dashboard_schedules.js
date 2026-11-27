@@ -3,6 +3,7 @@ import { appState, isCollapsed } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
 import { escapeHtml, showToast, showConfirmDialog } from "../core/utils.js";
 import { renderGabSelectHtml } from "../ui/select.js";
+import { renderFlowPickerHtml } from "../ui/flow_picker.js";
 import { renderGabTimePickerHtml } from "../ui/timepicker.js";
 import { ICONS } from "../ui/icons.js";
 import { focusRightSection } from "./diagnostics.js";
@@ -12,13 +13,10 @@ export function buildScheduleStatusTagsHtml(s, runState) {
     const winSyncTag = s.sync_to_windows
         ? `<span class="tag sched-win-tag" title="已托管至 Windows 任务计划">Win 托管</span>`
         : "";
-    const statusTag = s.enabled
-        ? `<span class="tag tag-active">已启用</span>`
-        : `<span class="tag">已停用</span>`;
     const runningTag = runState
         ? `<span class="tag tag-primary"><span class="live-dot-pulse"></span>${escapeHtml(runState.phase_label || "运行中")}</span>`
         : "";
-    return `${winSyncTag}${runningTag}${statusTag}`;
+    return `${winSyncTag}${runningTag}`;
 }
 
 export function buildScheduleLiveMetaHtml(runState) {
@@ -87,27 +85,20 @@ export function renderSchedules() {
         on_failure: "仅异常"
     };
 
-    const targetOptions = [
-        ...queues.map(q => ({
-            value: `queue:${q.id}`,
-            label: `[序列] ${q.name || "日常任务序列"}`
-        })),
-        ...tools.map(t => ({
-            value: `tool:${t.id}`,
-            label: `[脚本] ${t.name}`
-        }))
-    ];
+    const games = appState.config.games || [];
+    const gamesById = {};
+    games.forEach(g => { gamesById[g.id] = g; });
 
     const modeOptions = [
-        { value: "daily", label: "每日定时" },
-        { value: "interval", label: "周期循环 (分)" }
+        { value: "daily", label: "每天固定时间" },
+        { value: "interval", label: "按间隔循环 (分钟)" }
     ];
 
     schedContainer.innerHTML = schedules.map((s, idx) => {
         const sDrawerKey = `sched_drawer_${s.id || idx}`;
         const sDrawerCollapsed = isCollapsed(sDrawerKey, false);
         const runState = schedStates[s.id] || null;
-        const modeSummary = s.schedule_mode === "daily" ? `每日 ${escapeHtml(s.daily_time)}` : `每 ${s.interval_minutes} 分`;
+        const modeSummary = s.schedule_mode === "daily" ? `每天 ${escapeHtml(s.daily_time)}` : `每 ${s.interval_minutes} 分钟`;
 
         const actVal = s.post_action || "none";
         const condVal = s.action_condition || "always";
@@ -122,16 +113,28 @@ export function renderSchedules() {
         let targetDisplayName = "日常任务序列";
         if (s.target_type === "tool") {
             const matchedTool = tools.find(t => t.id === s.target_id);
-            targetDisplayName = matchedTool ? matchedTool.name : "单个脚本";
+            if (matchedTool) {
+                const g = matchedTool.game_id ? gamesById[matchedTool.game_id] : null;
+                const gName = g ? g.name : (matchedTool.game_name || "");
+                targetDisplayName = gName ? `[${gName}] ${matchedTool.name}` : matchedTool.name;
+            } else {
+                targetDisplayName = "单个脚本";
+            }
         } else {
             const matchedQueue = queues.find(q => q.id === s.target_id);
             if (matchedQueue) targetDisplayName = matchedQueue.name || "日常任务序列";
         }
 
-        const targetSelHtml = renderGabSelectHtml(`sched_target_${idx}`, targetOptions, currentTargetKey, (val) => {
-            updateScheduleTarget(idx, val);
-            renderSchedules();
-        }, "width:100%;", "compact");
+        const targetSelHtml = renderFlowPickerHtml(`sched_target_${idx}`, {
+            mode: "target",
+            value: currentTargetKey,
+            compact: true,
+            fullWidth: true,
+            onChange: (val) => {
+                updateScheduleTarget(idx, val);
+                renderSchedules();
+            },
+        });
 
         const modeSelHtml = renderGabSelectHtml(`sched_mode_${idx}`, modeOptions, s.schedule_mode || "daily", (val) => {
             updateScheduleField(idx, "schedule_mode", val);
@@ -175,17 +178,17 @@ export function renderSchedules() {
                     ${targetSelHtml}
                 </div>
                 <div>
-                    <div class="sched-field-label">触发方式</div>
+                    <div class="sched-field-label">循环周期</div>
                     ${modeSelHtml}
                 </div>
                 <div>
-                    <div class="sched-field-label">${s.schedule_mode === "daily" ? "触发时间" : "间隔(分钟)"}</div>
+                    <div class="sched-field-label">${s.schedule_mode === "daily" ? "执行时间" : "间隔时长 (分钟)"}</div>
                     ${s.schedule_mode === "daily" ? renderGabTimePickerHtml(
                         `sched_time_${s.id || idx}`,
                         s.daily_time,
                         (val) => updateScheduleField(idx, "daily_time", val)
                     ) : `
-                        <input type="number" class="input input-sm" value="${s.interval_minutes}" onchange="updateScheduleField(${idx}, 'interval_minutes', parseInt(this.value||60))">
+                        <input type="number" class="input input-sm" min="1" value="${s.interval_minutes}" onchange="updateScheduleField(${idx}, 'interval_minutes', Math.max(1, parseInt(this.value||60, 10) || 60))">
                     `}
                 </div>
                 <div>
@@ -193,7 +196,7 @@ export function renderSchedules() {
                     ${postSelHtml}
                 </div>
                 <div>
-                    <div class="sched-field-label">触发条件</div>
+                    <div class="sched-field-label">结束后动作条件</div>
                     ${condSelHtml}
                 </div>
                 <div class="sched-win-box">
@@ -203,7 +206,7 @@ export function renderSchedules() {
                             <span class="sched-win-label">同步 Windows 任务计划</span>
                         </label>
                         <span class="sched-win-status ${s.sync_to_windows ? "is-synced" : ""}">
-                            ${s.sync_to_windows ? "● 系统底层已托管" : "○ 仅应用内定时"}
+                            ${s.sync_to_windows ? "● Windows 任务计划已托管" : "○ 仅 GAB 运行时触发"}
                         </span>
                     </div>
                     ${s.sync_to_windows ? `
@@ -286,7 +289,7 @@ export async function addNewSchedule() {
     const q = getMainQueue();
     const newItem = {
         id: "sched_" + Math.random().toString(36).substring(2, 8),
-        name: "每日定时清理",
+        name: "每日定时任务",
         enabled: true,
         target_type: "queue",
         target_id: q.id,
