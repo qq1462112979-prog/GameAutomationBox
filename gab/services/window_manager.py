@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Dict, Any, List, Optional, cast
 from urllib.parse import urlparse
 
-from gab.core.win_utils import get_app_base_dir
+from gab.core.win_utils import allow_set_foreground_any, get_app_base_dir
 
 win32gui: Any = None
 win32con: Any = None
@@ -380,41 +380,86 @@ class WindowManager:
         return candidates
 
     def _bring_hwnd_to_front(self, hwnd: int) -> None:
-        """安全恢复并前置目标窗口，兼容 Windows 前台锁限制"""
+        """安全恢复、提升 Z 序并前置聚焦目标窗口，兼容 Windows 前台锁限制"""
+        if not HAS_WIN32 or os.name != "nt" or not hwnd:
+            return
+        w32_gui = cast(Any, win32gui)
+        w32_con = cast(Any, win32con)
         user32 = ctypes.windll.user32
+
+        if not w32_gui.IsWindow(hwnd):
+            return
+
         if user32.IsIconic(hwnd):
-            win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
-        else:
-            win32gui.ShowWindow(hwnd, win32con.SW_SHOW)
+            w32_gui.ShowWindow(hwnd, w32_con.SW_RESTORE)
+        elif not w32_gui.IsWindowVisible(hwnd):
+            w32_gui.ShowWindow(hwnd, w32_con.SW_SHOW)
 
+        allow_set_foreground_any()
+
+        # 先通过 TOPMOST -> NOTOPMOST 物理提升桌面 Z 序，杜绝进程在后台锁下被压在桌面最底层
         try:
-            win32gui.BringWindowToTop(hwnd)
+            ex_style = int(w32_gui.GetWindowLong(hwnd, w32_con.GWL_EXSTYLE))
+            was_topmost = bool(ex_style & w32_con.WS_EX_TOPMOST)
+            top_flags = w32_con.SWP_NOMOVE | w32_con.SWP_NOSIZE | w32_con.SWP_SHOWWINDOW
+            w32_gui.SetWindowPos(hwnd, w32_con.HWND_TOPMOST, 0, 0, 0, 0, top_flags)
+            if not was_topmost:
+                w32_gui.SetWindowPos(hwnd, w32_con.HWND_NOTOPMOST, 0, 0, 0, 0, top_flags)
         except Exception:
             pass
 
         try:
-            win32gui.SetForegroundWindow(hwnd)
-            return
+            w32_gui.BringWindowToTop(hwnd)
         except Exception:
             pass
 
-        fg_hwnd = win32gui.GetForegroundWindow()
-        if not fg_hwnd:
-            return
-        fg_tid, _ = _get_window_thread_pid(fg_hwnd)
+        try:
+            w32_gui.SetForegroundWindow(hwnd)
+            if int(w32_gui.GetForegroundWindow() or 0) == hwnd:
+                return
+        except Exception:
+            pass
+
+        # 确保无消息队列的后台工作线程先初始化 Win32 输入队列，再执行 AttachThreadInput
+        try:
+            msg = wintypes.MSG()
+            user32.PeekMessageW(ctypes.byref(msg), 0, 0, 0, 0)
+        except Exception:
+            pass
+
+        fg_hwnd = int(w32_gui.GetForegroundWindow() or 0)
+        fg_tid, _ = _get_window_thread_pid(fg_hwnd) if fg_hwnd else (0, 0)
+        target_tid, _ = _get_window_thread_pid(hwnd)
         cur_tid = int(ctypes.windll.kernel32.GetCurrentThreadId() or 0)
-        attached = False
+        attached_tids: List[int] = []
         try:
-            if fg_tid and fg_tid != cur_tid:
-                user32.AttachThreadInput(cur_tid, fg_tid, True)
-                attached = True
-            win32gui.SetForegroundWindow(hwnd)
+            for tid in (fg_tid, target_tid):
+                if tid and tid != cur_tid and tid not in attached_tids:
+                    if user32.AttachThreadInput(cur_tid, tid, True):
+                        attached_tids.append(tid)
+            try:
+                w32_gui.BringWindowToTop(hwnd)
+            except Exception:
+                pass
+            try:
+                w32_gui.SetForegroundWindow(hwnd)
+            except Exception:
+                pass
+            try:
+                user32.SetActiveWindow(hwnd)
+            except Exception:
+                pass
+            if int(w32_gui.GetForegroundWindow() or 0) != hwnd:
+                try:
+                    user32.SwitchToThisWindow(hwnd, True)
+                except Exception:
+                    pass
         except Exception:
             pass
         finally:
-            if attached:
+            for tid in attached_tids:
                 try:
-                    user32.AttachThreadInput(cur_tid, fg_tid, False)
+                    user32.AttachThreadInput(cur_tid, tid, False)
                 except Exception:
                     pass
 
@@ -856,6 +901,9 @@ class WindowManager:
 
             if post_state == "minimize":
                 w32_gui.ShowWindow(hwnd, w32_con.SW_MINIMIZE)
+                applied = True
+            elif post_state == "focus":
+                self._bring_hwnd_to_front(hwnd)
                 applied = True
             elif post_state == "no_activate" and before.get("is_minimized"):
                 w32_gui.ShowWindow(hwnd, w32_con.SW_SHOWNOACTIVATE)

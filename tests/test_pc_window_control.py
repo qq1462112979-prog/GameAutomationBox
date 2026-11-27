@@ -306,3 +306,67 @@ class TestWindowManagerCalibrationAndScope(unittest.TestCase):
                 self.assertTrue(r_test.json()["found"])
                 mock_test.assert_called_once()
 
+    def test_post_launch_state_focus_brings_window_to_front_without_enforce(self):
+        cfg = WindowControlConfig(win32_enforce=False, post_launch_state="focus")
+        self.assertEqual(cfg.post_launch_state, "focus")
+        self.assertEqual(WindowControlConfig(post_launch_state="invalid_val").post_launch_state, "normal")
+
+        wm = WindowManager()
+        mock_gui = MagicMock()
+        mock_gui.GetWindowRect.return_value = (100, 100, 1380, 820)
+        mock_gui.GetClientRect.return_value = (0, 0, 1280, 720)
+        mock_gui.GetWindowLong.return_value = 0x00CF0000
+        mock_gui.GetWindowText.return_value = "Game"
+        fake_con = SimpleNamespace(GWL_STYLE=-16, WS_CAPTION=0x00C00000, WS_THICKFRAME=0x00040000)
+
+        with (
+            patch("gab.services.window_manager.HAS_WIN32", True),
+            patch("gab.services.window_manager.win32gui", mock_gui),
+            patch("gab.services.window_manager.win32con", fake_con),
+            patch.object(wm, "collect_pids_for_game", return_value=[777]),
+            patch.object(wm, "find_windows_for_pids", return_value=[{"hwnd": 888, "pid": 777, "title": "Game"}]),
+            patch.object(wm, "_bring_hwnd_to_front") as mock_front,
+        ):
+            res = wm.apply_window_profile(seed_pids=[777], win_cfg=cfg, wait_sec=0.0)
+            self.assertTrue(res["found"])
+            self.assertTrue(res["applied"])
+            mock_front.assert_called_once_with(888)
+
+    def test_bring_hwnd_to_front_lifts_zorder_and_uses_queue_attach_on_lock(self):
+        wm = WindowManager()
+        mock_gui = MagicMock()
+        mock_gui.IsWindow.return_value = True
+        mock_gui.IsWindowVisible.return_value = True
+        mock_gui.GetWindowLong.return_value = 0
+        mock_gui.GetForegroundWindow.side_effect = [500, 888]
+        mock_gui.SetForegroundWindow.side_effect = [RuntimeError("locked"), None]
+        fake_con = SimpleNamespace(
+            SW_RESTORE=9,
+            SW_SHOW=5,
+            GWL_EXSTYLE=-20,
+            WS_EX_TOPMOST=0x00000008,
+            HWND_TOPMOST=-1,
+            HWND_NOTOPMOST=-2,
+            SWP_NOMOVE=0x0002,
+            SWP_NOSIZE=0x0001,
+            SWP_SHOWWINDOW=0x0040,
+        )
+
+        with (
+            patch("gab.services.window_manager.HAS_WIN32", True),
+            patch("gab.services.window_manager.os.name", "nt"),
+            patch("gab.services.window_manager.win32gui", mock_gui),
+            patch("gab.services.window_manager.win32con", fake_con),
+            patch("gab.services.window_manager.ctypes.windll.user32") as mock_u32,
+            patch("gab.services.window_manager._get_window_thread_pid", side_effect=[(111, 10), (222, 20)]),
+        ):
+            mock_u32.IsIconic.return_value = 0
+            mock_u32.AttachThreadInput.return_value = 1
+            wm._bring_hwnd_to_front(888)
+
+        # 应执行 HWND_TOPMOST -> HWND_NOTOPMOST 物理抬升 Z 序，并初始化输入队列后附加线程
+        top_calls = [c.args[1] for c in mock_gui.SetWindowPos.call_args_list]
+        self.assertEqual(top_calls, [-1, -2])
+        mock_u32.PeekMessageW.assert_called_once()
+        self.assertGreaterEqual(mock_u32.AttachThreadInput.call_count, 2)
+

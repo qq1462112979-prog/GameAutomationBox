@@ -14,10 +14,66 @@ import ctypes
 import shutil
 import subprocess
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 NO_WINDOW_FLAGS: int = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0
 DETACHED_FLAGS: int = (0x00000008 | 0x00000200) if os.name == "nt" else 0
+
+
+def allow_set_foreground_any() -> None:
+    """允许当前或后续派生子进程接管 Windows 前台窗口焦点（兼容后台无窗服务启动 GUI）"""
+    if os.name != "nt":
+        return
+    try:
+        ctypes.windll.user32.AllowSetForegroundWindow(0xFFFFFFFF)
+    except Exception:
+        pass
+
+
+def build_gui_startupinfo(show_cmd: int = 1) -> Optional[Any]:
+    """构造显式 STARTUPINFO，避免从静默 pythonw 派生的子 GUI 继承 SW_HIDE=0"""
+    if os.name != "nt":
+        return None
+    startupinfo_cls = getattr(subprocess, "STARTUPINFO", None)
+    startf_flag = getattr(subprocess, "STARTF_USESHOWWINDOW", 0x00000001)
+    if startupinfo_cls is None:
+        return None
+    si = startupinfo_cls()
+    si.dwFlags |= int(startf_flag)
+    si.wShowWindow = show_cmd
+    return si
+
+
+def resolve_show_cmd_for_post_state(post_launch_state: str, apply_control: bool = True) -> int:
+    """将 WindowControlConfig.post_launch_state 映射为 Win32 ShowWindow 初始值"""
+    if not apply_control:
+        return 1  # SW_SHOWNORMAL
+    state = (post_launch_state or "normal").strip().lower()
+    if state == "minimize":
+        return 7  # SW_SHOWMINNOACTIVE
+    if state == "no_activate":
+        return 4  # SW_SHOWNOACTIVATE
+    return 1  # SW_SHOWNORMAL
+
+
+def launch_detached_process(
+    cmd: List[str],
+    cwd: Optional[str] = None,
+    show_cmd: int = 1,
+    allow_foreground: bool = True,
+) -> subprocess.Popen:
+    """以独立进程组安全拉起游戏/模拟器进程，并注入前台焦点许可与显式显示状态"""
+    if allow_foreground:
+        allow_set_foreground_any()
+    kwargs: Dict[str, Any] = {
+        "cwd": cwd,
+        "creationflags": DETACHED_FLAGS,
+        "close_fds": True,
+    }
+    si = build_gui_startupinfo(show_cmd=show_cmd)
+    if si is not None:
+        kwargs["startupinfo"] = si
+    return subprocess.Popen(cmd, **kwargs)
 
 GENERIC_INTERPRETER_EXES = frozenset({"python.exe", "pythonw.exe", "py.exe", "node.exe", "uv.exe"})
 

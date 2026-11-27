@@ -578,6 +578,15 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.tactical-pill-group.cols-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.tactical-pill-group.cols-4 .tactical-pill {
+    padding: 0 5px;
+    font-size: 11px;
+}
+
 .tactical-pill {
     display: inline-flex;
     align-items: center;

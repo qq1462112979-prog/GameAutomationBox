@@ -71,7 +71,7 @@ class WindowControlConfig(BaseModel):
     )
     post_launch_state: str = Field(
         default="normal",
-        description="游戏启动后窗口状态: normal(保持正常) | no_activate(不抢焦点) | minimize(最小化游戏)",
+        description="游戏启动后窗口状态: normal(保持正常) | focus(保持焦点) | no_activate(不抢焦点) | minimize(最小化游戏)",
     )
     pos_x: Optional[int] = Field(default=None, description="可选：Win32 校准目标左上角 X 坐标")
     pos_y: Optional[int] = Field(default=None, description="可选：Win32 校准目标左上角 Y 坐标")
@@ -115,7 +115,7 @@ class WindowControlConfig(BaseModel):
     @classmethod
     def _normalize_post_launch_state(cls, v: Any) -> str:
         norm = str(v or "normal").strip().lower()
-        return norm if norm in ("normal", "no_activate", "minimize") else "normal"
+        return norm if norm in ("normal", "focus", "no_activate", "minimize") else "normal"
 
     @field_validator("emu_lock_window", mode="before")
     @classmethod

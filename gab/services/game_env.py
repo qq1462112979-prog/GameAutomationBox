@@ -20,10 +20,12 @@ import psutil
 
 from gab.core.models import GameEntry, ToolConfig, WindowControlConfig
 from gab.core.win_utils import (
-    DETACHED_FLAGS,
     NO_WINDOW_FLAGS,
+    allow_set_foreground_any,
     decode_console_bytes,
+    launch_detached_process,
     resolve_shortcut_target,
+    resolve_show_cmd_for_post_state,
     split_safe_command,
 )
 from gab.services.emulator_driver import (
@@ -194,8 +196,9 @@ class GameEnvironmentManager:
         emit_log: Optional[Callable[[str], None]] = None,
         extra_args: Optional[List[str]] = None,
         skip_if_running: bool = True,
+        show_cmd: int = 1,
     ) -> Dict[str, Any]:
-        """统一启动本地游戏可执行文件或快捷方式（支持参数注入与 UAC 提权兜底）"""
+        """统一启动本地游戏可执行文件或快捷方式（支持参数注入、显式显示状态与 UAC 提权兜底）"""
         raw_path = (exec_path or "").strip()
         ext = Path(raw_path).suffix.lower()
         injected = [a for a in (extra_args or []) if a.strip()]
@@ -238,11 +241,10 @@ class GameEnvironmentManager:
                         "message": f"【{label}】已在运行中 (PID: {running_pid})",
                     }
             try:
-                proc = subprocess.Popen(
+                proc = launch_detached_process(
                     [target_exe, *merged_args],
                     cwd=work_dir,
-                    creationflags=DETACHED_FLAGS,
-                    close_fds=True,
+                    show_cmd=show_cmd,
                 )
                 if emit_log:
                     arg_note = f" 参数: {' '.join(merged_args)}" if merged_args else ""
@@ -257,8 +259,9 @@ class GameEnvironmentManager:
                 }
             except OSError as e:
                 if getattr(e, "winerror", None) == 740 and os.name == "nt":
+                    allow_set_foreground_any()
                     lp_params = format_windows_cmdline_args(merged_args) or None
-                    ret = ctypes.windll.shell32.ShellExecuteW(None, "runas", target_exe, lp_params, work_dir, 1)
+                    ret = ctypes.windll.shell32.ShellExecuteW(None, "runas", target_exe, lp_params, work_dir, show_cmd)
                     if ret > 32:
                         if emit_log:
                             emit_log(f"已通过系统提权启动游戏 [{label}]: {target_exe}")
@@ -272,6 +275,7 @@ class GameEnvironmentManager:
                 raise
 
         if os.name == "nt" and hasattr(os, "startfile") and not merged_args:
+            allow_set_foreground_any()
             os.startfile(target_exe)
             if emit_log:
                 emit_log(f"已通过系统关联启动游戏 [{label}]: {target_exe}")
@@ -283,7 +287,7 @@ class GameEnvironmentManager:
                 "message": f"已启动游戏【{label}】",
             }
 
-        proc = subprocess.Popen([target_exe, *merged_args], cwd=work_dir, creationflags=DETACHED_FLAGS, close_fds=True)
+        proc = launch_detached_process([target_exe, *merged_args], cwd=work_dir, show_cmd=show_cmd)
         return {
             "success": True,
             "already_running": False,
@@ -461,22 +465,27 @@ class GameEnvironmentManager:
             raise GameLaunchError(f"未找到游戏程序文件: {exec_path}", status_code=400)
 
         try:
-            plan = self._resolve_pc_launch_plan(exec_path, getattr(game, "window_control", None), is_automation=False)
+            win_cfg = getattr(game, "window_control", None)
+            plan = self._resolve_pc_launch_plan(exec_path, win_cfg, is_automation=False)
+            show_cmd = resolve_show_cmd_for_post_state(
+                getattr(win_cfg, "post_launch_state", "normal") if win_cfg else "normal",
+                apply_control=bool(plan["apply_window_control"]),
+            )
             res = self.launch_local_executable(
                 exec_path,
                 game.name,
                 emit_log=emit_log,
                 extra_args=plan["injected_args"],
+                show_cmd=show_cmd,
             )
-            win_cfg = getattr(game, "window_control", None)
             if (
                 plan["apply_window_control"]
-                and not res.get("already_running")
                 and win_cfg is not None
                 and (win_cfg.win32_enforce or win_cfg.post_launch_state != "normal")
             ):
                 launched_pid = res.get("pid")
                 proc_names = list(getattr(game, "game_process_names", []) or [])
+                cal_wait_sec = 2.0 if res.get("already_running") else 25.0
 
                 def _calibrate_async():
                     cal = window_manager.apply_window_profile(
@@ -484,7 +493,7 @@ class GameEnvironmentManager:
                         process_names=proc_names,
                         win_cfg=win_cfg,
                         title_hints=[game.name],
-                        wait_sec=12.0,
+                        wait_sec=cal_wait_sec,
                     )
                     if emit_log and cal.get("found"):
                         after = cal.get("after") or {}
@@ -518,12 +527,17 @@ class GameEnvironmentManager:
 
         win_cfg = getattr(game, "window_control", None)
         plan = self._resolve_pc_launch_plan(exec_path, win_cfg, is_automation=True)
+        show_cmd = resolve_show_cmd_for_post_state(
+            getattr(win_cfg, "post_launch_state", "normal") if win_cfg else "normal",
+            apply_control=bool(plan["apply_window_control"]),
+        )
         try:
             launch_res = self.launch_local_executable(
                 exec_path,
                 game.name or "PC测试",
                 emit_log=emit_log,
                 extra_args=plan["injected_args"],
+                show_cmd=show_cmd,
             )
         except Exception as e:
             raise GameLaunchError(f"测试启动游戏失败: {e}", status_code=500)
@@ -622,10 +636,15 @@ class GameEnvironmentManager:
             else:
                 emit_log(f"[{game.name}] 正在自动启动 PC 游戏客户端: {os.path.basename(exec_path)} ...", tool.id)
 
+            show_cmd = resolve_show_cmd_for_post_state(
+                getattr(win_cfg, "post_launch_state", "normal") if win_cfg else "normal",
+                apply_control=bool(plan["apply_window_control"]),
+            )
             launch_res = self.launch_local_executable(
                 exec_path,
                 game.name,
                 extra_args=injected_args,
+                show_cmd=show_cmd,
             )
             launched_pid = launch_res.get("pid")
             target_exe = str(plan.get("target_exe") or exec_path)
@@ -646,7 +665,7 @@ class GameEnvironmentManager:
                             process_names=proc_names,
                             win_cfg=win_cfg,
                             title_hints=[game.name],
-                            wait_sec=5.0,
+                            wait_sec=12.0,
                         )
                         if cal.get("found"):
                             after = cal.get("after") or {}

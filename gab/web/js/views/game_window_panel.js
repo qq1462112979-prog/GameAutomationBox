@@ -14,8 +14,9 @@ const SCOPE_OPTIONS = [
 
 const POST_STATE_OPTIONS = [
     { value: "normal", label: "保持正常", title: "游戏启动后保持正常窗口显示" },
+    { value: "focus", label: "保持焦点", title: "启动就绪后自动恢复并前置聚焦窗口" },
     { value: "no_activate", label: "不抢焦点", title: "GAB 调整窗口尺寸与位置时不额外抢占当前焦点" },
-    { value: "minimize", label: "最小化游戏", title: "警告：多数 PC 游戏最小化后会停止渲染导致截图/OCR 脚本黑屏失败，仅支持后台句柄截图的游戏适用" },
+    { value: "minimize", label: "最小化", title: "警告：多数 PC 游戏最小化后会停止渲染导致截图/OCR 脚本黑屏失败，仅支持后台句柄截图的游戏适用" },
 ];
 
 const WINDOW_MODE_OPTIONS = [
@@ -159,7 +160,7 @@ export async function ensureWindowMonitorsLoaded(gameId = "", force = false) {
 
 function renderPostStatePillsHtml(gid, postState, isEmulator = false) {
     return `
-    <div class="tactical-pill-group cols-3" id="winctrl_post_${gid}" data-val="${escapeHtml(postState)}">
+    <div class="tactical-pill-group cols-4" id="winctrl_post_${gid}" data-val="${escapeHtml(postState)}">
         ${POST_STATE_OPTIONS.map(opt => {
             const titleText = (isEmulator && opt.value === "minimize")
                 ? "走 ADB 截图的脚本通常仍可后台运行；若脚本依赖桌面 GDI 抓屏则会黑屏失败"
@@ -196,7 +197,8 @@ export function buildWindowControlStatusMeta(game, preNormalizedCfg = null) {
         }
         if (cfg.win32_enforce) details.push("Win32校准");
     }
-    if (cfg.post_launch_state === "no_activate") details.push("不抢焦点");
+    if (cfg.post_launch_state === "focus") details.push("保持焦点");
+    else if (cfg.post_launch_state === "no_activate") details.push("不抢焦点");
     else if (cfg.post_launch_state === "minimize") details.push("最小化");
 
     return {
@@ -245,7 +247,7 @@ function renderEmulatorWindowPanelHtml(game, isCollapsedFlag, cfg) {
                         </button>
                     </div>
                 </div>
-                <div class="env-form-grid cols-3">
+                <div class="env-form-grid cols-2">
                     <div class="trigger-rule-item">
                         <label>生效范围:</label>
                         ${renderGabSelectHtml(`winctrl_scope_${gid}`, SCOPE_OPTIONS, cfg.apply_scope, "", "u-w-full compact")}
@@ -254,10 +256,10 @@ function renderEmulatorWindowPanelHtml(game, isCollapsedFlag, cfg) {
                         <label>目标显示器:</label>
                         ${renderGabSelectHtml(`winctrl_monitor_${gid}`, buildMonitorSelectOptions(cfg.target_monitor), String(cfg.target_monitor), "", "u-w-full compact")}
                     </div>
-                    <div class="trigger-rule-item">
-                        <label>模拟器启动后窗口状态:</label>
-                        ${renderPostStatePillsHtml(gid, cfg.post_launch_state, true)}
-                    </div>
+                </div>
+                <div class="trigger-rule-item">
+                    <label>模拟器启动后窗口状态:</label>
+                    ${renderPostStatePillsHtml(gid, cfg.post_launch_state, true)}
                 </div>
             </div>
 
@@ -397,7 +399,7 @@ export function renderWindowControlPanelHtml(game) {
                     </div>
                 </div>
 
-                <div class="env-form-grid cols-2-wide">
+                <div class="env-form-grid cols-2">
                     <div class="trigger-rule-item">
                         <label>目标画面分辨率 (客户区宽 × 高):</label>
                         <div class="pc-win-res-combo">

@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import psutil
 
-from gab.core.win_utils import DETACHED_FLAGS, NO_WINDOW_FLAGS, decode_console_bytes
+from gab.core.win_utils import NO_WINDOW_FLAGS, decode_console_bytes, launch_detached_process
 
 GENERIC_EMULATOR_EXES = (
     "MuMuPlayer.exe",
@@ -323,11 +323,9 @@ class LDPlayerDriver(BaseEmulatorDriver):
 
     def launch(self, index: int) -> bool:
         try:
-            subprocess.Popen(
+            launch_detached_process(
                 [self.console_exe, "launch", "--index", str(index)],
                 cwd=self.emu_dir,
-                creationflags=DETACHED_FLAGS,
-                close_fds=True,
             )
             return True
         except Exception:
@@ -408,11 +406,9 @@ class MuMu12Driver(BaseEmulatorDriver):
 
     def launch(self, index: int) -> bool:
         try:
-            subprocess.Popen(
+            launch_detached_process(
                 [self.manager_exe, "control", "-v", str(index), "launch"],
                 cwd=os.path.dirname(self.manager_exe) or self.emu_dir,
-                creationflags=DETACHED_FLAGS,
-                close_fds=True,
             )
             return True
         except Exception:
@@ -489,11 +485,9 @@ class NoxDriver(BaseEmulatorDriver):
 
     def launch(self, index: int) -> bool:
         try:
-            subprocess.Popen(
+            launch_detached_process(
                 [self.console_exe, "launch", f"-index:{index}"],
                 cwd=self.emu_dir,
-                creationflags=DETACHED_FLAGS,
-                close_fds=True,
             )
             return True
         except Exception:
@@ -545,11 +539,9 @@ class MEmuDriver(BaseEmulatorDriver):
 
     def launch(self, index: int) -> bool:
         try:
-            subprocess.Popen(
+            launch_detached_process(
                 [self.memuc_exe, "start", "-i", str(index)],
                 cwd=self.emu_dir,
-                creationflags=DETACHED_FLAGS,
-                close_fds=True,
             )
             return True
         except Exception:
@@ -604,12 +596,7 @@ class GenericEmulatorDriver(BaseEmulatorDriver):
 
     def launch(self, index: int) -> bool:
         try:
-            subprocess.Popen(
-                [self.main_exe],
-                cwd=self.emu_dir,
-                creationflags=DETACHED_FLAGS,
-                close_fds=True,
-            )
+            launch_detached_process([self.main_exe], cwd=self.emu_dir)
             return True
         except Exception:
             return False
