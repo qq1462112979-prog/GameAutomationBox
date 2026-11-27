@@ -75,6 +75,17 @@ class WindowControlConfig(BaseModel):
     )
     pos_x: Optional[int] = Field(default=None, description="可选：Win32 校准目标左上角 X 坐标")
     pos_y: Optional[int] = Field(default=None, description="可选：Win32 校准目标左上角 Y 坐标")
+    emu_sync_resolution: bool = Field(
+        default=False,
+        description="模拟器冷启动前是否通过控制台 CLI 同步安卓内部分辨率与 DPI",
+    )
+    emu_android_width: int = Field(default=0, ge=0, le=7680, description="模拟器安卓内部分辨率宽度 (0=不修改)")
+    emu_android_height: int = Field(default=0, ge=0, le=4320, description="模拟器安卓内部分辨率高度 (0=不修改)")
+    emu_android_dpi: int = Field(default=0, ge=0, le=960, description="模拟器安卓 DPI (0=按分辨率自动匹配或保持原值)")
+    emu_lock_window: str = Field(
+        default="keep",
+        description="模拟器锁定窗口大小策略: keep(不干预) | lock(锁定大小) | unlock(允许缩放)",
+    )
 
     @field_validator("apply_scope", mode="before")
     @classmethod
@@ -105,6 +116,12 @@ class WindowControlConfig(BaseModel):
     def _normalize_post_launch_state(cls, v: Any) -> str:
         norm = str(v or "normal").strip().lower()
         return norm if norm in ("normal", "no_activate", "minimize") else "normal"
+
+    @field_validator("emu_lock_window", mode="before")
+    @classmethod
+    def _normalize_emu_lock_window(cls, v: Any) -> str:
+        norm = str(v or "keep").strip().lower()
+        return norm if norm in ("keep", "lock", "unlock") else "keep"
 
 
 class GameEntry(BaseModel):

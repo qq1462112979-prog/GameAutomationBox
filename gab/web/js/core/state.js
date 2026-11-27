@@ -31,8 +31,6 @@ export const uiState = {
     activeWebuiToolId: localStorage.getItem("gab_active_webui_tool_id") || "",
     webuiSessionUrls: {},
     webuiStatusByTool: {},
-    triggerPanelOpenMap: {},
-    windowPanelOpenMap: {},
     monitors: [],
     monitorsLoaded: false,
     lastProcessList: null,

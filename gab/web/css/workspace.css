@@ -285,13 +285,49 @@
 /* =========================================================================
    美观自定义策略下拉菜单 (非原生 HTML select) 与自定义触发条件舱
 ========================================================================= */
-.policy-control-bar {
+.game-env-summary-strip {
+    border-radius: var(--radius-sm);
+    margin-bottom: 10px;
+}
+
+.game-env-sections {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.game-env-sections .collapsible-sub {
+    margin-bottom: 0;
+}
+
+.game-env-sections .collapsible-sub:not(.is-collapsed):not(.is-collapsing) {
+    overflow: visible;
+}
+
+.game-env-sections .collapsible-sub-header {
+    border-radius: calc(var(--radius-md) - 1px);
+    flex-wrap: wrap;
+    gap: 8px 12px;
+}
+
+.game-env-sections .collapsible-sub:not(.is-collapsed) > .collapsible-sub-header {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+}
+
+.game-env-sections .collapsible-sub-body {
+    background: var(--bg-inset);
+    padding: 12px 14px;
+    border-bottom-left-radius: calc(var(--radius-md) - 1px);
+    border-bottom-right-radius: calc(var(--radius-md) - 1px);
+}
+
+.policy-preset-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 12px;
-    padding: 6px 0;
+    gap: 8px 14px;
 }
 
 .policy-bar-left {
@@ -301,12 +337,14 @@
     flex-wrap: wrap;
 }
 
-.policy-bar-right {
+.win-sub-toolbar {
     display: flex;
     align-items: center;
-    gap: 8px;
+    justify-content: space-between;
     flex-wrap: wrap;
-    margin-left: auto;
+    gap: 8px 12px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border-hairline);
 }
 
 .policy-bar-label {
@@ -427,18 +465,6 @@
     font-size: 11px;
     color: var(--text-secondary);
     line-height: 1.35;
-}
-
-/* 自定义进程启动终止触发条件面板 & PC 窗口控制面板 (统一折叠舱规范) */
-.trigger-rules-panel {
-    background: var(--bg-inset);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-    padding: 12px 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    margin-top: 6px;
 }
 
 .trigger-rules-grid {
@@ -606,6 +632,13 @@
     gap: 6px;
 }
 
+.emu-win-res-combo {
+    display: grid;
+    grid-template-columns: 152px 1fr 14px 1fr 74px;
+    align-items: center;
+    gap: 6px;
+}
+
 .pc-win-res-x {
     text-align: center;
     color: var(--text-muted);
@@ -671,15 +704,5 @@
     filter: grayscale(0.65);
     pointer-events: none;
     user-select: none;
-}
-
-.tactical-pill.active::before {
-    content: "";
-    display: inline-block;
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: var(--c-active);
-    flex-shrink: 0;
 }
 

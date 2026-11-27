@@ -348,6 +348,7 @@ class GameEnvironmentManager:
         ext = Path(exec_path).suffix.lower() if exec_path else ""
 
         if platform == "emulator":
+            win_cfg = getattr(game, "window_control", None)
             driver = emulator_driver_manager.get_driver(emu_dir) if emu_dir else None
             if driver:
                 running = driver.is_running(emu_idx)
@@ -356,6 +357,9 @@ class GameEnvironmentManager:
                     emu_dir, emu_idx, getattr(game, "adb_address", "")
                 )
                 if running:
+                    self._apply_emulator_host_calibration(
+                        game, emu_dir, emu_idx, is_automation=False, wait_sec=1.5, emit_log=emit_log
+                    )
                     if pkg:
                         if adb_addr and AdbHelper.ensure_connected(adb_addr, emu_dir) and AdbHelper.is_package_running(adb_addr, pkg, emu_dir):
                             return {
@@ -384,24 +388,43 @@ class GameEnvironmentManager:
                         "mode": "emulator",
                         "message": f"【{game.name}】关联模拟器 ({driver.driver_name} 实例 #{emu_idx}) 已在运行中",
                     }
+
+                from gab.services.emulator_window_inspector import apply_emulator_prelaunch_config
+
+                apply_emulator_prelaunch_config(
+                    emu_dir, emu_idx, win_cfg, is_automation=False, emit_log=emit_log
+                )
                 if emulator_driver_manager.launch_instance(emu_dir, emu_idx):
                     if emit_log:
                         emit_log(f"[{game.name}] 已通过 {driver.driver_name} 驱动启动模拟器 (实例 #{emu_idx})")
-                    if pkg and adb_addr:
-                        def _wait_and_launch_pkg():
+
+                    def _post_launch_emulator_work():
+                        self._apply_emulator_host_calibration(
+                            game, emu_dir, emu_idx, is_automation=False, wait_sec=12.0, emit_log=emit_log
+                        )
+                        if pkg and adb_addr:
                             deadline = time.time() + 75.0
                             while time.time() < deadline:
                                 time.sleep(2.5)
                                 if adb_addr and AdbHelper.is_boot_completed(adb_addr, emu_dir):
-                                    # 引导完成后额外缓冲 2 秒，等待 PackageManager/Launcher 就绪
+                                    # 引导完成后额外缓冲 2 秒并复核一次宿主窗口，防止引导期桌面框架回弹
                                     time.sleep(2.0)
+                                    self._apply_emulator_host_calibration(
+                                        game, emu_dir, emu_idx, is_automation=False, wait_sec=1.5, emit_log=None
+                                    )
                                     self._ensure_package_launched(
                                         emu_dir, emu_idx, adb_addr, pkg, game.name, emit_log=emit_log, max_attempts=3
                                     )
                                     return
                             if emit_log:
                                 emit_log(f"[{game.name}] 等待模拟器引导超时，未能自动拉起 {pkg}")
-                        threading.Thread(target=_wait_and_launch_pkg, daemon=True).start()
+
+                    if (pkg and adb_addr) or (
+                        should_apply_window_control(win_cfg, is_automation=False)
+                        and win_cfg is not None
+                        and (win_cfg.win32_enforce or win_cfg.post_launch_state != "normal")
+                    ):
+                        threading.Thread(target=_post_launch_emulator_work, daemon=True).start()
                     return {
                         "success": True,
                         "already_running": False,
@@ -641,6 +664,45 @@ class GameEnvironmentManager:
         except Exception as e:
             emit_log(f"[{game.name}] 自动拉起 PC 游戏客户端失败: {e}", tool.id)
 
+    @staticmethod
+    def _apply_emulator_host_calibration(
+        game: Optional[GameEntry],
+        emu_dir: str,
+        emu_idx: int,
+        is_automation: bool,
+        wait_sec: float,
+        emit_log: Optional[Callable[[str], None]] = None,
+    ) -> None:
+        """按配置应用模拟器宿主桌面窗口的显示器、位置、尺寸与显示状态校准"""
+        if game is None:
+            return
+        win_cfg = getattr(game, "window_control", None)
+        if not should_apply_window_control(win_cfg, is_automation=is_automation) or win_cfg is None:
+            return
+        if not win_cfg.win32_enforce and win_cfg.post_launch_state == "normal":
+            return
+
+        from gab.services.emulator_window_inspector import apply_emulator_host_window
+
+        cal = apply_emulator_host_window(
+            emu_dir=emu_dir,
+            index=emu_idx,
+            win_cfg=win_cfg,
+            game_name=game.name or "",
+            process_names=list(getattr(game, "game_process_names", []) or []),
+            is_automation=is_automation,
+            wait_sec=wait_sec,
+        )
+        if emit_log and cal.get("found"):
+            after = cal.get("after") or {}
+            if cal.get("degraded"):
+                emit_log(f"[{game.name}] 模拟器窗口校准降级: {cal.get('reason')}")
+            elif cal.get("applied"):
+                emit_log(
+                    f"[{game.name}] 已校准模拟器宿主窗口: {after.get('window_w', 0)}×{after.get('window_h', 0)} "
+                    f"@ ({after.get('window_x', 0)}, {after.get('window_y', 0)})"
+                )
+
     def ensure_emulator_ready(
         self,
         tool: ToolConfig,
@@ -666,11 +728,24 @@ class GameEnvironmentManager:
         custom_adb = getattr(game, "adb_address", "") if game else ""
         adb_addr = emulator_driver_manager.resolve_adb_address(emu_dir, emu_idx, custom_adb)
         pkg = (getattr(game, "android_package", "") or "").strip() if game else ""
+        win_cfg = getattr(game, "window_control", None) if game else None
 
         running = driver.is_running(emu_idx)
         if running:
             emit_log(f"检测到模拟器 ({driver.driver_name} Index={emu_idx}) 已在运行中。", tool.id)
+            self._apply_emulator_host_calibration(
+                game, emu_dir, emu_idx, is_automation=True, wait_sec=2.0, emit_log=lambda m: emit_log(m, tool.id)
+            )
         else:
+            from gab.services.emulator_window_inspector import apply_emulator_prelaunch_config
+
+            apply_emulator_prelaunch_config(
+                emu_dir,
+                emu_idx,
+                win_cfg,
+                is_automation=True,
+                emit_log=lambda m: emit_log(m, tool.id),
+            )
             emit_log(f"正在自动启动关联模拟器: {driver.driver_name} (Index={emu_idx}) ...", tool.id)
             if not emulator_driver_manager.launch_instance(emu_dir, emu_idx):
                 emit_log(f"自动启动模拟器 ({driver.driver_name}) 失败。", tool.id)
@@ -697,6 +772,10 @@ class GameEnvironmentManager:
                 emit_log(f"等待模拟器与 ADB 端口稳定缓冲 ({buf_sec}秒)...", tool.id)
                 if not interruptible_sleep(ctx, float(buf_sec)):
                     return
+
+            self._apply_emulator_host_calibration(
+                game, emu_dir, emu_idx, is_automation=True, wait_sec=4.0, emit_log=lambda m: emit_log(m, tool.id)
+            )
 
         if pkg:
             label = game.name if game else tool.name

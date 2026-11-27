@@ -1,4 +1,4 @@
-import { appState, uiState, setCollapsibleState } from "../core/state.js";
+import { appState, uiState, isCollapsed, setCollapsibleState } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
 import { escapeHtml, showToast } from "../core/utils.js";
 import { buildGameIconUrl } from "../shared/formatters.js";
@@ -8,8 +8,8 @@ import { renderHeaderAndBadges, renderLiveCockpit } from "./dashboard.js";
 import { previewUiCustomizations } from "./settings_modals.js";
 import { renderToolsGrid, syncToolsMasonryColumns } from "./game_workspace.js";
 import { onGamePlatformChange } from "./game_modals.js";
-import { animateDrawerToggle, animateTabEnter } from "../ui/motion.js";
-import { renderWindowControlPanelHtml } from "./game_window_panel.js";
+import { animateTabEnter } from "../ui/motion.js";
+import { buildWindowControlSummaryText, renderWindowControlPanelHtml } from "./game_window_panel.js";
 
 export {
     processPollingTimer,
@@ -166,36 +166,6 @@ export const POLICY_PRESET_ITEMS = [
 ];
 
 
-export function toggleTriggerRulesPanel(gameId) {
-    const nextOpen = !uiState.triggerPanelOpenMap[gameId];
-    uiState.triggerPanelOpenMap[gameId] = nextOpen;
-
-    if (nextOpen && uiState.windowPanelOpenMap[gameId]) {
-        uiState.windowPanelOpenMap[gameId] = false;
-        const winPanel = document.getElementById(`windowControlPanel_${gameId}`);
-        const winBtn = document.getElementById(`windowControlBtn_${gameId}`);
-        if (winPanel) animateDrawerToggle(winPanel, true);
-        if (winBtn) {
-            winBtn.classList.remove("btn-primary");
-            const lbl = winBtn.querySelector("span");
-            if (lbl) lbl.textContent = "窗口控制";
-        }
-    }
-
-    const panelEl = document.getElementById(`triggerRulesPanel_${gameId}`);
-    const btnEl = document.getElementById(`triggerRulesBtn_${gameId}`);
-    if (!panelEl) {
-        renderToolsGrid();
-        return;
-    }
-    animateDrawerToggle(panelEl, !nextOpen);
-    if (btnEl) {
-        btnEl.classList.toggle("btn-primary", nextOpen);
-        const labelEl = btnEl.querySelector("span");
-        if (labelEl) labelEl.textContent = nextOpen ? "收起规则" : "起停规则";
-    }
-}
-
 export function togglePolicyDropdown(gameId, event) {
     if (event) event.stopPropagation();
     const dropdown = document.getElementById(`policyDropdown_${gameId}`);
@@ -207,12 +177,12 @@ export function togglePolicyDropdown(gameId, event) {
     }
 }
 
-export async function selectPolicyFromDropdown(gameId, policyKey) {
+export function selectPolicyFromDropdown(gameId, policyKey) {
     document.querySelectorAll(".custom-policy-dropdown.open").forEach(el => el.classList.remove("open"));
     if (policyKey === "custom") {
-        uiState.triggerPanelOpenMap[gameId] = true;
+        setCollapsibleState(`sub_game_rules_${gameId}`, false);
     }
-    await switchGamePolicy(gameId, policyKey);
+    return switchGamePolicy(gameId, policyKey);
 }
 
 let policyMenuListenerBound = false;
@@ -267,141 +237,168 @@ export function getEffectiveGamePolicyMeta(game) {
     };
 }
 
-export function renderPolicySelectorHtml(game) {
-    const curPolicy = game.process_policy || "standard";
+export function buildGameRulesSummaryMeta(game) {
+    const curPolicy = game?.process_policy || "standard";
     const activePreset = POLICY_PRESET_ITEMS.find(p => p.key === curPolicy) || POLICY_PRESET_ITEMS[0];
-    const isTriggerOpen = Boolean(uiState.triggerPanelOpenMap[game.id]);
-    const isWindowOpen = Boolean(uiState.windowPanelOpenMap[game.id]);
-    const windowBtnHtml = game.platform === "pc"
-        ? `<button id="windowControlBtn_${game.id}" class="btn btn-sm ${isWindowOpen ? 'btn-primary' : ''} ctrl-md" onclick="toggleWindowControlPanel('${game.id}')" title="展开或配置 PC 自启动参数与窗口控制">
-                ${ICONS.window}
-                <span>${isWindowOpen ? '收起窗口' : '窗口控制'}</span>
-            </button>`
-        : "";
-
-    return `
-    <div class="policy-control-bar">
-        <div class="policy-bar-left">
-            <span class="policy-bar-label">游戏环境策略:</span>
-            <div class="custom-policy-dropdown" id="policyDropdown_${game.id}">
-                <div class="custom-dropdown-trigger" onclick="togglePolicyDropdown('${game.id}', event)" title="选择游戏进程策略">
-                    <div class="dropdown-trigger-content">
-                        <span class="policy-dot" data-policy="${escapeHtml(activePreset.key)}"></span>
-                        <span>${escapeHtml(activePreset.name)}</span>
-                        <span class="tag policy-tag" data-policy="${escapeHtml(activePreset.key)}">${escapeHtml(activePreset.tag)}</span>
-                    </div>
-                    <svg class="icon icon-sm dropdown-chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                </div>
-                <div class="custom-dropdown-menu">
-                    ${POLICY_PRESET_ITEMS.map(p => `
-                    <div class="dropdown-menu-item ${p.key === curPolicy ? 'active' : ''}" onclick="selectPolicyFromDropdown('${game.id}', '${p.key}')">
-                        <div class="dropdown-menu-item-top">
-                            <div class="flex-row gap-sm">
-                                <span class="policy-dot" data-policy="${escapeHtml(p.key)}"></span>
-                                <span class="dropdown-menu-item-name">${escapeHtml(p.name)}</span>
-                            </div>
-                            <span class="tag policy-tag" data-policy="${escapeHtml(p.key)}">${escapeHtml(p.tag)}</span>
-                        </div>
-                        <div class="dropdown-menu-item-desc">${escapeHtml(p.desc)}</div>
-                    </div>`).join("")}
-                </div>
-            </div>
-            <span class="text-muted-sm u-ml-1">${escapeHtml(activePreset.desc)}</span>
-        </div>
-        <div class="policy-bar-right">
-            ${windowBtnHtml}
-            <button id="triggerRulesBtn_${game.id}" class="btn btn-sm ${isTriggerOpen ? 'btn-primary' : ''} ctrl-md" onclick="toggleTriggerRulesPanel('${game.id}')" title="展开或编辑具体起停条件">
-                ${ICONS.sliders}
-                <span>${isTriggerOpen ? '收起规则' : '起停规则'}</span>
-            </button>
-        </div>
-    </div>
-    ${renderTriggerRulesPanelHtml(game, isTriggerOpen)}
-    ${renderWindowControlPanelHtml(game, isWindowOpen)}`;
+    const meta = getEffectiveGamePolicyMeta(game);
+    const successMap = { close_all: "成功全关", close_game_only: "仅关游戏", keep_alive: "保持运行" };
+    const failMap = { kill_all: "失败全杀", keep_alive: "失败保持" };
+    const preLabel = meta.preStart ? "拉起" : "不拉起";
+    const succLabel = successMap[meta.postSuccess] || "全关";
+    const failLabel = failMap[meta.postFail] || "全杀";
+    return {
+        activePreset,
+        meta,
+        badgeText: `${preLabel} · ${succLabel}`,
+        summaryText: `策略: ${activePreset.name} (${preLabel} · ${succLabel} · ${failLabel})`,
+    };
 }
 
-export function renderTriggerRulesPanelHtml(game, isOpen = true) {
-    const meta = getEffectiveGamePolicyMeta(game);
+export function renderTriggerRulesSubHtml(game, rulesMeta) {
+    const gid = escapeHtml(game.id);
+    const rulesSubId = `sub_game_rules_${gid}`;
+    const rulesCollapsed = isCollapsed(rulesSubId, true);
+    const { activePreset, meta, badgeText } = rulesMeta;
+    const curPolicy = game.process_policy || "standard";
     const procsStr = (meta.procs || []).join(", ");
 
     return `
-    <div id="triggerRulesPanel_${game.id}" class="trigger-rules-panel ${isOpen ? '' : 'u-hidden'}">
-        <div class="cockpit-head-bar">
-            <div class="tool-header-title">
+    <div id="${rulesSubId}" class="collapsible-sub ${rulesCollapsed ? "is-collapsed" : ""}">
+        <div class="collapsible-sub-header" onclick="toggleCollapsible('${rulesSubId}')">
+            <div class="flex-row gap-sm">
+                ${ICONS.chevron}
                 ${ICONS.sliders}
                 <span>游戏起停规则</span>
             </div>
-            <div class="text-sub-xs">仅管游戏/模拟器；脚本重试与看门狗在下方脚本卡配置</div>
+            <div class="flex-row gap-sm">
+                <span class="tag policy-tag" data-policy="${escapeHtml(activePreset.key)}">
+                    <span class="policy-dot" data-policy="${escapeHtml(activePreset.key)}"></span>
+                    ${escapeHtml(activePreset.name)}
+                </span>
+                <span class="tag">${escapeHtml(badgeText)}</span>
+            </div>
         </div>
 
-        <div class="trigger-rules-grid">
-            <div class="trigger-rule-box">
-                <div class="trigger-rule-box-title">
-                    <svg class="icon icon-sm" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-                    <span>启动前 (Pre-Run)</span>
-                </div>
-                <div class="env-inline-checks">
-                    <label class="check-row-sm">
-                        <input type="checkbox" id="chk_pre_start_${game.id}" ${meta.preStart ? 'checked' : ''}>
-                        <span>拉起模拟器与游戏</span>
-                    </label>
-                    <label class="check-row-sm">
-                        <input type="checkbox" id="chk_pre_kill_${game.id}" ${meta.preKill ? 'checked' : ''}>
-                        <span>启动前清理旧残留进程</span>
-                    </label>
-                </div>
-                <div class="trigger-rule-item">
-                    <label>就绪缓冲 (秒):</label>
-                    <input type="number" id="input_pre_wait_${game.id}" class="input input-sm" value="${meta.preWait}" min="3" max="180">
-                </div>
-                <div class="trigger-rule-item">
-                    <label>前置命令 (可选):</label>
-                    <input id="input_pre_cmd_${game.id}" class="input input-sm" value="${escapeHtml(meta.preCmd)}" placeholder="如前置初始化命令">
+        <div class="collapsible-sub-body flex-col gap-25">
+            <div class="env-section-card">
+                <div class="policy-preset-bar">
+                    <div class="policy-bar-left">
+                        <span class="policy-bar-label">游戏环境策略:</span>
+                        <div class="custom-policy-dropdown" id="policyDropdown_${gid}">
+                            <div class="custom-dropdown-trigger" onclick="togglePolicyDropdown('${gid}', event)" title="选择游戏进程策略">
+                                <div class="dropdown-trigger-content">
+                                    <span class="policy-dot" data-policy="${escapeHtml(activePreset.key)}"></span>
+                                    <span>${escapeHtml(activePreset.name)}</span>
+                                    <span class="tag policy-tag" data-policy="${escapeHtml(activePreset.key)}">${escapeHtml(activePreset.tag)}</span>
+                                </div>
+                                <svg class="icon icon-sm dropdown-chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                            </div>
+                            <div class="custom-dropdown-menu">
+                                ${POLICY_PRESET_ITEMS.map(p => `
+                                <div class="dropdown-menu-item ${p.key === curPolicy ? 'active' : ''}" onclick="selectPolicyFromDropdown('${gid}', '${p.key}')">
+                                    <div class="dropdown-menu-item-top">
+                                        <div class="flex-row gap-sm">
+                                            <span class="policy-dot" data-policy="${escapeHtml(p.key)}"></span>
+                                            <span class="dropdown-menu-item-name">${escapeHtml(p.name)}</span>
+                                        </div>
+                                        <span class="tag policy-tag" data-policy="${escapeHtml(p.key)}">${escapeHtml(p.tag)}</span>
+                                    </div>
+                                    <div class="dropdown-menu-item-desc">${escapeHtml(p.desc)}</div>
+                                </div>`).join("")}
+                            </div>
+                        </div>
+                        <span class="text-muted-sm">${escapeHtml(activePreset.desc)}</span>
+                    </div>
+                    <span class="text-sub-xs">仅管游戏/模拟器；脚本重试与看门狗在下方脚本卡配置</span>
                 </div>
             </div>
 
-            <div class="trigger-rule-box">
-                <div class="trigger-rule-box-title">
-                    <svg class="icon icon-sm" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"></rect></svg>
-                    <span>终态清理 (Post-Run)</span>
-                </div>
-
-                <div class="trigger-rule-item">
-                    <label>最终成功:</label>
-                    <div class="tactical-pill-group cols-3" id="group_post_success_${game.id}" data-val="${meta.postSuccess}">
-                        <button type="button" class="tactical-pill ${meta.postSuccess === 'close_all' ? 'active' : ''}" data-val="close_all" onclick="selectTacticalPill('group_post_success_${game.id}', 'close_all')">全关</button>
-                        <button type="button" class="tactical-pill ${meta.postSuccess === 'close_game_only' ? 'active' : ''}" data-val="close_game_only" onclick="selectTacticalPill('group_post_success_${game.id}', 'close_game_only')">仅关游戏</button>
-                        <button type="button" class="tactical-pill ${meta.postSuccess === 'keep_alive' ? 'active' : ''}" data-val="keep_alive" onclick="selectTacticalPill('group_post_success_${game.id}', 'keep_alive')">保持运行</button>
+            <div class="trigger-rules-grid">
+                <div class="trigger-rule-box">
+                    <div class="trigger-rule-box-title">
+                        <svg class="icon icon-sm" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                        <span>启动前 (Pre-Run)</span>
+                    </div>
+                    <div class="env-inline-checks">
+                        <label class="check-row-sm">
+                            <input type="checkbox" id="chk_pre_start_${gid}" ${meta.preStart ? 'checked' : ''}>
+                            <span>拉起模拟器与游戏</span>
+                        </label>
+                        <label class="check-row-sm">
+                            <input type="checkbox" id="chk_pre_kill_${gid}" ${meta.preKill ? 'checked' : ''}>
+                            <span>启动前清理旧残留进程</span>
+                        </label>
+                    </div>
+                    <div class="trigger-rule-item">
+                        <label>就绪缓冲 (秒):</label>
+                        <input type="number" id="input_pre_wait_${gid}" class="input input-sm" value="${meta.preWait}" min="3" max="180">
+                    </div>
+                    <div class="trigger-rule-item">
+                        <label>前置命令 (可选):</label>
+                        <input id="input_pre_cmd_${gid}" class="input input-sm" value="${escapeHtml(meta.preCmd)}" placeholder="如前置初始化命令">
                     </div>
                 </div>
 
-                <div class="env-split-fail-delay">
+                <div class="trigger-rule-box">
+                    <div class="trigger-rule-box-title">
+                        <svg class="icon icon-sm" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"></rect></svg>
+                        <span>终态清理 (Post-Run)</span>
+                    </div>
+
                     <div class="trigger-rule-item">
-                        <label>最终失败 / 卡死 (重试耗尽后):</label>
-                        <div class="tactical-pill-group" id="group_post_fail_${game.id}" data-val="${meta.postFail}">
-                            <button type="button" class="tactical-pill ${meta.postFail === 'kill_all' ? 'active' : ''}" data-val="kill_all" onclick="selectTacticalPill('group_post_fail_${game.id}', 'kill_all')">全杀释放</button>
-                            <button type="button" class="tactical-pill ${meta.postFail === 'keep_alive' ? 'active' : ''}" data-val="keep_alive" onclick="selectTacticalPill('group_post_fail_${game.id}', 'keep_alive')">保持现场</button>
+                        <label>最终成功:</label>
+                        <div class="tactical-pill-group cols-3" id="group_post_success_${gid}" data-val="${meta.postSuccess}">
+                            <button type="button" class="tactical-pill ${meta.postSuccess === 'close_all' ? 'active' : ''}" data-val="close_all" onclick="selectTacticalPill('group_post_success_${gid}', 'close_all')">全关</button>
+                            <button type="button" class="tactical-pill ${meta.postSuccess === 'close_game_only' ? 'active' : ''}" data-val="close_game_only" onclick="selectTacticalPill('group_post_success_${gid}', 'close_game_only')">仅关游戏</button>
+                            <button type="button" class="tactical-pill ${meta.postSuccess === 'keep_alive' ? 'active' : ''}" data-val="keep_alive" onclick="selectTacticalPill('group_post_success_${gid}', 'keep_alive')">保持运行</button>
+                        </div>
+                    </div>
+
+                    <div class="env-split-fail-delay">
+                        <div class="trigger-rule-item">
+                            <label>最终失败 / 卡死 (重试耗尽后):</label>
+                            <div class="tactical-pill-group" id="group_post_fail_${gid}" data-val="${meta.postFail}">
+                                <button type="button" class="tactical-pill ${meta.postFail === 'kill_all' ? 'active' : ''}" data-val="kill_all" onclick="selectTacticalPill('group_post_fail_${gid}', 'kill_all')">全杀释放</button>
+                                <button type="button" class="tactical-pill ${meta.postFail === 'keep_alive' ? 'active' : ''}" data-val="keep_alive" onclick="selectTacticalPill('group_post_fail_${gid}', 'keep_alive')">保持现场</button>
+                            </div>
+                        </div>
+                        <div class="trigger-rule-item">
+                            <label>关前等待 (秒):</label>
+                            <input type="number" id="input_post_delay_${gid}" class="input input-sm" value="${meta.postDelay}" min="0" max="60">
                         </div>
                     </div>
                     <div class="trigger-rule-item">
-                        <label>关前等待 (秒):</label>
-                        <input type="number" id="input_post_delay_${game.id}" class="input input-sm" value="${meta.postDelay}" min="0" max="60">
+                        <label>受控进程 (逗号分隔):</label>
+                        <input id="input_post_procs_${gid}" class="input input-sm" value="${escapeHtml(procsStr)}" placeholder="如 dnplayer.exe, ZenlessZoneZero.exe">
                     </div>
                 </div>
-                <div class="trigger-rule-item">
-                    <label>受控进程 (逗号分隔):</label>
-                    <input id="input_post_procs_${game.id}" class="input input-sm" value="${escapeHtml(procsStr)}" placeholder="如 dnplayer.exe, ZenlessZoneZero.exe">
-                </div>
+            </div>
+
+            <div class="cockpit-foot-bar">
+                <button class="btn btn-sm btn-primary" onclick="saveCustomTriggerRules('${gid}')">
+                    ${ICONS.save}
+                    <span>保存游戏规则</span>
+                </button>
             </div>
         </div>
+    </div>`;
+}
 
-        <div class="cockpit-foot-bar">
-            <button class="btn btn-sm" onclick="toggleTriggerRulesPanel('${game.id}')">收起</button>
-            <button class="btn btn-sm btn-primary" onclick="saveCustomTriggerRules('${game.id}')">
-                ${ICONS.save}
-                <span>保存游戏规则</span>
-            </button>
-        </div>
+export function renderGameEnvModulesHtml(game) {
+    const gid = escapeHtml(game.id);
+    const rulesMeta = buildGameRulesSummaryMeta(game);
+    const winSummary = buildWindowControlSummaryText(game);
+    const summaryParts = [rulesMeta.summaryText];
+    if (winSummary) summaryParts.push(winSummary);
+
+    return `
+    <div class="policy-summary-strip game-env-summary-strip" id="game_env_summary_${gid}">
+        <b>环境生效:</b>
+        <span>${escapeHtml(summaryParts.join(" ｜ "))}</span>
+    </div>
+    <div class="game-env-sections">
+        ${renderTriggerRulesSubHtml(game, rulesMeta)}
+        ${renderWindowControlPanelHtml(game)}
     </div>`;
 }
 

@@ -38,6 +38,14 @@ class TestPcWindowRequest(BaseModel):
     window_control: WindowControlConfig = Field(default_factory=WindowControlConfig)
 
 
+class TestEmulatorWindowRequest(BaseModel):
+    name: str = "模拟器测试"
+    emulator_dir: str = ""
+    emulator_index: int = 0
+    game_process_names: List[str] = Field(default_factory=list)
+    window_control: WindowControlConfig = Field(default_factory=WindowControlConfig)
+
+
 @router.post("/api/games")
 def save_game_entry(game: GameEntry):
     config_manager.upsert_game(game)
@@ -147,6 +155,31 @@ def test_pc_window(req: TestPcWindowRequest):
         return game_env_manager.test_pc_window_launch(draft_game, emit_log=runner_service.emit_system_log)
     except GameLaunchError as e:
         raise HTTPException(status_code=e.status_code, detail=e.detail)
+
+
+@router.get("/api/games/probe-emulator-window")
+def probe_emulator_window(emu_dir: str = "", index: int = 0, process_names: str = ""):
+    """探测模拟器控制台能力、当前实例安卓分辨率及宿主机窗口矩形"""
+    from gab.services.emulator_window_inspector import probe_emulator_window_profile
+
+    procs = [p.strip() for p in (process_names or "").replace("，", ",").split(",") if p.strip()]
+    return probe_emulator_window_profile(emu_dir=emu_dir, index=index, process_names=procs)
+
+
+@router.post("/api/games/test-emulator-window")
+def test_emulator_window(req: TestEmulatorWindowRequest):
+    """使用当前模拟器参数与窗口预设测试启动并校准宿主 HWND 定位"""
+    from gab.services.emulator_window_inspector import test_emulator_window_launch
+
+    draft_game = GameEntry(
+        name=req.name or "模拟器测试",
+        platform="emulator",
+        emulator_dir=req.emulator_dir,
+        emulator_index=req.emulator_index,
+        game_process_names=req.game_process_names,
+        window_control=req.window_control,
+    )
+    return test_emulator_window_launch(draft_game, emit_log=runner_service.emit_system_log)
 
 
 @router.post("/api/emulators/extract-icon")

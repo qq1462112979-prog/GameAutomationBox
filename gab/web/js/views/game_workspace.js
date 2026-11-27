@@ -1,9 +1,10 @@
 // 脚本库顶层游戏标签轨、游戏环境概览与脚本卡片容器渲染
-import { appState, uiState } from '../core/state.js';
+import { appState, uiState, isCollapsed } from '../core/state.js';
 import { escapeHtml } from '../core/utils.js';
 import { ICONS } from '../ui/icons.js';
 import { syncTabsTray, toggleTabsPopover } from '../ui/tabs_tray.js';
-import { getGameIconHtml, renderPolicySelectorHtml } from './tools_cockpit.js';
+import { getGameIconHtml, renderGameEnvModulesHtml } from './tools_cockpit.js';
+import { ensureWindowMonitorsLoaded } from './game_window_panel.js';
 import { renderSingleToolCardHtml } from './tool_cards.js';
 import { initCliChecklistForTool } from './tool_modals.js';
 import { addToolToGame, openCreateGameModal } from './game_modals.js';
@@ -178,7 +179,11 @@ export function renderToolsGrid() {
                         </button>
                     </div>
                 </div>
-                ${renderPolicySelectorHtml(activeGame)}`;
+                ${renderGameEnvModulesHtml(activeGame)}`;
+                if ((activeGame.platform === "pc" || activeGame.platform === "emulator")
+                    && !isCollapsed(`sub_game_window_${activeGame.id}`, true)) {
+                    ensureWindowMonitorsLoaded(activeGame.id, !uiState.monitorsLoaded);
+                }
             } else {
                 baseSettingsContainer.innerHTML = "";
             }
