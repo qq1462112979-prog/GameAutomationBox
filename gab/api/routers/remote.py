@@ -25,6 +25,7 @@ from gab.services.remote_access import (
     remote_auth_manager,
 )
 from gab.services.runner import runner_service
+from gab.services.tray_service import tray_service
 
 router = APIRouter()
 
@@ -142,7 +143,7 @@ def authenticate_remote_pin(req: RemoteAuthRequest, request: Request, response: 
         raise HTTPException(status_code=status_code, detail=err_msg)
 
     token = remote_auth_manager.issue_token()
-    max_age = max(1, int(config_manager.config.remote.token_ttl_hours or 168)) * 3600 if req.remember else None
+    max_age = max(1, config_manager.config.remote.token_ttl_hours or 168) * 3600 if req.remember else None
     response.set_cookie(
         key=remote_auth_manager.cookie_name,
         value=token,
@@ -160,7 +161,7 @@ def exchange_pairing_code(req: RemotePairRequest, response: Response):
         raise HTTPException(status_code=401, detail="扫码配对链接已过期或已失效，请在电脑端重新生成")
 
     token = remote_auth_manager.issue_token()
-    max_age = max(1, int(config_manager.config.remote.token_ttl_hours or 168)) * 3600 if req.remember else None
+    max_age = max(1, config_manager.config.remote.token_ttl_hours or 168) * 3600 if req.remember else None
     response.set_cookie(
         key=remote_auth_manager.cookie_name,
         value=token,
@@ -186,10 +187,10 @@ def get_remote_access_info(request: Request):
 @router.post("/api/remote/config")
 def save_remote_access_config(req: RemoteConfigRequest, request: Request):
     rc = config_manager.config.remote
-    rc.enabled = bool(req.enabled)
-    rc.require_pin = bool(req.require_pin)
+    rc.enabled = req.enabled
+    rc.require_pin = req.require_pin
     rc.custom_remote_url = (req.custom_remote_url or "").strip()
-    rc.token_ttl_hours = max(1, min(8760, int(req.token_ttl_hours or 168)))
+    rc.token_ttl_hours = max(1, min(8760, req.token_ttl_hours or 168))
 
     if req.pin_code is not None:
         cleaned_pin = req.pin_code.strip()
@@ -264,7 +265,7 @@ def restart_gab_server_binding():
         raise HTTPException(status_code=500, detail="未找到 run_gab.py 启动脚本")
 
     port = remote_auth_manager.runtime_port or config_manager.config.port or 8765
-    launch_args = ["--port", str(port), "--no-browser", "--silent", "--delay-start", "0.9"]
+    launch_args = ["--port", str(port), "--tray", "--silent", "--delay-start", "0.9"]
     if not is_user_admin():
         launch_args.append("--no-elevate")
 
@@ -272,8 +273,9 @@ def restart_gab_server_binding():
     cmd = [target_exe, *cmd_args]
 
     try:
-        subprocess.Popen(cmd, cwd=str(base_dir), creationflags=DETACHED_FLAGS, close_fds=True)
         runner_service.emit_system_log("[安卓远程入口] 正在平滑重启后台监听服务以应用新网络绑定...")
+        tray_service.stop()
+        subprocess.Popen(cmd, cwd=str(base_dir), creationflags=DETACHED_FLAGS, close_fds=True)
         request_graceful_shutdown(delay_sec=0.35, force_fallback_sec=2.0)
         return {"success": True, "message": "后台服务正在平滑重启，1~2 秒内自动恢复连接..."}
     except Exception as e:

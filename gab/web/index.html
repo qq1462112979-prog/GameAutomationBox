@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>GameAutomationBox (GAB) - 二游自动化日常控制台</title>
+    <link rel="icon" href="/static/assets/icon.ico">
     <link rel="stylesheet" href="/static/tokens.css?v=1.0.2">
     <link rel="stylesheet" href="/static/styles.css?v=3.9.9">
 </head>
@@ -455,6 +456,86 @@
                             </div>
                             <div class="setting-control">
                                 <input type="checkbox" id="setConfirmBeforeDelete" checked>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 设置分组 1.5：系统托盘与后台保活 -->
+                <div id="set_group_tray" class="collapsible-card">
+                    <div class="collapsible-header" onclick="toggleCollapsible('set_group_tray')">
+                        <div class="collapsible-title">
+                            <svg class="icon chevron-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                            <svg class="icon" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"></rect><line x1="2" y1="15" x2="22" y2="15"></line><circle cx="17" cy="17.5" r="1"></circle></svg>
+                            <span>系统托盘与后台保活</span>
+                        </div>
+                        <span id="trayStatusTag" class="tag">检测中</span>
+                    </div>
+                    <div class="collapsible-body">
+                        <div class="display-metrics-banner">
+                            <span id="trayStatusBannerText">正在读取系统托盘与后端常驻状态...</span>
+                            <button class="btn btn-sm u-pc-ed67a3" onclick="refreshTrayStatus()">刷新状态</button>
+                        </div>
+
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-label">点击关闭按钮 (×) 时的默认行为</div>
+                                <div class="setting-sub">最小化到托盘后将彻底释放桌面前端窗口内存，后端继续驻留并支持托盘右键快捷控制</div>
+                            </div>
+                            <div class="setting-control">
+                                <div id="setCloseToTrayBehavior" class="gab-select u-pc-b7562e" data-val="minimize_to_tray"></div>
+                            </div>
+                        </div>
+
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-label">手动启动 GAB 时直接静默驻留托盘</div>
+                                <div class="setting-sub">不自动弹出主窗口，需要查看日志或调整配置时双击托盘图标即可按需唤起</div>
+                            </div>
+                            <div class="setting-control">
+                                <input type="checkbox" id="setStartMinimizedToTray">
+                            </div>
+                        </div>
+
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-label">定时计划唤醒保持静默（不弹主窗口）</div>
+                                <div class="setting-sub">Windows 任务计划冷启动触发日常时仅在后台托盘运行，避免打断桌面或无谓拉起前端</div>
+                            </div>
+                            <div class="setting-control">
+                                <input type="checkbox" id="setSilentScheduleWakeup" checked>
+                            </div>
+                        </div>
+
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-label">启用系统托盘气泡通知</div>
+                                <div class="setting-sub">首次收起至托盘、异常卡死拦截、任务序列完成或触发自动关机倒计时时发送系统提醒</div>
+                            </div>
+                            <div class="setting-control">
+                                <input type="checkbox" id="setTrayNotificationsEnabled" checked>
+                            </div>
+                        </div>
+
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-label">Windows 登录时开机静默自启</div>
+                                <div class="setting-sub">通过系统任务计划程序在登录后静默拉起 GAB 后端并驻留托盘（支持高权限免 UAC 拦截）</div>
+                            </div>
+                            <div class="setting-control">
+                                <span id="autostartStatusTag" class="tag">未注册</span>
+                                <input type="checkbox" id="setAutoStartOnBoot">
+                            </div>
+                        </div>
+
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-label">后台服务控制</div>
+                                <div class="setting-sub">可直接平滑重启或彻底停止 GAB 后台常驻服务与托盘进程</div>
+                            </div>
+                            <div class="setting-control">
+                                <button class="btn btn-sm" onclick="restartGabBackendFromSettings()">平滑重启后台</button>
+                                <button class="btn btn-sm btn-danger" onclick="exitGabCompletelyFromUI()">彻底退出 GAB</button>
                             </div>
                         </div>
                     </div>
@@ -1136,6 +1217,6 @@
     <div id="gabSelectPortalMenu" class="gab-select-portal-menu"></div>
     <div id="gabTimePickerPortalMenu" class="gab-timepicker-portal-menu"></div>
     <div id="toastContainer" class="toast-container"></div>
-    <script type="module" src="/static/js/main.js?v=1.0.40"></script>
+    <script type="module" src="/static/js/main.js?v=1.0.41"></script>
 </body>
 </html>

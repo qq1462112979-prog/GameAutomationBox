@@ -22,6 +22,12 @@ export function initStaticGabSelects() {
         { value: "14", label: "14 px" }
     ], "13", () => previewUiCustomizations());
 
+    mountGabSelect("setCloseToTrayBehavior", [
+        { value: "minimize_to_tray", label: "最小化到系统托盘" },
+        { value: "ask", label: "每次关闭时询问" },
+        { value: "exit", label: "直接彻底退出 GAB" }
+    ], "minimize_to_tray");
+
     mountGabSelect("modalGamePlatform", [
         { value: "emulator", label: "安卓模拟器" },
         { value: "pc", label: "PC 客户端" }
@@ -555,54 +561,54 @@ export async function refreshProcessStatus() {
                 </div>
                 <div class="u-pc-f652c6">
                     ${list.map(p => {
-                        let subText = "";
-                        if (p.is_adb) {
-                            subText = `${p.name ? `<code>${escapeHtml(p.name)}</code> · ` : ""}Android PID: ${p.pid} · ADB ${escapeHtml(p.adb_address || '')}`;
-                        } else {
-                            const metaParts = [];
-                            if (p.name) metaParts.push(`<code>${escapeHtml(p.name)}</code>`);
-                            if (p.entry_label && p.entry_label.toLowerCase() !== (p.name || "").toLowerCase()) {
-                                metaParts.push(`<code>${escapeHtml(p.entry_label)}</code>`);
-                            }
-                            if (Array.isArray(p.ports) && p.ports.length > 0) {
-                                metaParts.push(p.ports.map(pt => `<code>:${escapeHtml(String(pt))}</code>`).join(" "));
-                            }
-                            metaParts.push(`PID: ${p.pid}`);
-                            metaParts.push(`运行时长 ${escapeHtml(p.uptime_str || p.running_duration || '0m')}`);
-                            subText = metaParts.join(" · ");
-                        }
-                        const dotCls = p.role === "web_service"
-                            ? "is-service"
-                            : (p.role === "task"
-                                ? "is-task"
-                                : (p.role === "gui"
-                                    ? "is-gui"
-                                    : (typeClass === "emu"
-                                        ? "is-emu"
-                                        : (typeClass === "game"
-                                            ? "is-game"
-                                            : (typeClass === "script" ? "is-script" : "is-other")))));
-                        const memLabel = p.is_adb ? "ADB" : `${p.memory_mb || 0} MB`;
-                        let takeoverBtnsHtml = "";
-                        if (!p.is_adb && p.tool_id && typeClass === "script") {
-                            const matchedTool = (appState.config?.tools || []).find(t => t.id === p.tool_id) || null;
-                            const mode = matchedTool
-                                ? resolveToolTakeoverMode(matchedTool)
-                                : (p.role === "web_service" ? "webui" : (p.role === "gui" ? "native_window" : "none"));
-                            const safeTid = escapeHtml(p.tool_id);
-                            if (mode === "webui" && (p.role === "web_service" || (Array.isArray(p.ports) && p.ports.length > 0))) {
-                                takeoverBtnsHtml = `<button class="btn btn-sm proc-takeover-btn" onclick="openToolWebUiInGab('${safeTid}', false)" title="在 GAB WebUI 面板中接管该服务">接管</button>`;
-                            } else if (mode === "native_window" || (mode !== "none" && p.role === "gui")) {
-                                takeoverBtnsHtml = `
+                let subText = "";
+                if (p.is_adb) {
+                    subText = `${p.name ? `<code>${escapeHtml(p.name)}</code> · ` : ""}Android PID: ${p.pid} · ADB ${escapeHtml(p.adb_address || '')}`;
+                } else {
+                    const metaParts = [];
+                    if (p.name) metaParts.push(`<code>${escapeHtml(p.name)}</code>`);
+                    if (p.entry_label && p.entry_label.toLowerCase() !== (p.name || "").toLowerCase()) {
+                        metaParts.push(`<code>${escapeHtml(p.entry_label)}</code>`);
+                    }
+                    if (Array.isArray(p.ports) && p.ports.length > 0) {
+                        metaParts.push(p.ports.map(pt => `<code>:${escapeHtml(String(pt))}</code>`).join(" "));
+                    }
+                    metaParts.push(`PID: ${p.pid}`);
+                    metaParts.push(`运行时长 ${escapeHtml(p.uptime_str || p.running_duration || '0m')}`);
+                    subText = metaParts.join(" · ");
+                }
+                const dotCls = p.role === "web_service"
+                    ? "is-service"
+                    : (p.role === "task"
+                        ? "is-task"
+                        : (p.role === "gui"
+                            ? "is-gui"
+                            : (typeClass === "emu"
+                                ? "is-emu"
+                                : (typeClass === "game"
+                                    ? "is-game"
+                                    : (typeClass === "script" ? "is-script" : "is-other")))));
+                const memLabel = p.is_adb ? "ADB" : `${p.memory_mb || 0} MB`;
+                let takeoverBtnsHtml = "";
+                if (!p.is_adb && p.tool_id && typeClass === "script") {
+                    const matchedTool = (appState.config?.tools || []).find(t => t.id === p.tool_id) || null;
+                    const mode = matchedTool
+                        ? resolveToolTakeoverMode(matchedTool)
+                        : (p.role === "web_service" ? "webui" : (p.role === "gui" ? "native_window" : "none"));
+                    const safeTid = escapeHtml(p.tool_id);
+                    if (mode === "webui" && (p.role === "web_service" || (Array.isArray(p.ports) && p.ports.length > 0))) {
+                        takeoverBtnsHtml = `<button class="btn btn-sm proc-takeover-btn" onclick="openToolWebUiInGab('${safeTid}', false)" title="在 GAB WebUI 面板中接管该服务">接管</button>`;
+                    } else if (mode === "native_window" || (mode !== "none" && p.role === "gui")) {
+                        takeoverBtnsHtml = `
                                     <button class="btn btn-sm proc-takeover-btn" onclick="takeoverToolNativeWindow('${safeTid}', 'focus', false)" title="恢复并前置唤起该客户端窗口">唤起</button>
                                     <button class="btn btn-sm proc-takeover-btn" onclick="takeoverToolNativeWindow('${safeTid}', 'minimize', false)" title="最小化该客户端窗口">最小化</button>
                                 `;
-                            }
-                        }
-                        const killCall = p.is_adb
-                            ? `killProcess(${p.pid}, '${encodeURIComponent(p.name || '')}', '${encodeURIComponent(p.adb_address || '')}', '${encodeURIComponent(p.android_package || '')}', '${encodeURIComponent(p.emu_dir || '')}')`
-                            : `killProcess(${p.pid}, '${encodeURIComponent(p.name || '')}')`;
-                        return `
+                    }
+                }
+                const killCall = p.is_adb
+                    ? `killProcess(${p.pid}, '${encodeURIComponent(p.name || '')}', '${encodeURIComponent(p.adb_address || '')}', '${encodeURIComponent(p.android_package || '')}', '${encodeURIComponent(p.emu_dir || '')}')`
+                    : `killProcess(${p.pid}, '${encodeURIComponent(p.name || '')}')`;
+                return `
                     <div class="proc-row">
                         <div class="proc-left">
                             <span class="proc-dot ${dotCls}"></span>
@@ -617,7 +623,7 @@ export async function refreshProcessStatus() {
                             <button class="btn btn-sm btn-danger proc-kill-btn" onclick="${killCall}" title="${p.is_adb ? '通过 ADB 仅关闭模拟器内游戏' : '强制终止此进程'}">终止</button>
                         </div>
                     </div>`;
-                    }).join("")}
+            }).join("")}
                 </div>
             </div>`;
         };

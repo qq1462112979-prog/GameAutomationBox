@@ -8,19 +8,19 @@ let pollFallbackTimer = null;
 
 // 由 main.js 注入回调，避免循环依赖
 const handlers = {
-    onApplyGlobalSettings: () => {},
-    onRenderAll: () => {},
-    onRenderLiveCockpit: () => {},
-    onRenderPipeline: () => {},
-    onRenderSchedules: () => {},
-    onRenderHistoryTable: () => {},
-    onRenderHeaderAndBadges: () => {},
-    onRenderToolsGrid: () => {},
-    onSyncToolRunningStates: () => {},
-    onSyncScheduleRunningStates: () => {},
-    onRenderAnomaliesOnly: () => {},
-    onAppendLogLine: () => {},
-    onRefreshProcessStatus: () => {}
+    onApplyGlobalSettings: () => { },
+    onRenderAll: () => { },
+    onRenderLiveCockpit: () => { },
+    onRenderPipeline: () => { },
+    onRenderSchedules: () => { },
+    onRenderHistoryTable: () => { },
+    onRenderHeaderAndBadges: () => { },
+    onRenderToolsGrid: () => { },
+    onSyncToolRunningStates: () => { },
+    onSyncScheduleRunningStates: () => { },
+    onRenderAnomaliesOnly: () => { },
+    onAppendLogLine: () => { },
+    onRefreshProcessStatus: () => { }
 };
 
 export function registerApiHandlers(customHandlers) {
@@ -145,7 +145,7 @@ export function connectWebSocket() {
         try {
             const msg = JSON.parse(event.data);
             handleWsMessage(msg);
-        } catch (e) {}
+        } catch (e) { }
     };
 }
 
@@ -217,6 +217,9 @@ export function handleWsMessage(msg) {
         handlers.onRenderHeaderAndBadges();
     } else if (msg.type === "process_refresh") {
         handlers.onRefreshProcessStatus();
+    } else if (msg.type === "shutdown_countdown") {
+        appState.shutdown_remaining_seconds = Number(data?.remaining_seconds || 0);
+        handlers.onRenderHeaderAndBadges();
     }
 }
 

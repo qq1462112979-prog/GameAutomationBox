@@ -314,6 +314,34 @@ class GlobalPresetSettings(BaseModel):
     )
     queue_default_post_action: str = "none"  # none | close_emulators | sleep_pc
 
+    # 5. 系统托盘与后台保活
+    close_to_tray_behavior: str = Field(
+        default="minimize_to_tray",
+        description="点击窗口关闭按钮时的默认行为: minimize_to_tray | ask | exit",
+    )
+    start_minimized_to_tray: bool = Field(
+        default=False,
+        description="手动启动 GAB 时直接静默驻留系统托盘，不自动弹出主窗口",
+    )
+    silent_schedule_wakeup: bool = Field(
+        default=True,
+        description="Windows 计划任务定时唤醒时附加 --no-browser，仅在托盘静默执行不弹出主窗口",
+    )
+    tray_notifications_enabled: bool = Field(
+        default=True,
+        description="启用系统托盘气泡通知（收起提示、异常拦截、队列完成、关机倒计时）",
+    )
+    auto_start_on_boot: bool = Field(
+        default=False,
+        description="登录 Windows 时自动静默启动 GAB 并驻留系统托盘（通过系统计划任务托管）",
+    )
+
+    @field_validator("close_to_tray_behavior", mode="before")
+    @classmethod
+    def _normalize_close_to_tray_behavior(cls, v: Any) -> str:
+        norm = str(v or "").strip().lower()
+        return norm if norm in ("minimize_to_tray", "ask", "exit") else "minimize_to_tray"
+
 
 class RemoteAccessConfig(BaseModel):
     """安卓端与远程访问接入配置"""

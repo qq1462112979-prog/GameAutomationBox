@@ -8,7 +8,7 @@ import { syncTabsTray } from "../ui/tabs_tray.js";
 import { renderToolsGrid, refreshProcessStatus, stopSingleTool } from "./tools.js";
 import { renderTerminalSelectors, renderTerminalLogs, renderAnomaliesOnly } from "./diagnostics.js";
 import { renderSimpleWebuiView } from "./webui.js";
-import { renderGlobalSettingsForm, refreshDisplayMetrics } from "./settings_modals.js";
+import { renderGlobalSettingsForm, refreshDisplayMetrics, refreshTrayStatus } from "./settings_modals.js";
 import { renderPipeline, stopActiveQueue } from "./dashboard_pipeline.js";
 import { renderSchedules, stopRunningSchedule } from "./dashboard_schedules.js";
 
@@ -24,6 +24,7 @@ export function switchView(viewName) {
     }
     if (viewName === "settings") {
         refreshDisplayMetrics();
+        refreshTrayStatus();
     }
     if (viewName === "webui") {
         renderSimpleWebuiView(true);

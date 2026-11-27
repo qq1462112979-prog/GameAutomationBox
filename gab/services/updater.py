@@ -768,6 +768,8 @@ class UpdaterService:
 
             asset_name = best_asset.get("name")
             download_url = best_asset.get("browser_download_url")
+            if not download_url:
+                raise RuntimeError("Release 资产缺少有效的下载地址 (browser_download_url)")
             asset_size = best_asset.get("size") or 0
             size_mb = round(asset_size / (1024 * 1024), 2)
             size_label = f"{size_mb} MB" if asset_size > 0 else "未知大小"
@@ -838,7 +840,7 @@ class UpdaterService:
                                             self._tasks[tool_id]["message"] = f"下载中 {pct}% ({speed_str})"
 
                                         # 每 20% 在控制台输出一次阶段日志
-                                        if int(pct) % 20 == 0:
+                                        if pct % 20 == 0:
                                             runner_service.emit_system_log(
                                                 f"[{tool_name}] 下载进度: {pct}% ({round(downloaded/(1024*1024), 1)}/{round(total_length/(1024*1024), 1)} MB, {speed_str})",
                                                 tool_id
@@ -941,6 +943,51 @@ class UpdaterService:
                     shutil.rmtree(temp_extract_dir, ignore_errors=True)
                 except Exception:
                     pass
+
+    def check_all_tools_updates_silent(self, source_label: str = "后台静默") -> Dict[str, Any]:
+        """后台静默批量巡检已纳管脚本的远端版本（不依赖前端窗口开启）"""
+        tools = [t for t in config_manager.config.tools if t.enabled]
+        checked = 0
+        updated_tools: List[Dict[str, Any]] = []
+        errors: List[Dict[str, str]] = []
+
+        for tool in tools:
+            repo = (tool.update.github_repo or "").strip()
+            has_git = bool(tool.root_dir and os.path.exists(os.path.join(tool.root_dir, ".git")))
+            if not repo and not has_git:
+                continue
+            checked += 1
+            try:
+                res = self.check_tool_update(tool)
+                if res.get("has_update"):
+                    updated_tools.append({
+                        "tool_id": tool.id,
+                        "tool_name": tool.name,
+                        "current_version": res.get("current_version", ""),
+                        "latest_version": res.get("latest_version", ""),
+                    })
+                elif res.get("error"):
+                    errors.append({"tool_id": tool.id, "tool_name": tool.name, "error": str(res["error"])})
+            except Exception as e:
+                errors.append({"tool_id": tool.id, "tool_name": tool.name, "error": str(e)})
+
+        if checked > 0:
+            if updated_tools:
+                names = "、".join(f"{u['tool_name']}({u['latest_version']})" for u in updated_tools[:5])
+                runner_service.emit_system_log(
+                    f"[{source_label}版本巡检] 已检查 {checked} 项脚本，发现 {len(updated_tools)} 项可更新: {names}"
+                )
+            else:
+                runner_service.emit_system_log(
+                    f"[{source_label}版本巡检] 已检查 {checked} 项脚本，全部为最新版本。"
+                )
+
+        return {
+            "success": True,
+            "checked_count": checked,
+            "updated_tools": updated_tools,
+            "errors": errors,
+        }
 
 
 updater_service = UpdaterService()

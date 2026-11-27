@@ -98,7 +98,7 @@ class RunnerService:
 
     @staticmethod
     def _normalize_root_dir(root_dir: str) -> str:
-        raw = str(root_dir or "").strip()
+        raw = (root_dir or "").strip()
         if not raw:
             return ""
         try:
@@ -115,7 +115,7 @@ class RunnerService:
         if config_override is not None:
             return config_override if config_override.get("enabled") else None
         if getattr(tool, "config_override_enabled", False):
-            mode = str(getattr(tool, "config_override_mode", "sequence") or "sequence").strip().lower()
+            mode = (getattr(tool, "config_override_mode", "sequence") or "sequence").strip().lower()
             if mode == "blackbox" and getattr(tool, "blackbox_profile_files", None):
                 return {
                     "enabled": True,
@@ -123,11 +123,11 @@ class RunnerService:
                     "blackbox_profile_files": list(getattr(tool, "blackbox_profile_files", None) or []),
                 }
             if getattr(tool, "task_overrides", None):
-                inst_id = str(getattr(tool, "config_instance_id", "") or "")
+                inst_id = getattr(tool, "config_instance_id", "") or ""
                 return {
                     "enabled": True,
                     "mode": "sequence",
-                    "sequence_key": str(getattr(tool, "config_sequence_key", "") or ""),
+                    "sequence_key": getattr(tool, "config_sequence_key", "") or "",
                     "instance_id": inst_id,
                     "tasks": list(getattr(tool, "task_overrides", None) or []),
                     "set_active": bool(inst_id),
@@ -181,8 +181,8 @@ class RunnerService:
         if dry_run or not wd.enabled or wd.on_stuck_policy == OnStuckPolicy.IGNORE:
             return 1
         if wd.on_stuck_policy == OnStuckPolicy.RETRY_TASK:
-            return 1 + max(1, int(wd.max_retries or 1))
-        return 1 + max(0, int(wd.max_retries or 0))
+            return 1 + max(1, wd.max_retries or 1)
+        return 1 + max(0, wd.max_retries or 0)
 
     def try_reserve_tool(
         self,
@@ -195,12 +195,21 @@ class RunnerService:
         source_label: str = "",
     ) -> Optional[ActiveProcessContext]:
         """原子占用工具执行槽位，防止准备期并发重入及同目录兄弟流程卡并发冲突"""
+        should_clear_logs = False
         with self._lock:
             existing = self.active_contexts.get(tool.id)
             if existing and existing.is_active and not existing.stop_requested:
                 return None
             if not dry_run and trigger_source != "webui_takeover" and self._find_root_conflict_locked(tool):
                 return None
+
+            # 统一在后端执行“启动新任务前自动清空旧日志”：仅对非队列子步骤且当前无其他任务在跑时生效
+            if (
+                trigger_source not in ("queue", "webui_takeover")
+                and not self.active_contexts
+                and getattr(config_manager.config.settings, "auto_clear_logs_on_run", False)
+            ):
+                should_clear_logs = True
 
             placeholder_rec = TaskRunRecord(
                 tool_id=tool.id,
@@ -228,7 +237,10 @@ class RunnerService:
                 "沙盒演练" if dry_run else ("Web 服务托管" if ctx.run_kind == "service" else "准备环境中")
             )
             self.active_contexts[tool.id] = ctx
-            return ctx
+
+        if should_clear_logs:
+            self.clear_global_logs()
+        return ctx
 
     @staticmethod
     def _format_root_conflict_error(conflict: Dict[str, str]) -> str:

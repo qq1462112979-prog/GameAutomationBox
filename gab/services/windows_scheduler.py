@@ -86,7 +86,7 @@ def _run_elevated_schtasks(params: str, timeout_sec: int = 15) -> tuple:
         if not hProcess:
             return True, "提权指令已提交"
 
-        ctypes.windll.kernel32.WaitForSingleObject(hProcess, int(timeout_sec * 1000))
+        ctypes.windll.kernel32.WaitForSingleObject(hProcess, timeout_sec * 1000)
         exit_code = wintypes.DWORD()
         ctypes.windll.kernel32.GetExitCodeProcess(hProcess, ctypes.byref(exit_code))
         ctypes.windll.kernel32.CloseHandle(hProcess)
@@ -104,11 +104,23 @@ class WindowsSchedulerService:
 
     def __init__(self):
         self.task_prefix = "GAB_Schedule_"
+        self.autostart_task_name = "GAB_AutoStart_OnLogon"
 
     def _build_trigger_action(self, schedule_id: str) -> Tuple[str, str]:
         """构造定时唤醒时调用的目标可执行文件与命令行参数（兼容源码态与打包态）"""
+        extra = ["--trigger-schedule", schedule_id, "--silent"]
+        if getattr(config_manager.config.settings, "silent_schedule_wakeup", True):
+            extra.append("--no-browser")
         target_exe, cmd_args = build_self_launch_command(
-            ["--trigger-schedule", schedule_id, "--silent"],
+            extra,
+            prefer_windowless=True,
+        )
+        return target_exe, subprocess.list2cmdline(cmd_args)
+
+    def _build_boot_autostart_action(self) -> Tuple[str, str]:
+        """构造 Windows 登录后静默驻留托盘的自启动命令"""
+        target_exe, cmd_args = build_self_launch_command(
+            ["--tray", "--silent"],
             prefer_windowless=True,
         )
         return target_exe, subprocess.list2cmdline(cmd_args)
@@ -158,7 +170,7 @@ class WindowsSchedulerService:
         # 2. 基础系统行为设置
         settings = task_def.Settings
         settings.Enabled = sched.enabled
-        settings.WakeToRun = bool(getattr(sched, "wake_to_run", True))
+        settings.WakeToRun = getattr(sched, "wake_to_run", True)
         settings.DisallowStartIfOnBatteries = False  # 笔记本电池供电模式下依然允许启动
         settings.StopIfGoingOnBatteries = False      # 切换至电池供电时不中断
         settings.ExecutionTimeLimit = "PT4H"        # 单次最大允许执行 4 小时
@@ -407,6 +419,200 @@ class WindowsSchedulerService:
                 self.unregister_schedule(s.id)
 
         return {"success": True, "synced_count": synced}
+
+    # ------------------------------------------------------------------
+    # Windows 登录静默自启托管 (GAB_AutoStart_OnLogon -> --tray --silent)
+    # ------------------------------------------------------------------
+    def register_boot_autostart(self) -> Dict[str, Any]:
+        """注册 Windows 用户登录时自动静默启动 GAB 并驻留系统托盘（支持高权限无 UAC 弹窗）"""
+        if not self.is_available():
+            return {"success": False, "error": "当前操作系统非 Windows，不支持开机静默自启"}
+
+        task_name = self.autostart_task_name
+        target_exe, action_args = self._build_boot_autostart_action()
+        is_admin = is_user_admin()
+
+        if HAS_WIN32COM:
+            try:
+                _ensure_com_initialized()
+                ts = win32com.client.Dispatch("Schedule.Service")
+                ts.Connect()
+                root_folder = ts.GetFolder("\\")
+
+                task_def = ts.NewTask(0)
+                task_def.RegistrationInfo.Description = (
+                    "登录 Windows 时静默启动 GameAutomationBox (GAB) 后端服务并驻留系统托盘"
+                )
+                task_def.RegistrationInfo.Author = "GameAutomationBox (GAB)"
+
+                settings = task_def.Settings
+                settings.Enabled = True
+                settings.DisallowStartIfOnBatteries = False
+                settings.StopIfGoingOnBatteries = False
+                settings.ExecutionTimeLimit = "PT0S"  # 后台常驻服务不设超时强杀
+                try:
+                    settings.MultipleInstances = 2  # TASK_INSTANCES_IGNORE_NEW
+                except Exception:
+                    pass
+
+                trigger = task_def.Triggers.Create(9)  # 9 = TASK_TRIGGER_LOGON
+                try:
+                    trigger.Delay = "PT10S"  # 登录后延迟 10 秒，等待桌面与任务栏就绪
+                except Exception:
+                    pass
+
+                action = task_def.Actions.Create(0)  # 0 = TASK_ACTION_EXEC
+                action.Path = target_exe
+                action.Arguments = action_args
+                action.WorkingDirectory = str(BASE_DIR)
+
+                task_def.Principal.RunLevel = 1 if is_admin else 0
+                logon_type = 3 if is_admin else 0
+                root_folder.RegisterTaskDefinition(task_name, task_def, 6, None, None, logon_type)
+                return {
+                    "success": True,
+                    "method": "COM",
+                    "task_name": task_name,
+                    "registered": True,
+                    "highest_privilege": is_admin,
+                    "message": "已启用 Windows 开机静默自启（驻留系统托盘）",
+                }
+            except Exception as e:
+                print(f"[WindowsScheduler] 开机自启 COM 注册异常: {e}，将回退至 schtasks.exe...")
+
+        tr_cmd = f'"{target_exe}" {action_args}'
+        cmd = ["schtasks", "/create", "/tn", task_name, "/tr", tr_cmd, "/sc", "ONLOGON", "/f"]
+        if is_admin:
+            cmd.extend(["/rl", "HIGHEST"])
+
+        last_err = ""
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace", creationflags=NO_WINDOW_FLAGS)
+            if proc.returncode == 0:
+                return {
+                    "success": True,
+                    "method": "schtasks",
+                    "task_name": task_name,
+                    "registered": True,
+                    "highest_privilege": is_admin,
+                    "message": "已启用 Windows 开机静默自启（驻留系统托盘）",
+                }
+            last_err = proc.stderr.strip() or proc.stdout.strip()
+        except Exception as e:
+            last_err = str(e)
+
+        if "拒绝访问" in last_err or "Access is denied" in last_err or not is_admin:
+            elev_params = f'/create /tn "{task_name}" /tr "{tr_cmd}" /sc ONLOGON /rl HIGHEST /f'
+            ok, msg = _run_elevated_schtasks(elev_params)
+            if ok:
+                return {
+                    "success": True,
+                    "method": "schtasks (UAC提权)",
+                    "task_name": task_name,
+                    "registered": True,
+                    "highest_privilege": True,
+                    "message": "已通过管理员权限启用 Windows 开机静默自启（驻留系统托盘）",
+                }
+            last_err = f"{last_err} -> {msg}"
+
+        return {"success": False, "registered": False, "error": f"注册开机静默自启失败: {last_err}"}
+
+    def unregister_boot_autostart(self) -> Dict[str, Any]:
+        """移除 Windows 开机静默自启任务"""
+        if not self.is_available():
+            return {"success": False, "error": "非 Windows 环境"}
+
+        task_name = self.autostart_task_name
+        if HAS_WIN32COM:
+            try:
+                _ensure_com_initialized()
+                ts = win32com.client.Dispatch("Schedule.Service")
+                ts.Connect()
+                root = ts.GetFolder("\\")
+                root.DeleteTask(task_name, 0)
+                return {"success": True, "registered": False, "message": "已关闭 Windows 开机静默自启"}
+            except Exception:
+                pass
+
+        proc = subprocess.run(
+            ["schtasks", "/delete", "/tn", task_name, "/f"],
+            shell=False,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            creationflags=NO_WINDOW_FLAGS,
+        )
+        if proc.returncode == 0:
+            return {"success": True, "registered": False, "message": "已关闭 Windows 开机静默自启"}
+
+        del_err = proc.stderr.strip() or proc.stdout.strip()
+        if "找不到" in del_err or "cannot find" in del_err.lower() or "does not exist" in del_err.lower():
+            return {"success": True, "registered": False, "message": "开机静默自启当前未注册"}
+        if "拒绝访问" in del_err or "Access is denied" in del_err:
+            ok, msg = _run_elevated_schtasks(f'/delete /tn "{task_name}" /f')
+            if ok:
+                return {"success": True, "registered": False, "message": "已通过管理员权限关闭 Windows 开机静默自启"}
+            return {"success": False, "error": msg}
+
+        return {"success": False, "error": del_err}
+
+    def get_boot_autostart_status(self) -> Dict[str, Any]:
+        """查询开机静默自启任务在 Windows 系统中的注册状态"""
+        if not self.is_available():
+            return {"registered": False, "available": False, "state_label": "不支持"}
+
+        task_name = self.autostart_task_name
+        if HAS_WIN32COM:
+            try:
+                _ensure_com_initialized()
+                ts = win32com.client.Dispatch("Schedule.Service")
+                ts.Connect()
+                root = ts.GetFolder("\\")
+                task = root.GetTask(task_name)
+                if task:
+                    return {
+                        "registered": True,
+                        "available": True,
+                        "enabled": bool(task.Enabled),
+                        "task_name": task_name,
+                        "state_label": "已注册" if task.Enabled else "已禁用",
+                    }
+            except Exception:
+                pass
+
+        try:
+            proc = subprocess.run(
+                ["schtasks", "/query", "/tn", task_name, "/fo", "CSV", "/nh"],
+                shell=False,
+                capture_output=True,
+                text=True,
+                errors="replace",
+                creationflags=NO_WINDOW_FLAGS,
+            )
+            if proc.returncode == 0 and task_name in proc.stdout:
+                return {
+                    "registered": True,
+                    "available": True,
+                    "enabled": True,
+                    "task_name": task_name,
+                    "state_label": "已注册",
+                }
+        except Exception:
+            pass
+
+        return {
+            "registered": False,
+            "available": True,
+            "enabled": False,
+            "task_name": task_name,
+            "state_label": "未注册",
+        }
+
+    def sync_boot_autostart(self, enabled: bool) -> Dict[str, Any]:
+        """根据全局设置同步注册或移除 Windows 开机静默自启任务"""
+        if enabled:
+            return self.register_boot_autostart()
+        return self.unregister_boot_autostart()
 
 
 windows_scheduler_service = WindowsSchedulerService()

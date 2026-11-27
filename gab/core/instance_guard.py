@@ -37,7 +37,7 @@ def _http_request(url: str, method: str = "GET", data: Optional[bytes] = None, t
                 parsed = {}
             return int(resp.status), parsed if isinstance(parsed, dict) else {}
     except urllib.error.HTTPError as e:
-        return int(e.code), {}
+        return e.code, {}
     except Exception:
         return 0, {}
 
@@ -196,21 +196,11 @@ def focus_existing_gab_window(base_dir: Path) -> bool:
     if os.name != "nt":
         return False
     try:
-        import psutil
         from gab.services.window_manager import window_manager
 
-        expected_exe = normalize_dir_path(str(base_dir / "bin" / "GameAutomationBox.exe"))
-        pids = [
-            int(p.info["pid"])
-            for p in psutil.process_iter(["pid", "name", "exe"])
-            if (p.info.get("name") or "").lower() == "gameautomationbox.exe"
-            or normalize_dir_path(p.info.get("exe") or "") == expected_exe
-        ]
-        if pids:
-            return bool(window_manager.takeover_process_window(pids, action="focus", title_hints=["GameAutomationBox"]).get("found"))
+        return window_manager.focus_existing_gab_window(base_dir=base_dir)
     except Exception:
-        pass
-    return False
+        return False
 
 
 def _probe_processes(host: str, procs: List, default_port: int, timeout: float = 1.2) -> Dict:
@@ -220,7 +210,7 @@ def _probe_processes(host: str, procs: List, default_port: int, timeout: float =
         pids = {p.pid for p in procs}
         for c in psutil.net_connections(kind="tcp"):
             if c.status == psutil.CONN_LISTEN and c.pid in pids and c.laddr and c.laddr.port not in ports:
-                ports.append(int(c.laddr.port))
+                ports.append(c.laddr.port)
     except Exception:
         pass
     for p in ports:

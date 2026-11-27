@@ -128,6 +128,10 @@ def build_release(make_zip: bool = False):
         "--hidden-import",
         "pythoncom",
         "--hidden-import",
+        "win32gui",
+        "--hidden-import",
+        "win32con",
+        "--hidden-import",
         "yaml",
     ]
     if icon_path.exists():

@@ -66,7 +66,10 @@ class QueueSchedulerService:
         return rem
 
     def clear_shutdown_pending(self):
+        had_pending = bool(self.shutdown_pending_until)
         self.shutdown_pending_until = None
+        if had_pending:
+            runner_service.broadcast_event("shutdown_countdown", {"remaining_seconds": 0})
 
     def start_background_scheduler(self):
         """启动后台定时与循环检测守护线程"""
@@ -158,6 +161,12 @@ class QueueSchedulerService:
                 ],
                 "stop_requested": False,
             }
+
+        if (
+            getattr(config_manager.config.settings, "auto_clear_logs_on_run", False)
+            and not runner_service.active_contexts
+        ):
+            runner_service.clear_global_logs()
 
         t = threading.Thread(
             target=self._run_queue_worker,
@@ -257,7 +266,7 @@ class QueueSchedulerService:
                     }
                     mode_desc += " · 步骤序列覆写"
                 elif getattr(tool, "config_override_enabled", False):
-                    ov_mode = str(getattr(tool, "config_override_mode", "sequence") or "sequence").lower()
+                    ov_mode = (getattr(tool, "config_override_mode", "sequence") or "sequence").lower()
                     if ov_mode == "blackbox" and getattr(tool, "blackbox_profile_files", None):
                         mode_desc += " · 卡片黑盒模板"
                     elif getattr(tool, "task_overrides", None):
@@ -316,7 +325,7 @@ class QueueSchedulerService:
 
                 # 步骤间缓冲等待（向监控驾驶舱推送实时倒计时）
                 if idx < len(enabled_steps) - 1 and not self.active_queue_state.get("stop_requested"):
-                    wait_sec = max(0, int(step.wait_after_seconds or 0))
+                    wait_sec = max(0, step.wait_after_seconds or 0)
                     if wait_sec > 0:
                         next_step = enabled_steps[idx + 1]
                         next_tool = config_manager.get_tool(next_step.tool_id)
@@ -523,10 +532,13 @@ class QueueSchedulerService:
             return {"success": True, "action": action, "executed": True}
 
         elif action == "exit_gab":
-            # 彻底退出 GAB 全部服务 (关闭窗口并优雅终止进程)
+            # 彻底退出 GAB 全部服务 (关闭窗口、移除托盘并优雅终止进程)
             runner_service.emit_system_log(f"[{source_label} 终止动作] GAB 正在自动关闭窗口并退出后台服务进程...")
+            from gab.services.tray_service import tray_service
             from gab.services.window_manager import window_manager
+
             window_manager.close()
+            tray_service.stop()
             request_graceful_shutdown(delay_sec=2.0, force_fallback_sec=3.0)
             return {"success": True, "action": action, "executed": True}
 
@@ -552,6 +564,10 @@ class QueueSchedulerService:
         elif action == "system_shutdown":
             # 电脑自动关机 (带 60 秒倒计时防误触)
             self.shutdown_pending_until = time.time() + 60.0
+            runner_service.broadcast_event(
+                "shutdown_countdown",
+                {"remaining_seconds": 60, "source_label": source_label},
+            )
             runner_service.emit_system_log(
                 f"[{source_label} 终止动作] 电脑已触发自动关机！系统将在 60 秒后关机 (若需取消请在 CMD 执行 shutdown /a)..."
             )

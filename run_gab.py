@@ -13,13 +13,10 @@ import time
 import traceback
 from datetime import datetime
 import ctypes
-import shutil
 import threading
 import subprocess
-import webbrowser
 import argparse
 from pathlib import Path
-from urllib.parse import urlparse
 
 _SCRIPT_DIR = Path(__file__).resolve().parent
 if not getattr(sys, "frozen", False) and str(_SCRIPT_DIR) not in sys.path:
@@ -173,97 +170,17 @@ def relaunch_as_windowless_if_needed(silent: bool, already_relaunched: bool):
 
 
 def wait_for_server_ready(url: str, timeout: float = 15.0) -> bool:
-    """
-    真实发起 HTTP 请求检测 FastAPI 后端是否完全启动就绪。
-    彻底杜绝提前拉起浏览器导致 ERR_CONNECTION_REFUSED。
-    """
-    import urllib.request
-    health_url = f"{url.rstrip('/')}/api/state"
-    start = time.time()
-    # 强制不使用任何系统代理进行本地健康检测
-    proxy_handler = urllib.request.ProxyHandler({})
-    opener = urllib.request.build_opener(proxy_handler)
+    """转发至 window_manager.wait_for_server_ready，保持历史导入兼容"""
+    from gab.services.window_manager import window_manager
 
-    while time.time() - start < timeout:
-        try:
-            req = urllib.request.Request(
-                health_url,
-                headers={"User-Agent": "GAB-HealthCheck/1.0"}
-            )
-            with opener.open(req, timeout=1.0) as resp:
-                if resp.status == 200:
-                    time.sleep(0.15)  # 给予少许渲染缓冲
-                    return True
-        except Exception:
-            pass
-        time.sleep(0.2)
-    return False
+    return window_manager.wait_for_server_ready(url, timeout=timeout)
 
 
 def open_gab_desktop_window(url: str):
-    """启动 GAB 桌面窗口：优先使用原生一体化无边框桌面壳 (同 MaaFgo 原生体验)，次选 Chromium 桌面模式"""
-    if not wait_for_server_ready(url, timeout=15.0):
-        print(f"[GAB] 提示：等待服务就绪超时，正在尝试通过默认通道打开: {url}")
-        webbrowser.open(url)
-        return
+    """转发至 window_manager.open_gab_desktop_window，与系统托盘共享同一前端拉起逻辑"""
+    from gab.services.window_manager import window_manager
 
-    parsed_port = urlparse(url).port or 8765
-
-    # 1. 优先启动原生一体化无边框桌面壳 (仅当服务运行在 Tauri 约定的 8765 端口时启用)
-    tauri_exe = BASE_DIR / "bin" / "GameAutomationBox.exe"
-    if tauri_exe.exists() and parsed_port == 8765:
-        try:
-            print(f"[GAB] 正在启动原生一体化无框桌面客户端: {tauri_exe} ...")
-            subprocess.Popen([str(tauri_exe)], cwd=str(tauri_exe.parent))
-            return
-        except Exception as e:
-            print(f"[GAB] 启动原生客户端失败: {e}，将回退至 Chromium 模式...")
-
-    # 2. 备选：回退至 Chromium / Edge 独立 App 模式
-    if os.name == "nt":
-        browser_candidates = [
-            os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"),
-            os.path.expandvars(r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"),
-            shutil.which("msedge"),
-            os.path.expandvars(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe"),
-            os.path.expandvars(r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"),
-            os.path.expandvars(r"%LocalAppData%\Google\Chrome\Application\chrome.exe"),
-            shutil.which("chrome"),
-        ]
-        exe = None
-        for cand in browser_candidates:
-            if cand and os.path.exists(cand):
-                exe = cand
-                break
-
-        if exe:
-            try:
-                from gab.core.config import config_manager
-                cfg_w = config_manager.config.settings.window_width or 1440
-                cfg_h = config_manager.config.settings.window_height or 960
-
-                # 采用独立的 profile 目录，确保 Chromium 绝不与已有浏览器标签混用
-                profile_dir = str(BASE_DIR / "data" / "gab_browser_profile")
-                os.makedirs(profile_dir, exist_ok=True)
-
-                subprocess.Popen([
-                    exe,
-                    f"--app={url}",
-                    f"--window-size={cfg_w},{cfg_h}",
-                    f"--user-data-dir={profile_dir}",
-                    # 关键防御：强制跳过系统代理/VPN，彻底杜绝代理拦截本地 127.0.0.1 导致 ERR_CONNECTION_REFUSED
-                    "--proxy-bypass-list=<-loopback>;127.0.0.1;localhost;::1",
-                    "--no-first-run",
-                    "--no-default-browser-check",
-                    "--disable-extensions",
-                    "--disable-component-update",
-                    "--disable-background-networking",
-                ])
-                return
-            except Exception as e:
-                print(f"[GAB] 启动独立桌面应用窗口失败: {e}，正在回退至系统默认浏览器...")
-
-    webbrowser.open(url)
+    window_manager.open_gab_desktop_window(url, wait_ready=True, base_dir=BASE_DIR)
 
 
 def main():
@@ -271,6 +188,8 @@ def main():
     parser.add_argument("--host", default=None, help="监听地址 (默认按远程访问配置决定 127.0.0.1 或 0.0.0.0)")
     parser.add_argument("--port", type=int, default=8765, help="监听端口")
     parser.add_argument("--no-browser", action="store_true", help="启动时不自动打开前端界面窗口")
+    parser.add_argument("--tray", action="store_true", help="静默驻留系统托盘启动（不自动弹出前端界面窗口）")
+    parser.add_argument("--no-tray", action="store_true", help="禁用系统托盘图标（调试或无桌面会话使用）")
     parser.add_argument("--elevate", action="store_true", help="请求以 Windows 管理员权限启动")
     parser.add_argument("--no-elevate", action="store_true", help="禁用管理员提权请求")
     parser.add_argument("--silent", action="store_true", help="静默启动后端（无 Python 终端窗口，日志写入 data/logs/gab_backend.log）")
@@ -294,6 +213,7 @@ def main():
 
     probe_host = "127.0.0.1" if (not args.host or args.host in ("0.0.0.0", "::")) else args.host
     target_sched_id = args.trigger_schedule or args.run_schedule
+    no_browser_flag = bool(args.no_browser or args.tray)
 
     # 2. 单实例互斥检查：若锁已被占用，智能区分同目录活跃服务 vs 残留/卡死/跨目录后端进程
     if not try_acquire_instance_mutex():
@@ -303,7 +223,7 @@ def main():
             probe_host,
             args.port,
             open_gab_desktop_window,
-            no_browser=args.no_browser,
+            no_browser=no_browser_flag,
         )
         if resolution == "exit_handled":
             sys.exit(0)
@@ -332,6 +252,7 @@ def main():
 
         from gab.core.config import config_manager
         from gab.services.remote_access import remote_auth_manager, get_lan_addresses
+        from gab.services.tray_service import tray_service
 
         if args.host:
             listen_host = args.host
@@ -346,6 +267,15 @@ def main():
         remote_auth_manager.set_runtime_binding(listen_host, actual_port)
         local_host = "127.0.0.1" if listen_host in ("0.0.0.0", "::", "") else listen_host
 
+        tray_started = False
+        if not args.no_tray:
+            tray_started = tray_service.start()
+
+        settings = config_manager.config.settings
+        silent_for_sched = bool(target_sched_id and getattr(settings, "silent_schedule_wakeup", True))
+        start_min_to_tray = getattr(settings, "start_minimized_to_tray", False)
+        should_open_window = not (no_browser_flag or silent_for_sched or start_min_to_tray)
+
         admin_tag = "已获取管理员权限" if is_user_admin() else "普通用户权限 (如需操控绝区零可加 --elevate 参数)"
         url = f"http://{local_host}:{actual_port}"
 
@@ -354,6 +284,8 @@ def main():
         print(f"  工作目录: {BASE_DIR}")
         print(f"  权限状态: {admin_tag}")
         print(f"  运行模式: {'静默无终端模式 (pythonw)' if silent_mode else '标准控制台模式'}")
+        print(f"  系统托盘: {'已常驻 (双击托盘可随时唤起控制台)' if tray_started else '未启用'}")
+        print(f"  前端窗口: {'自动拉起控制台' if should_open_window else '静默驻留托盘 (按需唤起)'}")
         print(f"  监听绑定: {listen_host}:{actual_port}")
         print(f"  桌面入口: {url}")
         if listen_host == "0.0.0.0":
@@ -366,7 +298,7 @@ def main():
             print(f"  定时唤醒: 将在服务就绪后自动执行计划 (ID: {target_sched_id})")
         print("=" * 68)
 
-        if not args.no_browser:
+        if should_open_window:
             threading.Thread(target=open_gab_desktop_window, args=(url,), daemon=True).start()
 
         # 若由系统任务计划定时开启 GAB，待完整服务就绪后自动触发该计划任务
@@ -378,7 +310,7 @@ def main():
                         from gab.services.scheduler import scheduler_service
                         sched = next((s for s in config_manager.config.schedules if s.id == target_sched_id), None)
                         if sched:
-                            print(f"[GAB 定时启动] 服务与界面已就绪，正在自动触发定时计划: 【{sched.name}】")
+                            print(f"[GAB 定时启动] 服务已就绪，正在静默触发定时计划: 【{sched.name}】")
                             scheduler_service._trigger_scheduled_item(sched)
                         else:
                             print(f"[GAB 定时启动] 提示: 未在配置中找到计划 ID={target_sched_id}")
@@ -401,11 +333,17 @@ def main():
         uv_server = uvicorn.Server(uv_config)
 
         def _graceful_stop():
+            tray_service.stop()
             uv_server.should_exit = True
 
         register_shutdown_callback(_graceful_stop)
         uv_server.run()
     except Exception as e:
+        try:
+            from gab.services.tray_service import tray_service
+            tray_service.stop()
+        except Exception:
+            pass
         release_instance_mutex()
         err_msg = f"[GAB 严重错误] 服务异常退出: {e}"
         print(err_msg)
@@ -418,6 +356,11 @@ def main():
         else:
             input("按 Enter 键退出...")
     finally:
+        try:
+            from gab.services.tray_service import tray_service
+            tray_service.stop()
+        except Exception:
+            pass
         release_instance_mutex()
 
 

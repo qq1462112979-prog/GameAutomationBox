@@ -26,6 +26,42 @@ export function previewUiCustomizations() {
 export function openGlobalSettingsModal() {
     switchView("settings");
     refreshDisplayMetrics();
+    refreshTrayStatus();
+}
+
+export async function refreshTrayStatus() {
+    try {
+        const res = await apiCall("/api/system/tray-status");
+        const tray = res?.tray || {};
+        const auto = res?.autostart || {};
+        appState.tray_status = tray;
+
+        const banner = document.getElementById("trayStatusBannerText");
+        if (banner) {
+            const permText = tray.is_admin ? "管理员权限" : "普通权限";
+            if (tray.active) {
+                banner.textContent = `系统托盘常驻中 (${permText}) · ${tray.tooltip || "关闭窗口后后端持续保活"}`;
+            } else if (tray.supported) {
+                banner.textContent = `系统托盘当前未启用 (${permText}) · 仅前端直连模式`;
+            } else {
+                banner.textContent = `当前运行环境不支持 Windows 系统托盘 (${permText})`;
+            }
+        }
+
+        const trayTag = document.getElementById("trayStatusTag");
+        if (trayTag) {
+            trayTag.className = tray.active ? "tag tag-active" : "tag";
+            trayTag.textContent = tray.active ? "托盘常驻中" : (tray.supported ? "未启用" : "不支持");
+        }
+
+        const autoTag = document.getElementById("autostartStatusTag");
+        if (autoTag) {
+            autoTag.className = auto.registered ? "tag tag-success" : "tag";
+            autoTag.textContent = auto.state_label || (auto.registered ? "已注册" : "未注册");
+        }
+    } catch (e) {
+        console.warn("读取系统托盘状态失败", e);
+    }
 }
 
 export async function refreshDisplayMetrics() {
@@ -111,25 +147,7 @@ export async function toggleMaximizeDesktopWindow() {
     }
 }
 
-export async function closeDesktopWindow() {
-    const choice = await showConfirmDialog({
-        title: "关闭 GameAutomationBox",
-        message: "后台服务当前以静默模式运行。您可以选择“仅关闭窗口”（后台继续驻留以支持定时任务与手机远程），或“彻底退出 GAB”。",
-        cancelText: "取消",
-        altText: "仅关闭窗口",
-        confirmText: "彻底退出 GAB",
-        isDanger: true
-    });
-    if (!choice) return;
-
-    if (choice === "confirm") {
-        try {
-            await apiCall("/api/system/exit", "POST");
-        } catch (e) {
-            // 若后端已离线则直接关闭窗口
-        }
-    }
-
+async function _closeCurrentDesktopWindowOnly() {
     try {
         if (window.__TAURI__?.window) {
             await window.__TAURI__.window.getCurrentWindow().close();
@@ -143,6 +161,101 @@ export async function closeDesktopWindow() {
     } catch (e) {
         window.close();
     }
+}
+
+function _hasActiveBackgroundTasks() {
+    const runningMap = appState.running_tools || {};
+    const hasTasks = Object.values(runningMap).some(it => it && it.run_kind !== "service");
+    return hasTasks || Boolean(appState.queue_state?.running);
+}
+
+export async function closeDesktopWindow() {
+    const behavior = appState.config?.settings?.close_to_tray_behavior || "minimize_to_tray";
+    const trayActive = Boolean(appState.tray_status?.active);
+
+    // 1. 托盘常驻且策略设为直接最小化到托盘：静默关闭前端释放内存，不弹冗余确认框
+    if (behavior === "minimize_to_tray" && trayActive) {
+        apiCall("/api/system/tray-notify", "POST", { kind: "minimized_to_tray" }).catch(() => { });
+        await _closeCurrentDesktopWindowOnly();
+        return;
+    }
+
+    // 2. 策略设为直接彻底退出：若存在运行中任务先二次确认防误杀
+    if (behavior === "exit") {
+        let stopTools = false;
+        if (_hasActiveBackgroundTasks()) {
+            const ok = await showConfirmDialog({
+                title: "确认彻底退出 GAB",
+                message: "当前仍有自动化任务或序列正在运行。确定要中止任务并彻底退出 GameAutomationBox 吗？",
+                cancelText: "取消",
+                confirmText: "停止任务并退出",
+                isDanger: true
+            });
+            if (!ok) return;
+            stopTools = true;
+        }
+        try {
+            await apiCall(`/api/system/exit?stop_running_tools=${stopTools ? "true" : "false"}`, "POST");
+        } catch (e) { }
+        await _closeCurrentDesktopWindowOnly();
+        return;
+    }
+
+    // 3. 询问模式（或未启用系统托盘时的安全降级）
+    const choice = await showConfirmDialog({
+        title: "关闭 GameAutomationBox",
+        message: trayActive
+            ? "关闭窗口后可最小化到系统托盘继续运行（释放前端内存，支持双击恢复与右键控制），或彻底退出 GAB 后台服务。"
+            : "后台服务当前以静默模式运行。您可以选择“仅关闭窗口”（后台继续驻留以支持定时任务与手机远程），或“彻底退出 GAB”。",
+        cancelText: "取消",
+        altText: trayActive ? "最小化到托盘" : "仅关闭窗口",
+        confirmText: "彻底退出 GAB",
+        isDanger: true
+    });
+    if (!choice) return;
+
+    if (choice === "confirm") {
+        try {
+            await apiCall("/api/system/exit", "POST");
+        } catch (e) { }
+    } else if (choice === "alt" && trayActive) {
+        apiCall("/api/system/tray-notify", "POST", { kind: "minimized_to_tray" }).catch(() => { });
+    }
+
+    await _closeCurrentDesktopWindowOnly();
+}
+
+export async function exitGabCompletelyFromUI() {
+    const busy = _hasActiveBackgroundTasks();
+    const ok = await showConfirmDialog({
+        title: "彻底退出 GameAutomationBox",
+        message: busy
+            ? "当前仍有自动化任务或队列正在运行。彻底退出将中止运行中的任务并停止系统托盘与后端服务，是否继续？"
+            : "彻底退出将关闭系统托盘、停止内置定时调度与远程访问服务，是否继续？",
+        cancelText: "取消",
+        confirmText: busy ? "停止任务并退出" : "彻底退出 GAB",
+        isDanger: true
+    });
+    if (!ok) return;
+    try {
+        await apiCall(`/api/system/exit?stop_running_tools=${busy ? "true" : "false"}`, "POST");
+    } catch (e) { }
+    await _closeCurrentDesktopWindowOnly();
+}
+
+export async function restartGabBackendFromSettings() {
+    if (_hasActiveBackgroundTasks()) {
+        const ok = await showConfirmDialog({
+            title: "重启后台服务提醒",
+            message: "当前有自动化任务正在运行，重启后台服务可能导致正在执行的监控中断。确认继续吗？",
+            cancelText: "取消",
+            confirmText: "仍要重启",
+            isDanger: true
+        });
+        if (!ok) return;
+    }
+    await restartGabRemoteBinding();
+    refreshTrayStatus();
 }
 
 export function renderGlobalSettingsForm() {
@@ -163,6 +276,12 @@ export function renderGlobalSettingsForm() {
     setVal("setMaxLogLines", s.max_log_lines ?? 1500);
     setChk("setConfirmBeforeDelete", s.confirm_before_delete ?? true);
 
+    setGabSelectVal("setCloseToTrayBehavior", s.close_to_tray_behavior || "minimize_to_tray", true);
+    setChk("setStartMinimizedToTray", s.start_minimized_to_tray ?? false);
+    setChk("setSilentScheduleWakeup", s.silent_schedule_wakeup ?? true);
+    setChk("setTrayNotificationsEnabled", s.tray_notifications_enabled ?? true);
+    setChk("setAutoStartOnBoot", s.auto_start_on_boot ?? false);
+
     setChk("setCheckUpdatesOnStartup", s.check_updates_on_startup ?? false);
     setChk("setAutoClearLogsOnRun", s.auto_clear_logs_on_run ?? false);
     setChk("setAutoMinimizeOnRun", s.auto_minimize_on_run ?? true);
@@ -182,6 +301,12 @@ export async function saveGlobalSettingsFromUI() {
         confirm_before_delete: document.getElementById("setConfirmBeforeDelete") ? document.getElementById("setConfirmBeforeDelete").checked : true,
         auto_scroll_terminal: isAutoScrollEnabled(),
 
+        close_to_tray_behavior: getGabSelectVal("setCloseToTrayBehavior") || "minimize_to_tray",
+        start_minimized_to_tray: document.getElementById("setStartMinimizedToTray") ? document.getElementById("setStartMinimizedToTray").checked : false,
+        silent_schedule_wakeup: document.getElementById("setSilentScheduleWakeup") ? document.getElementById("setSilentScheduleWakeup").checked : true,
+        tray_notifications_enabled: document.getElementById("setTrayNotificationsEnabled") ? document.getElementById("setTrayNotificationsEnabled").checked : true,
+        auto_start_on_boot: document.getElementById("setAutoStartOnBoot") ? document.getElementById("setAutoStartOnBoot").checked : false,
+
         check_updates_on_startup: document.getElementById("setCheckUpdatesOnStartup") ? document.getElementById("setCheckUpdatesOnStartup").checked : false,
         auto_clear_logs_on_run: document.getElementById("setAutoClearLogsOnRun") ? document.getElementById("setAutoClearLogsOnRun").checked : false,
         auto_minimize_on_run: document.getElementById("setAutoMinimizeOnRun") ? document.getElementById("setAutoMinimizeOnRun").checked : true,
@@ -191,9 +316,16 @@ export async function saveGlobalSettingsFromUI() {
     };
 
     try {
-        await apiCall("/api/settings", "POST", payload);
-        showToast("已保存全局设置", "#10b981");
-        refreshState();
+        const res = await apiCall("/api/settings", "POST", payload);
+        if (res?.autostart_sync && !res.autostart_sync.success) {
+            showToast(`设置已保存，但开机自启同步失败: ${res.autostart_sync.error || "权限不足"}`, "#f59e0b");
+        } else if (res?.schedules_resynced) {
+            showToast("已保存全局设置，并已重同步 Windows 定时计划静默参数", "#10b981");
+        } else {
+            showToast("已保存全局设置", "#10b981");
+        }
+        await refreshState();
+        refreshTrayStatus();
     } catch (e) {
         showToast("保存全局设置失败: " + e.message, "#ef4444");
     }

@@ -24,7 +24,9 @@ from gab.services.process_monitor import process_monitor_service
 from gab.services.remote_access import is_local_request
 from gab.services.runner import runner_service
 from gab.services.scheduler import scheduler_service
+from gab.services.tray_service import tray_service
 from gab.services.window_manager import window_manager
+from gab.services.windows_scheduler import windows_scheduler_service
 
 router = APIRouter()
 
@@ -56,6 +58,17 @@ class OpenExternalUrlRequest(BaseModel):
 class WindowResizeRequest(BaseModel):
     width: int
     height: int
+
+
+class TrayNotifyRequest(BaseModel):
+    kind: str = "minimized_to_tray"
+    title: str = ""
+    message: str = ""
+    level: str = "info"
+
+
+class BootAutoStartRequest(BaseModel):
+    enabled: bool = False
 
 
 def _sanitized_config_dump() -> Dict[str, Any]:
@@ -116,6 +129,7 @@ def get_full_state():
         "history": config_manager.load_history(limit=40),
         "anomalies": config_manager.load_anomalies(limit=30),
         "logs": runner_service.global_logs[-200:],
+        "tray_status": tray_service.get_status(),
     }
 
 
@@ -246,8 +260,61 @@ def exit_gab_backend(stop_running_tools: bool = False):
         except Exception:
             pass
 
+    tray_service.stop()
     request_graceful_shutdown(delay_sec=0.35, force_fallback_sec=3.0)
     return {"success": True, "message": "GAB 后台服务正在退出"}
+
+
+@router.get("/api/system/tray-status")
+def get_system_tray_status():
+    """查询系统托盘运行态与 Windows 开机静默自启注册状态"""
+    return {
+        "success": True,
+        "tray": tray_service.get_status(),
+        "autostart": windows_scheduler_service.get_boot_autostart_status(),
+    }
+
+
+@router.post("/api/system/tray-notify")
+def send_system_tray_notification(req: TrayNotifyRequest, request: Request):
+    """由本机前端触发托盘气泡通知（如首次关闭窗口收起至托盘时的轻量提示）"""
+    client_host = request.client.host if request.client else None
+    if not is_local_request(request.headers, client_host):
+        raise HTTPException(status_code=403, detail="仅允许本机客户端触发托盘通知")
+
+    if req.kind == "minimized_to_tray":
+        sent = tray_service.notify_minimized_to_tray_once()
+        return {"success": True, "sent": sent, "tray_active": tray_service.is_active}
+
+    sent = tray_service.notify(req.title or "GameAutomationBox", req.message, level=req.level)
+    return {"success": True, "sent": sent, "tray_active": tray_service.is_active}
+
+
+@router.post("/api/system/autostart")
+def toggle_windows_boot_autostart(req: BootAutoStartRequest, request: Request):
+    """独立切换 Windows 登录静默自启并立即同步系统任务计划程序"""
+    client_host = request.client.host if request.client else None
+    if not is_local_request(request.headers, client_host):
+        raise HTTPException(status_code=403, detail="仅允许本机客户端修改开机自启配置")
+
+    res = windows_scheduler_service.sync_boot_autostart(req.enabled)
+    if res.get("success"):
+        new_settings = config_manager.config.settings.model_copy(update={"auto_start_on_boot": req.enabled})
+        config_manager.update_settings(new_settings)
+        runner_service.emit_system_log(f"[开机静默自启] {res.get('message', '')}")
+    return {
+        **res,
+        "autostart": windows_scheduler_service.get_boot_autostart_status(),
+    }
+
+
+@router.post("/api/system/focus-window")
+def focus_or_open_desktop_window(request: Request):
+    """按需聚焦或重新拉起本机桌面控制台窗口"""
+    client_host = request.client.host if request.client else None
+    if not is_local_request(request.headers, client_host):
+        raise HTTPException(status_code=403, detail="仅允许本机客户端唤起桌面窗口")
+    return window_manager.open_or_focus_desktop_window(wait_ready=False)
 
 
 @router.post("/api/logs/clear")
@@ -264,9 +331,34 @@ def clear_anomaly_reports():
 
 @router.post("/api/settings")
 def save_global_settings(settings: GlobalPresetSettings):
-    """保存全局预设与前端自定义设置"""
+    """保存全局预设与前端自定义设置（若静默定时唤醒或开机自启开关变更，自动同步系统底层）"""
+    prev = config_manager.config.settings
+    prev_silent = getattr(prev, "silent_schedule_wakeup", True)
+    prev_autostart = getattr(prev, "auto_start_on_boot", False)
+
     config_manager.update_settings(settings)
-    return {"success": True, "settings": settings.model_dump()}
+
+    autostart_sync = None
+    if settings.auto_start_on_boot != prev_autostart:
+        autostart_sync = windows_scheduler_service.sync_boot_autostart(settings.auto_start_on_boot)
+        if not autostart_sync.get("success"):
+            # 若系统底层注册失败（例如用户取消 UAC），回滚持久化开关避免界面假状态
+            reverted = settings.model_copy(update={"auto_start_on_boot": prev_autostart})
+            config_manager.update_settings(reverted)
+            settings = reverted
+
+    schedules_resynced = False
+    if settings.silent_schedule_wakeup != prev_silent:
+        windows_scheduler_service.sync_all_configured_schedules()
+        schedules_resynced = True
+
+    tray_service.request_refresh(immediate=True)
+    return {
+        "success": True,
+        "settings": settings.model_dump(),
+        "autostart_sync": autostart_sync,
+        "schedules_resynced": schedules_resynced,
+    }
 
 
 @router.get("/api/window/metrics")

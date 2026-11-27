@@ -6,10 +6,18 @@ GameAutomationBox (GAB) - 极简桌面窗口控制服务 (Window Manager)
 """
 
 import os
+import shutil
+import subprocess
 import time
 import ctypes
+import urllib.request
+import webbrowser
 from ctypes import wintypes
+from pathlib import Path
 from typing import Dict, Any, List, Optional
+from urllib.parse import urlparse
+
+from gab.core.win_utils import get_app_base_dir
 
 try:
     import win32gui
@@ -25,32 +33,46 @@ _IGNORED_WINDOW_TITLES = {"default ime", "msctfime ui", "gdi+ window"}
 def _get_window_thread_pid(hwnd: int) -> tuple[int, int]:
     """通过 Win32 user32.GetWindowThreadProcessId 获取窗口所属线程 ID 与进程 PID"""
     pid = wintypes.DWORD(0)
-    tid = ctypes.windll.user32.GetWindowThreadProcessId(int(hwnd), ctypes.byref(pid))
-    return int(tid or 0), int(pid.value or 0)
+    tid = ctypes.windll.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return int(tid or 0), (pid.value or 0)
 
 
 class WindowManager:
     """Windows 桌面窗口极简控制服务"""
 
-    def find_gab_window_hwnd(self) -> Optional[int]:
+    def __init__(self):
+        self._frontend_proc: Optional[subprocess.Popen] = None
+
+    def find_gab_window_hwnd(self, base_dir: Optional[Path] = None) -> Optional[int]:
+        """仅定位由后端拉起的前端进程或 GameAutomationBox.exe 的主窗口，不做全局标题盲扫"""
         if not HAS_WIN32 or os.name != "nt":
             return None
-        target_hwnd = None
 
-        def _enum_cb(hwnd, _):
-            nonlocal target_hwnd
-            if win32gui.IsWindowVisible(hwnd):
-                title = win32gui.GetWindowText(hwnd)
-                if "GameAutomationBox" in title or "二游自动化日常" in title:
-                    target_hwnd = hwnd
-                    return False
-            return True
+        pids: List[int] = []
+        proc = self._frontend_proc
+        if proc is not None and proc.poll() is None:
+            pids.append(proc.pid)
 
         try:
-            win32gui.EnumWindows(_enum_cb, None)
+            import psutil
+
+            root_dir = Path(base_dir) if base_dir else get_app_base_dir()
+            expected_exe = os.path.normcase(os.path.normpath(os.path.abspath(str(root_dir / "bin" / "GameAutomationBox.exe"))))
+            for p in psutil.process_iter(["pid", "name", "exe"]):
+                p_name = (p.info.get("name") or "").lower()
+                p_exe = p.info.get("exe") or ""
+                norm_exe = os.path.normcase(os.path.normpath(os.path.abspath(p_exe))) if p_exe else ""
+                if p_name == "gameautomationbox.exe" or (norm_exe and norm_exe == expected_exe):
+                    pid = int(p.info["pid"])
+                    if pid not in pids:
+                        pids.append(pid)
         except Exception:
             pass
-        return target_hwnd
+
+        if not pids:
+            return None
+        windows = self.find_windows_for_pids(pids, title_hints=["GameAutomationBox"])
+        return int(windows[0]["hwnd"]) if windows else None
 
     def get_display_metrics(self) -> Dict[str, Any]:
         """获取当前工作区与 DPI 缩放指标"""
@@ -105,8 +127,8 @@ class WindowManager:
         try:
             metrics = self.get_display_metrics()
             scale = float(metrics.get("scale", 1.0) or 1.0)
-            phys_w = max(640, int(round(width * scale)))
-            phys_h = max(480, int(round(height * scale)))
+            phys_w = max(640, round(width * scale))
+            phys_h = max(480, round(height * scale))
             if center:
                 x = max(0, (int(metrics["screen_w"]) - phys_w) // 2)
                 y = max(0, (int(metrics["screen_h"]) - phys_h) // 2)
@@ -165,6 +187,133 @@ class WindowManager:
             return {"success": False, "error": str(e)}
 
     # ------------------------------------------------------------------
+    # GAB 主桌面窗口就绪等待、聚焦与按需拉起 (Desktop Shell Launcher)
+    # ------------------------------------------------------------------
+    @staticmethod
+    def wait_for_server_ready(url: str, timeout: float = 15.0) -> bool:
+        """发起本地直连 HTTP 探活（绕过代理），确保后端就绪后再拉起前端窗口"""
+        health_url = f"{url.rstrip('/')}/api/state"
+        start = time.time()
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+        while time.time() - start < timeout:
+            try:
+                req = urllib.request.Request(
+                    health_url,
+                    headers={"User-Agent": "GAB-HealthCheck/1.0"},
+                )
+                with opener.open(req, timeout=1.0) as resp:
+                    if resp.status == 200:
+                        time.sleep(0.15)
+                        return True
+            except Exception:
+                pass
+            time.sleep(0.2)
+        return False
+
+    def focus_existing_gab_window(self, base_dir: Optional[Path] = None) -> bool:
+        """前置已存在的 GAB 原生壳或由后端拉起的前端窗口"""
+        hwnd = self.find_gab_window_hwnd(base_dir=base_dir)
+        if not hwnd:
+            return False
+        try:
+            self._bring_hwnd_to_front(hwnd)
+            return True
+        except Exception:
+            return False
+
+    def open_gab_desktop_window(
+        self,
+        url: str,
+        wait_ready: bool = True,
+        base_dir: Optional[Path] = None,
+    ) -> bool:
+        """按需启动 GAB 前端窗口：优先原生 Tauri 桌面壳 (8765 端口)，次选 Chromium --app，最后系统默认浏览器"""
+        if wait_ready and not self.wait_for_server_ready(url, timeout=15.0):
+            print(f"[GAB] 提示：等待服务就绪超时，正在尝试通过默认通道打开: {url}")
+            webbrowser.open(url)
+            return True
+
+        if os.name == "nt":
+            try:
+                ctypes.windll.user32.AllowSetForegroundWindow(0xFFFFFFFF)
+            except Exception:
+                pass
+
+        root_dir = Path(base_dir) if base_dir else get_app_base_dir()
+        parsed_port = urlparse(url).port or 8765
+
+        # 1. 优先启动原生一体化无边框桌面壳 (仅当服务运行在 Tauri 约定的 8765 端口时启用)
+        tauri_exe = root_dir / "bin" / "GameAutomationBox.exe"
+        if tauri_exe.exists() and parsed_port == 8765:
+            try:
+                print(f"[GAB] 正在启动原生一体化无框桌面客户端: {tauri_exe} ...")
+                self._frontend_proc = subprocess.Popen([str(tauri_exe)], cwd=str(tauri_exe.parent))
+                return True
+            except Exception as e:
+                print(f"[GAB] 启动原生客户端失败: {e}，将回退至 Chromium 模式...")
+
+        # 2. 备选：回退至 Chromium / Edge 独立 App 模式
+        if os.name == "nt":
+            browser_candidates = [
+                os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"),
+                os.path.expandvars(r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"),
+                shutil.which("msedge"),
+                os.path.expandvars(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe"),
+                os.path.expandvars(r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"),
+                os.path.expandvars(r"%LocalAppData%\Google\Chrome\Application\chrome.exe"),
+                shutil.which("chrome"),
+            ]
+            exe = next((cand for cand in browser_candidates if cand and os.path.exists(cand)), None)
+            if exe:
+                try:
+                    from gab.core.config import config_manager
+
+                    cfg_w = config_manager.config.settings.window_width or 1440
+                    cfg_h = config_manager.config.settings.window_height or 960
+                    profile_dir = str(root_dir / "data" / "gab_browser_profile")
+                    os.makedirs(profile_dir, exist_ok=True)
+                    self._frontend_proc = subprocess.Popen([
+                        exe,
+                        f"--app={url}",
+                        f"--window-size={cfg_w},{cfg_h}",
+                        f"--user-data-dir={profile_dir}",
+                        "--proxy-bypass-list=<-loopback>;127.0.0.1;localhost;::1",
+                        "--no-first-run",
+                        "--no-default-browser-check",
+                        "--disable-extensions",
+                        "--disable-component-update",
+                        "--disable-background-networking",
+                    ])
+                    return True
+                except Exception as e:
+                    print(f"[GAB] 启动独立桌面应用窗口失败: {e}，正在回退至系统默认浏览器...")
+
+        webbrowser.open(url)
+        return True
+
+    def open_or_focus_desktop_window(
+        self,
+        url: str = "",
+        wait_ready: bool = False,
+        base_dir: Optional[Path] = None,
+    ) -> Dict[str, Any]:
+        """先尝试前置已有 GAB 窗口；若当前处于纯托盘无前端态则按需拉起前端窗口"""
+        target_url = (url or "").strip()
+        if not target_url:
+            from gab.core.config import config_manager
+            from gab.services.remote_access import remote_auth_manager
+
+            port = remote_auth_manager.runtime_port or config_manager.config.port or 8765
+            target_url = f"http://127.0.0.1:{port}"
+
+        if self.focus_existing_gab_window(base_dir=base_dir):
+            return {"success": True, "action": "focused", "url": target_url}
+
+        self.open_gab_desktop_window(target_url, wait_ready=wait_ready, base_dir=base_dir)
+        return {"success": True, "action": "opened", "url": target_url}
+
+    # ------------------------------------------------------------------
     # 第三方原生 GUI 工具窗口探测与接管 (Native Window Takeover)
     # ------------------------------------------------------------------
     def find_windows_for_pids(
@@ -178,11 +327,7 @@ class WindowManager:
 
         ordered_pids: List[int] = []
         pid_set = set()
-        for raw in pids:
-            try:
-                val = int(raw)
-            except (TypeError, ValueError):
-                continue
+        for val in pids:
             if val > 0 and val not in pid_set:
                 pid_set.add(val)
                 ordered_pids.append(val)
@@ -190,11 +335,11 @@ class WindowManager:
             return []
 
         primary_pid = ordered_pids[0]
-        hints_lower = [str(h).strip().lower() for h in (title_hints or []) if str(h).strip()]
+        hints_lower = [h.strip().lower() for h in (title_hints or []) if h and h.strip()]
         user32 = ctypes.windll.user32
         fg_hwnd = 0
         try:
-            fg_hwnd = int(win32gui.GetForegroundWindow() or 0)
+            fg_hwnd = win32gui.GetForegroundWindow() or 0
         except Exception:
             pass
 
@@ -227,7 +372,7 @@ class WindowManager:
                 ex_style = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
                 if (ex_style & win32con.WS_EX_TOOLWINDOW) == 0:
                     score += 20
-                if int(win_pid) == primary_pid:
+                if win_pid == primary_pid:
                     score += 10
                 if hints_lower and title_low:
                     for h in hints_lower:
@@ -237,7 +382,7 @@ class WindowManager:
 
                 candidates.append({
                     "hwnd": int(hwnd),
-                    "pid": int(win_pid),
+                    "pid": win_pid,
                     "title": title or f"窗口 (PID={win_pid})",
                     "is_minimized": is_minimized,
                     "is_maximized": bool(user32.IsZoomed(hwnd)),
@@ -345,7 +490,7 @@ class WindowManager:
 
         is_minimized = bool(user32.IsIconic(hwnd)) if act != "close" else False
         is_maximized = bool(user32.IsZoomed(hwnd)) if act != "close" else False
-        is_foreground = (int(win32gui.GetForegroundWindow() or 0) == hwnd) if act != "close" else False
+        is_foreground = ((win32gui.GetForegroundWindow() or 0) == hwnd) if act != "close" else False
         action_labels = {
             "probe": "已探测到客户端窗口",
             "focus": "已前置唤起窗口",

@@ -4,7 +4,7 @@ import { escapeHtml, showToast, showConfirmDialog, getAdapterSummary, resolveToo
 import { getGabSelectVal } from "../ui/select.js";
 import { ICONS } from "../ui/icons.js";
 import { renderPipeline, renderSchedules, renderHeaderAndBadges, renderLiveCockpit } from "./dashboard.js";
-import { clearTerminalLogs, focusRightSection, switchRightFilter, checkSingleToolUpdate } from "./diagnostics.js";
+import { focusRightSection, switchRightFilter, checkSingleToolUpdate } from "./diagnostics.js";
 import { openToolWebUiInGab, stopToolWebServiceFromWebui } from "./webui.js";
 import { refreshProcessStatus } from "./tools_cockpit.js";
 import { resolveToolCardRuntimeState } from "./tool_cards.js";
@@ -48,9 +48,6 @@ export async function runSingleTool(toolId, useGui = false, dryRun = false) {
     if (pendingToolActions.has(toolId)) return;
     pendingToolActions.add(toolId);
     try {
-        if (appState.config.settings?.auto_clear_logs_on_run) {
-            await clearTerminalLogs();
-        }
         await prepareBackgroundLaunchForTask(false);
         const res = await apiCall(`/api/tools/${toolId}/run`, "POST", {
             override_args: "",

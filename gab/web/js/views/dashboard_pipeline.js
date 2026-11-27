@@ -6,7 +6,7 @@ import { mountGabSelect, getGabSelectVal, renderGabSelectHtml, closeAllGabSelect
 import { ICONS } from "../ui/icons.js";
 import { animateDrawerToggle } from "../ui/motion.js";
 import { getCliInspectionFromStorage, renderCliOptionsForContainer } from "./tools.js";
-import { focusRightSection, clearTerminalLogs } from "./diagnostics.js";
+import { focusRightSection } from "./diagnostics.js";
 import { prepareBackgroundLaunchForTask } from "./settings_modals.js";
 
 export const POST_ACTION_OPTIONS = [
@@ -607,9 +607,6 @@ export async function saveQueueChanges(silent = false) {
 
 export async function startMainQueue(dryRun = false) {
     try {
-        if (appState.config.settings?.auto_clear_logs_on_run) {
-            await clearTerminalLogs();
-        }
         const q = getMainQueue();
         await apiCall("/api/queues", "POST", q);
         await prepareBackgroundLaunchForTask(false);

@@ -9,7 +9,8 @@ export const appState = {
     schedule_states: {},
     history: [],
     anomalies: [],
-    logs: []
+    logs: [],
+    tray_status: { supported: false, active: false, state: "idle", tooltip: "" }
 };
 
 function _readStoredJsonArray(key) {

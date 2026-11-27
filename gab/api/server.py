@@ -7,6 +7,8 @@ GAB 后端核心 API 服务入口 (FastAPI + WebSocket + 静态前端托管)
 
 import asyncio
 import json
+import os
+import threading
 import webbrowser  # noqa: F401 - 由 routers/system.py 复用，保留导出供单测 monkeypatch
 from contextlib import asynccontextmanager
 from typing import List, Optional
@@ -16,11 +18,14 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from gab.api.routers import ALL_ROUTERS
+from gab.core.config import config_manager
 from gab.core.win_utils import get_resource_root
 from gab.services.config_snapshot import config_snapshot_service
 from gab.services.remote_access import remote_auth_manager
 from gab.services.runner import runner_service
 from gab.services.scheduler import scheduler_service
+from gab.services.tray_service import tray_service
+from gab.services.updater import updater_service
 from gab.services.windows_scheduler import windows_scheduler_service
 
 
@@ -82,10 +87,37 @@ async def _app_lifespan(_app: FastAPI):
     scheduler_service.start_background_scheduler()
     windows_scheduler_service.sync_all_configured_schedules()
     runner_service.emit_system_log("GameAutomationBox (GAB) 核心服务已就绪。")
+
+    startup_cancel = threading.Event()
+    if (
+        getattr(config_manager.config.settings, "check_updates_on_startup", False)
+        and os.environ.get("GAB_DISABLE_STARTUP_TASKS", "").strip().lower() not in ("1", "true", "yes")
+    ):
+        def _startup_silent_update_worker():
+            if startup_cancel.wait(timeout=5.0):
+                return
+            try:
+                summary = updater_service.check_all_tools_updates_silent(source_label="启动静默")
+                upd_list = summary.get("updated_tools") or []
+                if upd_list and tray_service.is_active:
+                    names = "、".join(u["tool_name"] for u in upd_list[:4])
+                    extra = f" 等 {len(upd_list)} 项" if len(upd_list) > 4 else ""
+                    tray_service.notify(
+                        f"发现 {len(upd_list)} 项脚本更新",
+                        f"可更新：{names}{extra}（双击托盘图标打开控制台升级）",
+                        level="info",
+                    )
+            except Exception as ex:
+                runner_service.emit_system_log(f"[启动静默版本巡检] 检查异常: {ex}")
+
+        threading.Thread(target=_startup_silent_update_worker, daemon=True, name="GAB-StartupUpdateCheck").start()
+
     try:
         yield
     finally:
+        startup_cancel.set()
         scheduler_service.stop_background_scheduler()
+        tray_service.stop()
         await ws_manager.close_all()
 
 
