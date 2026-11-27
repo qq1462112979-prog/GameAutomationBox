@@ -19,6 +19,7 @@ const handlers = {
     onSyncToolRunningStates: () => { },
     onSyncScheduleRunningStates: () => { },
     onRenderAnomaliesOnly: () => { },
+    onRenderTerminalLogs: () => { },
     onAppendLogLine: () => { },
     onRefreshProcessStatus: () => { }
 };
@@ -75,9 +76,15 @@ export function startHttpPollFallback() {
             if (data.queue_state !== undefined) appState.queue_state = data.queue_state;
             if (data.schedule_states !== undefined) appState.schedule_states = data.schedule_states;
             if (data.shutdown_remaining_seconds !== undefined) appState.shutdown_remaining_seconds = data.shutdown_remaining_seconds;
-            if (data.anomalies !== undefined) appState.anomalies = data.anomalies;
-            if (data.logs && data.logs.length > 0) {
-                appState.logs = data.logs;
+            if (Array.isArray(data.logs)) {
+                const prevLogs = appState.logs || [];
+                const nextLogs = data.logs;
+                const logsChanged = nextLogs.length !== prevLogs.length
+                    || nextLogs[nextLogs.length - 1] !== prevLogs[prevLogs.length - 1];
+                if (logsChanged) {
+                    appState.logs = nextLogs;
+                    handlers.onRenderTerminalLogs();
+                }
             }
             const badge = document.getElementById("wsBadge");
             const txt = document.getElementById("wsStatusText");
@@ -91,7 +98,7 @@ export function startHttpPollFallback() {
         } catch (e) {
             const badge = document.getElementById("wsBadge");
             const txt = document.getElementById("wsStatusText");
-            if (badge) badge.className = "ws-badge disconnected";
+            if (badge) badge.className = "ws-badge offline";
             if (txt) txt.textContent = "已断开";
         }
     }, 3000);
@@ -130,7 +137,7 @@ export function connectWebSocket() {
         if (wsFailCount >= 2) {
             startHttpPollFallback();
         } else {
-            if (badge) badge.className = "ws-badge disconnected";
+            if (badge) badge.className = "ws-badge offline";
             if (txt) txt.textContent = "重连中...";
         }
         if (!wsReconnectTimer) {

@@ -131,14 +131,19 @@ export function matchesTerminalFilter(line, filterVal) {
     return text.includes(`[${filterVal}]`);
 }
 
+const MAX_TERMINAL_DOM_LINES = 500;
+
 export function renderTerminalLogs() {
     const box = document.getElementById("terminalBox");
     if (!box) return;
     const filterVal = getGabSelectVal("terminalFilterSelect") || "all";
     const lines = appState.logs || [];
     const filtered = lines.filter(l => matchesTerminalFilter(l, filterVal));
+    const visible = filtered.length > MAX_TERMINAL_DOM_LINES
+        ? filtered.slice(-MAX_TERMINAL_DOM_LINES)
+        : filtered;
 
-    box.innerHTML = filtered.map(formatLogLineHtml).join("\n");
+    box.innerHTML = visible.map(formatLogLineHtml).join("\n");
     if (isAutoScrollEnabled()) {
         box.scrollTop = box.scrollHeight;
     }
@@ -154,6 +159,9 @@ export function appendSingleLogLine(line) {
     const div = document.createElement("div");
     div.innerHTML = formatLogLineHtml(line);
     box.appendChild(div);
+    while (box.children.length > MAX_TERMINAL_DOM_LINES && box.firstElementChild) {
+        box.removeChild(box.firstElementChild);
+    }
     if (isAutoScrollEnabled()) {
         box.scrollTop = box.scrollHeight;
     }
@@ -336,9 +344,18 @@ export async function executeSingleToolUpdate(toolId) {
             clearInterval(activeUpdatePollers[toolId]);
         }
 
+        let pollErrorCount = 0;
+        const stopUpdatePoller = () => {
+            if (activeUpdatePollers[toolId]) {
+                clearInterval(activeUpdatePollers[toolId]);
+                delete activeUpdatePollers[toolId];
+            }
+        };
+
         activeUpdatePollers[toolId] = setInterval(async () => {
             try {
                 const prog = await apiCall(`/api/tools/${toolId}/update-progress`, "GET");
+                pollErrorCount = 0;
                 const curBtn = document.getElementById(`btn_tool_upd_${toolId}`);
                 const curStatus = document.getElementById(`tool_upd_status_${toolId}`);
 
@@ -350,8 +367,7 @@ export async function executeSingleToolUpdate(toolId) {
                     if (curStatus) curStatus.textContent = "解压并覆盖安装中...";
                     if (curBtn) curBtn.innerHTML = `${ICONS.download}<span>安装中</span>`;
                 } else if (prog.status === "completed") {
-                    clearInterval(activeUpdatePollers[toolId]);
-                    delete activeUpdatePollers[toolId];
+                    stopUpdatePoller();
                     if (curStatus) {
                         curStatus.style.color = "#10b981";
                         curStatus.textContent = "更新成功！";
@@ -366,8 +382,7 @@ export async function executeSingleToolUpdate(toolId) {
                         if (curStatus) curStatus.style.display = "none";
                     }, 4000);
                 } else if (prog.status === "failed") {
-                    clearInterval(activeUpdatePollers[toolId]);
-                    delete activeUpdatePollers[toolId];
+                    stopUpdatePoller();
                     if (curStatus) {
                         curStatus.style.color = "#ef4444";
                         curStatus.textContent = prog.error || "更新失败";
@@ -377,9 +392,30 @@ export async function executeSingleToolUpdate(toolId) {
                         curBtn.innerHTML = `${ICONS.download}<span>更新</span>`;
                     }
                     showToast(prog.error || "更新失败", "#ef4444");
+                } else if (prog.status === "idle" || prog.status === "unknown") {
+                    stopUpdatePoller();
+                    if (curBtn) {
+                        curBtn.disabled = false;
+                        curBtn.innerHTML = `${ICONS.download}<span>更新</span>`;
+                    }
+                    if (curStatus) curStatus.style.display = "none";
                 }
             } catch (err) {
+                pollErrorCount += 1;
                 console.warn("查询更新进度失败", err);
+                if (pollErrorCount >= 5) {
+                    stopUpdatePoller();
+                    const curBtn = document.getElementById(`btn_tool_upd_${toolId}`);
+                    const curStatus = document.getElementById(`tool_upd_status_${toolId}`);
+                    if (curBtn) {
+                        curBtn.disabled = false;
+                        curBtn.innerHTML = `${ICONS.download}<span>更新</span>`;
+                    }
+                    if (curStatus) {
+                        curStatus.style.color = "#ef4444";
+                        curStatus.textContent = "查询更新进度超时";
+                    }
+                }
             }
         }, 1000);
 

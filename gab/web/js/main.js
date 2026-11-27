@@ -47,6 +47,7 @@ apiMod.registerApiHandlers({
     onSyncToolRunningStates: toolsMod.syncToolCardsRunningState,
     onSyncScheduleRunningStates: dashboardMod.syncScheduleRunningStates,
     onRenderAnomaliesOnly: diagMod.renderAnomaliesOnly,
+    onRenderTerminalLogs: diagMod.renderTerminalLogs,
     onAppendLogLine: diagMod.appendSingleLogLine,
     onRefreshProcessStatus: toolsMod.refreshProcessStatus
 });

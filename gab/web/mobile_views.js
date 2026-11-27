@@ -83,10 +83,14 @@ function getMainQueue() {
     return { id: "queue_daily_main", name: "日常任务序列", steps: [] };
 }
 
+function getMobileTaskItems() {
+    return Object.values(mState.running_tools || {}).filter(it => it?.run_kind !== "service");
+}
+
 function renderMobileOverviewDynamic() {
     const tools = mState.config.tools || [];
-    const runningMap = mState.running_tools || {};
-    const runCount = Object.keys(runningMap).length;
+    const taskItems = getMobileTaskItems();
+    const runCount = taskItems.length;
     const activeScheds = (mState.config.schedules || []).filter(s => s.enabled).length;
     const anomCount = (mState.anomalies || []).length;
 
@@ -128,8 +132,7 @@ function renderMobileOverviewDynamic() {
     const activeCard = document.getElementById("mActiveRunSummary");
     if (activeCard) {
         if (anyActive) {
-            const items = Object.values(runningMap);
-            const names = items.map(i => `${i.tool_name} (${fmtClock(i.elapsed_seconds)})`).join(" · ");
+            const names = taskItems.map(i => `${i.tool_name} (${fmtClock(i.elapsed_seconds)})`).join(" · ");
             activeCard.style.display = "block";
             activeCard.innerHTML = `
                 <div class="m-row-between">
@@ -278,8 +281,14 @@ function getGameFallbackAvatarSrc(game) {
 
 function getGameAvatarSrc(game) {
     const execPath = (game?.game_exec_path || "").trim();
-    if (execPath) {
-        return `/api/games/icon?path=${encodeURIComponent(execPath)}&size=64`;
+    const androidPkg = (game?.android_package || "").trim();
+    const emuDir = (game?.emulator_dir || "").trim();
+    if (execPath || androidPkg) {
+        const qs = new URLSearchParams({ size: "64" });
+        if (execPath) qs.set("path", execPath);
+        if (androidPkg) qs.set("package", androidPkg);
+        if (emuDir) qs.set("emu_dir", emuDir);
+        return `/api/games/icon?${qs.toString()}`;
     }
     return getGameFallbackAvatarSrc(game);
 }
@@ -321,9 +330,11 @@ function renderMobileGamesAndTools() {
         const platTag = game.platform === "emulator" ? "模拟器" : "PC 客户端";
 
         const toolsHtml = innerTools.map(tool => {
-            const isRun = Boolean(runningMap[tool.id]);
+            const runItem = runningMap[tool.id];
+            const isRun = Boolean(runItem);
+            const isService = runItem?.run_kind === "service";
             const statusTag = isRun
-                ? `<span class="m-tag active">运行中</span>`
+                ? (isService ? `<span class="m-tag primary">Web 托管</span>` : `<span class="m-tag active">运行中</span>`)
                 : `<span class="m-tag">${escapeHtml(tool.last_status || "idle")}</span>`;
 
             return `
@@ -333,9 +344,11 @@ function renderMobileGamesAndTools() {
                     ${statusTag}
                 </div>
                 <div class="m-btn-row">
-                    ${isRun ? `
-                        <button class="m-btn m-btn-danger m-btn-sm m-flex-1" onclick="mobileStopTool('${escapeHtml(tool.id)}')">强制终止脚本</button>
+                    ${isRun ? (isService ? `
+                        <button class="m-btn m-btn-danger m-btn-sm m-flex-1" onclick="mobileStopWebService('${escapeHtml(tool.id)}')">停服</button>
                     ` : `
+                        <button class="m-btn m-btn-danger m-btn-sm m-flex-1" onclick="mobileStopTool('${escapeHtml(tool.id)}')">强制终止脚本</button>
+                    `) : `
                         <button class="m-btn m-btn-primary m-btn-sm m-flex-1" onclick="mobileRunTool('${escapeHtml(tool.id)}', false)">立即运行</button>
                         <button class="m-btn m-btn-sm" onclick="mobileRunTool('${escapeHtml(tool.id)}', true)">演练</button>
                     `}
@@ -381,13 +394,23 @@ async function mobileStopTool(toolId) {
     }
 }
 
+async function mobileStopWebService(toolId) {
+    try {
+        const res = await mApiCall(`/api/tools/${encodeURIComponent(toolId)}/stop-web-service`, "POST");
+        showMobileToast(res.message || "已停止托管 Web 服务", "#ef4444");
+        manualRefreshAll();
+    } catch (e) {
+        showMobileToast("停服失败: " + e.message, "#ef4444");
+    }
+}
+
 async function mobileStopAnyActive() {
     const qState = mState.queue_state || {};
     if (qState.running) {
         await mobileStopQueue();
         return;
     }
-    const ids = Object.keys(mState.running_tools || {});
+    const ids = getMobileTaskItems().map(it => it.tool_id).filter(Boolean);
     if (ids.length === 0) {
         showMobileToast("当前没有运行中的任务", "#3b82f6");
         return;
@@ -419,10 +442,20 @@ function renderMobileCockpit() {
     const badgeEl = document.getElementById("mCockpitBadge");
     if (!listEl) return;
     const items = Object.values(mState.running_tools || {});
+    const taskItems = items.filter(it => it?.run_kind !== "service");
+    const serviceItems = items.filter(it => it?.run_kind === "service");
 
     if (badgeEl) {
-        badgeEl.textContent = items.length > 0 ? `${items.length} 运行中` : "待命";
-        badgeEl.className = items.length > 0 ? "m-tag active" : "m-tag";
+        if (taskItems.length > 0) {
+            badgeEl.textContent = `${taskItems.length} 运行中`;
+            badgeEl.className = "m-tag active";
+        } else if (serviceItems.length > 0) {
+            badgeEl.textContent = `${serviceItems.length} 服务托管`;
+            badgeEl.className = "m-tag primary";
+        } else {
+            badgeEl.textContent = "待命";
+            badgeEl.className = "m-tag";
+        }
     }
 
     if (items.length === 0) {
@@ -431,6 +464,7 @@ function renderMobileCockpit() {
     }
 
     listEl.innerHTML = items.map(item => {
+        const isService = item.run_kind === "service";
         const elapsed = Number(item.elapsed_seconds || 0);
         const idle = Number(item.idle_seconds || 0);
         const maxDur = Number(item.max_duration_seconds || 0);
@@ -439,14 +473,21 @@ function renderMobileCockpit() {
         const idlePct = maxIdle > 0 ? Math.min(100, Math.round((idle / maxIdle) * 100)) : 0;
         const durCls = durPct >= 85 ? "danger" : (durPct >= 65 ? "warn" : "");
         const idleCls = idlePct >= 80 ? "danger" : (idlePct >= 50 ? "warn" : "");
-        let gameTag = `<span class="m-tag">${escapeHtml(item.game_status_label || "未绑进程")}</span>`;
-        if (item.game_status_label === "重启/重连中" || item.game_status_label === "收尾确认中") {
-            gameTag = `<span class="m-tag u-mob-6b6cf8">${escapeHtml(item.game_status_label)}</span>`;
-        } else if (item.game_alive === true || item.game_status_label === "已完成" || item.game_status_label === "收尾中") {
-            gameTag = `<span class="m-tag active">${escapeHtml(item.game_status_label || "游戏在线")}</span>`;
-        } else if (item.game_alive === false) {
-            gameTag = `<span class="m-tag danger">${escapeHtml(item.game_status_label || "游戏离线")}</span>`;
+        let gameTag = isService
+            ? `<span class="m-tag primary">Web 托管</span>`
+            : `<span class="m-tag">${escapeHtml(item.game_status_label || "未绑进程")}</span>`;
+        if (!isService) {
+            if (item.game_status_label === "重启/重连中" || item.game_status_label === "收尾确认中") {
+                gameTag = `<span class="m-tag u-mob-6b6cf8">${escapeHtml(item.game_status_label)}</span>`;
+            } else if (item.game_alive === true || item.game_status_label === "已完成" || item.game_status_label === "收尾中") {
+                gameTag = `<span class="m-tag active">${escapeHtml(item.game_status_label || "游戏在线")}</span>`;
+            } else if (item.game_alive === false) {
+                gameTag = `<span class="m-tag danger">${escapeHtml(item.game_status_label || "游戏离线")}</span>`;
+            }
         }
+        const stopBtn = isService
+            ? `<button class="m-btn m-btn-danger m-btn-xs" onclick="mobileStopWebService('${escapeHtml(item.tool_id)}')">停服</button>`
+            : `<button class="m-btn m-btn-danger m-btn-xs" onclick="mobileStopTool('${escapeHtml(item.tool_id)}')">终止</button>`;
 
         return `
         <div class="m-cockpit-item">
@@ -455,7 +496,7 @@ function renderMobileCockpit() {
                     <span class="u-mob-749fa8">${escapeHtml(item.tool_name)}</span>
                     ${gameTag}
                 </div>
-                <button class="m-btn m-btn-danger m-btn-xs" onclick="mobileStopTool('${escapeHtml(item.tool_id)}')">终止</button>
+                ${stopBtn}
             </div>
             <div class="m-sub-text u-mob-643a7c">
                 PID: ${item.pid || "-"} · 模式: ${escapeHtml(item.mode_label || "直连")} · 已跑 ${fmtClock(elapsed)}${maxDur > 0 ? " / " + fmtClock(maxDur) : ""}
@@ -503,7 +544,7 @@ function renderMobileProcessList() {
                         <span class="m-tag primary">${escapeHtml(p.cat)}</span>
                     </div>
                     <div class="m-sub-text u-mob-327897">
-                        ${escapeHtml(p.name)} · PID ${p.pid} · ${p.memory_mb || 0} MB · 运行 ${escapeHtml(p.uptime || "-")}
+                        ${escapeHtml(p.name)} · PID ${p.pid} · ${p.memory_mb || 0} MB · 运行 ${escapeHtml(p.uptime_str || p.uptime || "-")}
                     </div>
                 </div>
                 <button class="m-btn m-btn-danger m-btn-xs" data-pid="${Number(p.pid) || 0}" data-name="${escapeHtml(p.name || '')}" data-adb="${escapeHtml(p.adb_address || '')}" data-pkg="${escapeHtml(p.android_package || '')}" data-emu="${escapeHtml(p.emu_dir || '')}" onclick="mobileKillProcessFromBtn(this)">强杀</button>

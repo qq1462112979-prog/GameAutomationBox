@@ -222,7 +222,53 @@ export function renderLiveCockpit() {
     container.innerHTML = cardsHtml.join("");
 }
 
+let pcShutdownTickTimer = null;
+
+function ensurePcShutdownTicker() {
+    if (pcShutdownTickTimer) return;
+    pcShutdownTickTimer = setInterval(() => {
+        const rem = Number(appState.shutdown_remaining_seconds || 0);
+        if (rem > 0) {
+            appState.shutdown_remaining_seconds = Math.max(0, rem - 1);
+            renderPcShutdownBanner();
+        } else {
+            clearInterval(pcShutdownTickTimer);
+            pcShutdownTickTimer = null;
+        }
+    }, 1000);
+}
+
+export function renderPcShutdownBanner() {
+    const banner = document.getElementById("pcShutdownBanner");
+    const txt = document.getElementById("pcShutdownText");
+    if (!banner || !txt) return;
+    const rem = Math.max(0, Number(appState.shutdown_remaining_seconds || 0));
+    if (rem > 0) {
+        banner.classList.remove("u-hidden");
+        txt.textContent = `电脑将在 ${rem} 秒后自动关机`;
+        ensurePcShutdownTicker();
+    } else {
+        banner.classList.add("u-hidden");
+        if (pcShutdownTickTimer) {
+            clearInterval(pcShutdownTickTimer);
+            pcShutdownTickTimer = null;
+        }
+    }
+}
+
+export async function cancelShutdownFromPc() {
+    try {
+        const res = await apiCall("/api/system/cancel-shutdown", "POST");
+        appState.shutdown_remaining_seconds = 0;
+        renderPcShutdownBanner();
+        showToast(res.message || "已取消系统自动关机", "#10b981");
+    } catch (e) {
+        showToast("取消关机失败: " + e.message, "#ef4444");
+    }
+}
+
 export function renderHeaderAndBadges() {
+    renderPcShutdownBanner();
     const tools = appState.config.tools || [];
     const runningCount = Object.values(appState.running_tools || {}).filter(it => it?.run_kind !== "service").length;
     const schedRunningCount = Object.keys(appState.schedule_states || {}).length;

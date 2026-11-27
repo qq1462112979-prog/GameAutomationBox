@@ -56,7 +56,7 @@ export async function refreshTrayStatus() {
 
         const autoTag = document.getElementById("autostartStatusTag");
         if (autoTag) {
-            autoTag.className = auto.registered ? "tag tag-success" : "tag";
+            autoTag.className = auto.registered ? "tag tag-active" : "tag";
             autoTag.textContent = auto.state_label || (auto.registered ? "已注册" : "未注册");
         }
     } catch (e) {
@@ -501,7 +501,7 @@ export async function runAdapterDirectoryTest() {
         details.innerHTML = `
             <div><strong>测试路径：</strong> <code>${escapeHtml(res.root_dir)}</code></div>
             <div><strong>诊断总结：</strong> ${escapeHtml(res.diagnostics || '')}</div>
-            <div class="u-pc-ff6eee"><strong>命中特征文件 (${res.matched_signatures.length}/${res.total_signatures.length})：</strong> ${res.matched_signatures.map(s => `<span class="tag tag-success u-pc-643a7c">${escapeHtml(s)}</span>`).join(" ") || '无'}</div>
+            <div class="u-pc-ff6eee"><strong>命中特征文件 (${res.matched_signatures.length}/${res.total_signatures.length})：</strong> ${res.matched_signatures.map(s => `<span class="tag tag-active u-pc-643a7c">${escapeHtml(s)}</span>`).join(" ") || '无'}</div>
             <div class="u-pc-ff6eee"><strong>发现的 CLI 程序：</strong> ${res.found_cli_executables.map(e => `<code>${escapeHtml(e)}</code>`).join(" ") || '无'}</div>
             <div class="u-pc-bb680e"><strong>发现的 GUI 程序：</strong> ${res.found_gui_executables.map(e => `<code>${escapeHtml(e)}</code>`).join(" ") || '无'}</div>
         `;

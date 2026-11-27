@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>GameAutomationBox (GAB) - 二游自动化日常控制台</title>
     <link rel="icon" href="/static/assets/icon.ico">
-    <link rel="stylesheet" href="/static/tokens.css?v=1.0.2">
-    <link rel="stylesheet" href="/static/styles.css?v=3.9.9">
+    <link rel="stylesheet" href="/static/tokens.css?v=1.0.3">
+    <link rel="stylesheet" href="/static/styles.css?v=4.0.0">
 </head>
 <body>
     <!-- 顶部全局控制栏 (兼容 Tauri 与标准桌面无边框拖拽) -->
@@ -52,6 +52,14 @@
             </div>
         </div>
     </header>
+
+    <div id="pcShutdownBanner" class="shutdown-banner u-hidden">
+        <div class="shutdown-banner-info">
+            <span class="live-dot-pulse"></span>
+            <span id="pcShutdownText">电脑已进入关机倒计时</span>
+        </div>
+        <button class="btn btn-sm btn-danger" onclick="cancelShutdownFromPc()">取消关机</button>
+    </div>
 
     <!-- 主体三栏布局：左侧导航 + 中央工作区 + 右侧可收起监控与诊断栏 -->
     <div class="main-layout">
@@ -1217,6 +1225,6 @@
     <div id="gabSelectPortalMenu" class="gab-select-portal-menu"></div>
     <div id="gabTimePickerPortalMenu" class="gab-timepicker-portal-menu"></div>
     <div id="toastContainer" class="toast-container"></div>
-    <script type="module" src="/static/js/main.js?v=1.0.44"></script>
+    <script type="module" src="/static/js/main.js?v=1.0.45"></script>
 </body>
 </html>

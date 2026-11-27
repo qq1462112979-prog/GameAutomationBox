@@ -7,6 +7,7 @@ export const appState = {
     running_tools: {},
     queue_state: { running: false, step_results: [] },
     schedule_states: {},
+    shutdown_remaining_seconds: 0,
     history: [],
     anomalies: [],
     logs: [],

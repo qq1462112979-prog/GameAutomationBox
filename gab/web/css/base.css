@@ -148,10 +148,31 @@ body {
     font-weight: 600;
 }
 
-.ws-badge.offline {
+.ws-badge.offline,
+.ws-badge.disconnected {
     background: var(--c-danger-soft);
     border-color: rgba(239, 68, 68, 0.35);
     color: var(--c-danger);
+}
+
+.shutdown-banner {
+    background: rgba(127, 29, 29, 0.85);
+    border-bottom: 1px solid var(--c-danger);
+    padding: 8px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-shrink: 0;
+}
+
+.shutdown-banner-info {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #fecaca;
+    font-size: 12.5px;
+    font-weight: 600;
 }
 
 .ws-dot {
@@ -314,7 +335,8 @@ body {
     border-radius: 99px;
 }
 
-.nav-badge.active-state {
+.nav-badge.active-state,
+.nav-badge.active {
     background: var(--c-active-soft);
     border-color: rgba(16, 185, 129, 0.35);
     color: var(--c-active);

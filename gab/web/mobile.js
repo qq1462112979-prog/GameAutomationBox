@@ -13,6 +13,7 @@ let mState = {
 let mAuthStatus = { is_local: false, auth_required: false, authenticated: true };
 let mWs = null;
 let mWsFailCount = 0;
+let mWsReconnectTimer = null;
 let mPollTimer = null;
 let mProcTimer = null;
 let mProcessData = null;
@@ -328,12 +329,20 @@ async function mobileLogout() {
         await fetch("/api/remote/logout", { method: "POST", credentials: "same-origin" });
     } catch (e) {}
     setStoredToken("");
+    mWsFailCount = 0;
+    if (mWsReconnectTimer) { clearTimeout(mWsReconnectTimer); mWsReconnectTimer = null; }
     if (mWs) {
+        mWs.onopen = null;
+        mWs.onclose = null;
+        mWs.onmessage = null;
+        mWs.onerror = null;
         try { mWs.close(); } catch (e) {}
         mWs = null;
     }
     if (mPollTimer) { clearInterval(mPollTimer); mPollTimer = null; }
     if (mProcTimer) { clearInterval(mProcTimer); mProcTimer = null; }
+    if (mShutdownTickTimer) { clearInterval(mShutdownTickTimer); mShutdownTickTimer = null; }
+    updateConnBadge(false, "已退出");
     showAuthOverlay("");
 }
 
@@ -355,6 +364,13 @@ function updateConnBadge(online, label) {
 
 function connectMobileWebSocket() {
     if (mPollTimer) return;
+    if (mWsReconnectTimer) {
+        clearTimeout(mWsReconnectTimer);
+        mWsReconnectTimer = null;
+    }
+    if (mWs && (mWs.readyState === WebSocket.OPEN || mWs.readyState === WebSocket.CONNECTING)) {
+        return;
+    }
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     const tok = getStoredToken();
     const qs = tok ? `?token=${encodeURIComponent(tok)}` : "";
@@ -371,6 +387,7 @@ function connectMobileWebSocket() {
     };
 
     mWs.onclose = (ev) => {
+        mWs = null;
         if (ev && ev.code === 4401) {
             showAuthOverlay("会话已过期，请重新输入访问口令");
             return;
@@ -381,7 +398,12 @@ function connectMobileWebSocket() {
             return;
         }
         updateConnBadge(false, "重连中");
-        setTimeout(connectMobileWebSocket, 2500);
+        if (!mWsReconnectTimer) {
+            mWsReconnectTimer = setTimeout(() => {
+                mWsReconnectTimer = null;
+                connectMobileWebSocket();
+            }, 2500);
+        }
     };
 
     mWs.onmessage = (evt) => {
@@ -437,10 +459,14 @@ function handleMobileWsMessage(msg) {
         renderMobileCockpit();
         renderMobileGamesAndTools();
     } else if (msg.type === "log") {
-        const line = msg.data.line;
+        const line = typeof msg.data === "string" ? msg.data : (msg.data?.line || "");
+        if (!line) return;
         mState.logs.push(line);
         if (mState.logs.length > maxLines) mState.logs.shift();
         appendMobileLogLine(line);
+    } else if (msg.type === "logs_cleared") {
+        mState.logs = [];
+        renderMobileLogs();
     } else if (msg.type === "status_change") {
         manualRefreshAll();
     } else if (msg.type === "process_refresh") {
@@ -457,6 +483,9 @@ function handleMobileWsMessage(msg) {
     } else if (msg.type === "anomaly") {
         showMobileToast(`[异常告警] ${msg.data.tool_name}: ${msg.data.summary}`, "#ef4444");
         manualRefreshAll();
+    } else if (msg.type === "shutdown_countdown") {
+        mState.shutdown_remaining_seconds = Number(msg.data?.remaining_seconds || 0);
+        renderShutdownBanner();
     }
 }
 
