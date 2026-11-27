@@ -257,8 +257,8 @@ details[open] > :not(summary) {
 }
 
 .wd-section-card {
-    background: var(--bg-card-subtle);
-    border: 1px solid var(--bg-card-hover);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
     border-radius: 6px;
     padding: 14px 16px;
     display: flex;
