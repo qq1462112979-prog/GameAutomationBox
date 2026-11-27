@@ -5,6 +5,27 @@
 
 ---
 
+## [v0.5.0] - 2026-11-28 (PC/模拟器全链路窗口控制、系统托盘保活、安全加固与全栈模块化)
+
+### 1. PC 游戏与安卓模拟器双端窗口控制体系
+* **PC 启动参数与 Win32 窗口校准**：新增 `gab/services/pc_launch_inspector.py` 与 `WindowControlConfig`，支持静态探测 Unity / Unreal 引擎目录指纹、快捷方式参数及运行态命令行脱敏复用；按 `apply_scope`（`automation_only | always | off`）安全注入无边框/窗口化/分辨率参数，并在就绪后通过 Win32 API 精确校准客户区分辨率、多显示器归属及坐标。
+* **安卓模拟器参数预设与宿主定位**：新增 `gab/services/emulator_window_inspector.py`，覆盖雷电（`ldconsole`）、MuMu12（`MuMuManager`）、夜神（`NoxConsole`）、逍遥（`memuc`）驱动能力与 PE 安全探测，支持冷启动前无损写入安卓内部分辨率/DPI/窗口锁定策略，以及按实例 PID 隔离的 Win32 宿主窗口跨屏平铺与缩放。
+* **启动后焦点治理与 Z 序修复**：`WindowControlConfig.post_launch_state` 新增 `focus`（保持焦点）模式（`normal | focus | no_activate | minimize`）；在 `gab/core/win_utils.py` 统一封装 `AllowSetForegroundWindow` 与显式 `STARTUPINFO`（避免静默后台进程子窗口继承 `SW_HIDE` 掉到桌面最底层），并在 `WindowManager._bring_hwnd_to_front()` 引入 `HWND_TOPMOST` $\rightarrow$ `HWND_NOTOPMOST` Z 序物理抬升、`PeekMessageW` 队列初始化及双向 `AttachThreadInput` 激活。
+
+### 2. 系统托盘后台保活与工作台交互升级
+* **系统托盘守护服务**：新增 `gab/services/tray_service.py` 与 `gab/services/tray_win32.py`，支持关闭主窗口最小化至托盘、独立菜单快速操作与异常通知，以及 Runner 执行真实任务前的后台最小化让位逻辑；同步统一平滑重启交接与进程守护。
+* **游戏工作台排版与统一动效重构**：将「游戏环境策略」收归「游戏起停规则」内部，游戏管理模块全面采用与脚本卡片一致的 `.policy-summary-strip` 环境摘要条 + `.collapsible-sub` 二级记忆折叠栈；引入 `tokens.css` 与 `motion.js` 动效契约，完善看门狗卡片统一视觉并修正瀑布流列排布与滚动条抖动。
+
+### 3. 全栈模块轻量化重构与历史契约治理 (Close #4, #23, #31)
+* **前端 ES Modules Phase 4 完成与样式解耦**：彻底完成前端模块化拆解，消除旧内联脚本与死路由/废弃 Tauri 命令；下线失配的默认窗口尺寸设置项与 `resize` 接口，由原生桌面壳统一托管窗口大小。
+* **后端模块化与静态类型零告警**：拆解超大核心服务并统一生命周期、调度器、签名匹配及可移植适配覆盖层；推进历史遗留字段单入口迁移并消除双头同步；全库执行 `pyrefly` 静态类型检查清零至 `0` 诊断并固化类型红线。
+
+### 4. 安全加固、稳定性修复与 CI 门禁完善 (Close #16, #24, #25, #26, #27, #28)
+* **安全边界加固**：封堵适配器路径穿越、跨工具配置快照越权、提权命令注入与前端 XSS/误杀风险；强化远程鉴权限流、本机访问守卫与 WebSocket CSWSH 防御，消除默认密钥回退。
+* **核心缺陷修复与测试扩充**：根治进程指纹误匹配、激活 `default_watchdog`、修复 Runner 日志串台/互斥锁/配置回滚/定时任务边界问题，并同步修正前端 WebSocket 契约与移动端 SW 缓存（单元测试总数扩充至 117 项，补充干净检出 CI 门禁）。
+
+---
+
 ## [v0.4.2] - 2026-11-22 (无损黑盒配置模板、WebUI 按需窗口与标签轨体验升级)
 
 ### 1. 配置沙盒升级与黑盒配置模板
