@@ -76,18 +76,6 @@ export async function refreshDisplayMetrics() {
     }
 }
 
-export async function applyWindowSizeNow() {
-    const w = parseInt(document.getElementById("setWinWidth")?.value || "1440", 10);
-    const h = parseInt(document.getElementById("setWinHeight")?.value || "960", 10);
-    try {
-        const res = await apiCall("/api/window/resize", "POST", { width: w, height: h });
-        showToast(`已调整桌面窗口尺寸: ${res.logical_size || (w + '×' + h)} (DPI: ${Math.round(res.scale * 100)}%)`, "#10b981");
-        refreshDisplayMetrics();
-    } catch (e) {
-        showToast("调整窗口尺寸失败: " + e.message, "#ef4444");
-    }
-}
-
 function getTauriWindowLabel() {
     return window.__TAURI_INTERNALS__?.metadata?.currentWindow?.label || "main";
 }
@@ -246,8 +234,6 @@ export function renderGlobalSettingsForm() {
         if (el && val !== undefined && val !== null) el.checked = Boolean(val);
     };
 
-    setVal("setWinWidth", s.window_width ?? 1920);
-    setVal("setWinHeight", s.window_height ?? 1080);
     setGabSelectVal("setUiDensity", s.ui_density || "standard", true);
     setGabSelectVal("setTerminalFontSize", String(s.terminal_font_size || 13), true);
     setVal("setMaxLogLines", s.max_log_lines ?? 1500);
@@ -270,8 +256,6 @@ export async function saveGlobalSettingsFromUI() {
     const s = appState.config?.settings || {};
     const payload = {
         ...s,
-        window_width: parseInt(document.getElementById("setWinWidth")?.value || "1920", 10),
-        window_height: parseInt(document.getElementById("setWinHeight")?.value || "1080", 10),
         ui_density: getGabSelectVal("setUiDensity") || "standard",
         terminal_font_size: parseInt(getGabSelectVal("setTerminalFontSize") || "13", 10),
         max_log_lines: parseInt(document.getElementById("setMaxLogLines")?.value || "1500", 10),

@@ -306,8 +306,6 @@ class TaskRunRecord(BaseModel):
 class GlobalPresetSettings(BaseModel):
     """全局基本预设与界面自定义设置"""
     # 1. 前端界面自定义
-    window_width: int = 1920
-    window_height: int = 1080
     ui_density: str = "standard"             # "standard" | "compact"
     terminal_font_size: int = 13             # 12 | 13 | 14
     max_log_lines: int = 1500

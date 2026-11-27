@@ -55,11 +55,6 @@ class OpenExternalUrlRequest(BaseModel):
     url: str = ""
 
 
-class WindowResizeRequest(BaseModel):
-    width: int
-    height: int
-
-
 class TrayNotifyRequest(BaseModel):
     kind: str = "minimized_to_tray"
     title: str = ""
@@ -349,14 +344,6 @@ def save_global_settings(settings: GlobalPresetSettings):
 @router.get("/api/window/metrics")
 def get_window_display_metrics():
     return window_manager.get_display_metrics()
-
-
-@router.post("/api/window/resize", dependencies=[Depends(require_local_request)])
-def resize_desktop_window(req: WindowResizeRequest):
-    res = window_manager.set_window_geometry(req.width, req.height, center=True)
-    if not res.get("success"):
-        raise HTTPException(status_code=400, detail=res.get("error", "调整尺寸失败"))
-    return res
 
 
 @router.post("/api/window/minimize", dependencies=[Depends(require_local_request)])

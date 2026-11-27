@@ -414,25 +414,11 @@
                             <svg class="icon" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
                             <span>界面外观</span>
                         </div>
-                        <span class="tag">默认 1920 × 1080</span>
                     </div>
                     <div class="collapsible-body">
                         <div id="displayMetricsBanner" class="display-metrics-banner">
                             <span id="displayMetricsText">正在读取主显示器 DPI 与有效工作区...</span>
                             <button class="btn btn-sm u-pc-ed67a3" onclick="refreshDisplayMetrics()">刷新检测</button>
-                        </div>
-
-                        <div class="setting-row">
-                            <div class="setting-info">
-                                <div class="setting-label">默认窗口尺寸 (逻辑像素)</div>
-                                <div class="setting-sub">支持根据系统 DPI 缩放自动换算物理坐标，保持界面不模糊变形</div>
-                            </div>
-                            <div class="setting-control">
-                                <input type="number" id="setWinWidth" class="input input-w-sm" value="1440">
-                                <span>×</span>
-                                <input type="number" id="setWinHeight" class="input input-w-sm" value="960">
-                                <button class="btn btn-sm btn-primary" onclick="applyWindowSizeNow()" title="立即按此像素调整并居中桌面窗口">立即应用并居中</button>
-                            </div>
                         </div>
 
                         <div class="setting-row">
@@ -1225,6 +1211,6 @@
     <div id="gabSelectPortalMenu" class="gab-select-portal-menu"></div>
     <div id="gabTimePickerPortalMenu" class="gab-timepicker-portal-menu"></div>
     <div id="toastContainer" class="toast-container"></div>
-    <script type="module" src="/static/js/main.js?v=1.0.45"></script>
+    <script type="module" src="/static/js/main.js?v=1.0.46"></script>
 </body>
 </html>

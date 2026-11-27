@@ -117,30 +117,6 @@ class WindowManager:
         except Exception:
             return default_metrics
 
-    def set_window_geometry(self, width: int, height: int, center: bool = True) -> Dict[str, Any]:
-        """按逻辑尺寸重设 GAB 桌面窗口并可选居中"""
-        if not HAS_WIN32 or os.name != "nt":
-            return {"success": False, "error": "当前环境不支持桌面窗口尺寸调整"}
-        hwnd = self.find_gab_window_hwnd()
-        if not hwnd:
-            return {"success": False, "error": "未找到 GAB 桌面窗口句柄"}
-        try:
-            metrics = self.get_display_metrics()
-            scale = float(metrics.get("scale", 1.0) or 1.0)
-            phys_w = max(640, round(width * scale))
-            phys_h = max(480, round(height * scale))
-            if center:
-                x = max(0, (int(metrics["screen_w"]) - phys_w) // 2)
-                y = max(0, (int(metrics["screen_h"]) - phys_h) // 2)
-                flags = win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE
-            else:
-                x, y = 0, 0
-                flags = win32con.SWP_NOMOVE | win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE
-            win32gui.SetWindowPos(hwnd, 0, x, y, phys_w, phys_h, flags)
-            return {"success": True, "width": width, "height": height}
-        except Exception as e:
-            return {"success": False, "error": str(e)}
-
     def minimize(self) -> Dict[str, Any]:
         """最小化 GAB 桌面窗口（若已处于最小化状态则幂等跳过）"""
         if not HAS_WIN32 or os.name != "nt":
@@ -269,16 +245,12 @@ class WindowManager:
             exe = next((cand for cand in browser_candidates if cand and os.path.exists(cand)), None)
             if exe:
                 try:
-                    from gab.core.config import config_manager
-
-                    cfg_w = config_manager.config.settings.window_width or 1440
-                    cfg_h = config_manager.config.settings.window_height or 960
                     profile_dir = str(root_dir / "data" / "gab_browser_profile")
                     os.makedirs(profile_dir, exist_ok=True)
                     self._frontend_proc = subprocess.Popen([
                         exe,
                         f"--app={url}",
-                        f"--window-size={cfg_w},{cfg_h}",
+                        "--window-size=1440,960",
                         f"--user-data-dir={profile_dir}",
                         "--proxy-bypass-list=<-loopback>;127.0.0.1;localhost;::1",
                         "--no-first-run",

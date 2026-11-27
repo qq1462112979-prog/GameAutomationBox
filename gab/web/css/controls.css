@@ -219,7 +219,6 @@ textarea.input {
 }
 
 .input-w-xs { width: 65px; }
-.input-w-sm { width: 90px; }
 .input-w-md { width: 100px; }
 
 /* 统一数字输入框：隐藏原生白底步进箭头，启用等宽数字排版 */
