@@ -30,7 +30,8 @@ GAB 采用 **「Python (FastAPI + Uvicorn) 后端 + Web 前端 (PC 控制台 / �
 
 ## 2. 界面设计与交互规范 (shadcn/ui Modern Dark)
 
-* **视觉与 Tokens**：参考 `shadcn/ui` Dark，保持高信噪比与适度圆角（遵循 [`tokens.css`](./gab/web/tokens.css)，禁止大面积高饱和横幅与粗糙直角嵌套，表单控件对齐 `--control-h-sm/md/lg`）。
+* **视觉与 Tokens**：参考 `shadcn/ui` Dark，保持高信噪比与适度圆角（遵循 [`tokens.css`](./gab/web/tokens.css) 字阶 `--fs-2xs/xs/sm/base/md/lg` 与高度阶梯 `--control-h-sm/md/lg`，禁止在样式中绕过 Token 写死散乱字号或大面积高饱和横幅与粗糙直角嵌套）。
+* **容器外框嵌套红线（$\le 2$ 层带框容器）**：可感知的底色+边框容器仅保留至「主卡片（`.collapsible-card` / `.card`）$\rightarrow$ 子折叠区（`.collapsible-sub`）」；子面板与抽屉内部（第 3 层及以下）严禁再层层套用卡片边框，统一使用水平分隔线、留白间距与标题层级划分；双列同排字段优先采用「上标签 + 下控件」布局，单字段值与单位可使用 `.input-addon` 拼合。
 * **原生 ES Modules 与样式**：严禁引入已废弃的 `app.js` 或 Tailwind；严禁在 HTML/JS 模板新增静态内联 `style="..."` 或重复 `:root` 色板；共享状态通过 `state.js` 原地合并（`Object.assign`），HTML 内联回调经 [`main.js`](./gab/web/js/main.js) 暴露，动态文本须 `escapeHtml()`。
 * **控件与校验**：全站下拉框统一用 `renderGabSelectHtml`，严禁原生未美化 `<select>`；脚本卡片客户端启动按钮（🖥）须无参拉起原生入口（`args=""`）。修改 `gab/web/` 后须更新 `?v=`/`sw.js` 缓存标记，并运行 [`gab-frontend-guard`](./.agents/skills/gab-frontend-guard/SKILL.md)（`check_frontend.py`）。
 

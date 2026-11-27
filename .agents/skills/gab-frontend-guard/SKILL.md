@@ -30,6 +30,7 @@ py .agents/skills/gab-frontend-guard/scripts/check_frontend.py --strict
 
 - 新增列表/下拉选项禁止使用 `.btn` 实心按钮堆砌，应参考 `.gab-select-option` / `.emu-pkg-item` 采用扁平无边框 + `hover` 高亮。
 - 状态提示优先使用 6px 圆点或 `--c-active-soft` 等柔和微标签，禁止大面积高饱和色块或多余边框。
-- 同行表单控件高度遵循 `--control-h-sm (28px)` / `--control-h-md (32px)` / `--control-h-lg (36px)`。
+- **容器外框嵌套上限（`<= 2` 层）**：带边框与底色的容器只允许到「主卡片（`.collapsible-card`/`.card`）→ 子折叠区（`.collapsible-sub`）」，其内部（第 3 层及以下）严禁继续嵌套带边框圆角的盒子，须改用 `border-top` 分隔线、留白与轻标题划分区块。
+- **字号与控件高度契约**：统一使用 `tokens.css` 的 `--fs-2xs/xs/sm/base/md/lg`（`10.5/11/12/13/14/15.5px`），同行表单控件高度遵循 `--control-h-sm (28px)` / `--control-h-md (32px)` / `--control-h-lg (36px)`；双列同排表单采用「上标签 + 下控件」。
 - 修改 WebSocket / API 状态同步逻辑（如 `api.js`）时，必须先核对 `gab/api/server.py` 与 `gab/services/runner.py` 实际发送的事件名与数据结构，直接替换失配分支，禁止在错误逻辑上叠加定时轮询或假状态补丁。
 

@@ -9,7 +9,7 @@
     height: var(--control-h-md);
     padding: 0 12px;
     border-radius: var(--radius-sm);
-    font-size: 12.5px;
+    font-size: var(--fs-base);
     font-weight: 500;
     cursor: pointer;
     border: 1px solid var(--border-strong);
@@ -44,7 +44,7 @@
     background: var(--c-primary);
     border-color: var(--c-primary);
     color: var(--text-white);
-    font-weight: 600;
+    font-weight: 500;
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -68,7 +68,7 @@
 .btn-sm {
     height: var(--control-h-sm);
     padding: 0 10px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 
 /* 纯图标按钮 */
@@ -80,7 +80,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: var(--bg-surface);
+    background: var(--bg-input);
     border: 1px solid var(--border-subtle);
     color: var(--text-secondary);
     cursor: pointer;
@@ -128,8 +128,8 @@
     gap: 4px;
     padding: 2px 7px;
     border-radius: 4px;
-    font-size: 11px;
-    font-weight: 600;
+    font-size: var(--fs-xs);
+    font-weight: 500;
     border: 1px solid var(--border-strong);
     background: var(--bg-surface);
     color: var(--text-secondary);
@@ -182,9 +182,9 @@
 }
 
 .form-group label {
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--text-secondary);
-    font-weight: 600;
+    font-weight: 500;
 }
 
 .input, select, textarea {
@@ -194,7 +194,7 @@
     padding: 0 10px;
     height: var(--control-h-md);
     color: var(--text-primary);
-    font-size: 12.5px;
+    font-size: var(--fs-base);
     outline: none;
     width: 100%;
     font-family: inherit;
@@ -213,7 +213,7 @@ textarea.input {
 
 .input.input-sm {
     height: var(--control-h-sm);
-    font-size: 12px;
+    font-size: var(--fs-sm);
     border-radius: var(--radius-sm);
     padding: 0 8px;
 }
@@ -239,6 +239,87 @@ input[type="number"]::-webkit-outer-spin-button {
     display: flex;
     gap: 6px;
     align-items: center;
+}
+
+/* 一体式前缀/后缀组合控件 (.input-addon，用于数值+单位等单字段内联拼合) */
+.input-addon {
+    display: flex;
+    align-items: stretch;
+    width: 100%;
+    min-width: 0;
+    height: var(--control-h-md);
+    background: var(--bg-input);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.input-addon.is-sm {
+    height: var(--control-h-sm);
+}
+
+.input-addon:focus-within {
+    border-color: var(--c-primary);
+    box-shadow: var(--focus-ring);
+}
+
+.input-addon-prefix,
+.input-addon-suffix {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 10px;
+    background: rgba(255, 255, 255, 0.035);
+    color: var(--text-secondary);
+    font-size: var(--fs-sm);
+    font-weight: 500;
+    white-space: nowrap;
+    flex-shrink: 0;
+    user-select: none;
+}
+
+.input-addon.is-sm .input-addon-prefix,
+.input-addon.is-sm .input-addon-suffix {
+    padding: 0 8px;
+}
+
+.input-addon-prefix {
+    border-right: 1px solid var(--border-subtle);
+}
+
+.input-addon-suffix {
+    border-left: 1px solid var(--border-subtle);
+}
+
+.input-addon > .input {
+    flex: 1 1 0%;
+    min-width: 0;
+    height: 100% !important;
+    border: none !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+}
+
+.input-addon > .gab-select {
+    height: 100%;
+    min-width: 0;
+}
+
+.input-addon > .gab-select:last-child {
+    flex-shrink: 0;
+}
+
+.input-addon > .gab-select .gab-select-trigger {
+    height: 100% !important;
+    border: none !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+}
+
+.input-addon > .gab-select:not(:first-child) .gab-select-trigger {
+    border-left: 1px solid var(--border-subtle) !important;
 }
 
 /* 统一战术扁平复选框 & 设置开关控件 (Flat Industrial Checkbox & Toggle) */
@@ -390,7 +471,7 @@ input[type="checkbox"].gab-switch:checked:hover:not(:disabled) {
 .pipeline-steps {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
 }
 
 .pipeline-step-box {
@@ -420,8 +501,8 @@ input[type="checkbox"].gab-switch:checked:hover:not(:disabled) {
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 8px;
-    padding: 9px 12px;
+    gap: 10px;
+    padding: 11px 14px;
     cursor: pointer;
     transition: background-color 0.15s ease;
 }
@@ -431,28 +512,28 @@ input[type="checkbox"].gab-switch:checked:hover:not(:disabled) {
 }
 
 .pipeline-step-drawer {
-    padding: 8px 12px 10px 44px;
+    padding: 11px 14px 12px 46px;
     border-top: 1px dashed var(--border-subtle);
     background: rgba(11, 14, 20, 0.45);
     display: flex;
     align-items: center;
     gap: 12px;
     flex-wrap: wrap;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--text-secondary);
 }
 
 .step-index {
-    width: 22px;
-    height: 22px;
+    width: 24px;
+    height: 24px;
     border-radius: 5px;
     background: var(--bg-card);
     border: 1px solid var(--border-strong);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 11.5px;
-    font-weight: 700;
+    font-size: var(--fs-xs);
+    font-weight: 600;
     color: var(--text-secondary);
     flex-shrink: 0;
 }
@@ -558,13 +639,13 @@ body.is-step-dragging * {
 }
 
 .setting-label {
-    font-size: 13px;
-    font-weight: 600;
+    font-size: var(--fs-base);
+    font-weight: 500;
     color: var(--text-primary);
 }
 
 .setting-sub {
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
 }
 
@@ -587,7 +668,7 @@ body.is-step-dragging * {
 table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 
 th, td {
@@ -598,8 +679,8 @@ th, td {
 
 th {
     color: var(--text-secondary);
-    font-weight: 600;
-    font-size: 11.5px;
+    font-weight: 500;
+    font-size: var(--fs-xs);
     position: sticky;
     top: 0;
     background: var(--bg-card);
@@ -629,7 +710,7 @@ th {
     cursor: pointer;
     user-select: none;
     transition: background 0.12s ease;
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 
 .cli-option-check-item:hover {
@@ -638,7 +719,7 @@ th {
 
 .cli-option-code {
     font-family: var(--font-mono);
-    font-weight: 700;
+    font-weight: 600;
     color: var(--c-primary);
     min-width: 140px;
     flex-shrink: 0;
@@ -673,7 +754,7 @@ th {
     display: flex;
     align-items: center;
     gap: 7px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--text-primary);
 }
 
@@ -693,7 +774,7 @@ th {
 }
 
 .tool-exec-mode-desc {
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
     line-height: 1.5;
 }

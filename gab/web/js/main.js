@@ -34,7 +34,7 @@ const HTML_EVENT_HANDLER_NAMES = new Set([
     "minimizeDesktopWindow", "moveConfigTaskItem", "onCardDrawerClick",
     "onFlowPickerIconError", "onGabTimePickerBlur", "onGabTimePickerKeydown", "onGameExeIconError",
     "onEmulatorResInput", "onEmulatorResPresetSelect", "onEmulatorSyncToggle",
-    "onModalGameExecPathInput", "onPcResolutionInput", "onPcWin32EnforceToggle", "onRemoteFieldPreviewChange", "onStepInputBlur", "onStepPointerDown", "onToolAvatarError",
+    "onModalGameExecPathInput", "onPcResolutionInput", "onPcWin32EnforceToggle", "onRemoteFieldPreviewChange", "onStepArgsInput", "onStepInputBlur", "onStepPointerDown", "onToolAvatarError",
     "onWatchdogLogEvToggle", "onWatchdogMasterToggle", "onWatchdogMonGameToggle",
     "onWatchdogRetriesChange", "openAdapterCenterModal", "openAdapterSettings",
     "openAddStepModal", "openConfigFileSlotPreview", "openCreateGameModal",

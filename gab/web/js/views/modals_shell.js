@@ -108,12 +108,11 @@ const APP_MODALS_HTML = `
                     <div id="addStepParamModeSelect" class="gab-select u-w-full" data-val="preset"></div>
                 </div>
 
-                <div class="surface-inset-bar" id="addStepPresetNotice">
+                <div class="surface-inset-bar" id="addStepPresetNotice" title="当前步骤将动态跟随脚本库预设参数生效">
                     <div class="flex-col gap-2px flex-1">
                         <span class="text-sub-xs">当前脚本库预设参数：</span>
                         <code id="addStepPresetVal" class="add-step-preset-code">(未配置参数)</code>
                     </div>
-                    <span class="tag badge-active-sm">跟随库中设置</span>
                 </div>
 
                 <div id="addStepCustomContainer" class="form-group u-hidden">
@@ -134,8 +133,11 @@ const APP_MODALS_HTML = `
 
                 <div class="form-row">
                     <div class="form-group">
-                        <label class="u-fw-600">执行后等待 (秒)</label>
-                        <input id="addStepWaitSeconds" type="number" class="input" value="10" min="0" max="3600">
+                        <label class="u-fw-600">执行后等待</label>
+                        <div class="input-addon">
+                            <input id="addStepWaitSeconds" type="number" class="input" value="10" min="0" max="3600">
+                            <span class="input-addon-suffix">秒</span>
+                        </div>
                         <div class="text-sub-xs u-mt-1">
                             当前步骤执行完成后，等待指定缓冲时间再进入下一步。
                         </div>

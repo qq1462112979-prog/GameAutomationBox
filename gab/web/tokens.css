@@ -18,7 +18,7 @@
     --bg-card-hover: #1f293d;
     --bg-card-elevated: #1c2438;
     --bg-card-alt: #1a2338;
-    --bg-input: #0b101d;
+    --bg-input: #080c16;
     --bg-secondary: var(--bg-surface);
     --bg-tertiary: var(--bg-card-elevated);
 
@@ -28,6 +28,8 @@
     --border-strong: #334155;
     --border-muted: #475569;
     --border-hairline: rgba(148, 163, 184, 0.12);
+    --border-divider: rgba(148, 163, 184, 0.26);
+    --border-divider-soft: rgba(148, 163, 184, 0.16);
     --border-color: var(--border-subtle);
 
     /* 文本层级 */
@@ -85,6 +87,14 @@
     --control-h-sm: 28px;
     --control-h-md: 32px;
     --control-h-lg: 36px;
+
+    /* 全局字体阶梯 Tokens (保持紧凑清晰的桌面端字阶，配合充裕留白) */
+    --fs-2xs: 10.5px; /* 极紧凑纯英文/数字微角标 */
+    --fs-xs: 11px;    /* 状态标签、辅助说明、次要元数据 */
+    --fs-sm: 12px;    /* 表单标签、紧凑按钮 (.btn-sm/.input-sm)、折叠子标题、菜单项 */
+    --fs-base: 13px;  /* 正文、常规输入框 (.input/.btn)、标准下拉与导航 */
+    --fs-md: 14px;    /* 卡片标题 (.card-title)、分组标题 */
+    --fs-lg: 15.5px;  /* 顶栏主标题 (.brand-title)、弹窗主标题 */
 
     /* 统一间距阶梯 */
     --space-1: 4px;

@@ -130,13 +130,13 @@ export function buildToolWatchdogSectionHtml(tool, ctx) {
                                 <span class="wd-field-unit">输入源</span>
                             </div>
                             <div class="wd-grid-2">
-                                <div class="wd-mode-card">
+                                <div class="wd-switch-row">
                                     <label class="wd-switch-inline">
                                         <input type="checkbox" class="gab-switch" id="tool_wd_mon_game_${tool.id}" ${wdMonGame ? 'checked' : ''} onchange="onWatchdogMonGameToggle('${tool.id}')">
                                         <span>游戏进程存活感知</span>
                                     </label>
                                 </div>
-                                <div class="wd-mode-card">
+                                <div class="wd-switch-row">
                                     <label class="wd-switch-inline">
                                         <input type="checkbox" class="gab-switch" id="tool_wd_log_ev_${tool.id}" ${wdLogEv ? 'checked' : ''} onchange="onWatchdogLogEvToggle('${tool.id}')">
                                         <span>终端与日志事件监听</span>
@@ -192,13 +192,13 @@ export function buildToolWatchdogSectionHtml(tool, ctx) {
                             <div class="flex-col gap-2">
                                 <div class="wd-section-lead green">● 顺利完成判定</div>
                                 <div class="wd-grid-2">
-                                    <div class="wd-mode-card ${wdMonGame ? '' : 'is-dimmed'}" id="wrap_wd_game_exit_done_${tool.id}">
+                                    <div class="wd-switch-row ${wdMonGame ? '' : 'is-dimmed'}" id="wrap_wd_game_exit_done_${tool.id}">
                                         <label class="wd-switch-inline">
                                             <input type="checkbox" class="gab-switch" id="tool_wd_game_exit_done_${tool.id}" ${wdGameExitDone ? 'checked' : ''} ${wdMonGame ? '' : 'disabled'}>
                                             <span>游戏退出且脚本静默即视为完成</span>
                                         </label>
                                     </div>
-                                    <div class="wd-mode-card text-muted-115">
+                                    <div class="wd-note-inline">
                                         <span>日志输出完成信号 (All tasks completed / 退出码0)</span>
                                     </div>
                                 </div>
@@ -240,7 +240,7 @@ export function buildToolWatchdogSectionHtml(tool, ctx) {
 
                             <div class="flex-col gap-sm">
                                 <div class="wd-section-lead green">● 顺利完成时收尾</div>
-                                <div class="wd-mode-card">
+                                <div class="wd-switch-row">
                                     <label class="wd-switch-inline">
                                         <input type="checkbox" class="gab-switch" id="tool_wd_resident_${tool.id}" ${wdResident ? 'checked' : ''}>
                                         <span>常驻保留窗口 (完成后不退出进程，保留界面供人工操作)</span>

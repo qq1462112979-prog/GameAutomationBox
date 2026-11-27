@@ -56,17 +56,24 @@ export function getMainQueue() {
     return q;
 }
 
-export function renderPipeline() {
+const EDITABLE_TEXT_SELECTOR = 'input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([readonly]), textarea';
+
+function isEditingPipelineTextInput(container) {
+    const activeEl = document.activeElement;
+    return Boolean(container && activeEl && container.contains(activeEl) && activeEl.matches(EDITABLE_TEXT_SELECTOR));
+}
+
+export function renderPipeline(force = false) {
     const container = document.getElementById("pipelineContainer");
     if (stepDragState) {
         pendingPipelineRender = true;
         return;
     }
-    const activeEl = document.activeElement;
-    if (container && activeEl && container.contains(activeEl) && activeEl.matches("input, textarea")) {
+    if (!force && isEditingPipelineTextInput(container)) {
         pendingPipelineRender = true;
         return;
     }
+    pendingPipelineRender = false;
     const footerEl = document.getElementById("queueFooterControls");
     if (!container) return;
     const queue = getMainQueue();
@@ -157,18 +164,15 @@ export function renderPipeline() {
                 </div>
                 <div id="${drawerKey}" class="pipeline-step-drawer step-drawer-body ${drawerCollapsed ? "u-hidden" : ""}" onclick="event.stopPropagation();">
                     <div class="step-drawer-row">
-                        <label class="step-drawer-check" onclick="event.stopPropagation();" title="开启后启用右侧的覆盖参数，不开启则使用脚本预设的参数">
+                        <label class="step-drawer-check" onclick="event.stopPropagation();" title="开启后可自定义当前步骤的启动参数；关闭则动态跟随脚本库默认启动参数">
                             <input type="checkbox" class="gab-switch" ${!isPreset ? "checked" : ""} onclick="event.stopPropagation();" onchange="setStepParamMode(${idx}, this.checked ? 'custom' : 'preset')">
                             <span class="step-drawer-check-txt ${!isPreset ? "is-custom" : ""}">覆盖参数</span>
                         </label>
                         <div class="step-args-wrap">
                             ${isPreset ? `
-                                <span class="step-field-label">生效参数:</span>
-                                <input class="input font-mono step-args-input is-preset" readonly value="${escapeHtml(liveToolArgs || execModeMeta.emptyArgsLabel)}" title="当前动态跟随脚本库配置。若在脚本库修改启动参数，任务序列将实时生效">
-                                <span class="tag step-preset-badge">跟随库中设置</span>
+                                <input class="input font-mono step-args-input is-preset" readonly value="${escapeHtml(liveToolArgs || execModeMeta.emptyArgsLabel)}" title="当前跟随脚本库默认启动参数；开启左侧「覆盖参数」后可单步自定义">
                             ` : `
-                                <span class="step-field-label">自定义参数:</span>
-                                <input id="step_custom_args_${idx}" class="input font-mono step-args-input" value="${escapeHtml(step.override_args || "")}" onchange="updateStepField(${idx}, 'override_args', this.value)" onblur="onStepInputBlur()" placeholder="输入自定义命令行参数，如 -o -c">
+                                <input id="step_custom_args_${idx}" class="input font-mono step-args-input" value="${escapeHtml(step.override_args || "")}" oninput="onStepArgsInput(${idx}, this.value)" onchange="updateStepField(${idx}, 'override_args', this.value)" onblur="onStepInputBlur()" title="单步自定义启动参数，留空则不带任何参数启动" placeholder="输入自定义命令行参数，如 -o -c">
                                 <button type="button" class="btn btn-sm step-copy-btn" title="将当前脚本库设置的参数复制到此输入框" onclick="fillStepWithToolArgs(${idx})">复制库参数</button>
                             `}
                         </div>
@@ -215,12 +219,18 @@ export function renderPipeline() {
     }
 }
 
+export function onStepArgsInput(idx, val) {
+    const steps = getMainQueue().steps;
+    if (steps && steps[idx]) {
+        steps[idx].override_args = val;
+    }
+}
+
 export function onStepInputBlur() {
     if (pendingPipelineRender && !stepDragState) {
         setTimeout(() => {
             const container = document.getElementById("pipelineContainer");
-            const activeEl = document.activeElement;
-            if (container && activeEl && container.contains(activeEl) && activeEl.matches("input, textarea")) {
+            if (isEditingPipelineTextInput(container)) {
                 return;
             }
             if (pendingPipelineRender && !stepDragState) {
@@ -413,7 +423,7 @@ export async function changeStepTool(idx, newToolId) {
     }
 
     await saveQueueChanges(true);
-    renderPipeline();
+    renderPipeline(true);
     showToast(`步骤 ${idx + 1} 已切换为: ${newTool ? newTool.name : newToolId}`, "#10b981");
 }
 
@@ -428,8 +438,12 @@ export async function setStepParamMode(idx, mode) {
     }
     collapseMemory[`step_drawer_${step.step_id || idx}`] = false;
     saveCollapseMemory();
+    renderPipeline(true);
+    if (mode === "custom") {
+        const customInput = document.getElementById(`step_custom_args_${idx}`);
+        customInput?.focus();
+    }
     await saveQueueChanges(true);
-    renderPipeline();
     showToast(mode === "preset" ? "步骤已设为跟随脚本库预设参数" : "步骤已设为自定义覆盖参数", "#10b981");
 }
 
@@ -507,7 +521,7 @@ export async function updateStepField(idx, field, val) {
     steps[idx][field] = val;
     await saveQueueChanges(true);
     if (field === "wait_after_seconds" || field === "tool_id") {
-        renderPipeline();
+        renderPipeline(true);
     }
 }
 
@@ -523,7 +537,7 @@ export async function removeStep(idx) {
     }
     getMainQueue().steps.splice(idx, 1);
     await saveQueueChanges();
-    renderPipeline();
+    renderPipeline(true);
 }
 
 export function openAddStepModal() {

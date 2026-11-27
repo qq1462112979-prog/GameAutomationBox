@@ -4,10 +4,10 @@
     border: 1px solid var(--border-color);
     border-top: none;
     border-radius: 0 0 var(--radius-md) var(--radius-md);
-    padding: 16px 18px;
+    padding: 18px 20px;
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 16px;
     position: relative;
     z-index: 1;
 }
@@ -53,8 +53,8 @@
 }
 
 .game-env-title {
-    font-size: 15px;
-    font-weight: 700;
+    font-size: var(--fs-md);
+    font-weight: 600;
     color: var(--text-primary);
     flex-shrink: 0;
     max-width: 220px;
@@ -78,7 +78,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
 }
 .game-modal-icon-preview {
@@ -108,8 +108,8 @@
 .game-mounted-scripts-section {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    padding-top: 10px;
+    gap: 14px;
+    padding-top: 12px;
     border-top: 1px solid var(--border-subtle);
 }
 
@@ -128,8 +128,8 @@
 }
 
 .game-scripts-title {
-    font-size: 14px;
-    font-weight: 700;
+    font-size: var(--fs-md);
+    font-weight: 600;
     color: var(--text-primary);
     letter-spacing: 0.3px;
 }
@@ -148,7 +148,7 @@
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-card);
     transition: border-color var(--transition-fast);
-    margin-bottom: 12px;
+    margin-bottom: 14px;
     overflow: hidden;
 }
 
@@ -268,18 +268,20 @@
     justify-content: flex-end;
     padding-top: 8px;
     border-top: 1px solid var(--border-subtle);
-    margin-top: 2px;
+    margin-top: 0;
 }
 
 .game-mounted-scripts-section .collapsible-body {
     background: var(--bg-inset); /* 内部略深一层，形成自然凹陷配置舱视觉 */
-    padding: 12px 14px;
+    padding: 12px;
+    gap: 12px;
 }
 
-/* 内部同级小板块 (启动参数、路径等) */
+/* 内部同级小板块 (启动参数、路径等，消除与 flex gap 叠加的双倍下边距) */
 .game-mounted-scripts-section .collapsible-sub {
     background: var(--bg-card);
     border: 1px solid rgba(255, 255, 255, 0.08);
+    margin-bottom: 0;
 }
 
 /* =========================================================================
@@ -348,8 +350,8 @@
 }
 
 .policy-bar-label {
-    font-size: 12px;
-    font-weight: 700;
+    font-size: var(--fs-sm);
+    font-weight: 500;
     color: var(--text-secondary);
     letter-spacing: 0.3px;
     white-space: nowrap;
@@ -376,8 +378,8 @@
     cursor: pointer;
     user-select: none;
     transition: border-color var(--transition-fast), background-color var(--transition-fast), box-shadow var(--transition-fast);
-    font-size: 12px;
-    font-weight: 600;
+    font-size: var(--fs-sm);
+    font-weight: 500;
 }
 
 .custom-dropdown-trigger:hover {
@@ -463,13 +465,13 @@
 }
 
 .dropdown-menu-item-name {
-    font-size: 12px;
-    font-weight: 700;
+    font-size: var(--fs-sm);
+    font-weight: 500;
     color: var(--text-primary);
 }
 
 .dropdown-menu-item-desc {
-    font-size: 11px;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
     line-height: 1.35;
 }
@@ -545,8 +547,8 @@
 }
 
 .trigger-rule-box-title {
-    font-size: 11.5px;
-    font-weight: 700;
+    font-size: var(--fs-xs);
+    font-weight: 600;
     color: var(--c-primary-tint);
     display: flex;
     align-items: center;
@@ -561,7 +563,7 @@
 }
 
 .trigger-rule-item label {
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
     font-weight: 500;
     margin-bottom: 0;
@@ -591,7 +593,7 @@
 
 .tactical-pill-group.cols-4 .tactical-pill {
     padding: 0 5px;
-    font-size: 11px;
+    font-size: var(--fs-xs);
 }
 
 .tactical-pill {
@@ -602,7 +604,7 @@
     text-align: center;
     height: calc(var(--control-h-sm) - 6px);
     padding: 0 8px;
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     font-weight: 500;
     font-family: inherit;
     color: var(--text-secondary);
@@ -628,7 +630,7 @@
     background: var(--bg-card-elevated);
     color: var(--c-active-text);
     border-color: rgba(16, 185, 129, 0.42);
-    font-weight: 600;
+    font-weight: 500;
 }
 
 .tactical-pill.active::before {
@@ -658,7 +660,7 @@
 .pc-win-res-x {
     text-align: center;
     color: var(--text-muted);
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 
 .pc-win-probe-box {
@@ -666,7 +668,7 @@
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
     padding: 10px 12px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--text-secondary);
     display: flex;
     flex-direction: column;
@@ -685,13 +687,13 @@
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
     padding: 8px 12px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--text-primary);
 }
 
 .pc-win-warn {
     color: var(--c-warn-text);
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     line-height: 1.5;
 }
 

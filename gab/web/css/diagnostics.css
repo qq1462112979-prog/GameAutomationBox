@@ -48,8 +48,8 @@
 .rail-vertical-label {
     writing-mode: vertical-rl;
     letter-spacing: 2px;
-    font-size: 12px;
-    font-weight: 600;
+    font-size: var(--fs-sm);
+    font-weight: 500;
     color: var(--text-secondary);
     margin-top: 6px;
 }
@@ -104,7 +104,7 @@
     border: none !important;
     background: var(--border-subtle);
     color: var(--text-secondary);
-    font-size: 12px;
+    font-size: var(--fs-sm);
     font-weight: 500;
     display: inline-flex;
     align-items: center;
@@ -129,7 +129,7 @@
 .right-tab-btn.active {
     background: var(--bg-surface) !important;
     color: var(--c-active) !important;
-    font-weight: 700;
+    font-weight: 600;
     z-index: 2;
 }
 
@@ -152,13 +152,13 @@
 }
 
 .right-tab-btn .nav-badge {
-    padding: 0 4px;
+    padding: 0 5px;
     border-radius: 3px;
-    font-size: 10.5px;
-    font-weight: 600;
+    font-size: var(--fs-2xs);
+    font-weight: 500;
     background: rgba(255, 255, 255, 0.1);
     color: var(--text-secondary);
-    min-width: 14px;
+    min-width: 15px;
     text-align: center;
 }
 
@@ -212,17 +212,15 @@ details[open] > :not(summary) {
 .log-line-sys { color: var(--c-primary-tint); }
 
 
-/* 看门狗监控与自愈面板专用轻量布局 (Clean & Breathing Room, 适度圆角与极简层次) */
+/* 看门狗监控与自愈面板专用扁平布局 (去内部套框，实线分三阶段 + 虚线分正反子组) */
 .wd-master-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 8px 12px;
-    background: var(--bg-surface);
-    border: 1px solid var(--border-subtle);
-    border-radius: 6px;
-    padding: 10px 16px;
+    padding: 2px 0 12px;
+    border-bottom: 1px solid var(--border-divider);
 }
 
 .wd-master-switch {
@@ -230,22 +228,22 @@ details[open] > :not(summary) {
     align-items: center;
     gap: 10px;
     cursor: pointer;
-    font-size: 13px;
-    font-weight: 600;
+    font-size: var(--fs-base);
+    font-weight: 500;
     color: var(--text-bright);
     user-select: none;
 }
 
 .wd-master-hint {
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
 }
 
 .wd-sections-container {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    margin-top: 4px;
+    gap: 14px;
+    margin-top: 6px;
     transition: opacity 0.2s ease, filter 0.2s ease;
 }
 
@@ -257,26 +255,25 @@ details[open] > :not(summary) {
 }
 
 .wd-section-card {
-    background: var(--bg-surface);
-    border: 1px solid var(--border-subtle);
-    border-radius: 6px;
-    padding: 14px 16px;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
+}
+
+.wd-section-card + .wd-section-card {
+    border-top: 1px solid var(--border-divider);
+    padding-top: 14px;
 }
 
 .wd-section-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding-bottom: 8px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .wd-section-title {
-    font-size: 12px;
-    font-weight: 700;
+    font-size: var(--fs-sm);
+    font-weight: 600;
     color: var(--text-subtle-light);
     letter-spacing: 0.5px;
     display: flex;
@@ -288,13 +285,14 @@ details[open] > :not(summary) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 20px;
-    height: 20px;
-    background: var(--border-subtle);
+    width: 22px;
+    height: 22px;
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.32);
     color: var(--c-info);
-    font-size: 11px;
+    font-size: var(--fs-xs);
     font-family: var(--font-mono);
-    font-weight: 700;
+    font-weight: 600;
     border-radius: 4px;
 }
 
@@ -311,7 +309,7 @@ details[open] > :not(summary) {
 }
 
 .wd-field-label {
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
     margin-bottom: 5px;
     display: flex;
@@ -323,7 +321,7 @@ details[open] > :not(summary) {
 }
 
 .wd-field-unit {
-    font-size: 10.5px;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
     font-weight: normal;
 }
@@ -333,31 +331,34 @@ details[open] > :not(summary) {
     align-items: center;
     gap: 8px;
     cursor: pointer;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--text-soft);
     user-select: none;
 }
 
-.wd-mode-card {
-    background: var(--bg-base);
-    border: 1px solid var(--border-subtle);
-    border-radius: 4px;
-    padding: 8px 12px;
+.wd-switch-row {
     display: flex;
     align-items: center;
-    min-height: 34px;
-    box-sizing: border-box;
+    min-height: var(--control-h-sm);
+    padding: 2px 0;
+}
+
+.wd-note-inline {
+    display: flex;
+    align-items: center;
+    min-height: var(--control-h-sm);
+    font-size: var(--fs-xs);
+    color: var(--text-muted);
 }
 
 .wd-row-divider {
-    height: 1px;
-    background: rgba(255, 255, 255, 0.04);
-    margin: 2px 0;
+    border-top: 1px dashed var(--border-divider-soft);
+    margin: 4px 0;
 }
 
 .wd-section-lead {
-    font-size: 11px;
-    font-weight: 600;
+    font-size: var(--fs-xs);
+    font-weight: 500;
     color: var(--text-muted);
     display: flex;
     align-items: center;
@@ -426,8 +427,8 @@ details[open] > :not(summary) {
 }
 
 .proc-name {
-    font-size: 12px;
-    font-weight: 600;
+    font-size: var(--fs-sm);
+    font-weight: 500;
     color: var(--text-primary);
     white-space: nowrap;
     overflow: hidden;
@@ -435,7 +436,7 @@ details[open] > :not(summary) {
 }
 
 .proc-sub {
-    font-size: 10.5px;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
     margin-left: 2px;
 }
@@ -450,10 +451,10 @@ details[open] > :not(summary) {
 }
 
 .proc-mem-badge {
-    font-size: 11px;
+    font-size: var(--fs-xs);
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--text-secondary);
     background: var(--bg-base);
     padding: 2px 6px;
@@ -464,7 +465,7 @@ details[open] > :not(summary) {
 .proc-empty-box {
     text-align: center;
     color: var(--text-secondary);
-    font-size: 12px;
+    font-size: var(--fs-sm);
     padding: 16px 8px;
     background: rgba(255, 255, 255, 0.015);
     border: 1px dashed var(--border-subtle);

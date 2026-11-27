@@ -81,11 +81,11 @@ function buildCyclePrimaryFieldHtml(s, idx) {
         ];
         const unitSel = renderGabSelectHtml(`sched_int_unit_${idx}`, unitOptions, unit, (val) => {
             setScheduleIntervalUnit(idx, val);
-        }, "width:76px;", "compact");
+        }, "width:80px;", "compact");
         return {
             label: "间隔时长",
             html: `
-                <div class="sched-interval-row">
+                <div class="input-addon is-sm">
                     <input type="number" class="input input-sm sched-interval-input" min="1" value="${displayVal}"
                         onchange="updateScheduleIntervalValue(${idx}, this.value)">
                     ${unitSel}
@@ -344,8 +344,6 @@ export function renderSchedules() {
         }, "width:100%;", "compact");
 
         const safeId = escapeHtml(s.id);
-        const postSummaryText = actVal === "none" ? "保持运行（无联动）" : `${actionText} · ${condText}`;
-        const postSummaryCls = actVal === "none" ? "is-muted" : (isDangerous ? "is-danger" : "is-active");
         return `
         <div id="sched_box_${safeId}" class="pipeline-step-box ${runState ? "running" : ""}"
             onclick="onCardDrawerClick(event, '${sDrawerKey}')"
@@ -377,10 +375,6 @@ export function renderSchedules() {
                 </div>
 
                 <div class="sched-group-card">
-                    <div class="sched-group-head">
-                        <span class="sched-group-title">触发周期与时间</span>
-                        <span class="sched-group-summary">${modeSummary}</span>
-                    </div>
                     <div class="sched-group-grid">
                         <div>
                             <div class="sched-field-label">循环周期</div>
@@ -395,10 +389,6 @@ export function renderSchedules() {
                 </div>
 
                 <div class="sched-group-card">
-                    <div class="sched-group-head">
-                        <span class="sched-group-title">结束后联动</span>
-                        <span class="sched-group-hint ${postSummaryCls}">${escapeHtml(postSummaryText)}</span>
-                    </div>
                     <div class="sched-group-grid">
                         <div>
                             <div class="sched-field-label">执行动作</div>

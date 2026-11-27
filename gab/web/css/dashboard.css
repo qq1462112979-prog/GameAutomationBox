@@ -30,7 +30,7 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 4px 8px;
-    font-size: 11px;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
     margin-top: 4px;
 }
@@ -38,11 +38,11 @@
 .step-meta-pill {
     display: inline-flex;
     align-items: center;
-    padding: 0 5px;
-    height: 17px;
+    padding: 0 6px;
+    height: 19px;
     border-radius: var(--radius-sm);
-    font-size: 10.5px;
-    font-weight: 600;
+    font-size: var(--fs-xs);
+    font-weight: 500;
 }
 
 .step-meta-pill.is-override {
@@ -61,7 +61,7 @@
 }
 
 .step-mode-label {
-    font-weight: 600;
+    font-weight: 500;
 }
 
 .step-mode-label.is-preset {
@@ -104,7 +104,7 @@
 }
 
 .step-drawer-check-txt {
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--text-secondary);
     white-space: nowrap;
 }
@@ -122,29 +122,24 @@
 }
 
 .step-field-label {
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--text-secondary);
     white-space: nowrap;
 }
 
-.step-preset-badge {
-    font-size: 10.5px;
-    height: 20px;
-    line-height: 18px;
-    padding: 0 6px;
-    background: var(--c-active-soft);
-    color: var(--c-active);
-    border: 1px solid rgba(16, 185, 129, 0.3);
-    border-radius: var(--radius-sm);
-    flex-shrink: 0;
-}
-
 .step-copy-btn {
-    font-size: 11px;
+    font-size: var(--fs-xs);
     height: var(--control-h-sm);
     padding: 0 8px;
     flex-shrink: 0;
     border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    border-color: var(--border-hover);
+}
+
+.step-copy-btn:hover:not(:disabled) {
+    background: var(--c-neutral-btn);
+    border-color: var(--border-strong);
 }
 
 .step-wait-wrap {
@@ -154,14 +149,14 @@
 }
 
 .step-add-footer {
-    margin-top: 10px;
+    margin-top: 12px;
 }
 
 .step-add-btn {
     border: 1px dashed var(--border-color);
-    background: rgba(255, 255, 255, 0.02);
-    height: 32px;
-    font-size: 12px;
+    background: var(--bg-inset);
+    height: var(--control-h-md);
+    font-size: var(--fs-sm);
     color: var(--text-secondary);
     display: flex;
     align-items: center;
@@ -169,9 +164,15 @@
     gap: 6px;
 }
 
+.step-add-btn:hover:not(:disabled) {
+    background: var(--bg-surface);
+    border-color: var(--border-muted);
+    color: var(--text-primary);
+}
+
 .step-empty-box {
     color: var(--text-secondary);
-    font-size: 12px;
+    font-size: var(--fs-sm);
     padding: 16px;
     text-align: center;
     background: rgba(255, 255, 255, 0.01);
@@ -182,7 +183,7 @@
 /* 定时计划卡片语义化布局 */
 .sched-empty-box {
     color: var(--text-secondary);
-    font-size: 12px;
+    font-size: var(--fs-sm);
     padding: 8px;
 }
 
@@ -200,21 +201,21 @@
 }
 
 .sched-title {
-    font-weight: 700;
-    font-size: 13px;
+    font-weight: 600;
+    font-size: var(--fs-base);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
 .sched-sub {
-    font-size: 11px;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
     margin-top: 2px;
 }
 
 .sched-live-sub {
-    font-size: 11px;
+    font-size: var(--fs-xs);
     color: var(--c-primary-text);
     margin-top: 2px;
     white-space: nowrap;
@@ -243,14 +244,14 @@
     background: var(--c-active-deep);
     color: var(--c-active-text);
     border: 1px solid var(--c-active);
-    font-size: 11px;
+    font-size: var(--fs-xs);
 }
 
 .sched-drawer-grid {
     display: grid;
-    padding: 10px 12px 12px 12px;
+    padding: 16px;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 10px 12px;
+    gap: 14px 16px;
     align-items: start;
 }
 
@@ -261,14 +262,14 @@
 }
 
 .sched-field-label {
-    font-size: 11px;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
-    margin-bottom: 3px;
+    margin-bottom: 4px;
 }
 
 .sched-field-input {
     height: var(--control-h-sm);
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 
 .sched-field-dimmed {
@@ -283,64 +284,17 @@
 
 .sched-group-card {
     grid-column: 1 / -1;
-    background: var(--bg-surface);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-    padding: 9px 10px 10px;
+    border-top: 1px solid var(--border-divider-soft);
+    padding-top: 12px;
     display: flex;
     flex-direction: column;
     gap: 8px;
 }
 
-.sched-group-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    flex-wrap: wrap;
-}
-
-.sched-group-title {
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--text-soft);
-    letter-spacing: 0.02em;
-}
-
-.sched-group-summary {
-    font-size: 11px;
-    color: var(--c-primary-text);
-    background: var(--c-primary-soft);
-    border: 1px solid rgba(59, 130, 246, 0.28);
-    border-radius: var(--radius-sm);
-    padding: 1px 7px;
-    max-width: 100%;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.sched-group-hint {
-    font-size: 11px;
-    color: var(--text-secondary);
-}
-
-.sched-group-hint.is-muted {
-    color: var(--text-muted);
-}
-
-.sched-group-hint.is-active {
-    color: var(--c-info);
-}
-
-.sched-group-hint.is-danger {
-    color: var(--c-danger-light);
-}
-
 .sched-group-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 8px 10px;
+    gap: 8px 12px;
     align-items: start;
 }
 
@@ -351,8 +305,7 @@
 }
 
 .sched-group-sub {
-    border-top: 1px dashed var(--border-subtle);
-    padding-top: 8px;
+    padding-top: 2px;
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -373,10 +326,8 @@
 
 .sched-win-box {
     grid-column: 1 / -1;
-    background: var(--bg-surface);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-    padding: 8px 10px;
+    border-top: 1px solid var(--border-divider-soft);
+    padding-top: 12px;
     display: flex;
     flex-direction: column;
     gap: 5px;
@@ -394,8 +345,8 @@
     display: flex;
     align-items: center;
     gap: 7px;
-    font-size: 12px;
-    font-weight: 600;
+    font-size: var(--fs-sm);
+    font-weight: 500;
     cursor: pointer;
 }
 
@@ -404,7 +355,7 @@
 }
 
 .sched-win-status {
-    font-size: 11px;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
 }
 
@@ -417,7 +368,7 @@
     align-items: center;
     gap: 5px;
     cursor: pointer;
-    font-size: 11px;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
     padding-left: 20px;
 }
@@ -441,8 +392,13 @@
     color-scheme: dark;
 }
 
+.sched-once-row .gab-timepicker {
+    width: 112px;
+    flex-shrink: 0;
+}
+
 .sched-cycle-hint {
-    font-size: 11px;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
 }
 
@@ -454,13 +410,13 @@
 }
 
 .sched-preset-btn {
-    height: 22px;
+    height: 24px;
     padding: 0 8px;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-subtle);
     background: var(--bg-input);
     color: var(--text-secondary);
-    font-size: 10.5px;
+    font-size: var(--fs-xs);
     cursor: pointer;
     transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
@@ -475,7 +431,7 @@
     background: var(--c-primary-soft);
     border-color: rgba(59, 130, 246, 0.45);
     color: var(--c-primary-text);
-    font-weight: 600;
+    font-weight: 500;
 }
 
 .sched-weekday-strip {
@@ -489,13 +445,13 @@
 }
 
 .sched-day-pill {
-    height: 26px;
+    height: 28px;
     padding: 0 2px;
     border-radius: 3px;
     border: 1px solid transparent;
     background: transparent;
     color: var(--text-secondary);
-    font-size: 11px;
+    font-size: var(--fs-xs);
     font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
@@ -511,7 +467,7 @@
     background: var(--c-primary-soft);
     border-color: rgba(59, 130, 246, 0.52);
     color: var(--c-primary-text);
-    font-weight: 600;
+    font-weight: 500;
 }
 
 .sched-month-calendar {
@@ -525,13 +481,13 @@
 }
 
 .sched-month-pill {
-    height: 26px;
+    height: 28px;
     padding: 0;
     border-radius: var(--radius-sm);
     border: 1px solid transparent;
     background: rgba(255, 255, 255, 0.025);
     color: var(--text-secondary);
-    font-size: 11px;
+    font-size: var(--fs-xs);
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     cursor: pointer;
@@ -548,13 +504,13 @@
     background: var(--c-primary-soft);
     border-color: rgba(59, 130, 246, 0.55);
     color: var(--c-primary-text);
-    font-weight: 600;
+    font-weight: 500;
 }
 
 .sched-month-last-btn {
     grid-column: span 4;
     padding: 0 8px;
-    font-size: 11px;
+    font-size: var(--fs-xs);
 }
 
 .sched-month-last-btn.active {
@@ -567,7 +523,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     font-weight: 500;
     color: var(--text-primary);
     cursor: pointer;
@@ -585,12 +541,12 @@
 }
 
 .sched-range-sep {
-    font-size: 11px;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
 }
 
 .sched-win-overnight {
-    font-size: 10.5px;
+    font-size: var(--fs-2xs);
     color: var(--c-info);
     background: rgba(59, 130, 246, 0.12);
     border: 1px solid rgba(59, 130, 246, 0.3);
@@ -606,9 +562,9 @@
 
 /* 添加步骤弹窗快捷参数对照区 */
 .add-step-preset-btn {
-    font-size: 10.5px;
+    font-size: var(--fs-xs);
     padding: 1px 7px;
-    height: 22px;
+    height: 24px;
     background: var(--bg-card);
     border: 1px solid var(--border-subtle);
 }
@@ -632,18 +588,18 @@
 
 .add-step-opt-code {
     font-family: var(--font-mono);
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     color: var(--c-active);
     flex-shrink: 0;
 }
 
 .add-step-opt-desc {
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
 }
 
 .add-step-empty-hint {
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
     padding: 4px 0;
 }
