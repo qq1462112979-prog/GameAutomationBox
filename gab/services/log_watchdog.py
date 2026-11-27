@@ -44,15 +44,47 @@ class ActiveProcessContext:
         self.source_id = source_id or ""
         self.source_label = source_label or ""
         self.run_kind = run_kind if run_kind in ("task", "service") else "task"
-        self.start_ts = time.time()
-        self.last_output_ts = time.time()
         self.log_lines: List[str] = []
         self.stop_requested = False
-        self.anomaly_triggered: Optional[AnomalyReport] = None
+        self.lock = threading.RLock()
+        self._cached_log_contract: Optional[Tuple[List[str], List[str]]] = None
+        self._log_fh = None
+        self._log_fh_path: str = ""
+        self._reset_attempt_fields(
+            run_record=run_record,
+            process=process,
+            use_gui=use_gui,
+            is_dry_run=is_dry_run,
+            attempt=attempt,
+            max_attempts=max_attempts,
+            phase="preparing",
+            mode_label="准备环境中" if not is_dry_run else "沙盒演练",
+        )
+
+    def _reset_attempt_fields(
+        self,
+        run_record: TaskRunRecord,
+        process: Optional[subprocess.Popen],
+        use_gui: bool,
+        is_dry_run: bool,
+        attempt: int,
+        max_attempts: int,
+        phase: str,
+        mode_label: str,
+    ) -> None:
+        self.run_record = run_record
+        self.process = process
+        self.use_gui = use_gui
+        self.is_dry_run = is_dry_run
+        self.attempt = attempt
+        self.max_attempts = max_attempts
+        self.start_ts = time.time()
+        self.last_output_ts = time.time()
+        self.anomaly_triggered = None
         self.is_active = True
-        self.phase = "preparing"  # preparing | running | finishing
-        self.adopted_pid: Optional[int] = None
-        self.mode_label = "准备环境中" if not is_dry_run else "沙盒演练"
+        self.phase = phase
+        self.adopted_pid = None
+        self.mode_label = mode_label
         self.log_channel_mode = "仅控制台"
         self.game_ever_alive = False
         self.game_alive: Optional[bool] = None
@@ -69,10 +101,30 @@ class ActiveProcessContext:
         self.matched_blocked_lines: List[str] = []
         self.completed_early_by_watchdog: bool = False
         self.ignore_anomaly_notified: bool = False
-        self.lock = threading.RLock()
-        self._cached_log_contract: Optional[Tuple[List[str], List[str]]] = None
-        self._log_fh = None
-        self._log_fh_path: str = ""
+
+    def reset_for_attempt(
+        self,
+        record: TaskRunRecord,
+        process: Optional[subprocess.Popen],
+        use_gui: bool,
+        is_dry_run: bool,
+        attempt: int,
+        max_attempts: int,
+        mode_label: str,
+    ) -> None:
+        """复用外层占位上下文并重置单次尝试的运行态字段"""
+        self.close_log_file()
+        with self.lock:
+            self._reset_attempt_fields(
+                run_record=record,
+                process=process,
+                use_gui=use_gui,
+                is_dry_run=is_dry_run,
+                attempt=attempt,
+                max_attempts=max_attempts,
+                phase="running",
+                mode_label=mode_label,
+            )
 
     def _ensure_log_handle(self):
         path = self.run_record.log_file
@@ -126,6 +178,54 @@ class ActiveProcessContext:
                 except Exception:
                     pass
             return formatted
+
+
+def build_running_tool_summary(
+    tid: str,
+    ctx: ActiveProcessContext,
+    game: Any,
+    policy: Optional[Dict[str, Any]],
+    web_port: Optional[int],
+    now: float,
+) -> Dict[str, Any]:
+    """组装单个运行中上下文的实时状态摘要字典"""
+    if game and policy is not None:
+        target_label = (
+            f"{game.name} · 模拟器 #{policy.get('emu_index', 0)}"
+            if policy.get("platform") == "emulator"
+            else f"{game.name} · PC"
+        )
+    else:
+        target_label = ctx.tool.game_name or "未绑定游戏"
+    wd = ctx.tool.watchdog
+    return {
+        "tool_id": tid,
+        "tool_name": ctx.tool.name,
+        "game_name": game.name if game else ctx.tool.game_name,
+        "target_label": target_label,
+        "run_id": ctx.run_record.run_id,
+        "phase": ctx.phase,
+        "pid": ctx.adopted_pid or (ctx.process.pid if ctx.process else 0),
+        "adopted_pid": ctx.adopted_pid,
+        "elapsed_seconds": round(now - ctx.start_ts, 1),
+        "idle_seconds": round(now - ctx.last_output_ts, 1),
+        "max_duration_seconds": (wd.max_duration_minutes * 60) if (ctx.run_kind != "service" and wd.enabled and wd.max_duration_minutes > 0) else 0,
+        "log_idle_limit_seconds": (wd.log_idle_minutes * 60) if (ctx.run_kind != "service" and wd.enabled and wd.log_idle_minutes > 0) else 0,
+        "attempt": ctx.attempt,
+        "max_attempts": ctx.max_attempts,
+        "mode_label": ctx.mode_label,
+        "run_kind": ctx.run_kind,
+        "web_port": web_port,
+        "trigger_source": ctx.trigger_source,
+        "source_id": ctx.source_id,
+        "source_label": ctx.source_label,
+        "log_channel_mode": ctx.log_channel_mode,
+        "game_alive": ctx.game_alive,
+        "game_status_label": ctx.game_status_label,
+        "game_crashed": ctx.game_crashed,
+        "command_line": ctx.run_record.command_line,
+        "use_gui": ctx.use_gui,
+    }
 
 
 def inspect_log_event(ctx: ActiveProcessContext, text: str):

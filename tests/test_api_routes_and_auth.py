@@ -241,6 +241,40 @@ class TestLauncherAndResidentWatchdog(unittest.TestCase):
         self.assertTrue(stub_proc.terminate_called)
         self.assertEqual(terminated, [4242])
 
+    def test_adapter_user_overlay_and_qr_svg(self):
+        from gab.core.qr_svg import generate_qr_svg
+
+        svg = generate_qr_svg("http://192.168.1.10:8765/m?pair=123456")
+        self.assertTrue(svg.startswith("<svg "))
+        self.assertIn("<rect ", svg)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            builtin_dir = Path(tmp) / "builtin"
+            user_dir = Path(tmp) / "user"
+            builtin_dir.mkdir(parents=True)
+            (builtin_dir / "demo_base.yml").write_text(
+                "adapter_id: demo_base\nname: Builtin Name\n",
+                encoding="utf-8",
+            )
+            reg = AdapterRegistry(specs_dir=builtin_dir, user_specs_dir=user_dir)
+            self.assertEqual(reg.get_adapter("demo_base").name, "Builtin Name")
+
+            # 内置适配器受保护不可直接删除
+            del_builtin = reg.delete_adapter("demo_base")
+            self.assertFalse(del_builtin["success"])
+
+            # 保存覆盖写入 user_specs_dir 而非 builtin_dir
+            save_res = reg.save_adapter_yaml("demo_base", "adapter_id: demo_base\nname: User Override\n")
+            self.assertTrue(save_res["success"])
+            self.assertEqual(reg.get_adapter("demo_base").name, "User Override")
+            self.assertTrue((user_dir / "demo_base.yml").exists())
+            self.assertIn("Builtin Name", (builtin_dir / "demo_base.yml").read_text(encoding="utf-8"))
+
+            # 删除用户覆盖层后自动回退至内置规格
+            del_override = reg.delete_adapter("demo_base")
+            self.assertTrue(del_override["success"])
+            self.assertEqual(reg.get_adapter("demo_base").name, "Builtin Name")
+
 
 if __name__ == "__main__":
     unittest.main()

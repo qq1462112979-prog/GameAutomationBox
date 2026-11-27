@@ -239,17 +239,16 @@ def cancel_system_shutdown():
 @router.post("/api/system/exit", dependencies=[Depends(require_local_request)])
 def exit_gab_backend(stop_running_tools: bool = False):
     """彻底退出 GAB 后台服务进程"""
-    runner_service.emit_system_log("[系统退出] 收到彻底退出指令，正在优雅终止 GAB 后台服务...")
-    if stop_running_tools:
-        try:
-            for tid in list(runner_service.active_contexts.keys()):
-                runner_service.stop_tool(tid, reason="GAB 彻底退出", kill_game=False)
-        except Exception:
-            pass
+    from gab.services.app_lifecycle import exit_gab_application
 
-    tray_service.stop()
-    request_graceful_shutdown(delay_sec=0.35, force_fallback_sec=3.0)
-    return {"success": True, "message": "GAB 后台服务正在退出"}
+    return exit_gab_application(
+        source_label="系统退出",
+        interactive=False,
+        stop_running_tools=stop_running_tools,
+        stop_tray_fn=tray_service.stop,
+        close_window=False,
+        delay_sec=0.35,
+    )
 
 
 @router.get("/api/system/tray-status")

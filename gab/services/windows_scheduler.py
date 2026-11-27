@@ -12,7 +12,7 @@ GameAutomationBox (GAB) - Windows 系统任务计划程序托管服务 (Windows 
 import os
 import subprocess
 from datetime import datetime
-from typing import Dict, Any, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from gab.core.models import ScheduleItem
 from gab.core.config import config_manager, BASE_DIR
@@ -241,6 +241,109 @@ class WindowsSchedulerService:
             "message": f"已成功将计划『{sched.name}』托管至 Windows 任务计划程序！"
         }
 
+    def _schtasks_create_with_uac(
+        self,
+        cmd: list[str],
+        task_name: str,
+        is_admin: bool,
+        normal_extra: Dict[str, Any],
+        uac_extra: Dict[str, Any],
+        error_prefix: str,
+    ) -> Dict[str, Any]:
+        """通用 schtasks /create 执行与按需 UAC 提权重试原语"""
+        last_err = ""
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace", creationflags=NO_WINDOW_FLAGS)
+            if proc.returncode == 0:
+                return {"success": True, "method": "schtasks", "task_name": task_name, **normal_extra}
+            last_err = proc.stderr.strip() or proc.stdout.strip()
+        except Exception as e:
+            last_err = str(e)
+
+        if "拒绝访问" in last_err or "Access is denied" in last_err or not is_admin:
+            elev_cmd = cmd[1:]
+            if "/rl" not in elev_cmd:
+                elev_cmd = [*elev_cmd, "/rl", "HIGHEST"]
+            ok, msg = _run_elevated_schtasks(subprocess.list2cmdline(elev_cmd))
+            if ok:
+                return {"success": True, "method": "schtasks (UAC提权)", "task_name": task_name, **uac_extra}
+            last_err = f"{last_err} -> {msg}"
+
+        return {"success": False, "error": f"{error_prefix}: {last_err}", **({"registered": False} if "registered" in normal_extra else {})}
+
+    def _delete_task_common(
+        self,
+        task_name: str,
+        com_msg: str,
+        schtasks_msg: str,
+        uac_msg: str,
+        ignore_missing_msg: Optional[str] = None,
+        extra: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """通用 COM 优先 + schtasks + UAC 提权删除计划任务原语"""
+        tail = dict(extra or {})
+        if HAS_WIN32COM:
+            try:
+                _ensure_com_initialized()
+                ts = win32com.client.Dispatch("Schedule.Service")
+                ts.Connect()
+                ts.GetFolder("\\").DeleteTask(task_name, 0)
+                return {"success": True, "message": com_msg, **tail}
+            except Exception:
+                pass
+
+        proc = subprocess.run(
+            ["schtasks", "/delete", "/tn", task_name, "/f"],
+            shell=False,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            creationflags=NO_WINDOW_FLAGS,
+        )
+        if proc.returncode == 0:
+            return {"success": True, "message": schtasks_msg, **tail}
+
+        del_err = proc.stderr.strip() or proc.stdout.strip()
+        if ignore_missing_msg and (
+            "找不到" in del_err or "cannot find" in del_err.lower() or "does not exist" in del_err.lower()
+        ):
+            return {"success": True, "message": ignore_missing_msg, **tail}
+        if "拒绝访问" in del_err or "Access is denied" in del_err:
+            ok, msg = _run_elevated_schtasks(f'/delete /tn "{task_name}" /f')
+            if ok:
+                return {"success": True, "message": uac_msg, **tail}
+            return {"success": False, "error": msg}
+
+        return {"success": False, "error": del_err}
+
+    def _query_task_common(self, task_name: str) -> Tuple[Optional[Any], str]:
+        """通用 COM 任务查询 + schtasks CSV 兜底查询，返回 (com_task_or_none, raw_csv)"""
+        if HAS_WIN32COM:
+            try:
+                _ensure_com_initialized()
+                ts = win32com.client.Dispatch("Schedule.Service")
+                ts.Connect()
+                task = ts.GetFolder("\\").GetTask(task_name)
+                if task:
+                    return task, ""
+            except Exception:
+                pass
+
+        try:
+            proc = subprocess.run(
+                ["schtasks", "/query", "/tn", task_name, "/fo", "CSV", "/nh"],
+                shell=False,
+                capture_output=True,
+                text=True,
+                errors="replace",
+                creationflags=NO_WINDOW_FLAGS,
+            )
+            if proc.returncode == 0 and task_name in proc.stdout:
+                return None, proc.stdout.strip()
+        except Exception:
+            pass
+        return None, ""
+
     def _register_via_schtasks(self, task_name: str, sched: ScheduleItem, target_exe: str, action_args: str) -> Dict[str, Any]:
         """通过系统 schtasks.exe 命令行兜底注册 (定时直接开启 GAB 并触发计划任务)"""
         d_time = sched.daily_time if sched.daily_time else "04:30"
@@ -263,40 +366,20 @@ class WindowsSchedulerService:
         if is_admin:
             cmd.extend(["/rl", "HIGHEST"])
 
-        last_err = ""
-        try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace", creationflags=NO_WINDOW_FLAGS)
-            if proc.returncode == 0:
-                return {
-                    "success": True,
-                    "method": "schtasks",
-                    "task_name": task_name,
-                    "highest_privilege": is_admin,
-                    "message": f"已成功将计划『{sched.name}』注册至 Windows 任务计划程序！"
-                }
-            last_err = proc.stderr.strip() or proc.stdout.strip()
-        except Exception as e:
-            last_err = str(e)
-
-        # 若普通执行因“拒绝访问”失败，且当前非管理员环境，自动唤起单次 UAC 提权执行
-        if "拒绝访问" in last_err or "Access is denied" in last_err or not is_admin:
-            elev_cmd = ["/create", "/tn", task_name, "/tr", tr_cmd, "/f", *schedule_args, "/rl", "HIGHEST"]
-            ok, msg = _run_elevated_schtasks(subprocess.list2cmdline(elev_cmd))
-            if ok:
-                return {
-                    "success": True,
-                    "method": "schtasks (UAC提权)",
-                    "task_name": task_name,
-                    "highest_privilege": True,
-                    "message": f"已通过管理员权限将计划『{sched.name}』注册至 Windows 任务计划程序！"
-                }
-            else:
-                last_err = f"{last_err} -> {msg}"
-
-        return {
-            "success": False,
-            "error": f"schtasks 注册失败: {last_err}"
-        }
+        return self._schtasks_create_with_uac(
+            cmd=cmd,
+            task_name=task_name,
+            is_admin=is_admin,
+            normal_extra={
+                "highest_privilege": is_admin,
+                "message": f"已成功将计划『{sched.name}』注册至 Windows 任务计划程序！",
+            },
+            uac_extra={
+                "highest_privilege": True,
+                "message": f"已通过管理员权限将计划『{sched.name}』注册至 Windows 任务计划程序！",
+            },
+            error_prefix="schtasks 注册失败",
+        )
 
     def unregister_schedule(self, schedule_id: str) -> Dict[str, Any]:
         """从 Windows 任务计划程序中移除指定的定时任务"""
@@ -304,39 +387,12 @@ class WindowsSchedulerService:
             return {"success": False, "error": "非 Windows 环境"}
 
         task_name = self._get_task_name(schedule_id)
-
-        # 1. 尝试 COM 删除
-        if HAS_WIN32COM:
-            try:
-                _ensure_com_initialized()
-                ts = win32com.client.Dispatch("Schedule.Service")
-                ts.Connect()
-                root = ts.GetFolder("\\")
-                root.DeleteTask(task_name, 0)
-                return {"success": True, "message": f"已成功从 Windows 系统移除任务计划: {task_name}"}
-            except Exception:
-                pass
-
-        # 2. 尝试 schtasks 普通删除
-        proc = subprocess.run(
-            ["schtasks", "/delete", "/tn", task_name, "/f"],
-            shell=False,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            creationflags=NO_WINDOW_FLAGS,
+        return self._delete_task_common(
+            task_name=task_name,
+            com_msg=f"已成功从 Windows 系统移除任务计划: {task_name}",
+            schtasks_msg=f"已移除 Windows 系统任务: {task_name}",
+            uac_msg=f"已通过管理员权限移除系统任务: {task_name}",
         )
-        if proc.returncode == 0:
-            return {"success": True, "message": f"已移除 Windows 系统任务: {task_name}"}
-
-        del_err = proc.stderr.strip() or proc.stdout.strip()
-        if "拒绝访问" in del_err or "Access is denied" in del_err:
-            ok, msg = _run_elevated_schtasks(f'/delete /tn "{task_name}" /f')
-            if ok:
-                return {"success": True, "message": f"已通过管理员权限移除系统任务: {task_name}"}
-            return {"success": False, "error": msg}
-
-        return {"success": False, "error": del_err}
 
     def get_task_status(self, schedule_id: str) -> Dict[str, Any]:
         """查询指定的任务在 Windows 系统的当前注册与执行状态"""
@@ -344,72 +400,44 @@ class WindowsSchedulerService:
             return {"registered": False, "available": False}
 
         task_name = self._get_task_name(schedule_id)
-        if HAS_WIN32COM:
+        task, raw_csv = self._query_task_common(task_name)
+        if task is not None:
+            next_run = ""
+            last_run = ""
             try:
-                _ensure_com_initialized()
-                ts = win32com.client.Dispatch("Schedule.Service")
-                ts.Connect()
-                root = ts.GetFolder("\\")
-                task = root.GetTask(task_name)
-                if task:
-                    next_run = ""
-                    last_run = ""
-                    try:
-                        next_run = str(task.NextRunTime)
-                    except Exception:
-                        pass
-                    try:
-                        last_run = str(task.LastRunTime)
-                    except Exception:
-                        pass
-
-                    state_names = {
-                        0: "未知",
-                        1: "已禁用",
-                        2: "队列中",
-                        3: "就绪",
-                        4: "运行中"
-                    }
-                    return {
-                        "registered": True,
-                        "available": True,
-                        "task_name": task_name,
-                        "enabled": bool(task.Enabled),
-                        "state_code": task.State,
-                        "state_label": state_names.get(task.State, "已就绪"),
-                        "next_run_time": next_run,
-                        "last_run_time": last_run,
-                        "last_result": task.LastTaskResult,
-                    }
+                next_run = str(task.NextRunTime)
             except Exception:
                 pass
-
-        # 命令行查询兜底
-        try:
-            proc = subprocess.run(
-                ["schtasks", "/query", "/tn", task_name, "/fo", "CSV", "/nh"],
-                shell=False,
-                capture_output=True,
-                text=True,
-                errors="replace",
-                creationflags=NO_WINDOW_FLAGS,
-            )
-            if proc.returncode == 0 and task_name in proc.stdout:
-                return {
-                    "registered": True,
-                    "available": True,
-                    "task_name": task_name,
-                    "state_label": "已就绪",
-                    "raw_query": proc.stdout.strip()
-                }
-        except Exception:
-            pass
+            try:
+                last_run = str(task.LastRunTime)
+            except Exception:
+                pass
+            state_names = {0: "未知", 1: "已禁用", 2: "队列中", 3: "就绪", 4: "运行中"}
+            return {
+                "registered": True,
+                "available": True,
+                "task_name": task_name,
+                "enabled": bool(task.Enabled),
+                "state_code": task.State,
+                "state_label": state_names.get(task.State, "已就绪"),
+                "next_run_time": next_run,
+                "last_run_time": last_run,
+                "last_result": task.LastTaskResult,
+            }
+        if raw_csv:
+            return {
+                "registered": True,
+                "available": True,
+                "task_name": task_name,
+                "state_label": "已就绪",
+                "raw_query": raw_csv,
+            }
 
         return {
             "registered": False,
             "available": True,
             "task_name": task_name,
-            "state_label": "未注册"
+            "state_label": "未注册",
         }
 
     def get_all_schedules_status(self) -> Dict[str, Any]:
@@ -500,76 +528,36 @@ class WindowsSchedulerService:
         if is_admin:
             cmd.extend(["/rl", "HIGHEST"])
 
-        last_err = ""
-        try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace", creationflags=NO_WINDOW_FLAGS)
-            if proc.returncode == 0:
-                return {
-                    "success": True,
-                    "method": "schtasks",
-                    "task_name": task_name,
-                    "registered": True,
-                    "highest_privilege": is_admin,
-                    "message": "已启用 Windows 开机静默自启（驻留系统托盘）",
-                }
-            last_err = proc.stderr.strip() or proc.stdout.strip()
-        except Exception as e:
-            last_err = str(e)
-
-        if "拒绝访问" in last_err or "Access is denied" in last_err or not is_admin:
-            elev_cmd = ["/create", "/tn", task_name, "/tr", tr_cmd, "/sc", "ONLOGON", "/rl", "HIGHEST", "/f"]
-            ok, msg = _run_elevated_schtasks(subprocess.list2cmdline(elev_cmd))
-            if ok:
-                return {
-                    "success": True,
-                    "method": "schtasks (UAC提权)",
-                    "task_name": task_name,
-                    "registered": True,
-                    "highest_privilege": True,
-                    "message": "已通过管理员权限启用 Windows 开机静默自启（驻留系统托盘）",
-                }
-            last_err = f"{last_err} -> {msg}"
-
-        return {"success": False, "registered": False, "error": f"注册开机静默自启失败: {last_err}"}
+        return self._schtasks_create_with_uac(
+            cmd=cmd,
+            task_name=task_name,
+            is_admin=is_admin,
+            normal_extra={
+                "registered": True,
+                "highest_privilege": is_admin,
+                "message": "已启用 Windows 开机静默自启（驻留系统托盘）",
+            },
+            uac_extra={
+                "registered": True,
+                "highest_privilege": True,
+                "message": "已通过管理员权限启用 Windows 开机静默自启（驻留系统托盘）",
+            },
+            error_prefix="注册开机静默自启失败",
+        )
 
     def unregister_boot_autostart(self) -> Dict[str, Any]:
         """移除 Windows 开机静默自启任务"""
         if not self.is_available():
             return {"success": False, "error": "非 Windows 环境"}
 
-        task_name = self.autostart_task_name
-        if HAS_WIN32COM:
-            try:
-                _ensure_com_initialized()
-                ts = win32com.client.Dispatch("Schedule.Service")
-                ts.Connect()
-                root = ts.GetFolder("\\")
-                root.DeleteTask(task_name, 0)
-                return {"success": True, "registered": False, "message": "已关闭 Windows 开机静默自启"}
-            except Exception:
-                pass
-
-        proc = subprocess.run(
-            ["schtasks", "/delete", "/tn", task_name, "/f"],
-            shell=False,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            creationflags=NO_WINDOW_FLAGS,
+        return self._delete_task_common(
+            task_name=self.autostart_task_name,
+            com_msg="已关闭 Windows 开机静默自启",
+            schtasks_msg="已关闭 Windows 开机静默自启",
+            uac_msg="已通过管理员权限关闭 Windows 开机静默自启",
+            ignore_missing_msg="开机静默自启当前未注册",
+            extra={"registered": False},
         )
-        if proc.returncode == 0:
-            return {"success": True, "registered": False, "message": "已关闭 Windows 开机静默自启"}
-
-        del_err = proc.stderr.strip() or proc.stdout.strip()
-        if "找不到" in del_err or "cannot find" in del_err.lower() or "does not exist" in del_err.lower():
-            return {"success": True, "registered": False, "message": "开机静默自启当前未注册"}
-        if "拒绝访问" in del_err or "Access is denied" in del_err:
-            ok, msg = _run_elevated_schtasks(f'/delete /tn "{task_name}" /f')
-            if ok:
-                return {"success": True, "registered": False, "message": "已通过管理员权限关闭 Windows 开机静默自启"}
-            return {"success": False, "error": msg}
-
-        return {"success": False, "error": del_err}
 
     def get_boot_autostart_status(self) -> Dict[str, Any]:
         """查询开机静默自启任务在 Windows 系统中的注册状态"""
@@ -577,43 +565,23 @@ class WindowsSchedulerService:
             return {"registered": False, "available": False, "state_label": "不支持"}
 
         task_name = self.autostart_task_name
-        if HAS_WIN32COM:
-            try:
-                _ensure_com_initialized()
-                ts = win32com.client.Dispatch("Schedule.Service")
-                ts.Connect()
-                root = ts.GetFolder("\\")
-                task = root.GetTask(task_name)
-                if task:
-                    return {
-                        "registered": True,
-                        "available": True,
-                        "enabled": bool(task.Enabled),
-                        "task_name": task_name,
-                        "state_label": "已注册" if task.Enabled else "已禁用",
-                    }
-            except Exception:
-                pass
-
-        try:
-            proc = subprocess.run(
-                ["schtasks", "/query", "/tn", task_name, "/fo", "CSV", "/nh"],
-                shell=False,
-                capture_output=True,
-                text=True,
-                errors="replace",
-                creationflags=NO_WINDOW_FLAGS,
-            )
-            if proc.returncode == 0 and task_name in proc.stdout:
-                return {
-                    "registered": True,
-                    "available": True,
-                    "enabled": True,
-                    "task_name": task_name,
-                    "state_label": "已注册",
-                }
-        except Exception:
-            pass
+        task, raw_csv = self._query_task_common(task_name)
+        if task is not None:
+            return {
+                "registered": True,
+                "available": True,
+                "enabled": bool(task.Enabled),
+                "task_name": task_name,
+                "state_label": "已注册" if task.Enabled else "已禁用",
+            }
+        if raw_csv:
+            return {
+                "registered": True,
+                "available": True,
+                "enabled": True,
+                "task_name": task_name,
+                "state_label": "已注册",
+            }
 
         return {
             "registered": False,

@@ -22,14 +22,15 @@ from pathlib import Path
 from typing import Any, Deque, Dict, List, Optional, Tuple, cast
 
 from gab.core.config import LOGS_DIR, config_manager
-from gab.core.win_utils import (
-    DETACHED_FLAGS,
-    NO_WINDOW_FLAGS,
-    build_self_launch_command,
-    get_app_base_dir,
-    get_resource_root,
-    is_user_admin,
-    request_graceful_shutdown,
+from gab.core.win_utils import NO_WINDOW_FLAGS, is_user_admin, request_graceful_shutdown
+from gab.services.app_lifecycle import exit_gab_application, restart_backend_process
+from gab.services.tray_win32 import (
+    build_status_ico_files,
+    copy_text_to_clipboard,
+    enable_native_dpi_and_dark_menu,
+    get_module_handle,
+    populate_hmenu,
+    resolve_base_icon_path,
 )
 
 win32con: Any = None
@@ -52,142 +53,6 @@ WM_TRAY_NOTIFY: int = (win32con.WM_USER + 22) if HAS_WIN32_TRAY else 0x0416
 _NIIF_INFO = 0x00000001
 _NIIF_WARNING = 0x00000002
 _NIIF_ERROR = 0x00000003
-
-
-def _copy_text_to_clipboard(text: str) -> bool:
-    """通过 Win32 ctypes 将文本写入 Windows 剪贴板（UTF-16 Unicode，64 位句柄安全）"""
-    if os.name != "nt" or not text:
-        return False
-    try:
-        user32 = ctypes.windll.user32
-        kernel32 = ctypes.windll.kernel32
-        data = text.encode("utf-16-le") + b"\x00\x00"
-        if not user32.OpenClipboard(0):
-            return False
-        try:
-            user32.EmptyClipboard()
-            kernel32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
-            kernel32.GlobalAlloc.restype = ctypes.c_void_p
-            kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
-            kernel32.GlobalLock.restype = ctypes.c_void_p
-            kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
-            kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
-            kernel32.GlobalFree.restype = ctypes.c_void_p
-            user32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
-            user32.SetClipboardData.restype = ctypes.c_void_p
-
-            h_mem = kernel32.GlobalAlloc(0x0042, len(data))  # GHND
-            if not h_mem:
-                return False
-            ptr = kernel32.GlobalLock(h_mem)
-            if not ptr:
-                kernel32.GlobalFree(h_mem)
-                return False
-            try:
-                ctypes.memmove(ptr, data, len(data))
-            finally:
-                kernel32.GlobalUnlock(h_mem)
-            if not user32.SetClipboardData(13, h_mem):  # CF_UNICODETEXT
-                kernel32.GlobalFree(h_mem)
-                return False
-            return True
-        finally:
-            user32.CloseClipboard()
-    except Exception:
-        return False
-
-
-def _get_module_handle() -> int:
-    """获取当前进程实例句柄 (HMODULE)，替代 win32api.GetModuleHandle"""
-    kernel32 = ctypes.windll.kernel32
-    kernel32.GetModuleHandleW.argtypes = [ctypes.c_wchar_p]
-    kernel32.GetModuleHandleW.restype = ctypes.c_void_p
-    return int(kernel32.GetModuleHandleW(None) or 0)
-
-
-def _enable_native_dpi_and_dark_menu(hwnd: int = 0) -> None:
-    """启用 Per-Monitor v2 高清 DPI 缩放与 Windows 10/11 原生暗色托盘菜单"""
-    if os.name != "nt":
-        return
-    try:
-        user32 = ctypes.windll.user32
-        dpi_ctx = ctypes.c_void_p(-4)  # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
-        if hasattr(user32, "SetProcessDpiAwarenessContext"):
-            user32.SetProcessDpiAwarenessContext.argtypes = [ctypes.c_void_p]
-            user32.SetProcessDpiAwarenessContext.restype = ctypes.c_bool
-            user32.SetProcessDpiAwarenessContext(dpi_ctx)
-        if hasattr(user32, "SetThreadDpiAwarenessContext"):
-            user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
-            user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
-            user32.SetThreadDpiAwarenessContext(dpi_ctx)
-    except Exception:
-        try:
-            ctypes.windll.shcore.SetProcessDpiAwareness(2)
-        except Exception:
-            try:
-                ctypes.windll.user32.SetProcessDPIAware()
-            except Exception:
-                pass
-
-    try:
-        uxtheme = cast(Any, ctypes.WinDLL("uxtheme.dll"))
-        set_mode = uxtheme[135]  # SetPreferredAppMode
-        set_mode.argtypes = [ctypes.c_int]
-        set_mode.restype = ctypes.c_int
-        set_mode(2)  # ForceDark，与 GAB 暗色主题统一
-        if hwnd:
-            allow_win = uxtheme[133]  # AllowDarkModeForWindow
-            allow_win.argtypes = [ctypes.c_void_p, ctypes.c_bool]
-            allow_win.restype = ctypes.c_bool
-            allow_win(ctypes.c_void_p(hwnd), True)
-        flush = uxtheme[136]  # FlushMenuThemes
-        flush.argtypes = []
-        flush.restype = None
-        flush()
-    except Exception:
-        pass
-
-
-def _resolve_base_icon_path() -> Optional[Path]:
-    """按打包态与源码态统一查找 GAB 主图标 (.ico)"""
-    res_root = get_resource_root()
-    app_root = get_app_base_dir()
-    for path in (
-        res_root / "gab" / "web" / "assets" / "icon.ico",
-        app_root / "gab" / "web" / "assets" / "icon.ico",
-        res_root / "src-tauri" / "icons" / "icon.ico",
-        app_root / "src-tauri" / "icons" / "icon.ico",
-    ):
-        if path.is_file():
-            return path
-    return None
-
-
-def _build_status_ico_files(temp_dir: Path, base_icon: Optional[Path]) -> Dict[str, Path]:
-    """使用 Pillow 为待命 / 运行中 / 告警三种状态预生成带状态角标的 .ico 文件"""
-    result: Dict[str, Path] = {}
-    if not base_icon or not base_icon.is_file():
-        return result
-
-    result["idle"] = base_icon
-    try:
-        from PIL import Image, ImageDraw
-
-        with Image.open(base_icon) as img:
-            base_rgba = img.convert("RGBA").resize((32, 32), Image.Resampling.LANCZOS)
-
-        for state_key, fill_rgba in (("running", (16, 185, 129, 255)), ("alert", (239, 68, 68, 255))):
-            canvas = base_rgba.copy()
-            draw = ImageDraw.Draw(canvas)
-            draw.ellipse((19, 19, 31, 31), fill=(15, 23, 42, 255))
-            draw.ellipse((21, 21, 29, 29), fill=fill_rgba)
-            out_path = temp_dir / f"gab_tray_{state_key}.ico"
-            canvas.save(out_path, format="ICO", sizes=[(32, 32), (16, 16)])
-            result[state_key] = out_path
-    except Exception:
-        result.setdefault("running", base_icon)
-        result.setdefault("alert", base_icon)
-    return result
 
 
 class SystemTrayService:
@@ -518,7 +383,7 @@ class SystemTrayService:
 
         if action_id == "copy_mobile_url":
             url = self._resolve_preferred_mobile_url()
-            copied = _copy_text_to_clipboard(url)
+            copied = copy_text_to_clipboard(url)
             if copied:
                 self.notify("已复制移动端链接", url, level="info", force=True)
             return {"success": copied, "url": url}
@@ -533,64 +398,24 @@ class SystemTrayService:
 
     def restart_backend_silent(self, source_label: str = "后台服务") -> Dict[str, Any]:
         """平滑重启 GAB 后端服务（保持静默驻留托盘，不额外弹出前端窗口）"""
-        from gab.services.remote_access import remote_auth_manager
-        from gab.services.runner import runner_service
-
-        base_dir = get_app_base_dir()
-        port = remote_auth_manager.runtime_port or config_manager.config.port or 8765
-        launch_args = ["--port", str(port), "--tray", "--silent", "--wait-pid", str(os.getpid())]
-        if not is_user_admin():
-            launch_args.append("--no-elevate")
-
-        target_exe, cmd_args = build_self_launch_command(launch_args, prefer_windowless=True)
-        try:
-            runner_service.emit_system_log(f"[{source_label}] 正在平滑重启 GAB 后台服务...")
-            subprocess.Popen([target_exe, *cmd_args], cwd=str(base_dir), creationflags=DETACHED_FLAGS, close_fds=True)
-            self.stop()
-            request_graceful_shutdown(delay_sec=0.25, force_fallback_sec=2.0)
-            return {"success": True, "message": "后台服务正在平滑重启..."}
-        except Exception as e:
-            return {"success": False, "error": f"重启服务失败: {e}"}
+        return restart_backend_process(
+            source_label=source_label,
+            stop_tray_fn=self.stop,
+            popen_fn=subprocess.Popen,
+            shutdown_fn=request_graceful_shutdown,
+        )
 
     def exit_gab_safely(self, interactive: bool = True, stop_running_tools: bool = False) -> Dict[str, Any]:
         """彻底退出 GAB（运行中任务存在时弹出原生确认保护防误杀）"""
-        from gab.services.runner import runner_service
-        from gab.services.scheduler import scheduler_service
-        from gab.services.window_manager import window_manager
-
-        running_tasks = [it for it in (runner_service.get_running_tools_summary() or {}).values() if it.get("run_kind") != "service"]
-        queue_active = bool(scheduler_service.get_queue_state().get("running"))
-        should_stop_tools = stop_running_tools
-
-        if (running_tasks or queue_active) and interactive and os.name == "nt":
-            ret = ctypes.windll.user32.MessageBoxW(
-                0,
-                "当前仍有自动化任务或队列正在运行。\n\n确定要中止运行中的任务并彻底退出 GameAutomationBox 吗？",
-                "确认退出 GameAutomationBox",
-                0x04 | 0x30 | 0x10000 | 0x40000,
-            )
-            if ret != 6:  # IDYES
-                return {"success": False, "cancelled": True, "message": "已取消退出"}
-            should_stop_tools = True
-
-        runner_service.emit_system_log("[系统托盘] 收到彻底退出指令，正在优雅关闭 GAB 服务...")
-        if should_stop_tools:
-            try:
-                if queue_active:
-                    scheduler_service.stop_active_queue()
-                for tid in list(runner_service.active_contexts.keys()):
-                    runner_service.stop_tool(tid, reason="GAB 彻底退出", kill_game=False)
-            except Exception:
-                pass
-
-        try:
-            window_manager.close()
-        except Exception:
-            pass
-
-        self.stop()
-        request_graceful_shutdown(delay_sec=0.3, force_fallback_sec=3.0)
-        return {"success": True, "message": "GAB 正在彻底退出"}
+        return exit_gab_application(
+            source_label="系统托盘",
+            interactive=interactive,
+            stop_running_tools=stop_running_tools,
+            stop_tray_fn=self.stop,
+            close_window=True,
+            delay_sec=0.3,
+            shutdown_fn=request_graceful_shutdown,
+        )
 
     # ------------------------------------------------------------------
     # 事件监听与通知节流
@@ -759,13 +584,13 @@ class SystemTrayService:
 
     def _load_icon_handles(self) -> None:
         self._cleanup_icons()
-        base_ico = _resolve_base_icon_path()
+        base_ico = resolve_base_icon_path()
         try:
             self._icon_temp_dir = Path(tempfile.mkdtemp(prefix="gab_tray_icons_"))
         except Exception:
             self._icon_temp_dir = None
 
-        ico_files = _build_status_ico_files(self._icon_temp_dir, base_ico) if self._icon_temp_dir else {}
+        ico_files = build_status_ico_files(self._icon_temp_dir, base_ico) if self._icon_temp_dir else {}
         fallback_hicon = win32gui.LoadIcon(0, win32con.IDI_APPLICATION)
         for key in ("idle", "running", "alert"):
             ico_path = ico_files.get(key)
@@ -843,41 +668,13 @@ class SystemTrayService:
         except Exception:
             pass
 
-    def _populate_hmenu(self, hmenu: int, spec_items: List[Dict[str, Any]], cmd_map: Dict[int, Tuple[str, Any]], next_id: List[int]) -> Optional[int]:
-        default_cmd_id: Optional[int] = None
-        for item in spec_items:
-            kind = item.get("kind")
-            if kind == "separator":
-                win32gui.AppendMenu(hmenu, win32con.MF_SEPARATOR, 0, "")
-            elif kind == "submenu":
-                sub_menu = win32gui.CreatePopupMenu()
-                try:
-                    self._populate_hmenu(sub_menu, item.get("children") or [], cmd_map, next_id)
-                    win32gui.AppendMenu(hmenu, win32con.MF_POPUP, sub_menu, str(item.get("label") or ""))
-                except Exception:
-                    try:
-                        win32gui.DestroyMenu(sub_menu)
-                    except Exception:
-                        pass
-                    raise
-            else:
-                cmd_id = next_id[0]
-                next_id[0] += 1
-                flags = win32con.MF_STRING | (0 if item.get("enabled", True) else win32con.MF_GRAYED)
-                win32gui.AppendMenu(hmenu, flags, cmd_id, str(item.get("label") or ""))
-                if item.get("action"):
-                    cmd_map[cmd_id] = (str(item["action"]), item.get("payload"))
-                if item.get("default"):
-                    default_cmd_id = cmd_id
-        return default_cmd_id
-
     def _show_context_menu(self) -> None:
         if not self._hwnd:
             return
         root_menu = win32gui.CreatePopupMenu()
         cmd_map: Dict[int, Tuple[str, Any]] = {}
         try:
-            default_cmd_id = self._populate_hmenu(root_menu, self.build_menu_spec(), cmd_map, [1001])
+            default_cmd_id = populate_hmenu(win32gui, win32con, root_menu, self.build_menu_spec(), cmd_map, [1001])
             if default_cmd_id is not None:
                 try:
                     win32gui.SetMenuDefaultItem(root_menu, default_cmd_id, False)
@@ -936,8 +733,8 @@ class SystemTrayService:
         return win32gui.DefWindowProc(hwnd, msg, wparam, lparam)
 
     def _run_message_loop(self) -> None:
-        _enable_native_dpi_and_dark_menu()
-        hinst = _get_module_handle()
+        enable_native_dpi_and_dark_menu()
+        hinst = get_module_handle()
         class_name = f"GAB_SystemTray_Wnd_{os.getpid()}_{id(self)}"
         self._taskbar_created_msg = win32gui.RegisterWindowMessage("TaskbarCreated")
 
@@ -949,7 +746,7 @@ class SystemTrayService:
             self._class_atom = win32gui.RegisterClass(wc)
             self._load_icon_handles()
             self._hwnd = win32gui.CreateWindow(self._class_atom, "GAB Tray Host", 0, 0, 0, 0, 0, 0, 0, hinst, None)
-            _enable_native_dpi_and_dark_menu(self._hwnd)
+            enable_native_dpi_and_dark_menu(self._hwnd)
             self._sync_notify_icon(add=True)
             self._active = True
             self._ready_event.set()

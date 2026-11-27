@@ -19,24 +19,34 @@ import zipfile
 import tempfile
 import threading
 import subprocess
-import urllib.parse
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Dict, Any, Optional, List, Tuple
 import requests
 import psutil
 
-from gab.core.models import ToolConfig, UpdateMethod
 from gab.core.config import config_manager
+from gab.core.models import ToolConfig, UpdateMethod
 from gab.core.win_utils import NO_WINDOW_FLAGS, decode_console_bytes, split_safe_command
+from gab.services.github_release_client import (
+    STALE_RELEASE_MIN_COMMITS,
+    STALE_RELEASE_MIN_DAYS,
+    calc_age_days,
+    extract_commit_sha,
+    fetch_latest_github_commit,
+    fetch_latest_github_release,
+    fetch_release_staleness,
+    get_network_config,
+    github_get,
+    is_newer_version,
+    is_same_commit,
+    select_best_windows_asset,
+    split_git_describe_version,
+)
 from gab.services.runner import runner_service
 
 
 # 受保护的用户配置目录名称 (在覆盖更新时若本地已有文件坚决保留，不予覆盖)
 PRESERVED_DIR_NAMES = {"config", "options", "custom", "user", "cache", "debug", "logs", "saved"}
-
-# 当最新 Release 相对主分支滞后过多 Commit 且距发布已过较长时间时，补充提示 Commit 更新
-STALE_RELEASE_MIN_COMMITS = 20
-STALE_RELEASE_MIN_DAYS = 14
 
 
 class UpdaterService:
@@ -47,84 +57,14 @@ class UpdaterService:
         # 跟踪当前进行中的更新任务: tool_id -> task_status_dict
         self._tasks: Dict[str, Dict[str, Any]] = {}
 
-    # -------------------------------------------------------------------------
-    # 网络代理与下载镜像辅助
-    # -------------------------------------------------------------------------
     @staticmethod
     def get_network_config() -> Dict[str, Any]:
-        """获取当前配置的网络代理与 GitHub 加速镜像前缀"""
-        settings = config_manager.config.settings
-        http_proxy = getattr(settings, "http_proxy", "").strip()
-        if http_proxy and "://" not in http_proxy:
-            http_proxy = f"http://{http_proxy}"
-        mirror_prefix = getattr(settings, "github_proxy_prefix", "https://ghfast.top/").strip()
-        if mirror_prefix and not mirror_prefix.endswith("/"):
-            mirror_prefix += "/"
-        proxies = {}
-        if http_proxy:
-            proxies = {"http": http_proxy, "https": http_proxy}
-        return {
-            "proxies": proxies,
-            "mirror_prefix": mirror_prefix
-        }
+        return get_network_config()
 
-    # -------------------------------------------------------------------------
-    # 资产匹配算法 (Windows 桌面平台优化)
-    # -------------------------------------------------------------------------
     @staticmethod
     def select_best_windows_asset(assets: List[Dict[str, Any]], tool_name: str = "") -> Optional[Dict[str, Any]]:
-        """从 Release 资源列表中智能匹配最适合 Windows 系统的压缩包资产"""
-        if not assets:
-            return None
+        return select_best_windows_asset(assets, tool_name)
 
-        # 严格排除非 Windows 平台/架构
-        exclude_kw = [
-            ".apk", "android", "arm64", "armv7", "aarch64", 
-            "linux", "macos", "darwin", ".deb", ".rpm", ".dmg", ".pkg", ".appimage"
-        ]
-
-        candidates = []
-        for a in assets:
-            name = (a.get("name") or "").lower()
-            if any(ex in name for ex in exclude_kw):
-                continue
-            if name.endswith(".zip"):
-                candidates.append(a)
-
-        if not candidates:
-            return None
-
-        # 评分模型
-        def score_asset(asset: Dict[str, Any]) -> int:
-            score = 0
-            name = (asset.get("name") or "").lower()
-            clean_tool = re.sub(r"[^a-zA-Z0-9]", "", tool_name.lower())
-            clean_name = re.sub(r"[^a-zA-Z0-9]", "", name)
-
-            if "win" in name or "windows" in name:
-                score += 50
-            if "x86_64" in name or "x64" in name:
-                score += 30
-            if name.endswith(".zip"):
-                score += 20
-            elif name.endswith(".7z"):
-                score += 10
-
-            if clean_tool and clean_tool in clean_name:
-                score += 40
-
-            # 排除带 debug / symbols 符号包
-            if "debug" in name or "symbols" in name:
-                score -= 100
-
-            return score
-
-        candidates.sort(key=score_asset, reverse=True)
-        return candidates[0]
-
-    # -------------------------------------------------------------------------
-    # 进程占用排查与清理
-    # -------------------------------------------------------------------------
     @staticmethod
     def release_dir_occupations(root_dir: str, tool_name: str) -> None:
         """扫描并尝试终止占用目标根目录的所有运行中子进程，避免文件锁导致覆盖失败"""
@@ -152,9 +92,6 @@ class UpdaterService:
             except (psutil.NoSuchProcess, psutil.AccessDenied):
                 continue
 
-    # -------------------------------------------------------------------------
-    # 用户个性化配置保护与安全覆盖
-    # -------------------------------------------------------------------------
     @staticmethod
     def safe_extract_and_merge(extracted_src_dir: str, target_dir: str, tool_name: str) -> None:
         """
@@ -163,7 +100,7 @@ class UpdaterService:
         """
         os.makedirs(target_dir, exist_ok=True)
         backup_dir = tempfile.mkdtemp(prefix="gab_upd_bak_")
-        backed_up: List[Tuple[str, str, bool]] = []  # (dst_file, bak_file, existed_before)
+        backed_up: List[Tuple[str, str, bool]] = []
 
         try:
             for root, _dirs, files in os.walk(extracted_src_dir):
@@ -178,7 +115,6 @@ class UpdaterService:
                     src_file = os.path.join(root, f)
                     dst_file = os.path.join(target_root, f)
 
-                    # 核心保护逻辑：如果处于配置目录下，且本地已存在该文件，则跳过覆盖！
                     if is_protected_dir and os.path.exists(dst_file):
                         continue
 
@@ -209,83 +145,21 @@ class UpdaterService:
         finally:
             shutil.rmtree(backup_dir, ignore_errors=True)
 
-    # -------------------------------------------------------------------------
-    # 版本号比较与 GitHub 远端探测辅助 (支持 API 限流时自动回退网页端解析)
-    # -------------------------------------------------------------------------
     @staticmethod
     def _split_git_describe_version(ver: str) -> Tuple[str, int, str]:
-        """解析 git describe 格式 (如 v2.6.1-9-gc2e3865b) -> (基础Tag, 领先提交数, Commit SHA)"""
-        cleaned = (ver or "").strip()
-        m = re.match(r"^(.+?)-(\d+)-g([0-9a-fA-F]{4,40})(?:-dirty)?$", cleaned)
-        if m:
-            return m.group(1).strip(), int(m.group(2)), m.group(3).lower()
-        return cleaned, 0, ""
+        return split_git_describe_version(ver)
 
     @classmethod
     def _extract_commit_sha(cls, ver: str) -> str:
-        """从 git@<sha> 或 git describe 字符串中提取 Commit SHA"""
-        cleaned = (ver or "").strip()
-        m = re.match(r"^git@([0-9a-fA-F]{4,40})\b", cleaned)
-        if m:
-            return m.group(1).lower()
-        _, _, sha = cls._split_git_describe_version(cleaned)
-        return sha
+        return extract_commit_sha(ver)
 
     @staticmethod
     def _is_same_commit(local_sha: str, remote_sha: str) -> bool:
-        """基于前缀比对两个短/长 Commit SHA 是否指向同一提交（兼容 7/8 位短哈希差异）"""
-        a = (local_sha or "").strip().lower()
-        b = (remote_sha or "").strip().lower()
-        if not a or not b:
-            return False
-        if min(len(a), len(b)) >= 7:
-            return a.startswith(b) or b.startswith(a)
-        return a == b
+        return is_same_commit(local_sha, remote_sha)
 
     @classmethod
     def _is_newer_version(cls, current_ver: str, latest_ver: str) -> bool:
-        """比较本地版本与远端版本，判断远端是否为更新版本"""
-        cur = (current_ver or "").strip()
-        lat = (latest_ver or "").strip()
-        if not cur or cur in ("未知", "待导入目录检测") or not lat or lat == "未知":
-            return False
-
-        # 若本地仅为无 Tag 的纯 Commit Hash (git@<sha>)
-        if cur.startswith("git@"):
-            if lat.startswith("git@"):
-                return not cls._is_same_commit(cls._extract_commit_sha(cur), cls._extract_commit_sha(lat))
-            # 远端存在正式 Release，而本地仅停留在无 Tag Commit 时，判定需要更新
-            return True
-
-        # 若本地为 git describe（如 v2.6.1-9-gc2e3865b），先还原到其所基于的 Tag 再与 Release 比较
-        cur_base, _, _ = cls._split_git_describe_version(cur)
-
-        def _parse_semver(v: str) -> Optional[Tuple[Tuple[int, ...], str]]:
-            m = re.match(r"^v?(\d+(?:\.\d+)*)(.*)$", v, re.IGNORECASE)
-            if not m:
-                return None
-            nums = tuple(int(x) for x in m.group(1).split("."))
-            suffix = m.group(2).strip()
-            return nums, suffix
-
-        c_parsed = _parse_semver(cur_base)
-        l_parsed = _parse_semver(lat)
-        if c_parsed is not None and l_parsed is not None:
-            c_nums, c_suf = c_parsed
-            l_nums, l_suf = l_parsed
-            max_len = max(len(c_nums), len(l_nums))
-            c_pad = c_nums + (0,) * (max_len - len(c_nums))
-            l_pad = l_nums + (0,) * (max_len - len(l_nums))
-            if l_pad != c_pad:
-                return l_pad > c_pad
-            # 主版本号相同：正式版 (无后缀) 高于预发布版 (带 -alpha/-beta 等)
-            if c_suf and not l_suf:
-                return True
-            if not c_suf and l_suf:
-                return False
-            return l_suf != c_suf
-
-        return lat.lstrip("vV") != cur_base.lstrip("vV")
+        return is_newer_version(current_ver, latest_ver)
 
     @staticmethod
     def _github_get(
@@ -295,172 +169,17 @@ class UpdaterService:
         timeout: int = 10,
         allow_redirects: bool = True,
     ) -> requests.Response:
-        """执行 GitHub GET 请求；若代理连接失败则自动尝试直连一次"""
-        try:
-            return requests.get(
-                url,
-                headers=headers,
-                timeout=timeout,
-                proxies=proxies,
-                allow_redirects=allow_redirects,
-            )
-        except requests.exceptions.ProxyError:
-            if proxies:
-                return requests.get(
-                    url,
-                    headers=headers,
-                    timeout=timeout,
-                    allow_redirects=allow_redirects,
-                )
-            raise
+        return github_get(url, headers, proxies, timeout=timeout, allow_redirects=allow_redirects)
 
     def _fetch_latest_github_release(self, repo: str, net_cfg: Dict[str, Any]) -> Dict[str, Any]:
-        """
-        获取 GitHub 仓库最新 Release 信息与资产列表：
-        1. 优先请求 GitHub REST API (/releases/latest)
-        2. 若遭遇 API 限流 (403/429) 或异常，自动回退至网页端重定向 (/releases/latest -> /releases/tag/<tag>)
-           并拉取 /releases/expanded_assets/<tag> 解析资产下载链接（无 60 次/小时 IP 限流）
-        """
-        proxies = net_cfg.get("proxies") or {}
-        api_headers = {"Accept": "application/vnd.github.v3+json", "User-Agent": "GameAutomationBox/1.0"}
-        web_headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) GameAutomationBox/1.0"}
-
-        api_url = f"https://api.github.com/repos/{repo}/releases/latest"
-        api_error = ""
-        try:
-            resp = self._github_get(api_url, api_headers, proxies, timeout=8)
-            if resp.status_code == 200:
-                data = resp.json()
-                tag_name = data.get("tag_name") or data.get("name") or ""
-                if tag_name:
-                    return {
-                        "found": True,
-                        "no_releases": False,
-                        "source": "api",
-                        "tag_name": tag_name,
-                        "release_url": data.get("html_url", f"https://github.com/{repo}/releases/tag/{tag_name}"),
-                        "release_notes": (data.get("body") or "")[:600],
-                        "published_at": data.get("published_at") or "",
-                        "assets": data.get("assets", []),
-                        "error": "",
-                    }
-            else:
-                api_error = f"GitHub API HTTP {resp.status_code}"
-        except Exception as e:
-            api_error = str(e)
-
-        # 回退至 GitHub 网页端 /releases/latest 重定向 + /releases/expanded_assets/<tag>
-        web_latest_url = f"https://github.com/{repo}/releases/latest"
-        try:
-            w_resp = self._github_get(web_latest_url, web_headers, proxies, timeout=10, allow_redirects=False)
-            tag_name = ""
-            if w_resp.status_code in (301, 302, 303, 307, 308):
-                loc = w_resp.headers.get("location", "")
-                if "/releases/tag/" in loc:
-                    raw_tag = loc.split("/releases/tag/")[-1].split("?")[0].split("#")[0].strip("/")
-                    tag_name = urllib.parse.unquote(raw_tag)
-                elif loc.rstrip("/").endswith("/releases"):
-                    return {"found": False, "no_releases": True, "error": ""}
-            elif w_resp.status_code == 404:
-                return {"found": False, "no_releases": True, "error": ""}
-            elif w_resp.status_code == 200:
-                m = re.search(rf"/{re.escape(repo)}/releases/tag/([^\x22\s<>?#]+)", w_resp.text)
-                if m:
-                    tag_name = urllib.parse.unquote(m.group(1).strip("/"))
-                else:
-                    return {"found": False, "no_releases": True, "error": ""}
-
-            if not tag_name:
-                return {
-                    "found": False,
-                    "no_releases": False,
-                    "error": api_error or f"网页端检测返回 HTTP {w_resp.status_code}",
-                }
-
-            # 拉取该 tag 的完整资产片段 HTML
-            assets: List[Dict[str, Any]] = []
-            encoded_tag = urllib.parse.quote(tag_name, safe="")
-            assets_url = f"https://github.com/{repo}/releases/expanded_assets/{encoded_tag}"
-            try:
-                a_resp = self._github_get(assets_url, web_headers, proxies, timeout=10)
-                if a_resp.status_code == 200:
-                    seen_urls = set()
-                    pattern = rf'href="(/[^"]+/releases/download/[^"]+)"'
-                    for href in re.findall(pattern, a_resp.text):
-                        full_url = f"https://github.com{href}"
-                        if full_url in seen_urls:
-                            continue
-                        seen_urls.add(full_url)
-                        fname = urllib.parse.unquote(href.split("/")[-1].split("?")[0])
-                        assets.append({
-                            "name": fname,
-                            "browser_download_url": full_url,
-                            "size": 0,
-                        })
-            except Exception:
-                pass
-
-            return {
-                "found": True,
-                "no_releases": False,
-                "source": "web",
-                "tag_name": tag_name,
-                "release_url": f"https://github.com/{repo}/releases/tag/{tag_name}",
-                "release_notes": "",
-                "published_at": "",
-                "assets": assets,
-                "error": "",
-            }
-        except Exception as e:
-            err_detail = f"{api_error}; 网页回退失败: {e}" if api_error else str(e)
-            return {"found": False, "no_releases": False, "error": err_detail}
+        return fetch_latest_github_release(repo, net_cfg)
 
     def _fetch_latest_github_commit(self, repo: str, net_cfg: Dict[str, Any]) -> Dict[str, Any]:
-        """获取无 Release 仓库的最新 Commit（API 限流时自动回退 commits.atom）"""
-        proxies = net_cfg.get("proxies") or {}
-        api_headers = {"Accept": "application/vnd.github.v3+json", "User-Agent": "GameAutomationBox/1.0"}
-        commits_url = f"https://api.github.com/repos/{repo}/commits?per_page=1"
-        try:
-            c_resp = self._github_get(commits_url, api_headers, proxies, timeout=8)
-            if c_resp.status_code == 200 and isinstance(c_resp.json(), list) and c_resp.json():
-                latest_c = c_resp.json()[0]
-                sha = (latest_c.get("sha") or "")[:7]
-                msg = latest_c.get("commit", {}).get("message", "").splitlines()[0]
-                if sha:
-                    return {"found": True, "sha": sha, "message": msg, "error": ""}
-        except Exception:
-            pass
-
-        # 回退至 commits.atom
-        atom_url = f"https://github.com/{repo}/commits.atom"
-        try:
-            a_resp = self._github_get(atom_url, {"User-Agent": "GameAutomationBox/1.0"}, proxies, timeout=10)
-            if a_resp.status_code == 200:
-                m_sha = re.search(r"Commit/([0-9a-f]{7,40})", a_resp.text)
-                if m_sha:
-                    sha = m_sha.group(1)[:7]
-                    m_title = re.search(r"<entry>.*?<title>\s*(.*?)\s*</title>", a_resp.text, re.DOTALL)
-                    msg = m_title.group(1).strip() if m_title else ""
-                    return {"found": True, "sha": sha, "message": msg, "error": ""}
-        except Exception as e:
-            return {"found": False, "error": str(e)}
-
-        return {"found": False, "error": "未能获取仓库 Commit 信息"}
+        return fetch_latest_github_commit(repo, net_cfg)
 
     @staticmethod
     def _calc_age_days(iso_str: str) -> Optional[float]:
-        """计算 ISO-8601 时间戳距当前 UTC 经过的天数"""
-        raw = (iso_str or "").strip()
-        if not raw:
-            return None
-        try:
-            normalized = raw.replace("Z", "+00:00")
-            dt = datetime.fromisoformat(normalized)
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=timezone.utc)
-            return max(0.0, (datetime.now(timezone.utc) - dt).total_seconds() / 86400.0)
-        except Exception:
-            return None
+        return calc_age_days(iso_str)
 
     def _fetch_release_staleness(
         self,
@@ -470,48 +189,7 @@ class UpdaterService:
         published_at: str,
         net_cfg: Dict[str, Any],
     ) -> Dict[str, Any]:
-        """探测最新 Release 相对主分支滞后的 Commit 数与发布距今天数"""
-        age_days = self._calc_age_days(published_at)
-        if age_days is not None and age_days < STALE_RELEASE_MIN_DAYS:
-            return {"commits_since": None, "age_days": age_days}
-
-        proxies = net_cfg.get("proxies") or {}
-        web_headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) GameAutomationBox/1.0"}
-        encoded_tag = urllib.parse.quote(tag_name, safe="")
-        tag_page_url = f"https://github.com/{repo}/releases/tag/{encoded_tag}"
-        commits_since: Optional[int] = None
-
-        try:
-            resp = self._github_get(tag_page_url, web_headers, proxies, timeout=8)
-            if resp.status_code == 200:
-                if age_days is None:
-                    m_time = re.search(r'<relative-time[^>]+datetime="([^"]+)"', resp.text)
-                    if not m_time:
-                        m_time = re.search(r'datetime="(\d{4}-\d{2}-\d{2}T[^"]+)"', resp.text)
-                    if m_time:
-                        age_days = self._calc_age_days(m_time.group(1))
-                m_commits = re.search(
-                    r'(\d[\d,]*)\s+commits?\s+</a>\s*to\s+[^\n<]+\s+since\s+this\s+release',
-                    resp.text,
-                    re.IGNORECASE | re.DOTALL,
-                )
-                if m_commits:
-                    commits_since = int(m_commits.group(1).replace(",", ""))
-        except Exception:
-            pass
-
-        if commits_since is None and (age_days is None or age_days >= STALE_RELEASE_MIN_DAYS):
-            api_headers = {"Accept": "application/vnd.github.v3+json", "User-Agent": "GameAutomationBox/1.0"}
-            target_branch = urllib.parse.quote((branch or "main").strip() or "main", safe="")
-            compare_url = f"https://api.github.com/repos/{repo}/compare/{encoded_tag}...{target_branch}"
-            try:
-                c_resp = self._github_get(compare_url, api_headers, proxies, timeout=8)
-                if c_resp.status_code == 200:
-                    commits_since = c_resp.json().get("ahead_by")
-            except Exception:
-                pass
-
-        return {"commits_since": commits_since, "age_days": age_days}
+        return fetch_release_staleness(repo, tag_name, branch, published_at, net_cfg)
 
     # -------------------------------------------------------------------------
     # 版本检测接口

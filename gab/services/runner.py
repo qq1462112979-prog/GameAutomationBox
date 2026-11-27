@@ -26,7 +26,7 @@ from gab.core.models import (
 from gab.core.config import config_manager
 from gab.core.win_utils import GENERIC_SHELL_EXES
 from gab.services.game_env import game_env_manager
-from gab.services.log_watchdog import ActiveProcessContext
+from gab.services.log_watchdog import ActiveProcessContext, build_running_tool_summary
 from gab.services.process_launcher import (
     execute_single_attempt,
     format_mode_label,
@@ -318,52 +318,15 @@ class RunnerService:
 
     def get_running_tools_summary(self) -> Dict[str, Any]:
         with self._lock:
-            res = {}
+            res: Dict[str, Any] = {}
             now = time.time()
             for tid, ctx in list(self.active_contexts.items()):
-                elapsed = now - ctx.start_ts
-                idle_sec = now - ctx.last_output_ts
-                wd = ctx.tool.watchdog
                 game = config_manager.get_game(ctx.tool.game_id) if ctx.tool.game_id else None
-                if game:
-                    policy = game_env_manager.resolve_game_policy(game, ctx.tool)
-                    if policy.get("platform") == "emulator":
-                        target_label = f"{game.name} · 模拟器 #{policy.get('emu_index', 0)}"
-                    else:
-                        target_label = f"{game.name} · PC"
-                else:
-                    target_label = ctx.tool.game_name or "未绑定游戏"
+                policy = game_env_manager.resolve_game_policy(game, ctx.tool) if game else None
                 _, web_port = web_takeover_service.extract_host_port(
                     web_takeover_service.normalize_web_url(ctx.tool.web_ui_url)
                 )
-                res[tid] = {
-                    "tool_id": tid,
-                    "tool_name": ctx.tool.name,
-                    "game_name": game.name if game else ctx.tool.game_name,
-                    "target_label": target_label,
-                    "run_id": ctx.run_record.run_id,
-                    "phase": ctx.phase,
-                    "pid": ctx.adopted_pid or (ctx.process.pid if ctx.process else 0),
-                    "adopted_pid": ctx.adopted_pid,
-                    "elapsed_seconds": round(elapsed, 1),
-                    "idle_seconds": round(idle_sec, 1),
-                    "max_duration_seconds": (wd.max_duration_minutes * 60) if (ctx.run_kind != "service" and wd.enabled and wd.max_duration_minutes > 0) else 0,
-                    "log_idle_limit_seconds": (wd.log_idle_minutes * 60) if (ctx.run_kind != "service" and wd.enabled and wd.log_idle_minutes > 0) else 0,
-                    "attempt": ctx.attempt,
-                    "max_attempts": ctx.max_attempts,
-                    "mode_label": ctx.mode_label,
-                    "run_kind": ctx.run_kind,
-                    "web_port": web_port,
-                    "trigger_source": ctx.trigger_source,
-                    "source_id": ctx.source_id,
-                    "source_label": ctx.source_label,
-                    "log_channel_mode": ctx.log_channel_mode,
-                    "game_alive": ctx.game_alive,
-                    "game_status_label": ctx.game_status_label,
-                    "game_crashed": ctx.game_crashed,
-                    "command_line": ctx.run_record.command_line,
-                    "use_gui": ctx.use_gui,
-                }
+                res[tid] = build_running_tool_summary(tid, ctx, game, policy, web_port, now)
             return res
 
     def send_stdin(self, tool_id: str, text: str) -> Dict[str, Any]:
@@ -748,37 +711,15 @@ class RunnerService:
         exec_mode: str = "cli",
     ):
         """复用外层占位上下文并重置单次尝试的运行态字段"""
-        ctx.close_log_file()
-        with ctx.lock:
-            ctx.run_record = record
-            ctx.process = process
-            ctx.use_gui = use_gui
-            ctx.is_dry_run = is_dry_run
-            ctx.attempt = attempt
-            ctx.max_attempts = max_attempts
-            ctx.start_ts = time.time()
-            ctx.last_output_ts = time.time()
-            ctx.anomaly_triggered = None
-            ctx.is_active = True
-            ctx.phase = "running"
-            ctx.adopted_pid = None
-            ctx.mode_label = format_mode_label(exec_mode, use_gui, is_dry_run, ctx.run_kind)
-            ctx.log_channel_mode = "仅控制台"
-            ctx.game_ever_alive = False
-            ctx.game_alive = None
-            ctx.game_status_label = ""
-            ctx.game_missing_since = None
-            ctx.game_crashed = False
-            ctx.log_event = None
-            ctx.log_event_reason = ""
-            ctx.log_event_ts = 0.0
-            ctx.done_detected_ts = None
-            ctx.done_detected_reason = ""
-            ctx.blocked_candidate_ts = None
-            ctx.blocked_candidate_reason = ""
-            ctx.matched_blocked_lines = []
-            ctx.completed_early_by_watchdog = False
-            ctx.ignore_anomaly_notified = False
+        ctx.reset_for_attempt(
+            record=record,
+            process=process,
+            use_gui=use_gui,
+            is_dry_run=is_dry_run,
+            attempt=attempt,
+            max_attempts=max_attempts,
+            mode_label=format_mode_label(exec_mode, use_gui, is_dry_run, ctx.run_kind),
+        )
 
     def _trigger_stuck_handling(self, ctx: ActiveProcessContext, anomaly_type: str, summary: str):
         wd = ctx.tool.watchdog

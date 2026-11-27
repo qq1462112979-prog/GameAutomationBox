@@ -11,7 +11,7 @@ import ctypes
 from ctypes import wintypes
 from collections import OrderedDict
 import threading
-from typing import Any, Optional, Tuple, cast
+from typing import Any, List, Optional, Tuple, cast
 
 from PIL import Image
 
@@ -574,4 +574,157 @@ def resolve_game_icon_png(
 
     if target_emu:
         return find_local_emulator_cached_icon(target_emu, pkg, size=size)
+    return None
+
+
+def pick_best_apk_icon_entry(unzip_list_output: str) -> str:
+    """从 unzip -l 输出中挑选最可能是游戏主图标的高清位图路径"""
+    candidates: list[tuple[int, int, str]] = []
+    dpi_weights = {
+        "xxxhdpi": 60,
+        "xxhdpi": 50,
+        "xhdpi": 40,
+        "hdpi": 30,
+        "mdpi": 20,
+        "ldpi": 10,
+    }
+    for line in unzip_list_output.splitlines():
+        m = re.match(r"^\s*(\d+)\s+\S+\s+\S+\s+(.+?)\s*$", line)
+        if not m:
+            continue
+        fsize = int(m.group(1))
+        entry = m.group(2).strip()
+        lower = entry.lower()
+        if fsize <= 0 or lower.endswith(".9.png"):
+            continue
+        if not lower.endswith((".png", ".webp", ".jpg", ".jpeg")):
+            continue
+        if not (lower.startswith("res/") or "mipmap" in lower or "drawable" in lower):
+            continue
+
+        bname = os.path.basename(lower)
+        stem = os.path.splitext(bname)[0]
+        if stem in ("ic_launcher", "app_icon", "game_icon"):
+            name_score = 120
+        elif stem in ("ic_launcher_round", "ic_app_icon"):
+            name_score = 110
+        elif "ic_launcher" in stem or "app_icon" in stem:
+            name_score = 90
+        elif "icon" in stem and "bg" not in stem and "background" not in stem and "notification" not in stem:
+            name_score = 60
+        else:
+            continue
+
+        dpi_score = 0
+        for dpi_tag, w in dpi_weights.items():
+            if dpi_tag in lower:
+                dpi_score = w
+                break
+
+        candidates.append((name_score + dpi_score, fsize, entry))
+
+    if not candidates:
+        return ""
+    candidates.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    return candidates[0][2]
+
+
+def is_valid_image_bytes(raw: bytes) -> bool:
+    """校验字节流是否为有效可解码图像"""
+    if not raw:
+        return False
+    try:
+        from PIL import Image
+        with Image.open(io.BytesIO(raw)) as im:
+            im.verify()
+        return True
+    except Exception:
+        return False
+
+
+def _read_apk_entry_bytes(
+    run_adb_fn: Any,
+    adb_exe: str,
+    adb_addr: str,
+    unzip_parts: List[str],
+    apk_path: str,
+    entry: str,
+) -> Optional[bytes]:
+    """优先通过 exec-out 流式读取 APK 内部条目，失败时回退至设备端临时解压 + pull"""
+    import shlex
+    import subprocess
+    import tempfile
+    import uuid
+    from gab.core.win_utils import NO_WINDOW_FLAGS
+
+    try:
+        res = subprocess.run(
+            [adb_exe, "-s", adb_addr, "exec-out", *unzip_parts, "-p", apk_path, entry],
+            capture_output=True,
+            timeout=8.0,
+            creationflags=NO_WINDOW_FLAGS,
+        )
+        if res.returncode == 0 and is_valid_image_bytes(res.stdout):
+            return res.stdout
+    except Exception:
+        pass
+
+    remote_tmp = f"/data/local/tmp/gab_icon_{os.getpid()}_{uuid.uuid4().hex[:6]}.bin"
+    local_tmp = ""
+    try:
+        cmd_str = " ".join(unzip_parts)
+        shell_cmd = f"{cmd_str} -p {shlex.quote(apk_path)} {shlex.quote(entry)} > {shlex.quote(remote_tmp)}"
+        ok_uz, _ = run_adb_fn(adb_exe, ["-s", adb_addr, "shell", shell_cmd], timeout=8.0)
+        if not ok_uz:
+            return None
+        fd, local_tmp = tempfile.mkstemp(prefix="gab_icon_", suffix=".bin")
+        os.close(fd)
+        ok_pull, _ = run_adb_fn(adb_exe, ["-s", adb_addr, "pull", remote_tmp, local_tmp], timeout=8.0)
+        if ok_pull and os.path.isfile(local_tmp):
+            with open(local_tmp, "rb") as f:
+                data = f.read()
+            if is_valid_image_bytes(data):
+                return data
+    except Exception:
+        pass
+    finally:
+        run_adb_fn(adb_exe, ["-s", adb_addr, "shell", "rm", "-f", remote_tmp], timeout=3.0)
+        if local_tmp and os.path.isfile(local_tmp):
+            try:
+                os.remove(local_tmp)
+            except Exception:
+                pass
+    return None
+
+
+def extract_apk_package_icon_bytes(
+    adb_helper_cls: Any,
+    adb_addr: str,
+    package_name: str,
+    emu_dir: str = "",
+) -> Optional[bytes]:
+    """轻量化从模拟器内目标 APK 提取图标位图字节 (免全量拉取 APK)"""
+    pkg = (package_name or "").strip()
+    adb_exe = adb_helper_cls.resolve_adb_executable(emu_dir)
+    if not pkg or not adb_exe or not adb_helper_cls.ensure_connected(adb_addr, emu_dir):
+        return None
+
+    ok_path, out_path = adb_helper_cls.run_adb(adb_exe, ["-s", adb_addr, "shell", "pm", "path", pkg], timeout=4.0)
+    apk_paths = [
+        line[len("package:"):].strip()
+        for line in (out_path or "").splitlines()
+        if line.strip().startswith("package:")
+    ] if ok_path else []
+    if not apk_paths:
+        return None
+    apk_path = next((p for p in apk_paths if p.endswith("base.apk")), apk_paths[0])
+
+    for unzip_parts in (["unzip"], ["busybox", "unzip"]):
+        ok_ls, out_ls = adb_helper_cls.run_adb(
+            adb_exe, ["-s", adb_addr, "shell", *unzip_parts, "-l", apk_path], timeout=8.0
+        )
+        if ok_ls and out_ls:
+            entry = pick_best_apk_icon_entry(out_ls)
+            if entry:
+                return _read_apk_entry_bytes(adb_helper_cls.run_adb, adb_exe, adb_addr, unzip_parts, apk_path, entry)
     return None

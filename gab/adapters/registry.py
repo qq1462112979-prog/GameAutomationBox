@@ -22,7 +22,7 @@ from typing import Any, Dict, List, Optional
 
 import yaml
 
-from gab.core.win_utils import get_resource_root
+from gab.core.win_utils import get_app_base_dir, get_resource_root
 from gab.adapters.base import (
     AdapterSpec,
     BaseAdapter,
@@ -31,28 +31,35 @@ from gab.adapters.base import (
 )
 
 SPECS_DIR = get_resource_root() / "gab" / "adapters" / "specs"
+USER_SPECS_DIR = get_app_base_dir() / "data" / "adapters"
 TEMPLATE_FILENAME = "template_adapter.yml"
 _SAFE_ADAPTER_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
 
 
 class AdapterRegistry:
-    """统一脚本适配器注册表与生命周期管理器"""
+    """统一脚本适配器注册表与生命周期管理器（支持内置 specs + data/adapters 用户覆盖层）"""
 
-    def __init__(self, specs_dir: Optional[Path] = None):
+    def __init__(self, specs_dir: Optional[Path] = None, user_specs_dir: Optional[Path] = None):
         self._lock = threading.RLock()
         self.specs_dir = specs_dir or SPECS_DIR
+        self.user_specs_dir: Optional[Path] = (
+            user_specs_dir if user_specs_dir is not None else (USER_SPECS_DIR if specs_dir is None else None)
+        )
         self.specs_dir.mkdir(parents=True, exist_ok=True)
+        if self.user_specs_dir is not None:
+            self.user_specs_dir.mkdir(parents=True, exist_ok=True)
         self._adapters: Dict[str, BaseAdapter] = {}
         self.reload()
 
-    def reload(self):
-        """重新加载内置适配器及 specs/*.yml 扩展适配器（原子替换，防止并发读到空字典）"""
-        new_adapters: Dict[str, BaseAdapter] = {}
-        generic = GenericScriptAdapter()
-        new_adapters[generic.adapter_id] = generic
+    @property
+    def _writable_specs_dir(self) -> Path:
+        return self.user_specs_dir if self.user_specs_dir is not None else self.specs_dir
 
+    def _load_specs_from_dir(self, target_dir: Path, new_adapters: Dict[str, BaseAdapter]) -> None:
+        if not target_dir.exists():
+            return
         pattern_files = sorted(
-            glob.glob(str(self.specs_dir / "*.yml")) + glob.glob(str(self.specs_dir / "*.yaml"))
+            glob.glob(str(target_dir / "*.yml")) + glob.glob(str(target_dir / "*.yaml"))
         )
         for fpath in pattern_files:
             if os.path.basename(fpath).lower() == TEMPLATE_FILENAME:
@@ -74,6 +81,16 @@ class AdapterRegistry:
                 )
             except Exception as e:
                 print(f"[AdapterRegistry] 加载适配器失败 {fpath}: {e}")
+
+    def reload(self):
+        """先加载内置 specs/*.yml，再加载 data/adapters/*.yml 覆盖层（原子替换）"""
+        new_adapters: Dict[str, BaseAdapter] = {}
+        generic = GenericScriptAdapter()
+        new_adapters[generic.adapter_id] = generic
+
+        self._load_specs_from_dir(self.specs_dir, new_adapters)
+        if self.user_specs_dir is not None:
+            self._load_specs_from_dir(self.user_specs_dir, new_adapters)
 
         with self._lock:
             self._adapters = new_adapters
@@ -147,7 +164,7 @@ class AdapterRegistry:
 
             spec = AdapterSpec(**parsed)
             safe_slug = spec.adapter_id.replace("adapter_", "")
-            specs_root = self.specs_dir.resolve()
+            specs_root = self._writable_specs_dir.resolve()
             fpath = (specs_root / f"{safe_slug}.yml").resolve()
             if fpath.parent != specs_root:
                 return {"success": False, "error": "适配器目标路径越界"}
@@ -199,7 +216,7 @@ class AdapterRegistry:
             content = yaml.safe_dump(spec.model_dump(), allow_unicode=True, sort_keys=False)
 
         safe_slug = clean_id.replace("adapter_", "")
-        specs_root = self.specs_dir.resolve()
+        specs_root = self._writable_specs_dir.resolve()
         fpath = (specs_root / f"{safe_slug}.yml").resolve()
         if fpath.parent != specs_root:
             return {"success": False, "error": "适配器目标路径越界"}
@@ -214,12 +231,15 @@ class AdapterRegistry:
         }
 
     def delete_adapter(self, adapter_id: str) -> Dict[str, Any]:
-        """删除自定义 YAML 适配器（内置 generic 不可删除）"""
+        """删除自定义 YAML 适配器（内置 generic 与打包只读 specs 受保护）"""
         if adapter_id == "generic":
             return {"success": False, "error": "内置通用基准适配器不可删除"}
         ad = self.get_adapter_exact(adapter_id)
         if not ad or not ad.file_path or not os.path.exists(ad.file_path):
             return {"success": False, "error": f"未找到可删除的适配器: {adapter_id}"}
+        if self.user_specs_dir is not None:
+            if Path(ad.file_path).resolve().parent != self.user_specs_dir.resolve():
+                return {"success": False, "error": f"内置适配器 [{adapter_id}] 受保护，不可删除"}
 
         try:
             os.remove(ad.file_path)
