@@ -41,7 +41,7 @@ class TestConfigEngineAndSchemas(unittest.TestCase):
     def test_resolve_safe_tool_path_blocks_traversal(self):
         with tempfile.TemporaryDirectory() as tmp:
             ok_p = resolve_safe_tool_path(tmp, "config/one_dragon.yml")
-            self.assertTrue(ok_p.startswith(os.path.abspath(tmp)))
+            self.assertTrue(os.path.normcase(ok_p).startswith(os.path.normcase(os.path.realpath(tmp))))
             with self.assertRaises(ValueError):
                 resolve_safe_tool_path(tmp, "../secret.txt")
             with self.assertRaises(ValueError):
