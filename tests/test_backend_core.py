@@ -983,6 +983,91 @@ class TestBuildVersionAndAuditParity(unittest.TestCase):
         self.assertEqual(errors, [])
 
 
+class TestRemoteSecurityBoundaries(unittest.TestCase):
+    def test_pin_ratelimit_ignores_spoofed_xff_and_bounds_cache(self):
+        from fastapi.testclient import TestClient
+        from gab.api.server import app
+        from gab.core.config import config_manager
+        from gab.services.remote_access import remote_auth_manager
+
+        orig_remote = config_manager.config.remote.model_copy(deep=True)
+        orig_attempts = dict(remote_auth_manager._failed_attempts)
+        try:
+            config_manager.config.remote.enabled = True
+            config_manager.config.remote.require_pin = True
+            config_manager.config.remote.pin_code = "654321"
+            config_manager.config.remote.auth_secret = ""
+            remote_auth_manager._failed_attempts.clear()
+
+            with patch.object(config_manager, "save"):
+                key1 = remote_auth_manager._signing_key()
+                self.assertEqual(len(key1), 32)
+                self.assertTrue(bool(config_manager.config.remote.auth_secret))
+
+            remote_client = TestClient(app, base_url="http://192.168.1.88", client=("192.168.1.88", 50000))
+            for idx in range(8):
+                r = remote_client.post(
+                    "/api/remote/auth",
+                    json={"pin": "000000"},
+                    headers={"X-Forwarded-For": f"10.0.0.{idx + 1}"},
+                )
+                self.assertEqual(r.status_code, 401)
+
+            r_locked = remote_client.post(
+                "/api/remote/auth",
+                json={"pin": "654321"},
+                headers={"X-Forwarded-For": "10.0.0.99"},
+            )
+            self.assertEqual(r_locked.status_code, 429)
+
+            remote_auth_manager._failed_attempts["stale_ip"] = [1.0]
+            ok, _ = remote_auth_manager.verify_pin_with_ratelimit("000000", "203.0.113.5")
+            self.assertFalse(ok)
+            self.assertNotIn("stale_ip", remote_auth_manager._failed_attempts)
+        finally:
+            config_manager.config.remote = orig_remote
+            remote_auth_manager._failed_attempts = orig_attempts
+
+    def test_local_only_endpoints_reject_remote_and_ws_blocks_cswsh(self):
+        from fastapi.testclient import TestClient
+        from starlette.websockets import WebSocketDisconnect
+        from gab.api.server import app
+        from gab.core.config import config_manager
+
+        orig_remote = config_manager.config.remote.model_copy(deep=True)
+        try:
+            config_manager.config.remote.enabled = True
+            config_manager.config.remote.require_pin = False
+
+            remote_client = TestClient(app, base_url="http://192.168.1.88", client=("192.168.1.88", 50000))
+            guarded_calls = [
+                ("POST", "/api/remote/config", {"enabled": False}),
+                ("POST", "/api/remote/generate-pin", None),
+                ("POST", "/api/remote/firewall-allow", None),
+                ("POST", "/api/remote/restart-server", None),
+                ("POST", "/api/settings", {}),
+                ("POST", "/api/dialog/pick", {"mode": "folder"}),
+                ("POST", "/api/system/exit", None),
+                ("POST", "/api/system/tray-notify", {"message": "hi"}),
+                ("POST", "/api/system/autostart", {"enabled": False}),
+                ("POST", "/api/system/focus-window", None),
+                ("POST", "/api/window/minimize", None),
+                ("POST", "/api/history/nonexistent/open-file", None),
+                ("POST", "/api/adapters/create", {"adapter_id": "x", "name": "x"}),
+            ]
+            for method, path, payload in guarded_calls:
+                resp = remote_client.request(method, path, json=payload) if payload is not None else remote_client.request(method, path)
+                self.assertEqual(resp.status_code, 403, f"{method} {path} should return 403 for remote client")
+
+            local_client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
+            with self.assertRaises(WebSocketDisconnect) as ctx:
+                with local_client.websocket_connect("/ws", headers={"Origin": "https://evil.example.com"}):
+                    pass
+            self.assertEqual(ctx.exception.code, 4403)
+        finally:
+            config_manager.config.remote = orig_remote
+
+
 if __name__ == "__main__":
     unittest.main()
 

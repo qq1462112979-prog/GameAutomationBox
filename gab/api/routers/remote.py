@@ -3,7 +3,7 @@
 
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from gab.core.config import config_manager
@@ -19,6 +19,7 @@ from gab.services.remote_access import (
     get_lan_addresses,
     is_local_request,
     remote_auth_manager,
+    require_local_request,
 )
 from gab.services.runner import runner_service
 from gab.services.tray_service import tray_service
@@ -129,9 +130,8 @@ def get_remote_auth_status(request: Request):
 
 @router.post("/api/remote/auth")
 def authenticate_remote_pin(req: RemoteAuthRequest, request: Request, response: Response):
-    client_host = request.client.host if request.client else ""
-    fwd_ip = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
-    rate_ip = fwd_ip or client_host
+    # 限流严格绑定真实 TCP 来源 IP，禁止信任客户端伪造的 X-Forwarded-For
+    rate_ip = request.client.host if request.client else "unknown"
 
     ok, err_msg = remote_auth_manager.verify_pin_with_ratelimit(req.pin, rate_ip)
     if not ok:
@@ -180,7 +180,7 @@ def get_remote_access_info(request: Request):
     return _build_remote_info(request)
 
 
-@router.post("/api/remote/config")
+@router.post("/api/remote/config", dependencies=[Depends(require_local_request)])
 def save_remote_access_config(req: RemoteConfigRequest, request: Request):
     rc = config_manager.config.remote
     rc.enabled = req.enabled
@@ -205,11 +205,8 @@ def save_remote_access_config(req: RemoteConfigRequest, request: Request):
     return _build_remote_info(request)
 
 
-@router.post("/api/remote/generate-pin")
+@router.post("/api/remote/generate-pin", dependencies=[Depends(require_local_request)])
 def regenerate_remote_pin(request: Request):
-    client_host = request.client.host if request.client else None
-    if not is_local_request(request.headers, client_host):
-        raise HTTPException(status_code=403, detail="仅允许在电脑本机重新生成访问口令")
     new_pin = remote_auth_manager.generate_pin(6)
     config_manager.config.remote.pin_code = new_pin
     config_manager.save()
@@ -245,7 +242,7 @@ def render_qr_svg_image(text: str):
     return Response(content=generate_qr_svg(text, pixel_size=220, border=2), media_type="image/svg+xml")
 
 
-@router.post("/api/remote/firewall-allow")
+@router.post("/api/remote/firewall-allow", dependencies=[Depends(require_local_request)])
 def allow_windows_firewall_for_remote():
     port = remote_auth_manager.runtime_port or config_manager.config.port or 8765
     res = allow_firewall_port(port)
@@ -254,7 +251,7 @@ def allow_windows_firewall_for_remote():
     return res
 
 
-@router.post("/api/remote/restart-server")
+@router.post("/api/remote/restart-server", dependencies=[Depends(require_local_request)])
 def restart_gab_server_binding():
     base_dir = get_app_base_dir()
     if not is_frozen_app() and not (base_dir / "run_gab.py").exists():

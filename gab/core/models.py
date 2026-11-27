@@ -7,6 +7,7 @@
 from enum import Enum
 from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, Field, field_validator, model_validator
+import secrets
 import uuid
 
 
@@ -348,7 +349,7 @@ class RemoteAccessConfig(BaseModel):
     enabled: bool = Field(default=False, description="是否开启局域网/远程访问 (开启后监听 0.0.0.0)")
     require_pin: bool = Field(default=True, description="非本机回环请求是否要求口令认证")
     pin_code: str = Field(default="", description="远程访问口令 (4~16位)")
-    auth_secret: str = Field(default_factory=lambda: uuid.uuid4().hex, description="会话签名密钥")
+    auth_secret: str = Field(default_factory=lambda: secrets.token_hex(32), description="会话签名密钥")
     custom_remote_url: str = Field(default="", description="自定义远程访问地址 (如 Tailscale/ZeroTier/FRP 地址)")
     token_ttl_hours: int = Field(default=168, description="移动端登录会话有效期 (小时)")
 

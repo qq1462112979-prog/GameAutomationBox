@@ -12,6 +12,7 @@ import threading
 import webbrowser  # noqa: F401 - 由 routers/system.py 复用，保留导出供单测 monkeypatch
 from contextlib import asynccontextmanager
 from typing import List, Optional
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
@@ -157,8 +158,29 @@ async def remote_auth_and_cache_middleware(request: Request, call_next):
     return response
 
 
+def _is_allowed_ws_origin(websocket: WebSocket) -> bool:
+    """校验 WebSocket 握手 Origin，阻断跨站 WebSocket 劫持 (CSWSH)"""
+    origin = (websocket.headers.get("origin") or "").strip()
+    if not origin:
+        return True
+    origin_host = (urlparse(origin).hostname or "").strip().lower()
+    if not origin_host:
+        return False
+    raw_host = (websocket.headers.get("host") or "").strip().lower()
+    req_host = raw_host[1:raw_host.find("]")] if raw_host.startswith("[") and "]" in raw_host else raw_host.split(":", 1)[0]
+    loopback = {"127.0.0.1", "localhost", "::1"}
+    if origin_host in loopback and (not req_host or req_host in loopback):
+        return True
+    if origin_host == "tauri.localhost" and (not req_host or req_host in loopback):
+        return True
+    return bool(req_host and origin_host == req_host)
+
+
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
+    if not _is_allowed_ws_origin(websocket):
+        await websocket.close(code=4403)
+        return
     client_host = websocket.client.host if websocket.client else None
     if remote_auth_manager.is_auth_required_for_request(websocket.headers, client_host):
         token = remote_auth_manager.extract_token_from_request(

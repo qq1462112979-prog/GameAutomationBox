@@ -7,7 +7,7 @@ import subprocess
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, Body, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import BaseModel
 
 from gab.adapters.registry import adapter_registry
@@ -21,7 +21,7 @@ from gab.core.win_utils import (
     request_graceful_shutdown,
 )
 from gab.services.process_monitor import process_monitor_service
-from gab.services.remote_access import is_local_request
+from gab.services.remote_access import require_local_request
 from gab.services.runner import runner_service
 from gab.services.scheduler import scheduler_service
 from gab.services.tray_service import tray_service
@@ -145,7 +145,7 @@ def poll_realtime_events():
     }
 
 
-@router.post("/api/dialog/pick")
+@router.post("/api/dialog/pick", dependencies=[Depends(require_local_request)])
 async def open_native_file_dialog(req: DialogPickRequest):
     """调用 Windows 原生文件夹/文件选择对话框（异步线程池执行，避免阻塞事件循环）"""
     def _open_tk() -> Dict[str, Any]:
@@ -220,14 +220,10 @@ def kill_all_game_processes(req: Optional[KillAllGamesRequest] = Body(default=No
     return res
 
 
-@router.post("/api/system/open-url")
-def open_external_url(req: OpenExternalUrlRequest, request: Request):
+@router.post("/api/system/open-url", dependencies=[Depends(require_local_request)])
+def open_external_url(req: OpenExternalUrlRequest):
     """在本机系统默认浏览器中打开受信任的 GitHub 页面"""
     import gab.api.server as server_mod
-
-    client_host = request.client.host if request.client else None
-    if not is_local_request(request.headers, client_host):
-        raise HTTPException(status_code=403, detail="仅允许本机客户端调起桌面默认浏览器")
 
     target_url = _validate_github_external_url(req.url)
     try:
@@ -249,7 +245,7 @@ def cancel_system_shutdown():
     return {"success": True, "message": "已执行取消系统关机"}
 
 
-@router.post("/api/system/exit")
+@router.post("/api/system/exit", dependencies=[Depends(require_local_request)])
 def exit_gab_backend(stop_running_tools: bool = False):
     """彻底退出 GAB 后台服务进程"""
     runner_service.emit_system_log("[系统退出] 收到彻底退出指令，正在优雅终止 GAB 后台服务...")
@@ -275,13 +271,9 @@ def get_system_tray_status():
     }
 
 
-@router.post("/api/system/tray-notify")
-def send_system_tray_notification(req: TrayNotifyRequest, request: Request):
+@router.post("/api/system/tray-notify", dependencies=[Depends(require_local_request)])
+def send_system_tray_notification(req: TrayNotifyRequest):
     """由本机前端触发托盘气泡通知（如首次关闭窗口收起至托盘时的轻量提示）"""
-    client_host = request.client.host if request.client else None
-    if not is_local_request(request.headers, client_host):
-        raise HTTPException(status_code=403, detail="仅允许本机客户端触发托盘通知")
-
     if req.kind == "minimized_to_tray":
         sent = tray_service.notify_minimized_to_tray_once()
         return {"success": True, "sent": sent, "tray_active": tray_service.is_active}
@@ -290,13 +282,9 @@ def send_system_tray_notification(req: TrayNotifyRequest, request: Request):
     return {"success": True, "sent": sent, "tray_active": tray_service.is_active}
 
 
-@router.post("/api/system/autostart")
-def toggle_windows_boot_autostart(req: BootAutoStartRequest, request: Request):
+@router.post("/api/system/autostart", dependencies=[Depends(require_local_request)])
+def toggle_windows_boot_autostart(req: BootAutoStartRequest):
     """独立切换 Windows 登录静默自启并立即同步系统任务计划程序"""
-    client_host = request.client.host if request.client else None
-    if not is_local_request(request.headers, client_host):
-        raise HTTPException(status_code=403, detail="仅允许本机客户端修改开机自启配置")
-
     res = windows_scheduler_service.sync_boot_autostart(req.enabled)
     if res.get("success"):
         new_settings = config_manager.config.settings.model_copy(update={"auto_start_on_boot": req.enabled})
@@ -308,12 +296,9 @@ def toggle_windows_boot_autostart(req: BootAutoStartRequest, request: Request):
     }
 
 
-@router.post("/api/system/focus-window")
-def focus_or_open_desktop_window(request: Request):
+@router.post("/api/system/focus-window", dependencies=[Depends(require_local_request)])
+def focus_or_open_desktop_window():
     """按需聚焦或重新拉起本机桌面控制台窗口"""
-    client_host = request.client.host if request.client else None
-    if not is_local_request(request.headers, client_host):
-        raise HTTPException(status_code=403, detail="仅允许本机客户端唤起桌面窗口")
     return window_manager.open_or_focus_desktop_window(wait_ready=False)
 
 
@@ -329,7 +314,7 @@ def clear_anomaly_reports():
     return {"success": True}
 
 
-@router.post("/api/settings")
+@router.post("/api/settings", dependencies=[Depends(require_local_request)])
 def save_global_settings(settings: GlobalPresetSettings):
     """保存全局预设与前端自定义设置（若静默定时唤醒或开机自启开关变更，自动同步系统底层）"""
     prev = config_manager.config.settings
@@ -366,7 +351,7 @@ def get_window_display_metrics():
     return window_manager.get_display_metrics()
 
 
-@router.post("/api/window/resize")
+@router.post("/api/window/resize", dependencies=[Depends(require_local_request)])
 def resize_desktop_window(req: WindowResizeRequest):
     res = window_manager.set_window_geometry(req.width, req.height, center=True)
     if not res.get("success"):
@@ -374,17 +359,17 @@ def resize_desktop_window(req: WindowResizeRequest):
     return res
 
 
-@router.post("/api/window/minimize")
+@router.post("/api/window/minimize", dependencies=[Depends(require_local_request)])
 def minimize_desktop_window():
     return window_manager.minimize()
 
 
-@router.post("/api/window/maximize")
+@router.post("/api/window/maximize", dependencies=[Depends(require_local_request)])
 def toggle_maximize_desktop_window():
     return window_manager.toggle_maximize()
 
 
-@router.post("/api/window/close")
+@router.post("/api/window/close", dependencies=[Depends(require_local_request)])
 def close_desktop_window():
     return window_manager.close()
 
@@ -428,7 +413,7 @@ def get_history_task_log(run_id: str):
         return {"success": False, "run_id": run_id, "error": f"读取日志文件失败: {e}"}
 
 
-@router.post("/api/history/{run_id}/open-file")
+@router.post("/api/history/{run_id}/open-file", dependencies=[Depends(require_local_request)])
 def open_history_log_in_editor(run_id: str):
     """在 Windows 系统默认文本编辑器中直接打开该运行记录的留档日志文件"""
     history = config_manager.load_history(200)

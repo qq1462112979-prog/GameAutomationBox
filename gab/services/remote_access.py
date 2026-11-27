@@ -19,6 +19,8 @@ import threading
 import subprocess
 from typing import List, Dict, Any, Optional, Tuple
 
+from fastapi import HTTPException, Request
+
 try:
     import psutil
 except ImportError:
@@ -613,6 +615,13 @@ def is_local_request(headers: Any, client_host: Optional[str]) -> bool:
     return True
 
 
+def require_local_request(request: Request) -> None:
+    """FastAPI 依赖守卫：仅允许本机桌面回环请求访问宿主独占接口"""
+    client_host = request.client.host if request.client else None
+    if not is_local_request(request.headers, client_host):
+        raise HTTPException(status_code=403, detail="仅允许本机桌面客户端访问该接口")
+
+
 class RemoteAuthManager:
     """管理移动端访问口令校验、HMAC 会话凭证、一次性配对码及防爆破限流"""
 
@@ -620,6 +629,7 @@ class RemoteAuthManager:
         self._lock = threading.RLock()
         self._pairing_codes: Dict[str, float] = {}   # code -> expires_ts
         self._failed_attempts: Dict[str, List[float]] = {}  # ip -> [ts, ...]
+        self._ephemeral_secret: str = secrets.token_hex(32)
         self.cookie_name = "gab_remote_token"
         self.runtime_listen_host: str = "127.0.0.1"
         self.runtime_port: int = 8765
@@ -635,17 +645,27 @@ class RemoteAuthManager:
 
     def ensure_pin_initialized(self) -> str:
         rc = config_manager.config.remote
+        dirty = False
         if not rc.pin_code:
             rc.pin_code = self.generate_pin(6)
-            config_manager.save()
-        if not rc.auth_secret:
-            rc.auth_secret = secrets.token_hex(16)
+            dirty = True
+        if not (rc.auth_secret or "").strip():
+            rc.auth_secret = secrets.token_hex(32)
+            dirty = True
+        if dirty:
             config_manager.save()
         return rc.pin_code
 
     def _signing_key(self) -> bytes:
         rc = config_manager.config.remote
-        secret = rc.auth_secret or "gab-default-secret"
+        secret = (rc.auth_secret or "").strip()
+        if not secret:
+            secret = secrets.token_hex(32)
+            rc.auth_secret = secret
+            try:
+                config_manager.save()
+            except Exception:
+                secret = self._ephemeral_secret
         pin = rc.pin_code or ""
         return hashlib.sha256(f"{secret}:{pin}".encode("utf-8")).digest()
 
@@ -696,10 +716,25 @@ class RemoteAuthManager:
 
     def verify_pin_with_ratelimit(self, pin_input: str, client_ip: str) -> Tuple[bool, str]:
         now = time.time()
-        ip_key = (client_ip or "unknown").strip()
+        ip_key = (client_ip or "unknown").strip() or "unknown"
         with self._lock:
-            hist = [ts for ts in self._failed_attempts.get(ip_key, []) if now - ts < 300]
-            self._failed_attempts[ip_key] = hist
+            # 定期清理已过期 IP 记录并限制字典上界，防止伪造或海量来源耗尽内存
+            cutoff = now - 300.0
+            stale_keys = []
+            for k, ts_list in self._failed_attempts.items():
+                fresh = [ts for ts in ts_list if ts > cutoff]
+                if fresh:
+                    self._failed_attempts[k] = fresh
+                else:
+                    stale_keys.append(k)
+            for k in stale_keys:
+                self._failed_attempts.pop(k, None)
+
+            if ip_key not in self._failed_attempts and len(self._failed_attempts) >= 1024:
+                oldest_key = min(self._failed_attempts, key=lambda k: self._failed_attempts[k][-1])
+                self._failed_attempts.pop(oldest_key, None)
+
+            hist = list(self._failed_attempts.get(ip_key, []))
             if len(hist) >= 8:
                 wait_sec = max(1, int(300 - (now - hist[0])))
                 return False, f"口令错误次数过多，请 {wait_sec} 秒后再试"

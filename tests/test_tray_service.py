@@ -174,7 +174,7 @@ class TestTrayAndSilentBackend(unittest.TestCase):
             runner_service.active_contexts.update(orig_contexts)
 
     def test_system_tray_and_settings_api_endpoints(self):
-        client = TestClient(app)
+        client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
 
         with patch.object(
             windows_scheduler_service,
