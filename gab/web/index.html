@@ -6,7 +6,7 @@
     <title>GameAutomationBox (GAB) - 二游自动化日常控制台</title>
     <link rel="icon" href="/static/assets/icon.ico">
     <link rel="stylesheet" href="/static/tokens.css?v=1.0.9">
-    <link rel="stylesheet" href="/static/styles.css?v=4.1.22">
+    <link rel="stylesheet" href="/static/styles.css?v=4.1.26">
 </head>
 <body>
     <!-- 顶部全局控制栏 (兼容 Tauri 与标准桌面无边框拖拽) -->
@@ -181,7 +181,7 @@
                             <div class="collapsible-title">
                                 <svg class="icon chevron-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
                                 <svg class="icon" viewBox="0 0 24 24"><polyline points="16 3 21 3 21 8"></polyline><line x1="4" y1="20" x2="21" y2="3"></line><polyline points="21 16 21 21 16 21"></polyline><line x1="15" y1="15" x2="21" y2="21"></line><line x1="4" y1="4" x2="9" y2="9"></line></svg>
-                                <span>日常任务序列</span>
+                                <span>任务序列</span>
                                 <span id="queueStateTag" class="tag">空闲待命</span>
                             </div>
                             <div class="collapsible-actions" onclick="event.stopPropagation()">
@@ -219,7 +219,7 @@
                             <div class="collapsible-title">
                                 <svg class="icon chevron-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
                                 <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-                                <span>定时触发计划</span>
+                                <span>定时计划</span>
                                 <span id="scheduleCountTag" class="tag">0 项</span>
                             </div>
                             <div class="collapsible-actions" onclick="event.stopPropagation()">
@@ -770,6 +770,6 @@
     <div id="gabFlowPickerPortalMenu" class="gab-flow-picker-portal"></div>
     <div id="gabTimePickerPortalMenu" class="gab-timepicker-portal-menu"></div>
     <div id="toastContainer" class="toast-container"></div>
-    <script type="module" src="/static/js/main.js?v=1.0.75"></script>
+    <script type="module" src="/static/js/main.js?v=1.0.79"></script>
 </body>
 </html>

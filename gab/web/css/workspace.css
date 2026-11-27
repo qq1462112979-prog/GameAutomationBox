@@ -287,15 +287,11 @@
 /* =========================================================================
    美观自定义策略下拉菜单 (非原生 HTML select) 与自定义触发条件舱
 ========================================================================= */
-.game-env-summary-strip {
-    border-radius: var(--radius-sm);
-    margin-bottom: 10px;
-}
-
 .game-env-sections {
+    margin-top: 10px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
 }
 
 .game-env-sections .collapsible-sub {

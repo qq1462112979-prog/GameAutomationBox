@@ -102,17 +102,18 @@ export function buildToolWatchdogSectionHtml(tool, ctx) {
     const {
         wdSubId, wdCollapsed, wdEnabled, wdMax, wdIdle, wdMinRt, wdRetries,
         wdRetryGame, wdMonGame, wdLogEv, wdBlockMode, wdRestartGrace,
-        wdResident, wdGameExitDone, wdBlockedKws, wdPolicy,
+        wdResident, wdGameExitDone, wdBlockedKws, wdPolicy, ruleSummaryText,
     } = ctx;
+    const ruleTooltip = escapeHtml(ruleSummaryText || "");
     return `
             <div id="${wdSubId}" class="collapsible-sub ${wdCollapsed ? 'is-collapsed' : ''}">
-                <div class="collapsible-sub-header" onclick="toggleCollapsible('${wdSubId}')">
+                <div class="collapsible-sub-header" onclick="toggleCollapsible('${wdSubId}')" title="${ruleTooltip}">
                     <div class="flex-row gap-sm">
                         ${ICONS.chevron}
                         <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
                         <span>监控与自愈 (Watchdog)</span>
                     </div>
-                    <span id="wd_badge_${tool.id}" class="tag ${wdEnabled ? 'tag-active' : ''}">${wdEnabled ? `${wdMax}m/${wdIdle}m · 重试${wdRetries}次` : '未启用'}</span>
+                    <span id="wd_badge_${tool.id}" class="tag ${wdEnabled ? 'tag-active' : ''}" title="${ruleTooltip}">${wdEnabled ? `${wdMax}m/${wdIdle}m · 重试${wdRetries}次` : '未启用'}</span>
                 </div>
                 <div class="collapsible-sub-body flex-col gap-2">
                     <div class="wd-master-bar">

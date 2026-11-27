@@ -415,25 +415,6 @@
     font-weight: 500;
 }
 
-/* 策略一句话生效摘要条 */
-.policy-summary-strip {
-    background: var(--bg-base);
-    border: 1px solid var(--border-subtle);
-    border-left: 2px solid var(--c-active);
-    padding: 6px 10px;
-    font-size: var(--fs-xs);
-    color: var(--text-soft);
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    line-height: 1.4;
-}
-
-.policy-summary-strip b {
-    color: var(--c-active);
-    font-weight: 500;
-}
-
 /* 队列底部终局动作条 (无外框极简融合) */
 .queue-footer-bar {
     margin-top: 10px;

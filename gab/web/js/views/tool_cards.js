@@ -248,11 +248,6 @@ export function renderSingleToolCardHtml(tool, orderIndex = 0) {
         </div>
 
         <div class="collapsible-body flex-col gap-25">
-            <div class="policy-summary-strip" id="tool_rule_summary_${tool.id}">
-                <b>生效链路:</b>
-                <span>${escapeHtml(summaryText)}</span>
-            </div>
-
             ${buildToolParamsSectionHtml(tool, {
                 paramsSubId,
                 paramsCollapsed,
@@ -284,6 +279,7 @@ export function renderSingleToolCardHtml(tool, orderIndex = 0) {
                 wdGameExitDone,
                 wdBlockedKws,
                 wdPolicy,
+                ruleSummaryText: summaryText,
             })}
 
             ${buildToolPathsMetaUpdateHtml(tool, {

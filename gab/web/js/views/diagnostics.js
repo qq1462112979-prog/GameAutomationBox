@@ -1,4 +1,4 @@
-import { appState, uiState, GAB_STORAGE_KEYS, collapseMemory, saveCollapseMemory, setCollapsibleState } from "../core/state.js";
+import { appState, uiState, GAB_STORAGE_KEYS, collapseMemory, saveCollapseMemory, isCollapsed, setCollapsibleState } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
 import { escapeHtml, showToast, showConfirmDialog } from "../core/utils.js";
 import { ICONS } from "../ui/icons.js";
@@ -10,8 +10,8 @@ import { renderToolsGrid, refreshProcessStatus } from "./tools.js";
 export function toggleRightSidebar() {
     const sb = document.getElementById("rightMonitorSidebar");
     if (!sb) return;
-    const isCollapsed = sb.classList.toggle("collapsed");
-    localStorage.setItem(GAB_STORAGE_KEYS.RIGHT_SIDEBAR_COLLAPSED, isCollapsed ? "1" : "0");
+    const collapsed = sb.classList.toggle("collapsed");
+    localStorage.setItem(GAB_STORAGE_KEYS.RIGHT_SIDEBAR_COLLAPSED, collapsed ? "1" : "0");
 }
 
 export function toggleRightSidebarWidth() {

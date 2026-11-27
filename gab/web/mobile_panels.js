@@ -237,7 +237,7 @@ export function renderMobileSchedules() {
     container.innerHTML = schedules.map((s, idx) => {
         const runState = schedStates[s.id] || null;
         const modeTxt = formatScheduleCycleSummary(s);
-        let targetName = "日常任务序列";
+        let targetName = "任务序列";
         if (s.target_type === "tool") {
             const mt = tools.find(t => t.id === s.target_id);
             targetName = mt ? mt.name : "单个脚本";

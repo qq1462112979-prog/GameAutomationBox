@@ -207,12 +207,6 @@ export function buildWindowControlStatusMeta(game, preNormalizedCfg = null) {
     };
 }
 
-export function buildWindowControlSummaryText(game) {
-    if (!game || (game.platform !== "pc" && game.platform !== "emulator")) return "";
-    const meta = buildWindowControlStatusMeta(game);
-    return meta.active ? `窗口控制: ${meta.text}` : "窗口控制: 已关闭";
-}
-
 function renderEmulatorWindowPanelHtml(game, isCollapsedFlag, cfg) {
     const gid = escapeHtml(game.id);
     const winSubId = `sub_game_window_${gid}`;
@@ -222,11 +216,11 @@ function renderEmulatorWindowPanelHtml(game, isCollapsedFlag, cfg) {
 
     return `
     <div id="${winSubId}" class="collapsible-sub ${isCollapsedFlag ? "is-collapsed" : ""}">
-        <div class="collapsible-sub-header" onclick="toggleGameWindowSubPanel('${gid}')">
+        <div class="collapsible-sub-header" onclick="toggleGameWindowSubPanel('${gid}')" title="模拟器分辨率/DPI 同步与宿主桌面窗口定位">
             <div class="flex-row gap-sm">
                 ${ICONS.chevron}
                 ${ICONS.window}
-                <span>模拟器参数与宿主窗口控制</span>
+                <span>窗口控制</span>
             </div>
             <div class="flex-row gap-sm">
                 <span id="winCtrlEmuDriverTag_${gid}" class="tag">实例 #${emuIdx}</span>
@@ -359,11 +353,11 @@ export function renderWindowControlPanelHtml(game) {
 
     return `
     <div id="${winSubId}" class="collapsible-sub ${winCollapsed ? "is-collapsed" : ""}">
-        <div class="collapsible-sub-header" onclick="toggleGameWindowSubPanel('${gid}')">
+        <div class="collapsible-sub-header" onclick="toggleGameWindowSubPanel('${gid}')" title="PC 游戏引擎分辨率启动参数与宿主桌面窗口定位">
             <div class="flex-row gap-sm">
                 ${ICONS.chevron}
                 ${ICONS.window}
-                <span>PC 启动参数与窗口控制</span>
+                <span>窗口控制</span>
             </div>
             <div class="flex-row gap-sm">
                 <span id="winCtrlEngineTag_${gid}" class="tag">${escapeHtml(getEngineBadgeLabel(cfg.engine_hint))}</span>

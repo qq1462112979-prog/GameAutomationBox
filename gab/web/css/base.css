@@ -432,7 +432,7 @@ body.density-compact .workspace {
 }
 
 .collapsible-title {
-    font-size: var(--fs-base);
+    font-size: var(--fs-md);
     font-weight: 600;
     display: flex;
     align-items: center;
@@ -497,7 +497,7 @@ body.density-compact .workspace {
     user-select: none;
     font-size: var(--fs-sm);
     font-weight: 500;
-    color: var(--text-secondary);
+    color: var(--text-soft);
     transition: color 0.14s ease, background 0.14s ease;
 }
 

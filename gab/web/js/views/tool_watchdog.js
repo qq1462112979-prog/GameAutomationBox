@@ -16,15 +16,15 @@ export function buildEffectiveRuleSummary(tool, game) {
     const qMap = { terminate_and_next: "继续下一步", abort_queue: "中止序列", ignore: "仅告警忽略" };
 
     if (!wdOn) {
-        return `启动: ${preTxt} → 无看门狗 → 成功: ${succMap[meta.postSuccess] || "全关"}`;
+        return `启动：${preTxt}\n异常：未启用看门狗\n成功：${succMap[meta.postSuccess] || "全关"}`;
     }
     if (queueAct === "ignore") {
-        return `启动: ${preTxt} → 卡死(${wd.max_duration_minutes || 45}m/${wd.log_idle_minutes || 10}m): 仅告警不强杀`;
+        return `启动：${preTxt}\n异常：超时(${wd.max_duration_minutes || 45}m/${wd.log_idle_minutes || 10}m) 仅告警不强杀`;
     }
     const retryTxt = retries > 0
-        ? `重试${retries}次(${retryAct === "restart_game" ? "重启游戏+脚本" : "保游戏重跑脚本"})`
+        ? `重试 ${retries} 次 (${retryAct === "restart_game" ? "重启游戏与脚本" : "保持游戏重跑脚本"})`
         : "不重试";
-    return `启动: ${preTxt} → 异常: ${retryTxt} → 最终: 成功[${succMap[meta.postSuccess]}] / 失败[${failMap[meta.postFail]}, ${qMap[queueAct]}]`;
+    return `启动：${preTxt}\n异常：${retryTxt}\n成功：${succMap[meta.postSuccess]}\n失败：${failMap[meta.postFail]}，${qMap[queueAct]}`;
 }
 
 export function onWatchdogMasterToggle(toolId) {
@@ -83,8 +83,7 @@ export function onWatchdogLogEvToggle(toolId) {
 
 export function refreshToolSummaryLive(toolId) {
     const tool = (appState.config.tools || []).find(t => t.id === toolId);
-    const el = document.getElementById(`tool_rule_summary_${toolId}`);
-    if (!tool || !el) return;
+    if (!tool) return;
     const activeGame = (appState.config.games || []).find(g => g.id === tool.game_id) || null;
     const cloned = JSON.parse(JSON.stringify(tool));
     cloned.watchdog = cloned.watchdog || {};
@@ -99,8 +98,9 @@ export function refreshToolSummaryLive(toolId) {
     cloned.watchdog.max_retries = wdRetries;
     cloned.watchdog.on_retry_game_action = document.getElementById(`group_wd_retry_game_${toolId}`)?.getAttribute("data-val") || "keep_game";
     cloned.watchdog.on_stuck_policy = document.getElementById(`group_wd_policy_${toolId}`)?.getAttribute("data-val") || "terminate_and_next";
+    const summaryText = buildEffectiveRuleSummary(cloned, activeGame);
     
-    // 同步更新看门狗徽章与提示
+    // 同步更新看门狗徽章、标题提示与说明
     const badgeEl = document.getElementById(`wd_badge_${toolId}`);
     if (badgeEl) {
         if (wdEnabled) {
@@ -110,12 +110,12 @@ export function refreshToolSummaryLive(toolId) {
             badgeEl.className = "tag";
             badgeEl.textContent = "未启用";
         }
+        badgeEl.title = summaryText;
+        const headerEl = badgeEl.closest(".collapsible-sub-header");
+        if (headerEl) headerEl.title = summaryText;
     }
     const hintEl = document.getElementById(`wd_master_hint_${toolId}`);
     if (hintEl) {
         hintEl.textContent = wdEnabled ? "全天候守护运行中" : "已停用，脚本不受限运行";
     }
-
-    const span = el.querySelector("span");
-    if (span) span.textContent = buildEffectiveRuleSummary(cloned, activeGame);
 }

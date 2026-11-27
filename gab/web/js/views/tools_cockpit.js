@@ -10,7 +10,7 @@ import { previewUiCustomizations } from "./settings_modals.js";
 import { renderToolsGrid, syncToolsMasonryColumns } from "./game_workspace.js";
 import { onGamePlatformChange } from "./game_modals.js";
 import { animateTabEnter } from "../ui/motion.js";
-import { buildWindowControlSummaryText, renderWindowControlPanelHtml } from "./game_window_panel.js";
+import { renderWindowControlPanelHtml } from "./game_window_panel.js";
 
 export {
     processPollingTimer,
@@ -275,14 +275,14 @@ export function renderTriggerRulesSubHtml(game, rulesMeta) {
             <div class="flex-row gap-sm">
                 ${ICONS.chevron}
                 ${ICONS.sliders}
-                <span>游戏起停规则</span>
+                <span>起停规则</span>
             </div>
             <div class="flex-row gap-sm">
                 <span class="tag policy-tag" data-policy="${escapeHtml(activePreset.key)}">
                     <span class="policy-dot" data-policy="${escapeHtml(activePreset.key)}"></span>
                     ${escapeHtml(activePreset.name)}
                 </span>
-                <span class="tag">${escapeHtml(badgeText)}</span>
+                <span class="tag" title="${escapeHtml(rulesMeta.summaryText)}">${escapeHtml(badgeText)}</span>
             </div>
         </div>
 
@@ -392,17 +392,8 @@ export function renderTriggerRulesSubHtml(game, rulesMeta) {
 }
 
 export function renderGameEnvModulesHtml(game) {
-    const gid = escapeHtml(game.id);
     const rulesMeta = buildGameRulesSummaryMeta(game);
-    const winSummary = buildWindowControlSummaryText(game);
-    const summaryParts = [rulesMeta.summaryText];
-    if (winSummary) summaryParts.push(winSummary);
-
     return `
-    <div class="policy-summary-strip game-env-summary-strip" id="game_env_summary_${gid}">
-        <b>环境生效:</b>
-        <span>${escapeHtml(summaryParts.join(" ｜ "))}</span>
-    </div>
     <div class="game-env-sections">
         ${renderTriggerRulesSubHtml(game, rulesMeta)}
         ${renderWindowControlPanelHtml(game)}

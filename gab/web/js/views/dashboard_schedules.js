@@ -53,7 +53,7 @@ function resolveScheduleTargetDisplayName(s, gamesById, queues, tools) {
         return gName ? `[${gName}] ${matchedTool.name}` : matchedTool.name;
     }
     const matchedQueue = queues.find(q => q.id === s.target_id);
-    return matchedQueue?.name || "日常任务序列";
+    return matchedQueue?.name || "任务序列";
 }
 
 function generateCloneScheduleName(baseName, existingNames) {

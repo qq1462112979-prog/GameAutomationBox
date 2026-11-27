@@ -100,7 +100,7 @@ export async function cancelShutdownFromMobile() {
 function getMainQueue() {
     const queues = mState.config.queues || [];
     if (queues.length > 0) return queues[0];
-    return { id: "queue_daily_main", name: "日常任务序列", steps: [] };
+    return { id: "queue_daily_main", name: "任务序列", steps: [] };
 }
 
 function getMobileTaskItems() {
@@ -173,7 +173,7 @@ export function renderMobileOverviewDynamic() {
     // 渲染主序列状态
     const q = getMainQueue();
     const qTitle = document.getElementById("mQueueTitle");
-    if (qTitle) qTitle.textContent = q.name || "日常任务序列";
+    if (qTitle) qTitle.textContent = q.name || "任务序列";
 
     const qBadge = document.getElementById("mQueueBadge");
     if (qBadge) {
