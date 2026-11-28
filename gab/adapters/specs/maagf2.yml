@@ -1,0 +1,199 @@
+# ==============================================================================
+# GameAutomationBox (GAB) - MaaGF2Exilium (少女前线2：追放自动化助手) 适配器
+# ==============================================================================
+# 适配 DarkLingYun/MaaGF2Exilium (Tauri + MXU + MaaFramework)：
+# 1. MaaGF2Exilium.exe 为纯 GUI 程序 (PE Subsystem=2 / Windows GUI)，已禁用后台
+#    --help 探测 (supports_help_probe: false)，防止在探测期弹出主窗口。
+# 2. 启动参数已从 MaaGF2Exilium.exe 内置 MXU CLI 帮助文本核实：
+#    - `--autostart`: 以自启动模式运行并触发自动执行逻辑
+#    - `-i`, `--instance <实例名>`: 仅在 `--autostart` 模式下生效，指定实例名
+#    - `-q`, `--quit-after-run`: 当本次启动实际触发自动执行后，在任务完成时自动退出
+# 3. Web 服务契约对齐 `config/mxu-少女前线2：追放自动化助手.json`
+#    (`settings.webServerEnabled` / `settings.webServerPort`，MXU 未配置时默认 12701)。
+#    `reclaim_ports` 留空以避免与其他同用 12701 默认端口的 MXU 工具 (如 MaaFgo) 误杀冲突；
+#    GAB 仍会自动回收本工具自身 `web_ui_url` 对应的配置端口。
+# 4. PC 端使用时上游官方建议以管理员权限运行并将游戏分辨率设为 1280x720。
+# ==============================================================================
+
+adapter_id: "maagf2"
+name: "MaaGF2Exilium"
+version: "1.0.0"
+author: "GAB"
+description: "适配 DarkLingYun/MaaGF2Exilium（少女前线2：追放自动化助手 / MXU）：支持 --autostart 自动运行、内置 WebUI 端口守护与实例任务序列识别。"
+
+# 1. 目录识别与入口绑定
+detection:
+  signature_files:
+    - "MaaGF2Exilium.exe"
+    - "config/mxu-少女前线2：追放自动化助手.json"
+    - "tasks/startGame.json"
+    - "config/maa_option.json"
+  cli_candidates:
+    - "MaaGF2Exilium.exe"
+  gui_candidates:
+    - "MaaGF2Exilium.exe"
+  script_extensions:
+    - ".exe"
+    - ".bat"
+    - ".cmd"
+  require_admin_hint: true
+
+# 2. 启动契约与 CLI 参数白盒化
+cli_parameters:
+  default_args: "--autostart"
+  gui_default_args: ""
+  supports_help_probe: false
+  presets:
+    - name: "自动运行当前配置 (推荐)"
+      args: "--autostart"
+      desc: "启动 MaaGF2Exilium 后立即按当前激活实例自动执行"
+    - name: "自动运行 + 完成后退出"
+      args: "--autostart --quit-after-run"
+      desc: "自动执行并在任务完成后自动退出 MaaGF2Exilium 主程序"
+    - name: "指定实例自动运行并退出"
+      args: '--autostart -i "<实例名称>" -q'
+      desc: "按名称指定 MXU 配置实例运行并在完成后退出（需替换为 config/mxu-少女前线2：追放自动化助手.json 中存在的实例名）"
+  flags:
+    - flag: "--autostart"
+      alias: ""
+      takes_value: false
+      label: "启动即运行"
+      description: "以自动执行模式启动 MaaGF2Exilium（已核实内置 MXU CLI 参数）"
+      recommended: true
+      default: true
+
+    - flag: "-i"
+      alias: "--instance"
+      takes_value: true
+      value_hint: "<实例名称>"
+      label: "指定运行实例"
+      description: "指定自动执行时使用的 MXU 实例名；仅在 --autostart 模式下生效（也支持 -i=<实例名>）"
+      recommended: false
+      default: false
+
+    - flag: "-q"
+      alias: "--quit-after-run"
+      takes_value: false
+      label: "完成后自动退出"
+      description: "当本次启动实际触发自动执行后，在任务完成时自动退出程序"
+      recommended: false
+      default: false
+
+# 3. Web 服务与端口防漂移守护契约 (对应 MXU 内置 WebServer)
+web_service:
+  enabled: true
+  default_port: 12701
+  launch_mode: "gui"
+  single_instance: true
+  port_config_path: "config/mxu-少女前线2：追放自动化助手.json"
+  port_config_field: "settings.webServerPort"
+  enabled_config_field: "settings.webServerEnabled"
+  reclaim_ports: []
+  detect_ports:
+    - 12701
+    - 12702
+    - 12703
+    - 12711
+  auto_sync_url: true
+  default_web_url_template: "http://127.0.0.1:{port}"
+
+# 4. 状态感知、日志观测与看门狗契约
+# 注：--autostart 运行时由控制台 stdout 管道实时输出日志，留空外部日志可避免重复采集
+observation:
+  default_external_log_path: ""
+  candidate_log_paths: []
+  log_encoding: "utf-8"
+  complete_keywords:
+    - "任务完成: 停止任务"
+    - "任务完成: ⛔ 结束进程"
+    - "All tasks completed"
+    - "全部任务执行完毕"
+  blocked_keywords:
+    - "ConnectFailed"
+    - "Device disconnected"
+    - "自动连接失败"
+    - "未找到设备:"
+    - "未找到窗口:"
+    - "Agent 启动失败"
+    - "资源加载失败:"
+  noise_keywords:
+    - "failed to get target rect for wait_freezes"
+    - "heartbeat"
+  success_exit_codes:
+    - 0
+  default_watchdog:
+    max_duration_minutes: 45
+    log_idle_minutes: 20
+    min_runtime_seconds: 5
+    on_stuck_policy: "terminate_and_next"
+    max_retries: 0
+
+# 5. 通用外部配置映射与任务序列契约
+config_schema:
+  supports_schema_edit: true
+  config_files:
+    - key: "mxu_config"
+      label: "MXU 主配置（含实例与 WebServer 端口）"
+      path: "config/mxu-少女前线2：追放自动化助手.json"
+      format: "json"
+    - key: "maa_option"
+      label: "MaaFramework 全局运行选项"
+      path: "config/maa_option.json"
+      format: "json"
+    - key: "interface_meta"
+      label: "Interface 工程与版本清单"
+      path: "interface.json"
+      format: "json"
+  task_sequences:
+    - key: "mxu_instances"
+      label: "MXU 实例任务流"
+      instance_mode: "embedded_list"
+      format: "json"
+      path_template: "config/mxu-少女前线2：追放自动化助手.json"
+      instances_path: "instances"
+      instance_id_field: "id"
+      instance_label_field: "name"
+      active_instance_id_path: "settings.autoStartInstanceId"
+      fallback_active_id_path: "lastActiveInstanceId"
+      cli_instance_flag: '--autostart -i "{instance_label}"'
+      storage_mode: "object_list"
+      items_path: "tasks"
+      id_field: "id"
+      name_field: "taskName"
+      enabled_field: "enabled"
+      extra_enabled_map_field: "enabledByController"
+      controller_field: "controllerName"
+      meta_field: "optionValues"
+      meta_format: "mxu_options"
+      label_map:
+        __MXU_KILLPROC__: "⛔ 结束进程"
+        __MXU_POWER__: "⚡ 电源操作"
+        __MXU_NOTIFY__: "🔔 通知"
+
+# 6. 版本与更新契约
+versioning:
+  probe_order:
+    - "git_tag"
+    - "file_field"
+    - "git_head"
+  version_files:
+    - "interface.json"
+    - "package.json"
+  version_field: "version"
+  update_method: "github_release"
+  github_repo: "DarkLingYun/MaaGF2Exilium"
+  branch: "main"
+
+# 7. 运行环境关联进程与特征词 (均采用小写以匹配扫描器 cmdline)
+runtime:
+  execution_mode: "cli"
+  requires_game_env: true
+  takeover_mode: "webui"
+  window_title_hints:
+    - "少女前线2：追放自动化助手"
+    - "MaaGF2Exilium"
+  associated_processes:
+    - "MaaGF2Exilium.exe"
+  process_hints:
+    - "maagf2exilium"
+    - "maagf2"
