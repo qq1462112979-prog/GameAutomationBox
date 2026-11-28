@@ -1,6 +1,6 @@
 // 适配器中心弹窗（列表、YAML 编辑、本地目录探测实测）
 import { appState, uiState } from "../core/state.js";
-import { apiCall } from "../core/api.js";
+import { apiCall, refreshState } from "../core/api.js";
 import { escapeHtml, showToast, showConfirmDialog, openModal } from "../core/utils.js";
 import { renderAdapterContractHtml } from "../ui/adapter_contract.js";
 import { animateTabEnter } from "../ui/motion.js";
@@ -115,11 +115,12 @@ export async function saveActiveAdapterYaml() {
     }
 
     try {
-        const res = await apiCall(`/api/adapters/${encodeURIComponent(uiState.activeAdapterId)}`, "POST", { raw_yaml: rawYaml });
+        const savedAdapterId = uiState.activeAdapterId;
+        const res = await apiCall(`/api/adapters/${encodeURIComponent(savedAdapterId)}`, "POST", { raw_yaml: rawYaml });
         showToast(res.message || "已保存适配器规范", "#10b981");
         await loadAdaptersList();
-        await selectAdapter(uiState.activeAdapterId);
-        renderToolsGrid();
+        await selectAdapter(savedAdapterId);
+        await refreshState();
     } catch (e) {
         showToast("保存失败: " + e.message, "#ef4444");
     }
@@ -162,7 +163,7 @@ export async function deleteActiveAdapter() {
             showToast("已删除适配器", "#ef4444");
             uiState.activeAdapterId = null;
             await loadAdaptersList();
-            renderToolsGrid();
+            await refreshState();
         } catch (e) {
             showToast("删除失败: " + e.message, "#ef4444");
         }

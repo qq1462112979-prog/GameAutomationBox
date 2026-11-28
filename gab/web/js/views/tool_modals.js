@@ -1,7 +1,7 @@
 // 脚本 CLI 参数白盒对照表、--help 实时探测与适配器绑定弹窗
 import { appState, uiState } from '../core/state.js';
 import { apiCall, refreshState } from '../core/api.js';
-import { escapeHtml, escapeRegex, showToast, openModal, closeModal, getAdapterDisplayName, resolveToolExecutionMode, buildCliCacheKey, getExecutionModeMeta } from '../core/utils.js';
+import { escapeHtml, escapeRegex, showToast, openModal, closeModal, getAdapterDisplayName, resolveToolExecutionMode, buildCliCacheKey, getExecutionModeMeta, cliInspectionCache, getCliInspectionFromStorage, saveCliInspectionToStorage } from '../core/utils.js';
 import { getGabSelectVal, renderGabSelectHtml } from '../ui/select.js';
 import { ICONS } from '../ui/icons.js';
 import { renderAdapterContractHtml } from '../ui/adapter_contract.js';
@@ -55,29 +55,7 @@ export function syncCheckboxesFromInput(toolId) {
 }
 
 
-export const cliInspectionCache = new Map();
-
-export function getCliInspectionFromStorage(cacheKey) {
-    if (cliInspectionCache.has(cacheKey)) {
-        return cliInspectionCache.get(cacheKey);
-    }
-    try {
-        const raw = localStorage.getItem(`gab_cli_cache_${cacheKey}`);
-        if (raw) {
-            const parsed = JSON.parse(raw);
-            cliInspectionCache.set(cacheKey, parsed);
-            return parsed;
-        }
-    } catch (e) {}
-    return null;
-}
-
-export function saveCliInspectionToStorage(cacheKey, data) {
-    cliInspectionCache.set(cacheKey, data);
-    try {
-        localStorage.setItem(`gab_cli_cache_${cacheKey}`, JSON.stringify(data));
-    } catch (e) {}
-}
+export { cliInspectionCache, getCliInspectionFromStorage, saveCliInspectionToStorage };
 
 export async function initCliChecklistForTool(tool, forceRefresh = false, allowProbe = false) {
     const execMode = resolveToolExecutionMode(tool);
