@@ -11,7 +11,7 @@ import ctypes
 from ctypes import wintypes
 from collections import OrderedDict
 import threading
-from typing import Any, List, Optional, Tuple, cast
+from typing import Any, Dict, List, Optional, Tuple, cast
 
 from PIL import Image
 
@@ -695,6 +695,12 @@ def _read_apk_entry_bytes(
             except Exception:
                 pass
     return None
+
+
+def build_icon_cache_headers(version: str = "", max_age_seconds: int = 120) -> Dict[str, str]:
+    """根据版本签名参数生成图标 HTTP 缓存响应头，避免无版本请求命中长期旧缓存"""
+    cache_control = f"private, max-age={max(0, int(max_age_seconds))}" if (version or "").strip() else "no-cache"
+    return {"Cache-Control": cache_control}
 
 
 def extract_apk_package_icon_bytes(

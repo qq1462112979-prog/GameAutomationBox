@@ -30,16 +30,46 @@ export function fmtSecClock(sec) {
     return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
 }
 
-export function buildGameIconUrl(execPath, androidPkg = "", emuDir = "", size = 64) {
+export function buildGameIconUrl(execPath, androidPkg = "", emuDir = "", size = 64, cacheKey = "") {
     const p = new URLSearchParams({ size: String(size || 64) });
     if (execPath) p.set("path", execPath);
     if (androidPkg) p.set("package", androidPkg);
     if (emuDir) p.set("emu_dir", emuDir);
+    const cleanKey = String(cacheKey || "").trim();
+    if (cleanKey) p.set("v", cleanKey);
     return `/api/games/icon?${p.toString()}`;
 }
 
-export function buildToolIconUrl(toolId, size = 48) {
-    return `/api/tools/${encodeURIComponent(toolId)}/icon?size=${Number(size || 48)}`;
+function hashStringFnv1a(str) {
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) {
+        hash ^= str.charCodeAt(i);
+        hash = Math.imul(hash, 0x01000193);
+    }
+    return (hash >>> 0).toString(36);
+}
+
+export function buildToolIconVersion(tool, games = [], revision = 0) {
+    if (!tool) return "";
+    const gameList = Array.isArray(games) ? games : [];
+    const parentGame = tool.game_id ? gameList.find(g => g && g.id === tool.game_id) : null;
+    const sigSource = [
+        tool.root_dir || "",
+        tool.cli_exec_path || "",
+        tool.gui_exec_path || "",
+        tool.name || "",
+        tool.game_id || "",
+        parentGame?.game_exec_path || "",
+        parentGame?.android_package || "",
+        parentGame?.emulator_dir || "",
+    ].join("|");
+    return `${hashStringFnv1a(sigSource)}_${Number(revision || 0)}`;
+}
+
+export function buildToolIconUrl(toolId, size = 48, cacheKey = "") {
+    const base = `/api/tools/${encodeURIComponent(toolId)}/icon?size=${Number(size || 48)}`;
+    const cleanKey = String(cacheKey || "").trim();
+    return cleanKey ? `${base}&v=${encodeURIComponent(cleanKey)}` : base;
 }
 
 const WEEKDAY_SHORT_NAMES = ["一", "二", "三", "四", "五", "六", "日"];

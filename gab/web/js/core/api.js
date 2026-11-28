@@ -1,5 +1,5 @@
 // GameAutomationBox (GAB) - API 请求与 WebSocket / 轮询通道管理
-import { appState } from "./state.js";
+import { appState, bumpToolIconRevision, bumpGameIconRevision, clearCliInspectionCacheForAdapter } from "./state.js";
 import { requestJson } from "../shared/api_client.js";
 import { createRealtimeSync } from "../shared/realtime_sync.js";
 
@@ -25,8 +25,31 @@ export function registerApiHandlers(customHandlers) {
     Object.assign(handlers, customHandlers);
 }
 
+function _syncCachesAfterMutation(url, method, body, res) {
+    const upperMethod = String(method || "GET").toUpperCase();
+    if (upperMethod === "GET") return;
+    const cleanPath = String(url || "").split("?")[0];
+
+    if (cleanPath === "/api/tools" && upperMethod === "POST") {
+        bumpToolIconRevision(res?.tool?.id || body?.id || "");
+        return;
+    }
+    if ((cleanPath === "/api/games" && upperMethod === "POST")
+        || (cleanPath === "/api/emulators/extract-icon" && upperMethod === "POST" && res?.success)) {
+        bumpGameIconRevision();
+        bumpToolIconRevision();
+        return;
+    }
+    if (cleanPath.startsWith("/api/adapters/") && (upperMethod === "POST" || upperMethod === "DELETE")) {
+        const seg = cleanPath.slice("/api/adapters/".length);
+        if (seg && !seg.includes("/") && seg !== "create") {
+            clearCliInspectionCacheForAdapter(decodeURIComponent(seg));
+        }
+    }
+}
+
 export async function apiCall(url, method = "GET", body = null) {
-    return await requestJson(url, {
+    const res = await requestJson(url, {
         method,
         body,
         onUnauthorized: () => {
@@ -35,6 +58,8 @@ export async function apiCall(url, method = "GET", body = null) {
             }
         },
     });
+    _syncCachesAfterMutation(url, method, body, res);
+    return res;
 }
 
 export async function refreshState() {

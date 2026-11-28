@@ -4,10 +4,10 @@ import {
     escapeHtml,
     getAdapterDisplayName,
     getExecutionModeMeta,
+    getGameIconUrl,
     getToolAvatarHtml,
     resolveToolExecutionMode,
 } from "../core/utils.js";
-import { buildGameIconUrl } from "../shared/formatters.js";
 import { ICONS } from "./icons.js";
 import {
     bindPortalLifecycle,
@@ -29,11 +29,8 @@ function buildMiniGameIconHtml(game, isQueue = false) {
     if (!game) {
         return `<span class="flow-picker-mini-icon">${ICONS.folder}</span>`;
     }
-    const execPath = (game.game_exec_path || "").trim();
-    const androidPkg = (game.android_package || "").trim();
-    const emuDir = (game.emulator_dir || "").trim();
-    if (execPath || androidPkg) {
-        const url = buildGameIconUrl(execPath, androidPkg, emuDir, 32);
+    const url = getGameIconUrl(game, 32);
+    if (url) {
         return `<img class="flow-picker-mini-img" src="${url}" alt="" onerror="onFlowPickerIconError(this)">`;
     }
     return `<span class="flow-picker-mini-icon">${ICONS.sliders}</span>`;

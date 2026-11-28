@@ -1,10 +1,32 @@
 // GameAutomationBox (GAB) - 通用工具函数、Toast 通知与弹窗管理器
-import { appState } from "./state.js";
+import {
+    appState,
+    uiState,
+    cliInspectionCache,
+    getCliInspectionFromStorage,
+    saveCliInspectionToStorage,
+    clearCliInspectionCacheForAdapter,
+} from "./state.js";
 import { apiCall } from "./api.js";
 import { ICONS } from "../ui/icons.js";
-import { buildToolIconUrl, escapeHtml, escapeRegex, fmtSecClock } from "../shared/formatters.js";
+import {
+    buildGameIconUrl,
+    buildToolIconUrl,
+    buildToolIconVersion,
+    escapeHtml,
+    escapeRegex,
+    fmtSecClock,
+} from "../shared/formatters.js";
 
-export { escapeHtml, escapeRegex, fmtSecClock };
+export {
+    escapeHtml,
+    escapeRegex,
+    fmtSecClock,
+    cliInspectionCache,
+    getCliInspectionFromStorage,
+    saveCliInspectionToStorage,
+    clearCliInspectionCacheForAdapter,
+};
 
 export function getAdapterSummary(adapterId) {
     const aid = adapterId || "generic";
@@ -101,11 +123,21 @@ export function resolveToolTakeoverMode(tool) {
     return "none";
 }
 
+export function getGameIconUrl(game, size = 64) {
+    const execPath = (game?.game_exec_path || "").trim();
+    const androidPkg = (game?.android_package || "").trim();
+    const emuDir = (game?.emulator_dir || "").trim();
+    if (!execPath && !androidPkg) return "";
+    return buildGameIconUrl(execPath, androidPkg, emuDir, size, String(uiState.gameIconRevision || 0));
+}
+
 export function getToolAvatarHtml(tool) {
     if (!tool) {
         return `<span class="game-avatar tool-avatar-fallback">${ICONS.window}</span>`;
     }
-    const iconUrl = buildToolIconUrl(tool.id, 48);
+    const rev = (uiState.toolIconRevisions?.[tool.id] || 0) + (uiState.globalToolIconRevision || 0);
+    const iconVersion = buildToolIconVersion(tool, appState.config?.games || [], rev);
+    const iconUrl = buildToolIconUrl(tool.id, 48, iconVersion);
     return `<img class="game-avatar" src="${iconUrl}" alt="" onerror="onToolAvatarError(this)">`;
 }
 

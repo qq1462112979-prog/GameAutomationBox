@@ -42,8 +42,68 @@ export const uiState = {
     activeAdapterId: null,
     currentAdapterTab: "preview",
     currentRemoteInfo: null,
-    currentQrTargetUrl: ""
+    currentQrTargetUrl: "",
+    toolIconRevisions: {},
+    globalToolIconRevision: 0,
+    gameIconRevision: 0
 };
+
+export function bumpToolIconRevision(toolId = "") {
+    if (toolId) {
+        uiState.toolIconRevisions[toolId] = (uiState.toolIconRevisions[toolId] || 0) + 1;
+        return;
+    }
+    uiState.globalToolIconRevision = (uiState.globalToolIconRevision || 0) + 1;
+}
+
+export function bumpGameIconRevision() {
+    uiState.gameIconRevision = (uiState.gameIconRevision || 0) + 1;
+}
+
+export const cliInspectionCache = new Map();
+
+export function getCliInspectionFromStorage(cacheKey) {
+    if (cliInspectionCache.has(cacheKey)) {
+        return cliInspectionCache.get(cacheKey);
+    }
+    try {
+        const raw = localStorage.getItem(`gab_cli_cache_${cacheKey}`);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            cliInspectionCache.set(cacheKey, parsed);
+            return parsed;
+        }
+    } catch (_) {}
+    return null;
+}
+
+export function saveCliInspectionToStorage(cacheKey, data) {
+    cliInspectionCache.set(cacheKey, data);
+    try {
+        localStorage.setItem(`gab_cli_cache_${cacheKey}`, JSON.stringify(data));
+    } catch (_) {}
+}
+
+export function clearCliInspectionCacheForAdapter(adapterId = "") {
+    const aid = String(adapterId || "").trim();
+    const matchToken = aid ? `_${aid}_` : "";
+    for (const key of Array.from(cliInspectionCache.keys())) {
+        if (!matchToken || key.includes(matchToken)) {
+            cliInspectionCache.delete(key);
+        }
+    }
+    try {
+        const toRemove = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (!k || !k.startsWith("gab_cli_cache_")) continue;
+            if (!matchToken || k.slice("gab_cli_cache_".length).includes(matchToken)) {
+                toRemove.push(k);
+            }
+        }
+        toRemove.forEach(k => localStorage.removeItem(k));
+    } catch (_) {}
+}
 
 export const GAB_STORAGE_KEYS = {
     COLLAPSE: "gab_ui_collapse_memory",

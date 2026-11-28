@@ -12,7 +12,7 @@ from gab.adapters.tool_inspector import ToolInspector
 from gab.core.config import config_manager
 from gab.core.models import OnStuckPolicy, ToolConfig, WatchdogConfig
 from gab.services.config_snapshot import config_snapshot_service
-from gab.services.icon_extractor import extract_tool_icon_png, load_cached_package_icon
+from gab.services.icon_extractor import build_icon_cache_headers, extract_tool_icon_png, load_cached_package_icon
 from gab.services.process_monitor import process_monitor_service
 from gab.services.runner import runner_service
 from gab.services.updater import updater_service
@@ -75,7 +75,7 @@ def inspect_tool_cli_options(req: InspectCliRequest):
 
 
 @router.get("/api/tools/{tool_id}/icon")
-def get_tool_executable_icon(tool_id: str, size: int = 48):
+def get_tool_executable_icon(tool_id: str, size: int = 48, v: str = ""):
     tool = config_manager.get_tool(tool_id)
     if not tool:
         raise HTTPException(status_code=404, detail="未找到指定的脚本工具配置")
@@ -92,7 +92,7 @@ def get_tool_executable_icon(tool_id: str, size: int = 48):
     return Response(
         content=png_bytes,
         media_type="image/png",
-        headers={"Cache-Control": "private, max-age=120"},
+        headers=build_icon_cache_headers(v, max_age_seconds=120),
     )
 
 

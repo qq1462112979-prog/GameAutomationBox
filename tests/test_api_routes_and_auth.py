@@ -275,6 +275,74 @@ class TestLauncherAndResidentWatchdog(unittest.TestCase):
             self.assertTrue(del_override["success"])
             self.assertEqual(reg.get_adapter("demo_base").name, "Builtin Name")
 
+    def test_tool_icon_cache_control_and_update_after_save(self):
+        import io
+        from PIL import Image
+        from gab.core.models import GameEntry
+
+        orig_tools = list(config_manager.config.tools)
+        orig_games = list(config_manager.config.games)
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                game_dir = Path(tmp) / "game"
+                tool_dir = Path(tmp) / "tool"
+                game_dir.mkdir(parents=True)
+                tool_dir.mkdir(parents=True)
+
+                game_icon_path = game_dir / "game.png"
+                tool_icon_path = tool_dir / "icon.png"
+
+                buf_game = io.BytesIO()
+                Image.new("RGBA", (32, 32), (255, 0, 0, 255)).save(buf_game, format="PNG")
+                game_icon_path.write_bytes(buf_game.getvalue())
+
+                buf_tool = io.BytesIO()
+                Image.new("RGBA", (32, 32), (0, 255, 0, 255)).save(buf_tool, format="PNG")
+                tool_icon_path.write_bytes(buf_tool.getvalue())
+
+                game = GameEntry(id="g_icon_test", name="IconGame", game_exec_path=str(game_icon_path))
+                new_tool = ToolConfig(id="t_icon_test", name="IconTool", game_id="g_icon_test")
+                config_manager.config.games = [game]
+                config_manager.config.tools = [new_tool]
+
+                client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
+
+                # 1. 新建卡片无自身路径时回退到游戏图标；未带版本参数时禁止长期强缓存
+                r_unversioned = client.get(f"/api/tools/{new_tool.id}/icon", params={"size": 32})
+                self.assertEqual(r_unversioned.status_code, 200)
+                self.assertEqual(r_unversioned.headers.get("cache-control"), "no-cache")
+                with Image.open(io.BytesIO(r_unversioned.content)) as im1:
+                    self.assertEqual(im1.getpixel((0, 0)), (255, 0, 0, 255))
+
+                # 2. 带版本签名 v 时启用私有短缓存
+                r_versioned = client.get(f"/api/tools/{new_tool.id}/icon", params={"size": 32, "v": "sig1_1"})
+                self.assertEqual(r_versioned.status_code, 200)
+                self.assertEqual(r_versioned.headers.get("cache-control"), "private, max-age=120")
+
+                # 3. 保存工具目录后，再次请求图标应立即返回工具自身图标（而非旧游戏图标）
+                with patch.object(config_manager, "save"):
+                    updated_payload = new_tool.model_dump()
+                    updated_payload["root_dir"] = str(tool_dir)
+                    r_save = client.post("/api/tools", json=updated_payload)
+                    self.assertEqual(r_save.status_code, 200)
+
+                r_after = client.get(f"/api/tools/{new_tool.id}/icon", params={"size": 32, "v": "sig2_2"})
+                self.assertEqual(r_after.status_code, 200)
+                with Image.open(io.BytesIO(r_after.content)) as im2:
+                    self.assertEqual(im2.getpixel((0, 0)), (0, 255, 0, 255))
+
+                # 4. 游戏图标接口同样按版本参数 v 区分缓存策略
+                r_game_unver = client.get("/api/games/icon", params={"path": str(game_icon_path), "size": 32})
+                self.assertEqual(r_game_unver.status_code, 200)
+                self.assertEqual(r_game_unver.headers.get("cache-control"), "no-cache")
+
+                r_game_ver = client.get("/api/games/icon", params={"path": str(game_icon_path), "size": 32, "v": "1"})
+                self.assertEqual(r_game_ver.status_code, 200)
+                self.assertEqual(r_game_ver.headers.get("cache-control"), "private, max-age=60")
+        finally:
+            config_manager.config.tools = orig_tools
+            config_manager.config.games = orig_games
+
 
 if __name__ == "__main__":
     unittest.main()

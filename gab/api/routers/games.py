@@ -12,6 +12,7 @@ from gab.core.config import config_manager
 from gab.core.models import GameEntry, WindowControlConfig
 from gab.services.game_env import GameLaunchError, game_env_manager
 from gab.services.icon_extractor import (
+    build_icon_cache_headers,
     find_local_emulator_cached_icon,
     get_package_icon_cache_path,
     is_path_within_configured_roots,
@@ -59,7 +60,7 @@ def remove_game_entry(game_id: str, delete_tools: bool = False):
 
 
 @router.get("/api/games/icon")
-def get_game_executable_icon(path: str = "", package: str = "", emu_dir: str = "", size: int = 64):
+def get_game_executable_icon(path: str = "", package: str = "", emu_dir: str = "", size: int = 64, v: str = ""):
     """从游戏路径、已缓存的 Android 包名或模拟器本地缓存目录提取并输出透明 PNG 图标"""
     games = config_manager.config.games
     tools = config_manager.config.tools
@@ -80,7 +81,7 @@ def get_game_executable_icon(path: str = "", package: str = "", emu_dir: str = "
     return Response(
         content=png_bytes,
         media_type="image/png",
-        headers={"Cache-Control": "private, max-age=60"},
+        headers=build_icon_cache_headers(v, max_age_seconds=60),
     )
 
 

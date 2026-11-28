@@ -1,6 +1,6 @@
 import { appState, uiState, isCollapsed, setCollapsibleState } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
-import { escapeHtml, showToast } from "../core/utils.js";
+import { escapeHtml, getGameIconUrl, showToast } from "../core/utils.js";
 import { buildGameIconUrl } from "../shared/formatters.js";
 import { mountGabSelect } from "../ui/select.js";
 import { closeOtherFloatingMenus } from "../ui/portal_utils.js";
@@ -121,13 +121,10 @@ export function onGameExeIconError(imgEl, gameId, isTab) {
 export { buildGameIconUrl };
 
 export function getGameIconHtml(game, isTab = false) {
-    const execPath = (game?.game_exec_path || "").trim();
-    const androidPkg = (game?.android_package || "").trim();
-    const emuDir = (game?.emulator_dir || "").trim();
-    if (execPath || androidPkg) {
+    const iconSize = isTab ? 32 : 64;
+    const iconUrl = getGameIconUrl(game, iconSize);
+    if (iconUrl) {
         const imgClass = isTab ? "game-tab-icon" : "game-active-avatar";
-        const iconSize = isTab ? 32 : 64;
-        const iconUrl = buildGameIconUrl(execPath, androidPkg, emuDir, iconSize);
         const safeId = escapeHtml(game?.id || "");
         return `<img class="${imgClass}" src="${iconUrl}" alt="${escapeHtml(game?.name || '')}" onerror="onGameExeIconError(this, '${safeId}', ${Boolean(isTab)})">`;
     }

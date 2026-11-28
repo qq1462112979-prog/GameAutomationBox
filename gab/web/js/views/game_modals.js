@@ -35,7 +35,7 @@ export function refreshModalGameIconPreview() {
         return;
     }
 
-    const iconUrl = `${buildGameIconUrl(execPath, androidPkg, emuDir, 64)}&_t=${Date.now()}`;
+    const iconUrl = buildGameIconUrl(execPath, androidPkg, emuDir, 64, String(Date.now()));
     const img = document.createElement("img");
     img.alt = "图标预览";
     img.onload = () => {
