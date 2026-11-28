@@ -699,7 +699,7 @@ def _read_apk_entry_bytes(
 
 def build_icon_cache_headers(version: str = "", max_age_seconds: int = 120) -> Dict[str, str]:
     """根据版本签名参数生成图标 HTTP 缓存响应头，避免无版本请求命中长期旧缓存"""
-    cache_control = f"private, max-age={max(0, int(max_age_seconds))}" if (version or "").strip() else "no-cache"
+    cache_control = f"private, max-age={max(0, max_age_seconds)}" if version.strip() else "no-cache"
     return {"Cache-Control": cache_control}
 
 
