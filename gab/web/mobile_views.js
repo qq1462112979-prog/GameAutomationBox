@@ -331,13 +331,9 @@ export function renderMobileGamesAndTools() {
     }
 
     container.innerHTML = groups.map(({ game, tools: innerTools }) => {
-        const avatarSrc = getGameAvatarSrc(game, innerTools);
-        const fallbackSrc = getGameFallbackAvatarSrc(game, innerTools);
-        const onErrorAttr = fallbackSrc && fallbackSrc !== avatarSrc
-            ? `onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='${fallbackSrc}';}else{this.style.display='none';}"`
-            : `onerror="this.style.display='none'"`;
+        const avatarSrc = getGameAvatarSrc(game);
         const avatarHtml = avatarSrc
-            ? `<img class="m-game-avatar" src="${avatarSrc}" alt="" ${onErrorAttr}>`
+            ? `<img class="m-game-avatar" src="${avatarSrc}" alt="" onerror="this.style.display='none'">`
             : "";
         const platTag = game.platform === "emulator" ? "模拟器" : "PC 客户端";
 
