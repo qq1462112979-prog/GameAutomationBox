@@ -5,6 +5,21 @@
 
 ---
 
+## [v0.5.2] - 2026-11-29 (图标与适配器缓存自动刷新、移动端修复及 MaaGF2Exilium 适配器)
+
+### 1. 新增内置适配器
+* **少女前线2：追放自动化助手 (`maagf2`)**：新增 [`gab/adapters/specs/maagf2.yml`](./gab/adapters/specs/maagf2.yml)，完整适配 `DarkLingYun/MaaGF2Exilium`（PE GUI 探测防护、MXU `--autostart` / `-i` / `-q` CLI 参数、WebUI 端口探测与实例任务序列识别）。
+
+### 2. 图标与前端缓存同步修复
+* **图标保存后自动刷新**：为 `/api/tools/{tool_id}/icon` 与 `/api/games/icon` 新增 `build_icon_cache_headers()` 缓存策略（带版本签名 `v` 时走私有短缓存，无签名走 `no-cache`）；前端统一通过 `buildToolIconVersion()` / `getGameIconUrl()` 生成路径与修订签名，并由 `apiCall` 在保存工具、保存游戏或提取模拟器图标后自动递增修订号，彻底解决新建工具卡片填写路径保存后仍显示旧游戏回退图标的问题。
+* **适配器 YAML 编辑即时同步**：在 `apiCall` 成功保存或删除适配器 YAML 时自动清理 `cliInspectionCache` 与 `localStorage` 中对应适配器缓存，并触发 `refreshState()` 同步最新 `effective_execution_mode`。
+* **移动端渲染与静态资源缓存修复**：移除 `gab/web/mobile_views.js` 缺失 `getGameFallbackAvatarSrc` 导致的 `ReferenceError` 及死分支，恢复移动端游戏/脚本列表渲染；同步更新 `index.html` 与 `sw.js` 缓存标记。
+
+### 3. 文档与工程完善
+* 重写 `README.md` 补全 v0.5.1 全景架构与工作流说明，并修正文档中的工作区路径引用。
+
+---
+
 ## [v0.5.1] - 2026-11-28 (定时周期扩展、分栏流程选择器与控制台交互视觉打磨)
 
 ### 1. 定时调度周期扩展与统一右键菜单
