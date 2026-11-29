@@ -13,6 +13,8 @@ from fastapi.testclient import TestClient
 from gab.api.server import app
 from gab.core.models import GameEntry, ToolConfig, WindowControlConfig
 from gab.services.emulator_driver import (
+    AdbHelper,
+    BlueStacksDriver,
     GenericEmulatorDriver,
     LDPlayerDriver,
     MEmuDriver,
@@ -322,6 +324,139 @@ class TestEmulatorWindowControl(unittest.TestCase):
                 )
                 self.assertEqual(r_test.status_code, 200)
                 self.assertTrue(r_test.json()["found"])
+
+
+class TestBlueStacksDriverAndWindowControl(unittest.TestCase):
+    def _write_sample_conf(self, path: Path) -> None:
+        path.write_text(
+            'bst.feature.rooting="0"\n'
+            'bst.instance.Nougat32.display_name="BlueStacks 0"\n'
+            'bst.instance.Nougat32.status.adb_port="5555"\n'
+            'bst.instance.Nougat32.fb_width="1280"\n'
+            'bst.instance.Nougat32.fb_height="720"\n'
+            'bst.instance.Nougat32.dpi="240"\n'
+            'bst.instance.Pie64_1.display_name="BlueStacks 1"\n'
+            'bst.instance.Pie64_1.status.adb_port="5565"\n'
+            'bst.instance.Pie64_1.fb_width="1600"\n'
+            'bst.instance.Pie64_1.fb_height="900"\n'
+            'bst.instance.Pie64_1.dpi="280"\n',
+            encoding="utf-8",
+        )
+
+    def test_detection_known_exes_and_hd_adb_resolution(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            emu_dir = Path(tmp)
+            (emu_dir / "HD-Player.exe").write_bytes(b"MZ")
+            (emu_dir / "HD-Adb.exe").write_bytes(b"MZ")
+            self._write_sample_conf(emu_dir / "bluestacks.conf")
+
+            drv = emulator_driver_manager.get_driver(tmp)
+            self.assertIsInstance(drv, BlueStacksDriver)
+            assert isinstance(drv, BlueStacksDriver)
+            self.assertEqual(drv.get_adb_address(0), "127.0.0.1:5555")
+            self.assertEqual(drv.get_adb_address(1), "127.0.0.1:5565")
+            self.assertEqual(drv.get_adb_address(2), "127.0.0.1:5575")
+
+            self.assertEqual(AdbHelper.resolve_adb_executable(tmp), str(emu_dir / "HD-Adb.exe"))
+            known = emulator_driver_manager.get_known_emulator_exes()
+            self.assertEqual(known.get("hd-player.exe"), "BlueStacks (主窗口)")
+            self.assertIn("bstkvmmgr.exe", known)
+
+    def test_multi_instance_process_isolation_launch_and_quit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            emu_dir = Path(tmp)
+            player = emu_dir / "HD-Player.exe"
+            player.write_bytes(b"MZ")
+            self._write_sample_conf(emu_dir / "bluestacks.conf")
+            drv = BlueStacksDriver(tmp, str(player))
+
+            fake_procs = [
+                SimpleNamespace(
+                    info={
+                        "pid": 1001,
+                        "name": "HD-Player.exe",
+                        "exe": str(player),
+                        "cmdline": [str(player), "--instance", "Nougat32"],
+                    }
+                ),
+                SimpleNamespace(
+                    info={
+                        "pid": 1002,
+                        "name": "HD-Player.exe",
+                        "exe": str(player),
+                        "cmdline": [str(player), "--instance", "Pie64_1"],
+                    }
+                ),
+            ]
+            with patch("gab.services.emulator_driver.psutil.process_iter", return_value=fake_procs):
+                self.assertTrue(drv.is_running(0))
+                self.assertTrue(drv.is_running(1))
+                self.assertFalse(drv.is_running(2))
+                pid_map = drv.get_running_pids()
+                self.assertEqual(pid_map[1001], "BlueStacks #0 (Nougat32) (主窗口)")
+                self.assertEqual(pid_map[1002], "BlueStacks #1 (Pie64_1) (主窗口)")
+
+            with patch("gab.services.emulator_driver.launch_detached_process") as mock_launch:
+                self.assertTrue(drv.launch(1))
+                mock_launch.assert_called_once_with([str(player), "--instance", "Pie64_1"], cwd=tmp)
+
+            terminated: list[int] = []
+            with (
+                patch("gab.services.emulator_driver.psutil.process_iter", return_value=fake_procs),
+                patch(
+                    "gab.services.emulator_driver.psutil.Process",
+                    side_effect=lambda pid: SimpleNamespace(terminate=lambda: terminated.append(pid)),
+                ),
+            ):
+                self.assertTrue(drv.quit(1))
+                self.assertEqual(terminated, [1002])
+
+    def test_capabilities_inspect_and_prelaunch_resolution_sync(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            emu_dir = Path(tmp)
+            (emu_dir / "HD-Player.exe").write_bytes(b"MZ")
+            conf_path = emu_dir / "bluestacks.conf"
+            self._write_sample_conf(conf_path)
+            drv = BlueStacksDriver(tmp, str(emu_dir / "HD-Player.exe"))
+
+            with patch("gab.services.emulator_window_inspector.subprocess.run") as mock_run:
+                caps = probe_emulator_console_capabilities(drv)
+                mock_run.assert_not_called()
+                self.assertEqual(caps["driver_name"], "bluestacks")
+                self.assertTrue(caps["console_verified"])
+                self.assertTrue(caps["supports_android_resolution"])
+                self.assertTrue(caps["supports_read_resolution"])
+                self.assertFalse(caps["supports_lock_window"])
+
+            with (
+                patch.object(drv, "is_running", return_value=False),
+                patch.object(emulator_driver_manager, "get_driver", return_value=drv),
+            ):
+                inst = inspect_emulator_instance_window(tmp, index=1)
+                self.assertEqual(inst["driver_name"], "bluestacks")
+                self.assertEqual(inst["instance_name"], "BlueStacks 1")
+                self.assertEqual(inst["android_width"], 1600)
+                self.assertEqual(inst["android_height"], 900)
+                self.assertEqual(inst["android_dpi"], 280)
+
+                win_cfg = WindowControlConfig(
+                    apply_scope="always",
+                    emu_sync_resolution=True,
+                    emu_android_width=1920,
+                    emu_android_height=1080,
+                    emu_android_dpi=320,
+                )
+                pre = apply_emulator_prelaunch_config(tmp, index=1, win_cfg=win_cfg, is_automation=True)
+                self.assertTrue(pre["applied"])
+                self.assertTrue(pre["supported"])
+
+            conf_text = conf_path.read_text(encoding="utf-8")
+            self.assertIn('bst.feature.rooting="0"', conf_text)
+            self.assertIn('bst.instance.Pie64_1.fb_width="1920"', conf_text)
+            self.assertIn('bst.instance.Pie64_1.fb_height="1080"', conf_text)
+            self.assertIn('bst.instance.Pie64_1.dpi="320"', conf_text)
+            # 确认未误改其他实例配置
+            self.assertIn('bst.instance.Nougat32.fb_width="1280"', conf_text)
 
 
 if __name__ == "__main__":

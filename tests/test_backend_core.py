@@ -232,6 +232,7 @@ class TestEmulatorDriverAndAdb(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from gab.services.emulator_driver import (
+            BlueStacksDriver,
             LDPlayerDriver,
             MuMu12Driver,
             NoxDriver,
@@ -273,7 +274,13 @@ class TestEmulatorDriverAndAdb(unittest.TestCase):
             bs_dir.mkdir()
             (bs_dir / "HD-Player.exe").write_text("", encoding="utf-8")
             drv_bs = emulator_driver_manager.get_driver(str(bs_dir))
-            self.assertIsInstance(drv_bs, GenericEmulatorDriver)
+            self.assertIsInstance(drv_bs, BlueStacksDriver)
+
+            gen_dir = root / "gen"
+            gen_dir.mkdir()
+            (gen_dir / "MuMuPlayer.exe").write_text("", encoding="utf-8")
+            drv_gen = emulator_driver_manager.get_driver(str(gen_dir))
+            self.assertIsInstance(drv_gen, GenericEmulatorDriver)
 
     def test_emulator_alive_and_close_game_only_via_adb(self):
         from unittest.mock import patch

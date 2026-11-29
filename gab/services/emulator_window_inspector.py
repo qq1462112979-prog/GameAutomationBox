@@ -18,6 +18,7 @@ from gab.core.models import GameEntry, WindowControlConfig
 from gab.core.win_utils import NO_WINDOW_FLAGS, decode_console_bytes, is_gui_executable
 from gab.services.emulator_driver import (
     BaseEmulatorDriver,
+    BlueStacksDriver,
     LDPlayerDriver,
     MEmuDriver,
     MuMu12Driver,
@@ -32,6 +33,7 @@ _DRIVER_LABELS: Dict[str, str] = {
     "mumu12": "MuMu 模拟器 12",
     "nox": "夜神模拟器 (Nox)",
     "memu": "逍遥模拟器 (MEmu)",
+    "bluestacks": "BlueStacks (蓝叠模拟器)",
     "generic": "通用模拟器 (无专用 CLI)",
 }
 
@@ -134,6 +136,13 @@ def probe_emulator_console_capabilities(driver: Optional[BaseEmulatorDriver]) ->
             supports_res = "setconfigex" in help_text
         else:
             warnings.append("未能读取到 memuc.exe 帮助输出。")
+    elif isinstance(driver, BlueStacksDriver):
+        conf_path = driver.resolve_config_path()
+        if conf_path:
+            supports_res = True
+            supports_read = True
+        else:
+            warnings.append("未找到 bluestacks.conf 配置文件，仅支持桌面 Win32 窗口校准。")
     else:
         warnings.append("当前目录仅命中通用主程序，不支持 CLI 修改安卓内部分辨率；桌面位置与显示器校准仍可通过 Win32 生效。")
 
@@ -142,7 +151,7 @@ def probe_emulator_console_capabilities(driver: Optional[BaseEmulatorDriver]) ->
         "driver_name": drv_name,
         "driver_label": drv_label,
         "console_exe": console_exe,
-        "console_verified": bool(help_text),
+        "console_verified": bool(help_text) or (isinstance(driver, BlueStacksDriver) and bool(driver.resolve_config_path())),
         "supports_android_resolution": supports_res,
         "supports_read_resolution": supports_read,
         "supports_lock_window": supports_lock,
@@ -318,6 +327,13 @@ def inspect_emulator_instance_window(
                     break
         except Exception:
             pass
+    elif isinstance(driver, BlueStacksDriver):
+        inst_cfg = driver.resolve_instance(index)
+        if inst_cfg:
+            result["instance_name"] = inst_cfg.get("display_name") or inst_cfg.get("id") or ""
+            result["android_width"] = max(0, _safe_int(inst_cfg.get("fb_width")))
+            result["android_height"] = max(0, _safe_int(inst_cfg.get("fb_height")))
+            result["android_dpi"] = max(0, _safe_int(inst_cfg.get("dpi")))
 
     top_hwnd = int(result["top_hwnd"] or 0)
     if _is_valid_hwnd(top_hwnd):
@@ -485,6 +501,14 @@ def apply_emulator_prelaunch_config(
             return {"applied": ok, "supported": True}
         except Exception as e:
             return {"applied": False, "supported": True, "reason": f"执行 memuc setconfigex 失败: {e}"}
+
+    if drv_name == "bluestacks" and isinstance(driver, BlueStacksDriver) and want_res:
+        if not caps.get("supports_android_resolution"):
+            return {"applied": False, "supported": False, "reason": "未找到 bluestacks.conf 配置文件"}
+        ok, err_reason = driver.set_instance_resolution(index, target_w, target_h, target_dpi)
+        if ok and emit_log:
+            emit_log(f"已于冷启动前写入 BlueStacks 实例 #{index} 分辨率: {target_w}×{target_h} @ {target_dpi} DPI")
+        return {"applied": ok, "supported": True, "reason": err_reason}
 
     return {"applied": False, "supported": False, "reason": f"{caps.get('driver_label', drv_name)} 暂不支持通过 CLI 同步内部分辨率"}
 
