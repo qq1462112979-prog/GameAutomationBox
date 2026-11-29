@@ -5,6 +5,22 @@
 
 ---
 
+## [v0.6.0] - 2026-11-30 (BlueStacks 驱动生态、GAB 本体自更新、全站交互打磨与前端/E2E 门禁体系)
+
+### 1. 核心生态与自更新能力 (Close #33)
+* **BlueStacks 模拟器多实例驱动适配**：在 `gab/services/emulator_driver.py` 与 `emulator_window_inspector.py` 新增 `BlueStacksDriver`，基于 `HD-Player.exe` 与 `bluestacks.conf` 标准契约支持多实例索引映射、按 `--instance` 隔离运行态探测/启停、ADB 端口读取与 `HD-Adb.exe` 识别，支持冷启动前无损同步 `fb_width`、`fb_height` 与 `dpi`，并由驱动单一事实源向 `process_monitor.py` 暴露进程角色。
+* **GAB 本体版本检测与保留 `data/` 平滑升级**：新增 `gab/services/self_updater.py` 与 `/api/system/self-update/{check,status,apply}` 路由，在顶栏版本徽章与设置页「GAB 本体版本与升级」卡片展示新版本提示、更新日志摘要及升级入口；支持便携包 Zip Slip 越界校验、自动剥离压缩包内空置 `data/` 并通过 ASCII `.cmd` 跳板（`robocopy ... /XD data`）在退出主程序后平滑覆盖重启；同步完善 `github_release_client.py` 对 `GITHUB_TOKEN` / `gh` CLI 回退及 `403`/`404` 语义区分。
+
+### 2. 适配器草稿探测与前端交互体验升级 (Close #19)
+* **适配器中心目录探测预填草稿**：支持在创建适配器时基于本地工具目录结构自动探测入口程序、配置文件及命令行特征并预填 YAML 草稿。
+* **全站统一右键菜单与防自动填充守卫**：新增 `gab/web/js/views/global_context_menu.js` 与 `gab/web/js/shared/input_guard.js`，接管全站文本框/表格/卡片自定义上下文菜单，并在桌面壳 WebView2 与浏览器环境全局禁用原生表单历史自动填充弹窗。
+
+### 3. 测试体系、文档一致性与 CI 门禁 (Close #32, #34)
+* **前端 JS 单元测试与 Playwright E2E 冒烟套件**：新增 `tests/frontend/*.test.mjs`（Node 原生 `node:test`）与 `tests/e2e/`（隔离测试后端 + Playwright 无头浏览器冒烟），覆盖 PC 控制台（`/`）、移动端 PWA（`/m`）、定制下拉/流程选择器交互闭环及 WebSocket 断线自动降级 HTTP 轮询链路，并接入 `.github/workflows/ci.yml`。
+* **文档一致性守卫**：消除 `README.md` 与 `WORKFLOW_GUIDE.md` 中的版本示例与数量漂移，在 `audit_repo.py` 新增 `check_docs_consistency()` 与 `tests/test_repo_audit.py`，自动守卫适配器列表同步与 5 处版本号一致性。
+
+---
+
 ## [v0.5.3] - 2026-11-29 (移除模拟/沙盒演练功能并精简运行链路)
 
 ### 1. 前后端模拟/沙盒演练全面移除
