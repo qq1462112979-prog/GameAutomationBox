@@ -4,9 +4,13 @@
   "description": "GameAutomationBox Desktop Application Shell",
   "private": true,
   "scripts": {
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test:unit": "node --test tests/frontend/*.test.mjs",
+    "test:e2e": "node --test tests/e2e/*.e2e.mjs",
+    "test": "npm run test:unit && npm run test:e2e"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.12.4"
+    "@tauri-apps/cli": "^2.12.4",
+    "playwright": "^1.65.1"
   }
 }

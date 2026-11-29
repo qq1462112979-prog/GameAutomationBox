@@ -8,7 +8,7 @@ __pycache__/
 data/
 
 # ===== 废弃或临时前端试验目录 =====
-frontend/
+/frontend/
 
 # ===== 运行时动态库与二进制 =====
 WebView2Loader.dll
