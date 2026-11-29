@@ -5,6 +5,15 @@
 
 ---
 
+## [v0.5.3] - 2026-11-29 (移除模拟/沙盒演练功能并精简运行链路)
+
+### 1. 前后端模拟/沙盒演练全面移除
+* **后端接口与执行链路精简**：移除 `/api/queues/{queue_id}/start` 与 `/api/tools/{tool_id}/run` 的 `dry_run` 参数；删除 `gab/services/process_launcher.py` 中的 `run_simulated_process()` 模拟执行器，并清理 `runner.py`、`log_watchdog.py`、`scheduler.py`、`tray_service.py` 中的 `dry_run` / `is_dry_run` 分支与占位特判，保留卡片级非破坏性配置快照覆写与 `finally` 无损还原能力。
+* **桌面与移动端控制台界面清理**：移除 PC 控制台（任务序列顶栏、脚本卡片快捷栏、右键菜单）与移动端 PWA（序列控制、工具卡片）中的「模拟演练 / 演练」按钮及相关状态分支，同步移除未再使用的 `ICONS.flask` 图标并递增 `index.html`、`mobile.html` 与 `sw.js` 缓存版本号。
+* **测试同步**：对齐 `test_backend_core.py`、`test_config_schema_engine.py`、`test_services_extended.py` 与 `test_tray_service.py` 中的执行器签名与校验用例。
+
+---
+
 ## [v0.5.2] - 2026-11-29 (图标与适配器缓存自动刷新、移动端修复及 MaaGF2Exilium 适配器)
 
 ### 1. 新增内置适配器
