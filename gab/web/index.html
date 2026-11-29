@@ -6,7 +6,7 @@
     <title>GameAutomationBox (GAB) - 二游自动化日常控制台</title>
     <link rel="icon" href="/static/assets/icon.ico">
     <link rel="stylesheet" href="/static/tokens.css?v=1.0.9">
-    <link rel="stylesheet" href="/static/styles.css?v=4.1.28">
+    <link rel="stylesheet" href="/static/styles.css?v=4.1.29">
 </head>
 <body>
     <!-- 顶部全局控制栏 (兼容 Tauri 与标准桌面无边框拖拽) -->
@@ -22,6 +22,7 @@
             <div class="flex-row gap-2">
                 <span class="brand-title">GameAutomationBox</span>
                 <span class="badge-version">v0.5.3</span>
+                <button id="btnGabSelfUpdateBadge" type="button" class="badge-update-pill u-hidden" onclick="openGabSelfUpdateSection()" title="发现 GAB 新版本，点击查看更新详情">发现新版本</button>
                 <span class="brand-sub">二游自动化日常控制台</span>
             </div>
         </div>
@@ -605,6 +606,35 @@
                         </div>
                     </div>
                 </div>
+
+                <!-- 设置分组 4：GAB 版本检测与升级 -->
+                <div id="set_group_self_update" class="collapsible-card">
+                    <div class="collapsible-header" onclick="toggleCollapsible('set_group_self_update')">
+                        <div class="collapsible-title">
+                            <svg class="icon chevron-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                            <svg class="icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                            <span>GAB 本体版本与升级</span>
+                        </div>
+                        <span id="gabSelfUpdateStatusTag" class="tag">待检测</span>
+                    </div>
+                    <div class="collapsible-body">
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-label">当前版本状态与升级渠道</div>
+                                <div id="gabSelfUpdateSummary" class="setting-sub">支持比对 GitHub Release 新版本并在便携版下保留 data/ 配置平滑升级</div>
+                            </div>
+                            <div class="setting-control">
+                                <button id="btnCheckGabSelfUpdate" type="button" class="btn btn-sm" onclick="checkGabSelfUpdateFromUI(true)">检查新版本</button>
+                                <button id="btnApplyGabSelfUpdate" type="button" class="btn btn-sm btn-primary u-hidden" onclick="applyGabSelfUpdateFromUI()">下载并升级</button>
+                                <button id="btnOpenGabRelease" type="button" class="btn btn-sm" onclick="openGabReleasePageFromUI()">查看 Release</button>
+                            </div>
+                        </div>
+                        <div id="gabSelfUpdateNotesWrap" class="self-update-notes-wrap u-hidden">
+                            <div class="setting-sub">更新日志摘要</div>
+                            <pre id="gabSelfUpdateNotes" class="self-update-notes"></pre>
+                        </div>
+                    </div>
+                </div>
             </section>
         </main>
 
@@ -766,6 +796,6 @@
     <div id="gabFlowPickerPortalMenu" class="gab-flow-picker-portal"></div>
     <div id="gabTimePickerPortalMenu" class="gab-timepicker-portal-menu"></div>
     <div id="toastContainer" class="toast-container"></div>
-    <script type="module" src="/static/js/main.js?v=1.0.87"></script>
+    <script type="module" src="/static/js/main.js?v=1.0.88"></script>
 </body>
 </html>

@@ -24,6 +24,7 @@ from gab.services.process_monitor import process_monitor_service
 from gab.services.remote_access import require_local_request
 from gab.services.runner import runner_service
 from gab.services.scheduler import scheduler_service
+from gab.services.self_updater import self_updater_service
 from gab.services.tray_service import tray_service
 from gab.services.window_manager import window_manager
 from gab.services.windows_scheduler import windows_scheduler_service
@@ -270,6 +271,24 @@ def send_system_tray_notification(req: TrayNotifyRequest):
 
     sent = tray_service.notify(req.title or "GameAutomationBox", req.message, level=req.level)
     return {"success": True, "sent": sent, "tray_active": tray_service.is_active}
+
+
+@router.get("/api/system/self-update/check")
+def check_gab_self_update(force: bool = True):
+    """检查 GAB 自身在 GitHub Releases 上的最新版本"""
+    return self_updater_service.check_self_update(force=force)
+
+
+@router.get("/api/system/self-update/status")
+def get_gab_self_update_status():
+    """读取 GAB 当前版本、是否便携态及最近一次自更新检查/下载进度"""
+    return self_updater_service.get_status()
+
+
+@router.post("/api/system/self-update/apply", dependencies=[Depends(require_local_request)])
+def apply_gab_self_update():
+    """在本机便携运行态下触发 GAB 下载校验并平滑覆盖升级"""
+    return self_updater_service.start_self_upgrade()
 
 
 @router.post("/api/logs/clear")

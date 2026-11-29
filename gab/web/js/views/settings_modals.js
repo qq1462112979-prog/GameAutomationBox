@@ -1,4 +1,4 @@
-import { appState } from "../core/state.js";
+import { appState, uiState, setCollapsibleState } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
 import { showToast, showConfirmDialog } from "../core/utils.js";
 import { getGabSelectVal, setGabSelectVal } from "../ui/select.js";
@@ -6,6 +6,189 @@ import { isAutoScrollEnabled } from "./diagnostics.js";
 
 export * from "./adapter_center.js";
 export * from "./remote_portal.js";
+
+let _selfUpdateLatestData = null;
+let _selfUpdatePollTimer = null;
+
+function _renderGabSelfUpdateUI(statusData, checkData) {
+    const badgeBtn = document.getElementById("btnGabSelfUpdateBadge");
+    const statusTag = document.getElementById("gabSelfUpdateStatusTag");
+    const summaryEl = document.getElementById("gabSelfUpdateSummary");
+    const applyBtn = document.getElementById("btnApplyGabSelfUpdate");
+    const notesWrap = document.getElementById("gabSelfUpdateNotesWrap");
+    const notesEl = document.getElementById("gabSelfUpdateNotes");
+
+    const curVer = checkData?.current_version || statusData?.current_version || "";
+    const isPortable = Boolean(checkData?.is_portable ?? statusData?.is_portable);
+    const task = statusData?.task || {};
+    const taskActive = ["downloading", "extracting", "applying"].includes(task.status);
+
+    if (checkData) {
+        _selfUpdateLatestData = checkData;
+    } else if (statusData?.last_check) {
+        _selfUpdateLatestData = statusData.last_check;
+    }
+
+    const activeCheck = _selfUpdateLatestData;
+    const hasUpdate = Boolean(activeCheck?.has_update);
+    const latestVer = activeCheck?.latest_version || "";
+
+    if (badgeBtn) {
+        if (hasUpdate && latestVer) {
+            badgeBtn.textContent = `发现新版本 ${latestVer}`;
+            badgeBtn.classList.remove("u-hidden");
+        } else {
+            badgeBtn.classList.add("u-hidden");
+        }
+    }
+
+    if (statusTag) {
+        if (taskActive) {
+            statusTag.className = "tag tag-primary";
+            statusTag.textContent = `${task.percent || 0}%`;
+        } else if (hasUpdate && latestVer) {
+            statusTag.className = "tag tag-primary";
+            statusTag.textContent = `可更新至 ${latestVer}`;
+        } else if (activeCheck && activeCheck.success) {
+            statusTag.className = "tag tag-active";
+            statusTag.textContent = "已是最新";
+        } else {
+            statusTag.className = "tag";
+            statusTag.textContent = curVer ? `v${curVer}` : "待检测";
+        }
+    }
+
+    if (summaryEl) {
+        if (taskActive || task.status === "failed") {
+            summaryEl.textContent = task.message || task.error || "正在处理 GAB 更新...";
+        } else if (hasUpdate && latestVer) {
+            const sizeTxt = activeCheck?.recommended_asset?.size_mb ? ` (${activeCheck.recommended_asset.size_mb} MB)` : "";
+            summaryEl.textContent = isPortable
+                ? `当前 v${curVer}，发现新版本 ${latestVer}${sizeTxt}；升级时将自动保留 data/ 用户配置。`
+                : `当前 v${curVer}（源码开发态），发现新版本 ${latestVer}；请使用 git pull 或点击「查看 Release」下载便携包。`;
+        } else if (activeCheck?.error) {
+            summaryEl.textContent = `最近检测失败：${activeCheck.error}`;
+        } else if (activeCheck?.last_check_time) {
+            summaryEl.textContent = `当前版本 v${curVer} 已是最新（检测时间：${activeCheck.last_check_time}）。`;
+        } else {
+            summaryEl.textContent = `当前版本 v${curVer || "-"}（${isPortable ? "便携版 · 支持在线保留 data/ 升级" : "源码运行模式"}）。`;
+        }
+    }
+
+    if (applyBtn) {
+        const canApply = hasUpdate && isPortable && Boolean(activeCheck?.recommended_asset?.url) && !taskActive;
+        applyBtn.classList.toggle("u-hidden", !(hasUpdate && isPortable));
+        applyBtn.disabled = !canApply;
+    }
+
+    if (notesWrap && notesEl) {
+        const notes = (activeCheck?.release_notes || "").trim();
+        if (notes && hasUpdate) {
+            notesEl.textContent = notes;
+            notesWrap.classList.remove("u-hidden");
+        } else {
+            notesWrap.classList.add("u-hidden");
+        }
+    }
+}
+
+export async function syncGabSelfUpdateStatus() {
+    try {
+        const statusRes = await apiCall("/api/system/self-update/status");
+        _renderGabSelfUpdateUI(statusRes, statusRes?.last_check || null);
+        return statusRes;
+    } catch (e) {
+        return null;
+    }
+}
+
+export async function checkGabSelfUpdateFromUI(showToastFlag = true) {
+    const btn = document.getElementById("btnCheckGabSelfUpdate");
+    if (btn) btn.disabled = true;
+    try {
+        const res = await apiCall("/api/system/self-update/check?force=true");
+        const statusRes = await apiCall("/api/system/self-update/status");
+        _renderGabSelfUpdateUI(statusRes, res);
+        if (showToastFlag) {
+            if (res.has_update) {
+                showToast(`发现 GAB 新版本 ${res.latest_version}`, "#3b82f6");
+            } else if (res.error) {
+                showToast(`检查更新失败: ${res.error}`, "#f59e0b");
+            } else {
+                showToast(`当前 v${res.current_version} 已是最新版本`, "#10b981");
+            }
+        }
+    } catch (e) {
+        if (showToastFlag) showToast("检查 GAB 更新失败: " + e.message, "#ef4444");
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+function _startSelfUpdateProgressPoll() {
+    if (_selfUpdatePollTimer) return;
+    _selfUpdatePollTimer = setInterval(async () => {
+        const statusRes = await syncGabSelfUpdateStatus();
+        const st = statusRes?.task?.status;
+        if (!st || st === "idle" || st === "failed" || st === "completed") {
+            clearInterval(_selfUpdatePollTimer);
+            _selfUpdatePollTimer = null;
+            if (st === "failed" && statusRes?.task?.error) {
+                showToast(`GAB 升级失败: ${statusRes.task.error}`, "#ef4444");
+            }
+        }
+    }, 1000);
+}
+
+export async function applyGabSelfUpdateFromUI() {
+    const targetVer = _selfUpdateLatestData?.latest_version || "最新版本";
+    const ok = await showConfirmDialog({
+        title: `升级 GAB 至 ${targetVer}`,
+        message: "将后台下载便携更新包，随后自动关闭窗口并在退出后覆盖安装（严格保留您的 data/ 配置与适配器），升级完成会自动重启 GAB。确定继续吗？",
+        cancelText: "取消",
+        confirmText: "下载并升级",
+        isDanger: false,
+    });
+    if (!ok) return;
+
+    try {
+        const res = await apiCall("/api/system/self-update/apply", "POST");
+        if (!res?.success) {
+            showToast(res?.error || "无法启动 GAB 升级", "#f59e0b");
+            return;
+        }
+        showToast(res.message || "已开始下载 GAB 更新包...", "#3b82f6");
+        await syncGabSelfUpdateStatus();
+        _startSelfUpdateProgressPoll();
+    } catch (e) {
+        showToast("触发 GAB 升级失败: " + e.message, "#ef4444");
+    }
+}
+
+export async function openGabReleasePageFromUI() {
+    const url = _selfUpdateLatestData?.release_url || "https://github.com/qq1462112979-prog/GameAutomationBox/releases";
+    try {
+        await apiCall("/api/system/open-url", "POST", { url });
+    } catch (e) {
+        showToast("打开 Release 页面失败: " + e.message, "#ef4444");
+    }
+}
+
+export function openGabSelfUpdateSection() {
+    document.querySelectorAll(".nav-item").forEach(el => {
+        el.classList.toggle("active", el.getAttribute("data-view") === "settings");
+    });
+    document.querySelectorAll(".view-panel").forEach(el => {
+        el.classList.toggle("active", el.id === "view-settings");
+    });
+    const card = document.getElementById("set_group_self_update");
+    if (card && card.classList.contains("is-collapsed")) {
+        card.classList.remove("is-collapsed");
+        setCollapsibleState("set_group_self_update", false);
+    }
+    syncGabSelfUpdateStatus();
+    card?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
 
 export function applyGlobalSettingsToDOM() {
     const s = appState.config.settings || {};

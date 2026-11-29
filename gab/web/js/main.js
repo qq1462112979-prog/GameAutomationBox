@@ -21,9 +21,9 @@ installInputAutofillGuard(document);
 
 // 仅将静态 HTML 与模板事件属性实际引用的处理器绑定至 window，防止隐式全局掩盖缺失 import
 const HTML_EVENT_HANDLER_NAMES = new Set([
-    "addNewSchedule", "addToolToActiveGame", "addToolToGame", "allowRemoteFirewallNow",
+    "addNewSchedule", "addToolToActiveGame", "addToolToGame", "allowRemoteFirewallNow", "applyGabSelfUpdateFromUI",
     "applyAdapterSelectionFromModal", "applyPcResolutionPresetForGame", "applyPresetFromEl", "applySuggestedPcPresetForGame", "cancelShutdownFromPc",
-    "captureToolBlackboxProfile", "checkAllToolsUpdate", "checkSingleToolUpdate",
+    "captureToolBlackboxProfile", "checkAllToolsUpdate", "checkGabSelfUpdateFromUI", "checkSingleToolUpdate",
     "clearAllAnomalies",
     "clearTerminalLogs", "clearToolBlackboxProfile", "clearToolCardPresetOverride",
     "cloneScheduleItem", "cloneToolConfig", "closeAllTabsPopovers", "closeConfigFileSlotPreview",
@@ -41,7 +41,7 @@ const HTML_EVENT_HANDLER_NAMES = new Set([
     "onWatchdogLogEvToggle", "onWatchdogMasterToggle", "onWatchdogMonGameToggle",
     "onWatchdogRetriesChange", "openAdapterCenterModal", "openAdapterSettings",
     "openAddStepModal", "openConfigFileSlotPreview", "openCreateGameModal",
-    "openCurrentHistoryLogInEditor", "openEditGameModal", "openGabTimePickerMenu",
+    "openCurrentHistoryLogInEditor", "openEditGameModal", "openGabReleasePageFromUI", "openGabSelfUpdateSection", "openGabTimePickerMenu",
     "openHistoryLogInEditor", "openRemotePortalModal",
     "openToolConfigModal", "openToolGithubVersion", "openToolWebUiInGab",
     "openWebuiTab", "pickFileFromBtn", "pickFolderForField", "pickGameExecForModal",
@@ -138,4 +138,5 @@ window.addEventListener("DOMContentLoaded", () => {
     webuiMod.initWebuiViewportSync();
     apiMod.connectWebSocket();
     toolsMod.startProcessMonitorAutoPolling();
+    settingsMod.syncGabSelfUpdateStatus();
 });

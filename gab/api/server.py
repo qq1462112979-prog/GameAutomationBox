@@ -25,6 +25,7 @@ from gab.services.config_snapshot import config_snapshot_service
 from gab.services.remote_access import remote_auth_manager
 from gab.services.runner import runner_service
 from gab.services.scheduler import scheduler_service
+from gab.services.self_updater import self_updater_service
 from gab.services.tray_service import tray_service
 from gab.services.updater import updater_service
 from gab.services.windows_scheduler import windows_scheduler_service
@@ -111,6 +112,18 @@ async def _app_lifespan(_app: FastAPI):
                         f"可更新：{names}{extra}（双击托盘图标打开控制台升级）",
                         level="info",
                     )
+                self_res = self_updater_service.check_self_update(force=True)
+                if self_res.get("has_update"):
+                    latest_tag = self_res.get("latest_version") or ""
+                    runner_service.emit_system_log(
+                        f"[启动静默版本巡检] 发现 GAB 新版本 {latest_tag}（当前 {self_res.get('current_version')}），可前往「全局设置」查看更新。"
+                    )
+                    if tray_service.is_active:
+                        tray_service.notify(
+                            f"发现 GAB 新版本 {latest_tag}",
+                            "打开控制台顶部版本徽章或「全局设置」即可查看更新日志并升级",
+                            level="info",
+                        )
             except Exception as ex:
                 runner_service.emit_system_log(f"[启动静默版本巡检] 检查异常: {ex}")
 

@@ -58,6 +58,46 @@
     border-radius: var(--radius-sm);
 }
 
+.badge-update-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: rgba(59, 130, 246, 0.14);
+    border: 1px solid rgba(59, 130, 246, 0.5);
+    color: var(--c-primary);
+    font-size: var(--fs-xs);
+    font-weight: 500;
+    padding: 1px 8px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: background var(--dur-fast) var(--ease-std), border-color var(--dur-fast) var(--ease-std);
+}
+
+.badge-update-pill:hover {
+    background: rgba(59, 130, 246, 0.24);
+    border-color: var(--c-primary);
+}
+
+.self-update-notes-wrap {
+    padding: 8px 0 4px;
+}
+
+.self-update-notes {
+    margin: 4px 0 0;
+    padding: 10px 12px;
+    max-height: 180px;
+    overflow: auto;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-app);
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
 .empty-dashed-box {
     grid-column: 1 / -1;
     padding: 36px 20px;
