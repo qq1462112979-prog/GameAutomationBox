@@ -95,7 +95,7 @@ export function renderToolsGrid() {
             const count = tools.filter(t => t.game_id === game.id).length;
             const isActive = game.id === uiState.currentActiveGameId;
             return `
-            <div class="game-tab-item ${isActive ? 'active' : ''}" onclick="selectGameTab('${game.id}')" title="${escapeHtml(game.name)}">
+            <div class="game-tab-item ${isActive ? 'active' : ''}" data-game-id="${escapeHtml(game.id)}" onclick="selectGameTab('${game.id}')" title="${escapeHtml(game.name)}">
                 ${getGameIconHtml(game, true)}
                 <span class="game-tab-name">${escapeHtml(game.name)}</span>
                 <span class="game-tab-badge">${count}</span>
@@ -156,7 +156,7 @@ export function renderToolsGrid() {
                     : "";
 
                 baseSettingsContainer.innerHTML = `
-                <div class="game-env-header-row">
+                <div class="game-env-header-row" data-game-id="${escapeHtml(activeGame.id)}">
                     <div class="game-env-info-left">
                         ${getGameIconHtml(activeGame, false)}
                         <div class="game-env-meta-row">

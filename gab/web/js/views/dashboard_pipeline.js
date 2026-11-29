@@ -139,6 +139,7 @@ export function renderPipeline(force = false) {
             return `
             <div class="pipeline-step-box ${st}"
                  id="step_box_${idx}"
+                 data-step-idx="${idx}"
                  onclick="onCardDrawerClick(event, '${drawerKey}')"
                  onpointerdown="onStepPointerDown(event, ${idx})"
                  ondragstart="return false;">

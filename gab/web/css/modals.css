@@ -282,6 +282,13 @@
     color: var(--c-danger-light);
 }
 
+.gab-context-menu-item.is-disabled,
+.gab-context-menu-item:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+    pointer-events: none;
+}
+
 .gab-context-menu-divider {
     height: 1px;
     background: var(--border-subtle);

@@ -12,6 +12,7 @@ import * as diagMod from "./views/diagnostics.js";
 import * as settingsMod from "./views/settings_modals.js";
 import * as webuiMod from "./views/webui.js";
 import { installInputAutofillGuard } from "./shared/input_guard.js";
+import { initGlobalContextMenu } from "./views/global_context_menu.js";
 import { mountAppModalsShell } from "./views/modals_shell.js";
 
 // 优先挂载全局静态模态框 DOM 模板，确保后续监听器与选择器初始化可定位全部 ID
@@ -119,6 +120,7 @@ utilsMod.initConfirmModalKeybindings();
 selectMod.initGabSelectGlobalListeners();
 flowPickerMod.initFlowPickerGlobalListeners();
 timepickerMod.initGabTimePickerGlobalListeners();
+initGlobalContextMenu();
 
 window.addEventListener("DOMContentLoaded", () => {
     mountAppModalsShell();

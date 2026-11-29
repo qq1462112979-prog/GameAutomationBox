@@ -2,6 +2,19 @@
 import { escapeHtml } from "../core/utils.js";
 import { closeOtherFloatingMenus, registerFloatingMenuCloser } from "./portal_utils.js";
 
+const NON_TEXT_CONTEXT_INPUT_TYPES = new Set([
+    "checkbox",
+    "radio",
+    "button",
+    "submit",
+    "reset",
+    "file",
+    "hidden",
+    "image",
+    "range",
+    "color",
+]);
+
 let activeContextMenuMeta = { key: "", targetId: "" };
 let activeContextHandlers = [];
 let lifecycleBound = false;
@@ -22,13 +35,18 @@ function ensureContextMenuEl() {
 
         menuEl.addEventListener("click", (e) => {
             const btn = e.target.closest(".gab-context-menu-item[data-ctx-idx]");
-            if (!btn) return;
+            if (!btn || btn.disabled || btn.classList.contains("is-disabled")) return;
             const idx = Number(btn.getAttribute("data-ctx-idx"));
             const handler = activeContextHandlers[idx];
             closeGabContextMenu();
             if (typeof handler === "function") {
                 handler();
             }
+        });
+
+        menuEl.addEventListener("contextmenu", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
         });
 
         document.addEventListener("pointerdown", (e) => {
@@ -38,6 +56,7 @@ function ensureContextMenuEl() {
         });
         window.addEventListener("scroll", () => closeGabContextMenu(), true);
         window.addEventListener("resize", () => closeGabContextMenu());
+        window.addEventListener("blur", () => closeGabContextMenu());
         window.addEventListener("keydown", (e) => {
             if (e.key === "Escape" && activeContextMenuMeta.key) {
                 closeGabContextMenu();
@@ -48,10 +67,14 @@ function ensureContextMenuEl() {
 }
 
 export function isEditableContextTarget(target) {
-    return Boolean(
-        target
-        && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)
-    );
+    if (!(target instanceof Element)) return false;
+    if (target.isContentEditable) return true;
+    if (target.tagName === "TEXTAREA") return true;
+    if (target.tagName === "INPUT") {
+        const type = String(target.getAttribute("type") || "text").toLowerCase();
+        return !NON_TEXT_CONTEXT_INPUT_TYPES.has(type);
+    }
+    return false;
 }
 
 export function getActiveContextMenuMeta() {
@@ -80,12 +103,15 @@ export function openGabContextMenu(cfg) {
         const itemsHtml = items.map((item) => {
             const idx = activeContextHandlers.length;
             activeContextHandlers.push(item.onClick);
+            const isDisabled = Boolean(item.disabled);
             const variantCls = item.variant ? ` ${escapeHtml(item.variant)}` : "";
+            const disabledCls = isDisabled ? " is-disabled" : "";
+            const disabledAttr = isDisabled ? ` disabled aria-disabled="true"` : "";
             const hintHtml = item.hint
                 ? `<span class="gab-context-menu-hint">${escapeHtml(item.hint)}</span>`
                 : "";
             return `
-                <button type="button" role="menuitem" class="gab-context-menu-item${variantCls}" data-ctx-idx="${idx}">
+                <button type="button" role="menuitem" class="gab-context-menu-item${variantCls}${disabledCls}" data-ctx-idx="${idx}"${disabledAttr}>
                     ${item.iconHtml || ""}
                     <span class="gab-context-menu-label">${escapeHtml(item.label || "")}</span>
                     ${hintHtml}
