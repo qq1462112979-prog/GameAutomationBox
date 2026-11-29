@@ -134,7 +134,7 @@ class SelfUpdaterService:
                     "size_mb": round((best_asset.get("size") or 0) / (1024 * 1024), 2),
                 }
         elif rel.get("no_releases"):
-            result["error"] = "仓库暂无已发布的 Release 版本"
+            result["error"] = "未获取到公开发布的 Release（若仓库为私有，请设为公开、配置 GITHUB_TOKEN 或登录 gh CLI）"
 
         with self._lock:
             self._last_check = dict(result)

@@ -4,7 +4,11 @@ GitHub Releases / Commits 抓取、资产匹配与语义化版本比对客户端
 为 UpdaterService 提供无状态的网络请求（API 优先 + 网页端/Atom 回退）与版本号判定逻辑。
 """
 
+import json
+import os
 import re
+import shutil
+import subprocess
 import urllib.parse
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -12,6 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import requests
 
 from gab.core.config import config_manager
+from gab.core.win_utils import NO_WINDOW_FLAGS, decode_console_bytes
 
 # 当最新 Release 相对主分支滞后过多 Commit 且距发布已过较长时间时，补充提示 Commit 更新
 STALE_RELEASE_MIN_COMMITS = 20
@@ -178,16 +183,80 @@ def github_get(
         raise
 
 
-def fetch_latest_github_release(repo: str, net_cfg: Dict[str, Any]) -> Dict[str, Any]:
-    """获取 GitHub 仓库最新 Release 信息与资产列表（API 优先，限流自动回退网页解析）"""
+def _get_github_auth_token() -> str:
+    """读取可选 GitHub 访问令牌（提升 API 限额并支持私有仓库 Release 检测）"""
+    for env_key in ("GAB_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"):
+        val = os.environ.get(env_key, "").strip()
+        if val:
+            return val
+    return ""
+
+
+def _build_github_api_headers() -> Dict[str, str]:
+    headers = {"Accept": "application/vnd.github.v3+json", "User-Agent": "GameAutomationBox/1.0"}
+    token = _get_github_auth_token()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
+def _fetch_release_via_gh_cli(repo: str, net_cfg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """当 API/网页匿名通道受限或仓库为私有时，尝试通过本机已登录 gh CLI 静默读取最新 Release"""
+    gh_exe = shutil.which("gh")
+    if not gh_exe:
+        return None
+
+    env = os.environ.copy()
     proxies = net_cfg.get("proxies") or {}
-    api_headers = {"Accept": "application/vnd.github.v3+json", "User-Agent": "GameAutomationBox/1.0"}
+    http_proxy = str(proxies.get("http") or proxies.get("https") or "").strip()
+    if http_proxy:
+        env.setdefault("HTTP_PROXY", http_proxy)
+        env.setdefault("HTTPS_PROXY", http_proxy)
+
+    try:
+        res = subprocess.run(
+            [gh_exe, "api", f"repos/{repo}/releases/latest"],
+            capture_output=True,
+            timeout=6,
+            env=env,
+            creationflags=NO_WINDOW_FLAGS,
+        )
+        if res.returncode != 0:
+            return None
+        raw = decode_console_bytes(res.stdout or b"").strip()
+        if not raw.startswith("{"):
+            return None
+        data = json.loads(raw)
+        tag_name = str(data.get("tag_name") or data.get("name") or "").strip()
+        if not tag_name:
+            return None
+        return {
+            "found": True,
+            "no_releases": False,
+            "source": "gh",
+            "tag_name": tag_name,
+            "release_url": data.get("html_url", f"https://github.com/{repo}/releases/tag/{tag_name}"),
+            "release_notes": (data.get("body") or "")[:600],
+            "published_at": data.get("published_at") or "",
+            "assets": data.get("assets", []),
+            "error": "",
+        }
+    except Exception:
+        return None
+
+
+def fetch_latest_github_release(repo: str, net_cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """获取 GitHub 仓库最新 Release 信息与资产列表（API 优先，受限自动回退网页/gh CLI）"""
+    proxies = net_cfg.get("proxies") or {}
+    api_headers = _build_github_api_headers()
     web_headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) GameAutomationBox/1.0"}
 
     api_url = f"https://api.github.com/repos/{repo}/releases/latest"
     api_error = ""
+    api_status_code = 0
     try:
         resp = github_get(api_url, api_headers, proxies, timeout=8)
+        api_status_code = resp.status_code
         if resp.status_code == 200:
             data = resp.json()
             tag_name = data.get("tag_name") or data.get("name") or ""
@@ -220,6 +289,15 @@ def fetch_latest_github_release(repo: str, net_cfg: Dict[str, Any]) -> Dict[str,
             elif loc.rstrip("/").endswith("/releases"):
                 return {"found": False, "no_releases": True, "error": ""}
         elif w_resp.status_code == 404:
+            gh_res = _fetch_release_via_gh_cli(repo, net_cfg)
+            if gh_res is not None:
+                return gh_res
+            if api_status_code in (401, 403):
+                return {
+                    "found": False,
+                    "no_releases": False,
+                    "error": f"{api_error}，且网页端不可访问 (HTTP 404；若仓库为私有，请设为公开、配置 GITHUB_TOKEN 或登录 gh CLI)",
+                }
             return {"found": False, "no_releases": True, "error": ""}
         elif w_resp.status_code == 200:
             m = re.search(rf"/{re.escape(repo)}/releases/tag/([^\x22\s<>?#]+)", w_resp.text)
@@ -229,6 +307,9 @@ def fetch_latest_github_release(repo: str, net_cfg: Dict[str, Any]) -> Dict[str,
                 return {"found": False, "no_releases": True, "error": ""}
 
         if not tag_name:
+            gh_res = _fetch_release_via_gh_cli(repo, net_cfg)
+            if gh_res is not None:
+                return gh_res
             return {
                 "found": False,
                 "no_releases": False,
@@ -269,6 +350,9 @@ def fetch_latest_github_release(repo: str, net_cfg: Dict[str, Any]) -> Dict[str,
             "error": "",
         }
     except Exception as e:
+        gh_res = _fetch_release_via_gh_cli(repo, net_cfg)
+        if gh_res is not None:
+            return gh_res
         err_detail = f"{api_error}; 网页回退失败: {e}" if api_error else str(e)
         return {"found": False, "no_releases": False, "error": err_detail}
 

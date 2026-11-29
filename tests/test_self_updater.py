@@ -7,11 +7,13 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 from gab.api.server import app
+from gab.services.github_release_client import fetch_latest_github_release
 from gab.services.self_updater import APP_SERVER_EXE_NAME, SelfUpdaterService
 
 
@@ -136,6 +138,39 @@ class TestGabSelfUpdater(unittest.TestCase):
         r_remote_apply = remote_client.post("/api/system/self-update/apply")
         self.assertEqual(r_remote_apply.status_code, 403)
         self.assertEqual(json.loads(r_remote_apply.text)["detail"], "仅允许本机桌面客户端访问该接口")
+
+    def test_github_release_403_plus_web_404_preserves_error_and_uses_gh_fallback(self):
+        fake_403 = SimpleNamespace(status_code=403, text="rate limit", headers={})
+        fake_404 = SimpleNamespace(status_code=404, text="Not Found", headers={})
+
+        with (
+            patch("gab.services.github_release_client.github_get", side_effect=[fake_403, fake_404]),
+            patch("gab.services.github_release_client._fetch_release_via_gh_cli", return_value=None),
+        ):
+            res_err = fetch_latest_github_release("owner/private-repo", {"proxies": {}})
+            self.assertFalse(res_err["found"])
+            self.assertFalse(res_err["no_releases"])
+            self.assertIn("403", res_err["error"])
+
+        gh_payload = {
+            "found": True,
+            "no_releases": False,
+            "source": "gh",
+            "tag_name": "v0.5.3",
+            "release_url": "https://github.com/owner/private-repo/releases/tag/v0.5.3",
+            "release_notes": "notes",
+            "published_at": "2026-11-29T00:00:00Z",
+            "assets": [{"name": "GameAutomationBox_v0.5.3.zip", "browser_download_url": "https://example.com/a.zip", "size": 1024}],
+            "error": "",
+        }
+        with (
+            patch("gab.services.github_release_client.github_get", side_effect=[fake_403, fake_404]),
+            patch("gab.services.github_release_client._fetch_release_via_gh_cli", return_value=gh_payload),
+        ):
+            res_gh = fetch_latest_github_release("owner/private-repo", {"proxies": {}})
+            self.assertTrue(res_gh["found"])
+            self.assertEqual(res_gh["source"], "gh")
+            self.assertEqual(res_gh["tag_name"], "v0.5.3")
 
 
 if __name__ == "__main__":
