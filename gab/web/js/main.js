@@ -11,10 +11,12 @@ import * as toolsMod from "./views/tools.js";
 import * as diagMod from "./views/diagnostics.js";
 import * as settingsMod from "./views/settings_modals.js";
 import * as webuiMod from "./views/webui.js";
+import { installInputAutofillGuard } from "./shared/input_guard.js";
 import { mountAppModalsShell } from "./views/modals_shell.js";
 
 // 优先挂载全局静态模态框 DOM 模板，确保后续监听器与选择器初始化可定位全部 ID
 mountAppModalsShell();
+installInputAutofillGuard(document);
 
 // 仅将静态 HTML 与模板事件属性实际引用的处理器绑定至 window，防止隐式全局掩盖缺失 import
 const HTML_EVENT_HANDLER_NAMES = new Set([
@@ -120,6 +122,7 @@ timepickerMod.initGabTimePickerGlobalListeners();
 
 window.addEventListener("DOMContentLoaded", () => {
     mountAppModalsShell();
+    installInputAutofillGuard(document);
     tabsTrayMod.initTabsTrayListeners();
     toolsMod.initToolsGlobalListeners();
     if (localStorage.getItem("gab_sidebar_collapsed") === "1") {

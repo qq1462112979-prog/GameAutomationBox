@@ -10,6 +10,7 @@ import {
     showMobileToast,
 } from "./js/mobile_state.js";
 import { createRealtimeSync } from "./js/shared/realtime_sync.js";
+import { installInputAutofillGuard } from "./js/shared/input_guard.js";
 import * as mobileViewsMod from "./mobile_views.js";
 import * as mobilePanelsMod from "./mobile_panels.js";
 
@@ -367,6 +368,7 @@ for (const mod of [mobileViewsMod, mobilePanelsMod]) {
 }
 
 window.addEventListener("DOMContentLoaded", async () => {
+    installInputAutofillGuard(document);
     const hostEl = document.getElementById("mHostSub");
     if (hostEl) hostEl.textContent = window.location.host || "-";
     const infoHost = document.getElementById("mInfoCurrentHost");

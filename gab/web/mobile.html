@@ -294,7 +294,7 @@
             <div class="m-auth-title">GAB 远程访问验证</div>
             <div id="mAuthHostDesc" class="m-auth-sub">请输入电脑端设定的访问口令</div>
             <div class="m-auth-form">
-                <input id="mAuthPinInput" type="password" inputmode="numeric" class="m-input m-auth-input" placeholder="输入访问口令 (PIN)" onkeydown="if(event.key==='Enter') submitMobilePinAuth()">
+                <input id="mAuthPinInput" type="password" inputmode="numeric" autocomplete="one-time-code" class="m-input m-auth-input" placeholder="输入访问口令 (PIN)" onkeydown="if(event.key==='Enter') submitMobilePinAuth()">
                 <label class="m-chk-label m-row-center">
                     <input type="checkbox" id="mAuthRemember" checked>
                     <span>在本机记住登录状态</span>
@@ -344,7 +344,7 @@
     </div>
 
     <div id="mToastContainer" class="m-toast-wrap"></div>
-    <script type="module" src="/static/mobile.js?v=1.1.3"></script>
+    <script type="module" src="/static/mobile.js?v=1.1.4"></script>
 </body>
 </html>
 
