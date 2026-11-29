@@ -33,6 +33,7 @@ GAB 通过 [`gab/adapters/specs/*.yml`](./gab/adapters/specs/) 声明工具目�
 | :--- | :--- |
 | `maafgo.yml` | 适配 MaaFgo / MXU 主程序（支持 `--autostart` 与内置 WebUI `12701` 端口守护） |
 | `maafgo_battle_editor.yml` | 适配 MaaFgo 本地编队与战斗编辑器（`18765` 端口纳管与 `service.log` 观测） |
+| `maagf2.yml` | 适配 MaaGF2Exilium（少女前线2：追放自动化助手 / MXU，支持 `--autostart` 与内置 WebUI `12701` 端口守护） |
 | `zzzauto.yml` | 适配 ZenlessZoneZero-OneDragon（绝区零一条龙命令行调度与 `stdout` 观测） |
 | `template_adapter.yml` | 自定义适配器模板，可在 `data/adapters/` 中扩展或覆盖内置配置 |
 
@@ -42,7 +43,7 @@ GAB 通过 [`gab/adapters/specs/*.yml`](./gab/adapters/specs/) 声明工具目�
 
 ### 方式一：绿色便携版（推荐日常挂机）
 
-1. 前往 [GitHub Releases](https://github.com/qq1462112979-prog/GameAutomationBox/releases) 下载最新的便携压缩包（如 `GameAutomationBox_v0.5.1.zip`）。
+1. 前往 [GitHub Releases](https://github.com/qq1462112979-prog/GameAutomationBox/releases) 下载最新的便携压缩包（如 `GameAutomationBox_vX.Y.Z.zip`）。
 2. 解压至独立文件夹（与开发仓库隔离），双击 `GameAutomationBox_Server.exe` 启动即可。
    - 程序默认申请 UAC 管理员权限，监听本地 `8765` 端口（端口被占用时自动切换可用端口）。
    - 版本升级时仅需保留或迁移原目录下的 `data/gab_config.json`。
@@ -72,7 +73,7 @@ py run_gab.py
 | [`gab/api/`](./gab/api/) | FastAPI 路由装配、WebSocket 事件推流与远端鉴权中间件 |
 | [`gab/web/`](./gab/web/) | PC 控制台（原生 ES Modules + `tokens.css` Design Tokens）与移动端 PWA（`mobile.html` / `/m`） |
 | [`src-tauri/`](./src-tauri/) | Tauri v2 原生桌面壳源码（输出 `bin/GameAutomationBox.exe`） |
-| [`tests/`](./tests/) | 自动化单元测试套件（共 118 项测试） |
+| [`tests/`](./tests/) | 自动化单元测试套件（基于 Python `unittest` 覆盖核心模块、服务与路由契约） |
 | [`scripts/`](./scripts/) | 版本号同步、Tauri 桌面壳构建与 PyInstaller 便携版打包脚本 |
 
 ---
@@ -95,7 +96,7 @@ py .agents/skills/gab-architecture-audit/scripts/audit_repo.py --scope global
 
 # 构建桌面壳 / 同步版本号 / 生成绿色便携压缩包
 py scripts/build_desktop.py
-py scripts/bump_version.py 0.5.1 --dry-run
+py scripts/bump_version.py X.Y.Z --dry-run
 F:\python\python.exe scripts/build_release.py --zip
 ```
 

@@ -148,6 +148,34 @@ def check_agents_links(errors: List[str]) -> None:
             errors.append(f"[AGENTS BROKEN LINK] AGENTS.md 引用路径不存在: ./{rel}")
 
 
+def check_docs_consistency(errors: List[str], root_dir: Path = ROOT_DIR) -> None:
+    """校验 README.md / WORKFLOW_GUIDE.md 与仓库规范及脚本的一致性，防止硬编码数字与适配器清单漂移。"""
+    readme_path = root_dir / "README.md"
+    specs_dir = root_dir / "gab" / "adapters" / "specs"
+    if readme_path.exists():
+        readme_text = readme_path.read_text(encoding="utf-8")
+        if specs_dir.is_dir():
+            spec_names = sorted(p.name for p in specs_dir.glob("*.yml") if p.is_file())
+            missing_specs = [name for name in spec_names if name not in readme_text]
+            if missing_specs:
+                errors.append(
+                    f"[DOCS DRIFT] README.md 适配器列表缺少以下已入库规范: {', '.join(missing_specs)}"
+                )
+
+        if re.search(r"GameAutomationBox_v\d+\.\d+\.\d+\.zip", readme_text):
+            errors.append("[DOCS DRIFT] README.md 存在硬编码压缩包版本号，请改用占位符 GameAutomationBox_vX.Y.Z.zip")
+        if re.search(r"共\s*\d+\s*项测试", readme_text):
+            errors.append("[DOCS DRIFT] README.md 存在硬编码测试数量，请改为通用套件描述")
+        if re.search(r"bump_version\.py\s+v?\d+\.\d+\.\d+", readme_text):
+            errors.append("[DOCS DRIFT] README.md 的 bump_version.py 示例存在硬编码版本号，请改用占位符 X.Y.Z")
+
+    workflow_path = root_dir / "WORKFLOW_GUIDE.md"
+    if workflow_path.exists():
+        workflow_text = workflow_path.read_text(encoding="utf-8")
+        if re.search(r"4\s*(?:个文件中的版本号|个版本号|处版本号)", workflow_text):
+            errors.append("[DOCS DRIFT] WORKFLOW_GUIDE.md 存在过时的“4 处/4 个版本号”表述，请与 5 处版本号清单保持一致")
+
+
 def _norm_pkg_name(spec: str) -> str:
     base = re.split(r"[<>=!~;\[\s]", spec.strip(), maxsplit=1)[0]
     return base.strip().lower().replace("_", "-")
@@ -346,6 +374,7 @@ def main() -> int:
     check_batch_ascii(errors)
     check_version_parity(errors)
     check_agents_links(errors)
+    check_docs_consistency(errors)
     check_python_dependencies(errors, warnings)
 
     if args.scope == "local":

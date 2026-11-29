@@ -71,11 +71,11 @@
 
 ### 阶段 B：阶段性发版（准备推出新版本如 `v0.2.0`）
 1. **跑通全局架构与质量审计**：确认 `unittest`、`check_frontend.py --all-js`、`audit_repo.py --scope global` 全部通过。
-2. **统一更新版本号**：运行 `py scripts/bump_version.py X.Y.Z` 同步更新 4 个文件中的版本号，并补充 `CHANGELOG.md`。
+2. **统一更新版本号**：运行 `py scripts/bump_version.py X.Y.Z` 同步更新 5 处版本号文件，并补充 `CHANGELOG.md`。
 3. **精确暂存并提交定版代码**（严禁使用 `git add .` 误吞未确认改动）：
    ```bash
    git status -s
-   git add package.json src-tauri/Cargo.toml src-tauri/tauri.conf.json gab/web/index.html CHANGELOG.md
+   git add package.json pyproject.toml src-tauri/Cargo.toml src-tauri/tauri.conf.json gab/web/index.html CHANGELOG.md
    git commit -m "发布 v0.2.0"
    git push origin main
    ```
