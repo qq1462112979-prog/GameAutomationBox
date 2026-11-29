@@ -178,6 +178,28 @@
     resize: none;
     outline: none;
 }
+.adapter-draft-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    padding: 8px 18px;
+    background: var(--c-warn-soft);
+    border-bottom: 1px solid var(--border-subtle);
+    font-size: var(--fs-xs);
+    color: var(--text-subtle-light);
+    line-height: 1.5;
+}
+.adapter-draft-banner-main {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.adapter-draft-banner-meta {
+    color: var(--text-secondary);
+}
 
 /* =========================================================================
    通用扁平定制下拉组件 (.gab-select + 悬浮 Portal 菜单 - shadcn/ui Select 规范)

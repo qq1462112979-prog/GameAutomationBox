@@ -29,6 +29,8 @@ from gab.adapters.base import (
     GenericScriptAdapter,
     YamlDeclarativeAdapter,
 )
+from gab.adapters.draft_builder import build_adapter_draft as _build_adapter_draft
+from gab.adapters.draft_builder import normalize_adapter_id
 
 SPECS_DIR = get_resource_root() / "gab" / "adapters" / "specs"
 USER_SPECS_DIR = get_app_base_dir() / "data" / "adapters"
@@ -180,10 +182,28 @@ class AdapterRegistry:
         except Exception as e:
             return {"success": False, "error": f"YAML 语法或契约校验失败: {e}"}
 
+    def build_adapter_draft(
+        self,
+        adapter_id: str,
+        name: str = "",
+        description: str = "",
+        root_dir: str = "",
+    ) -> Dict[str, Any]:
+        """生成适配器预填草稿（不写入磁盘，等待人工确认后再 save_adapter_yaml 入库）"""
+        with self._lock:
+            existing = dict(self._adapters)
+        return _build_adapter_draft(
+            adapter_id=adapter_id,
+            name=name,
+            description=description,
+            root_dir=root_dir,
+            existing_adapters=existing,
+            template_path=self.specs_dir / TEMPLATE_FILENAME,
+        )
+
     def create_adapter(self, adapter_id: str, name: str, description: str = "") -> Dict[str, Any]:
         """基于标准模板创建新的声明式适配器"""
-        clean_id = (adapter_id or "").strip().lower()
-        clean_id = "".join(ch if (ch.isalnum() or ch in ("_", "-")) else "_" for ch in clean_id).strip("_-")
+        clean_id = normalize_adapter_id(adapter_id)
         if not clean_id or not _SAFE_ADAPTER_ID_RE.match(clean_id):
             return {"success": False, "error": "适配器 ID 不能为空且必须以字母或数字开头"}
         if clean_id == "generic":
@@ -248,11 +268,30 @@ class AdapterRegistry:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
-    def test_adapter_against_directory(self, adapter_id: str, root_dir: str) -> Dict[str, Any]:
-        """实测指定适配器在给定本地目录的识别与入口探测效果"""
-        ad = self.get_adapter_exact(adapter_id)
-        if not ad:
-            return {"success": False, "error": f"未找到适配器: {adapter_id}"}
+    def test_adapter_against_directory(
+        self,
+        adapter_id: str,
+        root_dir: str,
+        raw_yaml: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """实测指定适配器（或编辑器内未保存的 YAML 草稿）在给定本地目录的识别与入口探测效果"""
+        ad: Optional[BaseAdapter] = None
+        if raw_yaml is not None and raw_yaml.strip():
+            try:
+                parsed = yaml.safe_load(raw_yaml)
+                if not isinstance(parsed, dict):
+                    return {"success": False, "error": "YAML 解析结果必须是键值对字典"}
+                if "adapter_id" not in parsed:
+                    parsed["adapter_id"] = normalize_adapter_id(adapter_id) or "draft_adapter"
+                spec = AdapterSpec(**parsed)
+                ad = YamlDeclarativeAdapter(spec=spec, raw_yaml=raw_yaml, file_path="(draft)")
+            except Exception as e:
+                return {"success": False, "error": f"YAML 语法或契约校验失败: {e}"}
+        else:
+            ad = self.get_adapter_exact(adapter_id)
+            if not ad:
+                return {"success": False, "error": f"未找到适配器: {adapter_id}"}
+
         if not root_dir or not os.path.exists(root_dir):
             return {"success": False, "error": f"本地路径不存在: {root_dir}"}
 

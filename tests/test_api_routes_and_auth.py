@@ -144,6 +144,29 @@ class TestAdaptersAndScheduleRouters(unittest.TestCase):
                 self.assertEqual(r_del.status_code, 200)
                 self.assertEqual(client.get("/api/adapters/demo_ad").status_code, 404)
 
+                # 草稿预填接口 + 草稿级目录实测（保存前不污染列表）
+                (tool_dir / "main.py").write_text(
+                    "import sys\n"
+                    "if '--help' in sys.argv:\n"
+                    "    print('Options:\\n  --dry-check  Dry check option')\n",
+                    encoding="utf-8",
+                )
+                r_draft = client.post(
+                    "/api/adapters/draft",
+                    json={"adapter_id": "draft_ad", "name": "Draft Adapter", "root_dir": str(tool_dir)},
+                )
+                self.assertEqual(r_draft.status_code, 200)
+                draft_payload = r_draft.json()
+                self.assertTrue(draft_payload["is_draft"])
+                self.assertEqual(client.get("/api/adapters/draft_ad").status_code, 404)
+
+                r_draft_test = client.post(
+                    "/api/adapters/draft_ad/test",
+                    json={"root_dir": str(tool_dir), "raw_yaml": draft_payload["raw_yaml"]},
+                )
+                self.assertEqual(r_draft_test.status_code, 200)
+                self.assertTrue(r_draft_test.json()["matched"])
+
     def test_queue_and_schedule_crud_router(self):
         client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
         with (

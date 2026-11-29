@@ -1102,6 +1102,7 @@ class TestRemoteSecurityBoundaries(unittest.TestCase):
                 ("POST", "/api/window/minimize", None),
                 ("POST", "/api/history/nonexistent/open-file", None),
                 ("POST", "/api/adapters/create", {"adapter_id": "x", "name": "x"}),
+                ("POST", "/api/adapters/draft", {"adapter_id": "x", "name": "x"}),
             ]
             for method, path, payload in guarded_calls:
                 resp = remote_client.request(method, path, json=payload) if payload is not None else remote_client.request(method, path)
@@ -1137,6 +1138,50 @@ class TestSecurityAndDataIntegrityPhase0(unittest.TestCase):
             self.assertIsNotNone(detail)
             assert detail is not None
             self.assertEqual(detail["name"], 'Quote"Tool')
+
+    def test_adapter_draft_builder_prefills_from_local_dir_without_saving(self):
+        import tempfile
+        from pathlib import Path
+        import yaml
+        from gab.adapters.registry import AdapterRegistry
+
+        with tempfile.TemporaryDirectory() as tmp:
+            specs_dir = Path(tmp) / "specs"
+            tool_dir = Path(tmp) / "demo_cli_tool"
+            (tool_dir / "config").mkdir(parents=True)
+            (tool_dir / "logs").mkdir(parents=True)
+            (tool_dir / "version.txt").write_text("1.2.3\n", encoding="utf-8")
+            (tool_dir / "config" / "app.json").write_text("{}", encoding="utf-8")
+            (tool_dir / "logs" / "run.log").write_text("ok\n", encoding="utf-8")
+            (tool_dir / "run.py").write_text(
+                "import sys\n"
+                "if '--help' in sys.argv:\n"
+                "    print('Options:\\n  -o, --auto    Auto run\\n  --port PORT  Listen port')\n",
+                encoding="utf-8",
+            )
+
+            reg = AdapterRegistry(specs_dir=specs_dir)
+            draft = reg.build_adapter_draft(
+                adapter_id="demo_cli_tool",
+                name="Demo CLI Tool",
+                root_dir=str(tool_dir),
+            )
+            self.assertTrue(draft["success"])
+            self.assertTrue(draft["is_draft"])
+            # 草稿阶段严禁写入正式适配器列表或磁盘
+            self.assertIsNone(reg.get_adapter_exact("demo_cli_tool"))
+            self.assertFalse((specs_dir / "demo_cli_tool.yml").exists())
+
+            parsed = yaml.safe_load(draft["raw_yaml"])
+            self.assertEqual(parsed["adapter_id"], "demo_cli_tool")
+            self.assertIn("run.py", parsed["detection"]["cli_candidates"])
+            self.assertIn("run.py", parsed["detection"]["signature_files"])
+            self.assertEqual(parsed["runtime"]["execution_mode"], "cli")
+            flag_tokens = [f["flag"] for f in parsed["cli_parameters"]["flags"]]
+            self.assertIn("--auto", flag_tokens)
+            self.assertIn("--port", flag_tokens)
+            self.assertEqual(draft["probe_summary"]["current_version"], "1.2.3")
+
 
     def test_snapshot_restore_rejects_cross_tool_idor(self):
         import tempfile

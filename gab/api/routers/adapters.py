@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """统一脚本适配器中心路由"""
 
+from typing import Optional
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
@@ -20,13 +22,34 @@ class CreateAdapterRequest(BaseModel):
     description: str = ""
 
 
+class DraftAdapterRequest(BaseModel):
+    adapter_id: str
+    name: str = ""
+    description: str = ""
+    root_dir: str = ""
+
+
 class TestAdapterRequest(BaseModel):
     root_dir: str
+    raw_yaml: Optional[str] = None
 
 
 @router.get("/api/adapters")
 def list_registered_adapters():
     return {"success": True, "adapters": adapter_registry.list_adapters()}
+
+
+@router.post("/api/adapters/draft", dependencies=[Depends(require_local_request)])
+def generate_adapter_draft(req: DraftAdapterRequest):
+    res = adapter_registry.build_adapter_draft(
+        adapter_id=req.adapter_id,
+        name=req.name,
+        description=req.description,
+        root_dir=req.root_dir,
+    )
+    if not res.get("success"):
+        raise HTTPException(status_code=400, detail=res.get("error", "生成适配器草稿失败"))
+    return res
 
 
 @router.post("/api/adapters/create", dependencies=[Depends(require_local_request)])
@@ -63,4 +86,8 @@ def delete_adapter_spec(adapter_id: str):
 
 @router.post("/api/adapters/{adapter_id}/test", dependencies=[Depends(require_local_request)])
 def test_adapter_against_local_dir(adapter_id: str, req: TestAdapterRequest):
-    return adapter_registry.test_adapter_against_directory(adapter_id, req.root_dir)
+    return adapter_registry.test_adapter_against_directory(
+        adapter_id,
+        req.root_dir,
+        raw_yaml=req.raw_yaml,
+    )

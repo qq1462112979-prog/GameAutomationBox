@@ -40,6 +40,7 @@ export const uiState = {
     currentViewingLogContent: "",
     currentAdapters: [],
     activeAdapterId: null,
+    draftAdapter: null,
     currentAdapterTab: "preview",
     currentRemoteInfo: null,
     currentQrTargetUrl: "",

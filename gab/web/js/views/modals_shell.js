@@ -46,6 +46,7 @@ const APP_MODALS_HTML = `
                             <div class="text-muted-xs u-mt-xs" id="adapterActiveDesc"></div>
                         </div>
                         <div class="flex-row gap-2">
+                            <button id="btnDiscardAdapterDraft" class="btn btn-sm u-hidden" onclick="discardAdapterDraft()">丢弃草稿</button>
                             <button id="btnDeleteAdapter" class="btn btn-sm btn-danger u-hidden" onclick="deleteActiveAdapter()">删除适配器</button>
                             <button id="btnSaveAdapterYaml" class="btn btn-sm btn-primary" onclick="saveActiveAdapterYaml()">
                                 <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
@@ -53,6 +54,8 @@ const APP_MODALS_HTML = `
                             </button>
                         </div>
                     </div>
+
+                    <div id="adapterDraftBanner" class="adapter-draft-banner u-hidden"></div>
 
                     <div class="adapter-tabs-bar">
                         <div id="atab_preview" class="adapter-tab-item active" onclick="switchAdapterTab('preview')">可视化规则预览</div>
@@ -65,7 +68,7 @@ const APP_MODALS_HTML = `
                     </div>
 
                     <div id="apane_editor" class="adapter-tab-pane u-hidden">
-                        <textarea id="adapterYamlTextarea" class="adapter-yaml-box" placeholder="正在加载适配器 YAML 源码..."></textarea>
+                        <textarea id="adapterYamlTextarea" class="adapter-yaml-box" placeholder="正在加载适配器 YAML 源码..." oninput="onAdapterYamlInput()"></textarea>
                     </div>
 
                     <div id="apane_test" class="adapter-tab-pane u-hidden">
@@ -426,6 +429,53 @@ const APP_MODALS_HTML = `
                             <button class="btn btn-sm btn-primary u-flex-1" onclick="previewMobilePortalLocally()">本机预览移动端</button>
                         </div>
                     </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 弹窗：新建适配器草稿（支持参考本地目录自动探测预填） -->
+    <div id="createAdapterModal" class="modal-backdrop" onclick="if(event.target === this) closeModal('createAdapterModal')">
+        <div class="modal-content modal-w-540">
+            <div class="card-header">
+                <div class="card-title">新建脚本适配器草稿</div>
+                <button class="btn-icon" onclick="closeModal('createAdapterModal')" title="关闭">
+                    <svg class="icon" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
+            <div class="flex-col gap-3 u-mt-4">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="u-fw-600">适配器英文 ID</label>
+                        <input id="createAdapterIdInput" class="input font-mono" placeholder="如 my_game_script">
+                    </div>
+                    <div class="form-group">
+                        <label class="u-fw-600">显示名称</label>
+                        <input id="createAdapterNameInput" class="input" placeholder="如 我的自动化脚本">
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="u-fw-600">用途简述 <span class="form-label-sub">(选填)</span></label>
+                    <input id="createAdapterDescInput" class="input" placeholder="如 支持 --auto 参数与 stdout 完成态识别">
+                </div>
+
+                <div class="form-group">
+                    <label class="u-fw-600">参考本地目录预填草稿 <span class="form-label-sub">(选填，推荐)</span></label>
+                    <div class="input-group">
+                        <input id="createAdapterRefDirInput" class="input" placeholder="留空按标准空白模板生成；填入后自动探测入口/PE/--help/.git">
+                        <button class="btn-icon btn-md" onclick="pickFolderForField('createAdapterRefDirInput')" title="浏览本地工具目录">
+                            <svg class="icon" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+                        </button>
+                    </div>
+                    <div class="text-sub-xs u-mt-1">
+                        仅生成预填草稿进入编辑器，不会立即写入正式列表；请人工校验特征文件、隐式开关、日志关键词及 Web 服务端口后再保存。
+                    </div>
+                </div>
+
+                <div class="modal-actions-end-xs">
+                    <button class="btn" onclick="closeModal('createAdapterModal')">取消</button>
+                    <button id="btnSubmitCreateAdapterDraft" class="btn btn-primary" onclick="submitCreateAdapterDraft()">生成草稿进入编辑器</button>
                 </div>
             </div>
         </div>
