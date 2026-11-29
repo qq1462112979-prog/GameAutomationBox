@@ -110,7 +110,6 @@ function _openEditableMenu(event, el) {
     const val = String(el.value ?? "");
     const snap = _captureSelectionSnapshot(el);
     const hasSelection = Boolean(snap.selectedText);
-    const isYamlEditor = el.id === "adapterYamlTextarea";
 
     const editSection = [
         {
@@ -176,9 +175,9 @@ function _openEditableMenu(event, el) {
     openGabContextMenu({
         key: "editable",
         targetId: el.id || "",
-        title: isYamlEditor ? "YAML 源码编辑器" : "文本输入操作",
-        subtitle: isReadOnly ? "只读文本框" : "支持剪切 / 复制 / 粘贴与全选",
-        iconHtml: ICONS.fileText,
+        title: "",
+        subtitle: "",
+        iconHtml: "",
         sections: [editSection, bulkSection],
         event,
     });

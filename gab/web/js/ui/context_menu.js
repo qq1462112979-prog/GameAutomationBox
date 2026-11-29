@@ -121,14 +121,22 @@ export function openGabContextMenu(cfg) {
         return `${itemsHtml}${divider}`;
     }).join("");
 
-    menuEl.innerHTML = `
+    const hasHeader = Boolean(title || subtitle);
+    const headerHtml = hasHeader
+        ? `
         <div class="gab-context-menu-header">
-            <div class="gab-context-menu-title">
-                ${iconHtml ? `<span class="gab-context-menu-badge">${iconHtml}</span>` : ""}
-                <span class="gab-context-menu-title-text">${escapeHtml(title)}</span>
-            </div>
+            ${title ? `
+                <div class="gab-context-menu-title">
+                    ${iconHtml ? `<span class="gab-context-menu-badge">${iconHtml}</span>` : ""}
+                    <span class="gab-context-menu-title-text">${escapeHtml(title)}</span>
+                </div>
+            ` : ""}
             ${subtitle ? `<div class="gab-context-menu-sub">${escapeHtml(subtitle)}</div>` : ""}
-        </div>
+        </div>`
+        : "";
+
+    menuEl.innerHTML = `
+        ${headerHtml}
         <div class="gab-context-menu-list">${bodyHtml}</div>
     `;
 
