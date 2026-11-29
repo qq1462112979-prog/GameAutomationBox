@@ -25,7 +25,6 @@ class ActiveProcessContext:
         run_record: TaskRunRecord,
         process: Optional[subprocess.Popen],
         use_gui: bool = False,
-        is_dry_run: bool = False,
         attempt: int = 1,
         max_attempts: int = 1,
         trigger_source: str = "manual",
@@ -37,7 +36,6 @@ class ActiveProcessContext:
         self.run_record = run_record
         self.process = process
         self.use_gui = use_gui
-        self.is_dry_run = is_dry_run
         self.attempt = attempt
         self.max_attempts = max_attempts
         self.trigger_source = trigger_source or "manual"
@@ -54,11 +52,10 @@ class ActiveProcessContext:
             run_record=run_record,
             process=process,
             use_gui=use_gui,
-            is_dry_run=is_dry_run,
             attempt=attempt,
             max_attempts=max_attempts,
             phase="preparing",
-            mode_label="准备环境中" if not is_dry_run else "沙盒演练",
+            mode_label="准备环境中",
         )
 
     def _reset_attempt_fields(
@@ -66,7 +63,6 @@ class ActiveProcessContext:
         run_record: TaskRunRecord,
         process: Optional[subprocess.Popen],
         use_gui: bool,
-        is_dry_run: bool,
         attempt: int,
         max_attempts: int,
         phase: str,
@@ -75,7 +71,6 @@ class ActiveProcessContext:
         self.run_record = run_record
         self.process = process
         self.use_gui = use_gui
-        self.is_dry_run = is_dry_run
         self.attempt = attempt
         self.max_attempts = max_attempts
         self.start_ts = time.time()
@@ -107,7 +102,6 @@ class ActiveProcessContext:
         record: TaskRunRecord,
         process: Optional[subprocess.Popen],
         use_gui: bool,
-        is_dry_run: bool,
         attempt: int,
         max_attempts: int,
         mode_label: str,
@@ -119,7 +113,6 @@ class ActiveProcessContext:
                 run_record=record,
                 process=process,
                 use_gui=use_gui,
-                is_dry_run=is_dry_run,
                 attempt=attempt,
                 max_attempts=max_attempts,
                 phase="running",
@@ -457,7 +450,7 @@ def monitor_active_context(
         elapsed = now - ctx.start_ts
         idle_sec = now - ctx.last_output_ts
 
-        if not ctx.is_dry_run and (tick == 1 or tick % 3 == 0):
+        if tick == 1 or tick % 3 == 0:
             alive = check_alive_fn(game, ctx.tool)
             ctx.game_alive = alive
             if alive is True:
@@ -481,7 +474,7 @@ def monitor_active_context(
             time.sleep(1.0)
             continue
 
-        if not ctx.is_dry_run and ctx.game_alive is False and ctx.game_ever_alive and ctx.game_missing_since is not None:
+        if ctx.game_alive is False and ctx.game_ever_alive and ctx.game_missing_since is not None:
             missing_sec = now - ctx.game_missing_since
             crash_confirm = max(5, getattr(wd, "game_crash_confirm_seconds", 15) or 15)
             restart_grace = max(crash_confirm, getattr(wd, "game_restart_grace_seconds", 90) or 90)

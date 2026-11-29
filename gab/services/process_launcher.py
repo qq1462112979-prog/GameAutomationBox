@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-第三方脚本进程启动、预检、进程树清理、单轮执行与沙盒演练执行器 (Process Launcher & Attempt Executor)
+第三方脚本进程启动、预检、进程树清理与单轮执行器 (Process Launcher & Attempt Executor)
 从 RunnerService 拆分，专注底层命令构造、独立环境解析、客户端拉起、进程树回收与单轮进程托管。
 """
 
@@ -68,9 +68,7 @@ def resolve_execution_target(
     return exec_path, args_str, exec_mode, effective_use_gui
 
 
-def format_mode_label(exec_mode: str, use_gui: bool, is_dry_run: bool, run_kind: str) -> str:
-    if is_dry_run:
-        return "沙盒演练"
+def format_mode_label(exec_mode: str, use_gui: bool, run_kind: str) -> str:
     if run_kind == "service":
         return "Web 服务托管"
     if exec_mode == "gui_observe":
@@ -80,12 +78,10 @@ def format_mode_label(exec_mode: str, use_gui: bool, is_dry_run: bool, run_kind:
     return "GUI模式" if use_gui else "直连"
 
 
-def preflight_check(tool: ToolConfig, exec_path: str, dry_run: bool) -> Optional[str]:
-    """启动前体检：严格区分沙盒演练与真实运行，校验路径与管理员权限"""
-    if dry_run:
-        return None
+def preflight_check(tool: ToolConfig, exec_path: str) -> Optional[str]:
+    """启动前体检：校验目标可执行程序路径与管理员权限"""
     if not exec_path:
-        return "未配置可执行程序路径，请先绑定脚本路径或点击「模拟演练」"
+        return "未配置可执行程序路径，请先绑定脚本路径"
     if not os.path.exists(exec_path):
         return f"目标可执行程序不存在，已阻止静默假跑: {exec_path}"
     if getattr(tool, "require_admin", False) and not is_user_admin():
@@ -297,65 +293,6 @@ def launch_tool_client(tool: ToolConfig, runner: Any, background: bool = False) 
         return {"success": False, "error": f"打开客户端失败: {e}", "status_code": 500}
 
 
-def run_simulated_process(
-    tool: ToolConfig,
-    record: TaskRunRecord,
-    configured_path: str,
-    args_str: str,
-    ctx: Optional[ActiveProcessContext],
-    runner: Any,
-) -> TaskRunRecord:
-    """点击【模拟演练】时提供逼真的任务执行流，方便测试序列调度与实时终端监控"""
-    own_ctx = ctx is None
-    if ctx is None:
-        ctx = ActiveProcessContext(tool=tool, run_record=record, process=None, use_gui=False, is_dry_run=True)
-        ctx.phase = "running"
-        with runner._lock:
-            runner.active_contexts[tool.id] = ctx
-    else:
-        runner._reset_context_for_attempt(ctx, record, None, False, True, 1, 1)
-
-    eff_args_text = args_str if args_str != "" else (tool.cli_args or "(无参数)")
-    steps = [
-        f"提示：正在以【GAB 沙盒演练模式】运行 [{tool.name}] (配置路径: {configured_path or '未填写'})...",
-        f"正在初始化 {tool.game_name} 自动化环境与配置参数 ({eff_args_text})...",
-        "正在检测模拟器 / 游戏窗口句柄与 ADB / 图像捕获通道...",
-        f"正在读取 [{tool.name}] 预设任务序列：第 1 阶段 - 自动登录与每日签到...",
-        f"正在执行 [{tool.name}] 核心任务：第 2 阶段 - 自动清理日常体力与关卡周回...",
-        f"正在执行 [{tool.name}] 收尾阶段：领取每日任务奖励并安全退出...",
-        f"[{tool.name}] 自动化任务序列全部执行完毕！",
-    ]
-
-    for msg in steps:
-        if ctx.stop_requested:
-            break
-        line = ctx.append_log(msg)
-        runner.broadcast_event("log", {"tool_id": tool.id, "line": line})
-        runner.broadcast_event("monitor_tick", runner.get_running_tools_summary())
-        if not runner._interruptible_sleep(ctx, 1.2):
-            break
-
-    ctx.phase = "finishing"
-    if own_ctx:
-        ctx.is_active = False
-        with runner._lock:
-            if runner.active_contexts.get(tool.id) is ctx:
-                runner.active_contexts.pop(tool.id, None)
-
-    runtime_sec = round(time.time() - ctx.start_ts, 2)
-    record.end_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    record.duration_seconds = runtime_sec
-    record.exit_code = 0 if not ctx.stop_requested else -1
-    record.status = "completed" if not ctx.stop_requested else "terminated"
-    tool.last_status = "idle"
-
-    runner.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "record": record.model_dump()})
-    if own_ctx:
-        runner.broadcast_event("process_refresh", {"tool_id": tool.id, "status": tool.last_status})
-        runner.broadcast_event("monitor_tick", runner.get_running_tools_summary())
-    return record
-
-
 def _adopt_existing_instance_if_needed(
     runner: Any,
     ctx: ActiveProcessContext,
@@ -524,7 +461,6 @@ def execute_single_attempt(
     tool: ToolConfig,
     override_args: str,
     use_gui: bool,
-    dry_run: bool,
     attempt: int = 1,
     max_attempts: int = 1,
     game: Optional[GameEntry] = None,
@@ -537,9 +473,8 @@ def execute_single_attempt(
         tool, override_args=override_args, use_gui=use_gui, force_override_args=force_override_args
     )
 
-    is_simulated = dry_run
-    log_filepath = str(LOGS_DIR / f"{start_dt.strftime('%Y%m%d_%H%M%S')}_{tool.id}.log") if not is_simulated else ""
-    cmd_display = f'"{exec_path}" {args_str}'.strip() if not is_simulated else f"[模拟演练模式] {tool.name} {args_str}".strip()
+    log_filepath = str(LOGS_DIR / f"{start_dt.strftime('%Y%m%d_%H%M%S')}_{tool.id}.log")
+    cmd_display = f'"{exec_path}" {args_str}'.strip()
 
     record = TaskRunRecord(
         tool_id=tool.id,
@@ -549,16 +484,12 @@ def execute_single_attempt(
         command_line=cmd_display,
         log_file=log_filepath,
     )
-    if not is_simulated:
-        config_manager.add_history_record(record)
+    config_manager.add_history_record(record)
 
     tool.last_run_time = record.start_time
     tool.last_status = "running"
     config_manager.patch_tool_fields(tool.id, last_run_time=record.start_time, last_status="running")
     runner.broadcast_event("status_change", {"tool_id": tool.id, "status": "running", "record": record.model_dump()})
-
-    if is_simulated:
-        return run_simulated_process(tool, record, exec_path, args_str, ctx, runner), {"game_crashed": False}
 
     if game is None and tool.game_id and (not ctx or ctx.run_kind != "service"):
         game = config_manager.get_game(tool.game_id)
@@ -607,16 +538,15 @@ def execute_single_attempt(
             run_record=record,
             process=proc,
             use_gui=effective_use_gui,
-            is_dry_run=False,
             attempt=attempt,
             max_attempts=max_attempts,
         )
         ctx.phase = "running"
-        ctx.mode_label = format_mode_label(exec_mode, effective_use_gui, False, ctx.run_kind)
+        ctx.mode_label = format_mode_label(exec_mode, effective_use_gui, ctx.run_kind)
         with runner._lock:
             runner.active_contexts[tool.id] = ctx
     else:
-        runner._reset_context_for_attempt(ctx, record, proc, effective_use_gui, False, attempt, max_attempts, exec_mode=exec_mode)
+        runner._reset_context_for_attempt(ctx, record, proc, effective_use_gui, attempt, max_attempts, exec_mode=exec_mode)
 
     attempt_prefix = f" [重试 {attempt - 1}/{max_attempts - 1}]" if attempt > 1 else ""
     init_line = ctx.append_log(f"已启动任务{attempt_prefix} (PID={proc.pid}, 模式={exec_mode})，命令: {cmd_text}")

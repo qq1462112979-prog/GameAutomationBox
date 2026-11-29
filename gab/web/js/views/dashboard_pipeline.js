@@ -672,13 +672,13 @@ export async function saveQueueChanges(silent = false) {
     }
 }
 
-export async function startMainQueue(dryRun = false) {
+export async function startMainQueue() {
     try {
         const q = getMainQueue();
         await apiCall("/api/queues", "POST", q);
-        const res = await apiCall(`/api/queues/${q.id}/start?dry_run=${dryRun}`, "POST");
+        const res = await apiCall(`/api/queues/${q.id}/start`, "POST");
         if (res.success) {
-            showToast(dryRun ? "已启动沙盒演练序列" : res.message, "#10b981");
+            showToast(res.message, "#10b981");
             focusRightSection("terminal");
         } else {
             showToast(res.error || "启动失败", "#ef4444");

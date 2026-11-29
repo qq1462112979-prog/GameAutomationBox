@@ -145,8 +145,6 @@ class RunnerService:
         for tid, ctx in self.active_contexts.items():
             if tid == tool.id or not ctx or not ctx.is_active or ctx.stop_requested:
                 continue
-            if ctx.is_dry_run:
-                continue
             if (
                 ctx.phase not in ("preparing", "retrying")
                 and ctx.process
@@ -171,7 +169,7 @@ class RunnerService:
             ctx = self.active_contexts.get(tool_id)
             if not ctx or not ctx.is_active or ctx.stop_requested:
                 return False
-            if ctx.phase in ("preparing", "retrying") or ctx.is_dry_run:
+            if ctx.phase in ("preparing", "retrying"):
                 return True
             if ctx.process and ctx.process.poll() is None:
                 return True
@@ -189,9 +187,9 @@ class RunnerService:
             )
 
     @staticmethod
-    def _auto_minimize_on_run_if_needed(dry_run: bool, ctx: ActiveProcessContext) -> None:
+    def _auto_minimize_on_run_if_needed(ctx: ActiveProcessContext) -> None:
         """真实任务进入启动阶段前，按全局设置自动最小化可见 GAB 窗口以让出前台焦点锁"""
-        if dry_run or ctx.run_kind == "service":
+        if ctx.run_kind == "service":
             return
         if not getattr(config_manager.config.settings, "auto_minimize_on_run", True):
             return
@@ -205,9 +203,9 @@ class RunnerService:
             pass
 
     @staticmethod
-    def _compute_max_attempts(tool: ToolConfig, dry_run: bool) -> int:
+    def _compute_max_attempts(tool: ToolConfig) -> int:
         wd = tool.watchdog
-        if dry_run or not wd.enabled or wd.on_stuck_policy == OnStuckPolicy.IGNORE:
+        if not wd.enabled or wd.on_stuck_policy == OnStuckPolicy.IGNORE:
             return 1
         return 1 + max(0, wd.max_retries or 0)
 
@@ -215,7 +213,6 @@ class RunnerService:
         self,
         tool: ToolConfig,
         use_gui: bool = False,
-        dry_run: bool = False,
         max_attempts: int = 1,
         trigger_source: str = "manual",
         source_id: str = "",
@@ -227,7 +224,7 @@ class RunnerService:
             existing = self.active_contexts.get(tool.id)
             if existing and existing.is_active and not existing.stop_requested:
                 return None
-            if not dry_run and self._find_root_conflict_locked(tool):
+            if self._find_root_conflict_locked(tool):
                 return None
 
             # 统一在后端执行“启动新任务前自动清空旧日志”：仅对非队列子步骤且当前无其他任务在跑时生效
@@ -251,7 +248,6 @@ class RunnerService:
                 run_record=placeholder_rec,
                 process=None,
                 use_gui=use_gui,
-                is_dry_run=dry_run,
                 attempt=1,
                 max_attempts=max_attempts,
                 trigger_source=trigger_source,
@@ -260,9 +256,7 @@ class RunnerService:
                 run_kind=("service" if trigger_source == "webui_takeover" else "task"),
             )
             ctx.phase = "preparing"
-            ctx.mode_label = (
-                "沙盒演练" if dry_run else ("Web 服务托管" if ctx.run_kind == "service" else "准备环境中")
-            )
+            ctx.mode_label = "Web 服务托管" if ctx.run_kind == "service" else "准备环境中"
             self.active_contexts[tool.id] = ctx
 
         if should_clear_logs:
@@ -281,7 +275,6 @@ class RunnerService:
         tool: ToolConfig,
         override_args: str = "",
         use_gui: bool = False,
-        dry_run: bool = False,
         trigger_source: str = "manual",
         source_id: str = "",
         source_label: str = "",
@@ -289,27 +282,24 @@ class RunnerService:
         force_override_args: bool = False,
     ) -> Dict[str, Any]:
         """原子抢占槽位后异步拉起任务，彻底杜绝连点或定时并发重入"""
-        max_attempts = self._compute_max_attempts(tool, dry_run)
-        check_root = not dry_run
-        if check_root:
-            conflict = self.find_root_conflict(tool)
-            if conflict:
-                return {"success": False, "error": self._format_root_conflict_error(conflict)}
+        max_attempts = self._compute_max_attempts(tool)
+        conflict = self.find_root_conflict(tool)
+        if conflict:
+            return {"success": False, "error": self._format_root_conflict_error(conflict)}
         reserved = self.try_reserve_tool(
-            tool, use_gui=use_gui, dry_run=dry_run, max_attempts=max_attempts,
+            tool, use_gui=use_gui, max_attempts=max_attempts,
             trigger_source=trigger_source, source_id=source_id, source_label=source_label,
         )
         if not reserved:
-            if check_root:
-                conflict = self.find_root_conflict(tool)
-                if conflict:
-                    return {"success": False, "error": self._format_root_conflict_error(conflict)}
+            conflict = self.find_root_conflict(tool)
+            if conflict:
+                return {"success": False, "error": self._format_root_conflict_error(conflict)}
             return {"success": False, "error": f"{tool.name} 当前已在运行或准备中"}
 
         self.broadcast_event("monitor_tick", self.get_running_tools_summary())
         t = threading.Thread(
             target=self.run_tool_sync,
-            args=(tool, override_args, use_gui, dry_run, reserved),
+            args=(tool, override_args, use_gui, reserved),
             kwargs={"config_override": config_override, "force_override_args": force_override_args},
             daemon=True,
         )
@@ -469,7 +459,6 @@ class RunnerService:
         tool: ToolConfig,
         override_args: str = "",
         use_gui: bool = False,
-        dry_run: bool = False,
         reserved_ctx: Optional[ActiveProcessContext] = None,
         trigger_source: str = "manual",
         source_id: str = "",
@@ -478,18 +467,17 @@ class RunnerService:
         force_override_args: bool = False,
     ) -> TaskRunRecord:
         """同步阻塞执行单个工具并全程挂载双层监控与自愈重试"""
-        max_attempts = self._compute_max_attempts(tool, dry_run)
+        max_attempts = self._compute_max_attempts(tool)
         ctx = reserved_ctx or self.try_reserve_tool(
             tool,
             use_gui=use_gui,
-            dry_run=dry_run,
             max_attempts=max_attempts,
             trigger_source=trigger_source,
             source_id=source_id,
             source_label=source_label,
         )
         if ctx is None:
-            conflict = None if dry_run else self.find_root_conflict(tool)
+            conflict = self.find_root_conflict(tool)
             err_detail = (
                 f"同工具目录的流程卡 [{conflict['tool_name']}] 正在运行中，为防止配置快照与进程冲突已跳过本次启动。"
                 if conflict
@@ -519,7 +507,7 @@ class RunnerService:
         active_snapshot_id: Optional[str] = None
 
         try:
-            preflight_err = preflight_check(tool, exec_path, dry_run)
+            preflight_err = preflight_check(tool, exec_path)
             if preflight_err:
                 return self._record_start_failure(
                     tool,
@@ -540,29 +528,26 @@ class RunnerService:
                     if ov_mode == "blackbox"
                     else f"任务序列 (实例: {ov_inst or '默认'}, 启用 {enabled_cnt}/{len(ov_tasks)} 项)"
                 )
-                if dry_run:
-                    self.emit_system_log(f"[{tool.name}] [模拟演练] 将临时快照并覆写{ov_desc}，结束后自动还原。", tool.id)
-                else:
-                    from gab.services.config_snapshot import config_snapshot_service
+                from gab.services.config_snapshot import config_snapshot_service
 
-                    snap_res = config_snapshot_service.apply_temporary_override(adapter.spec, tool, effective_override)
-                    if not snap_res.get("success"):
-                        return self._record_start_failure(
-                            tool,
-                            summary=f"临时配置覆写失败: {snap_res.get('error', '未知错误')}",
-                            cmd_display=f'"{exec_path}"'.strip(),
-                            log_prefix="[配置快照拦截]",
-                        )
-                    active_snapshot_id = snap_res["snapshot_id"]
-                    touched_txt = ", ".join(snap_res.get("touched_files", []))
-                    self.emit_system_log(
-                        f"[{tool.name}] 已创建运行前快照 ({active_snapshot_id}) 并覆写{ov_desc}: {touched_txt}",
-                        tool.id,
+                snap_res = config_snapshot_service.apply_temporary_override(adapter.spec, tool, effective_override)
+                if not snap_res.get("success"):
+                    return self._record_start_failure(
+                        tool,
+                        summary=f"临时配置覆写失败: {snap_res.get('error', '未知错误')}",
+                        cmd_display=f'"{exec_path}"'.strip(),
+                        log_prefix="[配置快照拦截]",
                     )
+                active_snapshot_id = snap_res["snapshot_id"]
+                touched_txt = ", ".join(snap_res.get("touched_files", []))
+                self.emit_system_log(
+                    f"[{tool.name}] 已创建运行前快照 ({active_snapshot_id}) 并覆写{ov_desc}: {touched_txt}",
+                    tool.id,
+                )
 
-            self._auto_minimize_on_run_if_needed(dry_run, ctx)
+            self._auto_minimize_on_run_if_needed(ctx)
 
-            if not dry_run and requires_game_env:
+            if requires_game_env:
                 tool_term = lambda pid, also=None: self.terminate_process_tree(pid, also_kill_names=also, tool_id=tool.id)
                 self.broadcast_event("monitor_tick", self.get_running_tools_summary())
                 ok = game_env_manager.prepare_game_environment(
@@ -635,7 +620,6 @@ class RunnerService:
                     tool=tool,
                     override_args=override_args,
                     use_gui=use_gui,
-                    dry_run=dry_run,
                     attempt=attempt,
                     max_attempts=max_attempts,
                     game=game,
@@ -645,7 +629,7 @@ class RunnerService:
                 if last_record.status in ("completed", "terminated"):
                     break
 
-            if last_record and not dry_run and game and requires_game_env and last_record.status != "terminated":
+            if last_record and game and requires_game_env and last_record.status != "terminated":
                 ctx.phase = "finishing"
                 ctx.mode_label = "收尾清理中"
                 self.broadcast_event("monitor_tick", self.get_running_tools_summary())
@@ -705,7 +689,6 @@ class RunnerService:
         record: TaskRunRecord,
         process: Optional[subprocess.Popen],
         use_gui: bool,
-        is_dry_run: bool,
         attempt: int,
         max_attempts: int,
         exec_mode: str = "cli",
@@ -715,10 +698,9 @@ class RunnerService:
             record=record,
             process=process,
             use_gui=use_gui,
-            is_dry_run=is_dry_run,
             attempt=attempt,
             max_attempts=max_attempts,
-            mode_label=format_mode_label(exec_mode, use_gui, is_dry_run, ctx.run_kind),
+            mode_label=format_mode_label(exec_mode, use_gui, ctx.run_kind),
         )
 
     def _trigger_stuck_handling(self, ctx: ActiveProcessContext, anomaly_type: str, summary: str):

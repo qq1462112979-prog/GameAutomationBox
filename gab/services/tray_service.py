@@ -276,7 +276,7 @@ class SystemTrayService:
             return {"success": True, "message": "已取消自动关机"}
 
         if action_id == "start_main_queue":
-            res = scheduler_service.start_queue_async(str(payload or "queue_daily_main"), dry_run=False)
+            res = scheduler_service.start_queue_async(str(payload or "queue_daily_main"))
             self.notify(
                 "已静默启动任务序列" if res.get("success") else "启动序列失败",
                 res.get("message") or res.get("error") or "",
@@ -316,7 +316,7 @@ class SystemTrayService:
             if not tool:
                 return {"success": False, "error": "未找到对应脚本"}
             res = runner_service.start_tool_async(
-                tool, override_args="", use_gui=False, dry_run=False, trigger_source="tray", source_label="托盘快捷"
+                tool, override_args="", use_gui=False, trigger_source="tray", source_label="托盘快捷"
             )
             self.notify(
                 "已静默启动脚本" if res.get("success") else "启动脚本失败",
@@ -439,7 +439,7 @@ class SystemTrayService:
             self.request_refresh(immediate=True)
         elif ev_type == "queue_update" and isinstance(data, dict):
             is_running = bool(data.get("running"))
-            if self._was_queue_running and not is_running and not data.get("stop_requested") and not data.get("dry_run"):
+            if self._was_queue_running and not is_running and not data.get("stop_requested"):
                 results = data.get("step_results") or []
                 total = len(results)
                 ok_cnt = sum(1 for r in results if r.get("status") == "completed")

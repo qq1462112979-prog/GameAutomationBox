@@ -152,21 +152,21 @@ class TestTrayAndSilentBackend(unittest.TestCase):
             runner_service.active_contexts.clear()
             runner_service.global_logs = ["old line 1", "old line 2"]
 
-            ctx = runner_service.try_reserve_tool(tool, dry_run=True, trigger_source="tray")
+            ctx = runner_service.try_reserve_tool(tool, trigger_source="tray")
             self.assertIsNotNone(ctx)
             self.assertEqual(runner_service.global_logs, [])
 
             # 当已有任务运行中时，启动第二个任务不应误清空正在运行的日志
             runner_service.global_logs = ["running line"]
             tool2 = ToolConfig(id="t_clear_test_2", name="测试2", enabled=True)
-            ctx2 = runner_service.try_reserve_tool(tool2, dry_run=True, trigger_source="manual")
+            ctx2 = runner_service.try_reserve_tool(tool2, trigger_source="manual")
             self.assertIsNotNone(ctx2)
             self.assertEqual(runner_service.global_logs, ["running line"])
 
             # 队列内单步不应触发清空（由 start_queue_async 在队列入口统一清空一次）
             runner_service.active_contexts.clear()
             runner_service.global_logs = ["queue header"]
-            ctx3 = runner_service.try_reserve_tool(tool, dry_run=True, trigger_source="queue")
+            ctx3 = runner_service.try_reserve_tool(tool, trigger_source="queue")
             self.assertIsNotNone(ctx3)
             self.assertEqual(runner_service.global_logs, ["queue header"])
         finally:
@@ -266,15 +266,14 @@ class TestTrayAndSilentBackend(unittest.TestCase):
         ):
             # 1. 真实执行（manual / schedule / queue）且开关开启 -> 触发后端自动最小化
             config_manager.config.settings = GlobalPresetSettings(auto_minimize_on_run=True)
-            runner_service.run_tool_sync(tool, dry_run=False, trigger_source="schedule")
-            runner_service.run_tool_sync(tool, dry_run=False, trigger_source="queue")
+            runner_service.run_tool_sync(tool, trigger_source="schedule")
+            runner_service.run_tool_sync(tool, trigger_source="queue")
             self.assertEqual(mock_min.call_count, 2)
 
-            # 2. 演练模式、WebUI 托管服务、或关闭开关 -> 不应触发最小化
-            runner_service.run_tool_sync(tool, dry_run=True, trigger_source="manual")
-            runner_service.run_tool_sync(tool, dry_run=False, trigger_source="webui_takeover")
+            # 2. WebUI 托管服务或关闭开关 -> 不应触发最小化
+            runner_service.run_tool_sync(tool, trigger_source="webui_takeover")
             config_manager.config.settings = GlobalPresetSettings(auto_minimize_on_run=False)
-            runner_service.run_tool_sync(tool, dry_run=False, trigger_source="manual")
+            runner_service.run_tool_sync(tool, trigger_source="manual")
             self.assertEqual(mock_min.call_count, 2)
 
         # 3. WindowManager.minimize() 幂等保护：已处于最小化时直接返回 already_minimized=True 且不重复调用 ShowWindow

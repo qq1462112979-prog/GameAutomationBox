@@ -21,8 +21,8 @@ def save_task_queue(queue: TaskQueueConfig):
 
 
 @router.post("/api/queues/{queue_id}/start")
-def start_task_queue(queue_id: str, dry_run: bool = False):
-    return scheduler_service.start_queue_async(queue_id, dry_run=dry_run)
+def start_task_queue(queue_id: str):
+    return scheduler_service.start_queue_async(queue_id)
 
 
 @router.post("/api/queues/stop")

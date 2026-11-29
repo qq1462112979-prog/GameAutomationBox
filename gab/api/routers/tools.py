@@ -36,7 +36,6 @@ class InspectCliRequest(BaseModel):
 class RunToolRequest(BaseModel):
     override_args: str = ""
     use_gui: bool = False
-    dry_run: bool = False
     config_override: Optional[Dict[str, Any]] = None
     force_override_args: bool = False
 
@@ -291,7 +290,6 @@ def run_single_tool(tool_id: str, req: RunToolRequest):
         tool,
         req.override_args,
         req.use_gui,
-        req.dry_run,
         config_override=req.config_override,
         force_override_args=req.force_override_args,
     )

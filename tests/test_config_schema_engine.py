@@ -497,10 +497,10 @@ class TestConfigSchemaApiEndpoints(unittest.TestCase):
             flow1 = ToolConfig(id="t_flow1", name="MaaFgo (流程 1)", adapter_id="maafgo", root_dir=tmp, cli_args="--autostart")
             flow2 = ToolConfig(id="t_flow2", name="MaaFgo (流程 2)", adapter_id="maafgo", root_dir=tmp, cli_args="--autostart -i 配置1")
 
-            ctx = runner_service.try_reserve_tool(flow1, dry_run=False)
+            ctx = runner_service.try_reserve_tool(flow1)
             self.assertIsNotNone(ctx)
             try:
-                res2 = runner_service.start_tool_async(flow2, dry_run=False)
+                res2 = runner_service.start_tool_async(flow2)
                 self.assertFalse(res2["success"])
                 self.assertIn("MaaFgo (流程 1)", res2["error"])
 

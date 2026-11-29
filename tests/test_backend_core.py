@@ -564,7 +564,7 @@ class TestEmulatorDriverAndAdb(unittest.TestCase):
             # 1) 单脚本定时：触发 -> 占用运行态 -> 拒绝重入 -> 完成清理 & 执行后置动作
             done_evt = threading.Event()
 
-            def fake_run_ok(tool, override_args="", use_gui=False, dry_run=False, reserved_ctx=None, **kwargs):
+            def fake_run_ok(tool, override_args="", use_gui=False, reserved_ctx=None, **kwargs):
                 if reserved_ctx:
                     reserved_ctx.is_active = False
                     with runner_service._lock:
@@ -583,7 +583,7 @@ class TestEmulatorDriverAndAdb(unittest.TestCase):
             # 2) 队列计划中某步骤被手动终止 (terminated)：应联动中止整个队列且不触发后置动作 (方案 A)
             executed_tools = []
 
-            def fake_run_terminated(tool, override_args="", use_gui=False, dry_run=False, reserved_ctx=None, **kwargs):
+            def fake_run_terminated(tool, override_args="", use_gui=False, reserved_ctx=None, **kwargs):
                 executed_tools.append((tool.id, kwargs.get("trigger_source"), kwargs.get("source_id")))
                 return TaskRunRecord(tool_id=tool.id, tool_name=tool.name, start_time="2026-01-01 00:00:00", status="terminated")
 
@@ -605,7 +605,7 @@ class TestEmulatorDriverAndAdb(unittest.TestCase):
             started_evt = threading.Event()
             release_evt = threading.Event()
 
-            def fake_run_blocking(tool, override_args="", use_gui=False, dry_run=False, reserved_ctx=None, **kwargs):
+            def fake_run_blocking(tool, override_args="", use_gui=False, reserved_ctx=None, **kwargs):
                 started_evt.set()
                 release_evt.wait(timeout=3.0)
                 if reserved_ctx:

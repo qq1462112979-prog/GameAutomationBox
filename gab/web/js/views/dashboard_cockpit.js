@@ -389,7 +389,7 @@ export function renderHistoryTable() {
     if (histTag) histTag.textContent = `${list.length} 条记录`;
 
     if (list.length === 0) {
-        tbody.innerHTML = `<tr><td class="cockpit-empty-center" colspan="7">暂无运行记录，可点击顶部【沙盒演练】或【一键启动日常序列】。</td></tr>`;
+        tbody.innerHTML = `<tr><td class="cockpit-empty-center" colspan="7">暂无运行记录，可点击顶部【一键启动日常序列】。</td></tr>`;
         return;
     }
     tbody.innerHTML = list.slice(0, 20).map(item => {

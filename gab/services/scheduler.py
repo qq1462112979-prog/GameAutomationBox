@@ -52,7 +52,6 @@ class QueueSchedulerService:
             "next_tool_name": "",
             "schedule_id": None,
             "schedule_name": "",
-            "dry_run": False,
             "step_results": [],
             "stop_requested": False,
         }
@@ -120,7 +119,6 @@ class QueueSchedulerService:
     def start_queue_async(
         self,
         queue_id: str,
-        dry_run: bool = False,
         on_complete: Optional[Callable[[bool, bool], None]] = None,
         schedule_id: Optional[str] = None,
         schedule_name: str = "",
@@ -155,7 +153,6 @@ class QueueSchedulerService:
                 "next_tool_name": "",
                 "schedule_id": schedule_id,
                 "schedule_name": schedule_name,
-                "dry_run": dry_run,
                 "step_results": [
                     {"step_id": s.step_id, "tool_id": s.tool_id, "status": "pending"}
                     for s in enabled_steps
@@ -171,7 +168,7 @@ class QueueSchedulerService:
 
         t = threading.Thread(
             target=self._run_queue_worker,
-            args=(target_q, dry_run, on_complete, schedule_id, schedule_name),
+            args=(target_q, on_complete, schedule_id, schedule_name),
             daemon=True,
         )
         t.start()
@@ -202,7 +199,6 @@ class QueueSchedulerService:
     def _run_queue_worker(
         self,
         queue: TaskQueueConfig,
-        dry_run: bool = False,
         on_complete: Optional[Callable[[bool, bool], None]] = None,
         schedule_id: Optional[str] = None,
         schedule_name: str = "",
@@ -280,7 +276,6 @@ class QueueSchedulerService:
                     tool=tool,
                     override_args=effective_args,
                     use_gui=step.use_gui_mode,
-                    dry_run=dry_run,
                     trigger_source=src_type,
                     source_id=src_id,
                     source_label=src_label,
@@ -375,7 +370,7 @@ class QueueSchedulerService:
                 on_complete(all_succeeded, was_stopped)
             except Exception as e:
                 runner_service.emit_system_log(f"[定时执行后置终止异常] {e}")
-        elif not dry_run and not was_stopped:
+        elif not was_stopped:
             q_action = getattr(queue, "post_action", "none") or "none"
             if q_action != "none":
                 self.execute_termination_action(
@@ -734,7 +729,6 @@ class QueueSchedulerService:
             })
             res = self.start_queue_async(
                 sched.target_id,
-                dry_run=False,
                 on_complete=_finish_schedule,
                 schedule_id=sched.id,
                 schedule_name=sched.name,
@@ -759,11 +753,10 @@ class QueueSchedulerService:
                 runner_service.emit_system_log(f"[定时执行异常] {err_msg}，终止动作已取消。")
                 return {"success": False, "error": err_msg}
 
-            max_attempts = runner_service._compute_max_attempts(tool, False)
+            max_attempts = runner_service._compute_max_attempts(tool)
             reserved = runner_service.try_reserve_tool(
                 tool,
                 use_gui=False,
-                dry_run=False,
                 max_attempts=max_attempts,
                 trigger_source="schedule",
                 source_id=sched.id,
@@ -808,7 +801,6 @@ class QueueSchedulerService:
                         tool,
                         override_args="",
                         use_gui=False,
-                        dry_run=False,
                         reserved_ctx=reserved,
                     )
                 finally:

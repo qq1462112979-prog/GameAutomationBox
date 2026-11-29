@@ -43,14 +43,13 @@ export async function takeoverToolNativeWindow(toolId, action = "focus", autoSta
 
 const pendingToolActions = new Set();
 
-export async function runSingleTool(toolId, useGui = false, dryRun = false) {
+export async function runSingleTool(toolId, useGui = false) {
     if (pendingToolActions.has(toolId)) return;
     pendingToolActions.add(toolId);
     try {
         const res = await apiCall(`/api/tools/${toolId}/run`, "POST", {
             override_args: "",
-            use_gui: useGui,
-            dry_run: dryRun
+            use_gui: useGui
         });
         if (res.success) {
             showToast(res.message, "#10b981");
@@ -223,12 +222,7 @@ export function showToolContextMenu(event, toolId) {
             {
                 label: "立即运行",
                 iconHtml: ICONS.play,
-                onClick: () => runSingleTool(tool.id, false, false),
-            },
-            {
-                label: "模拟演练",
-                iconHtml: ICONS.flask,
-                onClick: () => runSingleTool(tool.id, false, true),
+                onClick: () => runSingleTool(tool.id, false),
             },
         ]
         : [

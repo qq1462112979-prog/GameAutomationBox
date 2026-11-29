@@ -190,10 +190,8 @@ export function renderMobileOverviewDynamic() {
     }
 
     const btnStart = document.getElementById("mBtnQueueStart");
-    const btnDry = document.getElementById("mBtnQueueDry");
     const btnStop = document.getElementById("mBtnQueueStop");
     if (btnStart) btnStart.style.display = qState.running ? "none" : "inline-flex";
-    if (btnDry) btnDry.style.display = qState.running ? "none" : "inline-flex";
     if (btnStop) btnStop.style.display = qState.running ? "inline-flex" : "none";
 
     const stepsBar = document.getElementById("mQueueStepsBar");
@@ -264,13 +262,13 @@ export async function toggleMobileQueueStep(idx, enabled) {
     }
 }
 
-export async function mobileStartQueue(dryRun) {
+export async function mobileStartQueue() {
     try {
         const q = getMainQueue();
         await mApiCall("/api/queues", "POST", q);
-        const res = await mApiCall(`/api/queues/${encodeURIComponent(q.id)}/start?dry_run=${dryRun}`, "POST");
+        const res = await mApiCall(`/api/queues/${encodeURIComponent(q.id)}/start`, "POST");
         if (res.success) {
-            showMobileToast(dryRun ? "已启动沙盒演练序列" : (res.message || "序列已启动"), "#10b981");
+            showMobileToast(res.message || "序列已启动", "#10b981");
             mobileHooks.manualRefreshAll();
         } else {
             showMobileToast(res.error || "启动失败", "#ef4444");
@@ -357,8 +355,7 @@ export function renderMobileGamesAndTools() {
                     ` : `
                         <button class="m-btn m-btn-danger m-btn-sm m-flex-1" onclick="mobileStopTool('${escapeHtml(tool.id)}')">强制终止脚本</button>
                     `) : `
-                        <button class="m-btn m-btn-primary m-btn-sm m-flex-1" onclick="mobileRunTool('${escapeHtml(tool.id)}', false)">立即运行</button>
-                        <button class="m-btn m-btn-sm" onclick="mobileRunTool('${escapeHtml(tool.id)}', true)">演练</button>
+                        <button class="m-btn m-btn-primary m-btn-sm m-flex-1" onclick="mobileRunTool('${escapeHtml(tool.id)}')">立即运行</button>
                     `}
                 </div>
             </div>`;
@@ -378,12 +375,11 @@ export function renderMobileGamesAndTools() {
     }).join("");
 }
 
-export async function mobileRunTool(toolId, dryRun) {
+export async function mobileRunTool(toolId) {
     try {
         const res = await mApiCall(`/api/tools/${encodeURIComponent(toolId)}/run`, "POST", {
             override_args: "",
-            use_gui: false,
-            dry_run: dryRun
+            use_gui: false
         });
         showMobileToast(res.message || "已启动工具", res.success ? "#10b981" : "#ef4444");
         mobileHooks.manualRefreshAll();

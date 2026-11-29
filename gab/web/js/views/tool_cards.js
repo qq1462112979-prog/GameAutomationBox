@@ -56,10 +56,7 @@ export function buildToolRunningBadgeHtml(runInfo, presence = null) {
 export function buildToolRunActionHtml(toolId, isTaskRunning) {
     const safeId = escapeHtml(toolId);
     if (!isTaskRunning) {
-        return `
-            <button class="btn-icon primary tool-action-icon" onclick="runSingleTool('${safeId}', false, false)" title="运行脚本" aria-label="运行脚本">${ICONS.play}</button>
-            <button class="btn-icon tool-action-icon" onclick="runSingleTool('${safeId}', false, true)" title="模拟演练（仅预览启动命令）" aria-label="模拟演练">${ICONS.flask}</button>
-        `;
+        return `<button class="btn-icon primary tool-action-icon" onclick="runSingleTool('${safeId}', false)" title="运行脚本" aria-label="运行脚本">${ICONS.play}</button>`;
     }
     return `<button class="btn-icon danger-active tool-action-icon" onclick="stopSingleTool('${safeId}')" title="终止正在运行的自动化任务" aria-label="终止脚本">${ICONS.stop}</button>`;
 }

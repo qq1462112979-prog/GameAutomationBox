@@ -665,7 +665,7 @@ class TestExecutionModeAndCliHelpParsing(unittest.TestCase):
             self.assertTrue(eff_gui)
             self.assertTrue(ep.endswith("GuiClient.exe"))
             self.assertEqual(args, "--minimized")
-            self.assertEqual(RunnerService._format_mode_label(mode, eff_gui, False, "task"), "GUI 观测")
+            self.assertEqual(RunnerService._format_mode_label(mode, eff_gui, "task"), "GUI 观测")
 
         with patch("gab.adapters.registry.adapter_registry.get_adapter", return_value=ad_cfg):
             ep, args, mode, eff_gui = RunnerService._resolve_execution_target(tool_cfg, override_args="", use_gui=False)
@@ -673,7 +673,7 @@ class TestExecutionModeAndCliHelpParsing(unittest.TestCase):
             self.assertFalse(eff_gui)
             self.assertTrue(ep.endswith("worker.exe"))
             self.assertEqual(args, "")
-            self.assertEqual(RunnerService._format_mode_label(mode, eff_gui, False, "task"), "配置驱动")
+            self.assertEqual(RunnerService._format_mode_label(mode, eff_gui, "task"), "配置驱动")
 
     def test_execution_mode_override_and_api_state_effective_mode(self):
         import tempfile
