@@ -60,6 +60,7 @@ GAB 采用 **「Python (FastAPI + Uvicorn) 后端 + Web 前端 (PC 控制台 / �
 * `.bat` / `.cmd` **严禁任何非 ASCII 字符**或嵌套 PowerShell 提权，仅作 `cd /d` 与转交执行；中文交互与 UAC 提权（`ShellExecuteW "runas"`）一律下沉至 UTF-8 Python 脚本。
 * 后台子进程统一使用 `gab.core.win_utils` 的 `NO_WINDOW_FLAGS` / `DETACHED_FLAGS`；探测 `--help` / `--version` 前必须经 `is_gui_executable()` 校验 PE 头；路径解析统一使用 `get_app_base_dir()`。
 * 发版须同步 5 处版本号（[`package.json`](./package.json)、[`pyproject.toml`](./pyproject.toml)、[`src-tauri/Cargo.toml`](./src-tauri/Cargo.toml)、[`src-tauri/tauri.conf.json`](./src-tauri/tauri.conf.json)、[`gab/web/index.html`](./gab/web/index.html)，流程见 [`WORKFLOW_GUIDE.md`](./WORKFLOW_GUIDE.md)）；`data/`、`build/`、`dist/` 不入库，日常挂机使用 `build_release.py --zip` 便携目录。
+* **环境与依赖约束**：本地构建桌面壳统一使用 [`build_desktop.py`](./scripts/build_desktop.py)（自动探测 MinGW 与 ASCII 缓存路径），避免裸跑 `cargo` 缺工具链报错；新增/调整 Python 依赖须同步 [`pyproject.toml`](./pyproject.toml) 与 [`requirements.txt`](./requirements.txt) 并显式声明主版本兼容上界（如 `<next_major>`）。
 
 ---
 
@@ -70,4 +71,5 @@ GAB 采用 **「Python (FastAPI + Uvicorn) 后端 + Web 前端 (PC 控制台 / �
 * **Python 静态类型与质量红线 (Pyrefly 零告警)**：
   * 修改 Python 代码收尾前必须执行 `py -m pyrefly check --min-severity warn`（全量或针对改动文件），确保 **0 Error / 0 Warning**（配置以根目录 [`pyrefly.toml`](./pyrefly.toml) 为单一事实源）。
   * **类型契约四严禁**：① 严禁隐式 Optional（凡默认值 `= None` 的参数必须显式标注 `Optional[T]`）；② 严禁条件导入后在 `try/except` 外靠布尔标志访问可能未绑定的模块名，须在模块入口先初始化；③ 严禁对已知静态类型的变量叠加无意义 `int()`/`str()`/`bool()` 包装；④ 严禁为压制残缺第三方类型桩满文件堆 `# type: ignore`，对无可靠类型桩的 Win32 C 扩展（`win32gui`/`win32con`、`ctypes.WinDLL` 序号导出）或失真底层接口，须在导入/调用边界统一使用 `cast(Any, ...)` 最小范围隔离。
+* **跨环境与测试隔离**：测试与 CI 脚本禁止依赖特定 Shell 通配符展开（如 `*.test.mjs`，须显式枚举文件）；集成/E2E 测试必须通过临时目录隔离 `data/` 并屏蔽系统计划任务与托盘副作用。
 * **防腐巡检**：每个 Issue 收尾前运行 `audit_repo.py --scope local`；每 3~5 个 Issue、大型重构后或发版前激活 [`gab-architecture-audit`](./.agents/skills/gab-architecture-audit/SKILL.md) 运行 `--scope global`，发现文件超长先建拆分治理 Issue。

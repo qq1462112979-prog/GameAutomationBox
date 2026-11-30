@@ -85,10 +85,31 @@ class TestRepoDocsConsistency(unittest.TestCase):
 
     def test_current_repo_passes_docs_and_agents_parity(self) -> None:
         errors: List[str] = []
+        warnings: List[str] = []
         AUDIT_MOD.check_version_parity(errors)
         AUDIT_MOD.check_agents_links(errors)
         AUDIT_MOD.check_docs_consistency(errors)
+        AUDIT_MOD.check_dependency_upper_bounds(warnings)
         self.assertEqual(errors, [])
+        self.assertEqual(warnings, [])
+
+    def test_detects_unbounded_dependencies_and_spec_drift(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "pyproject.toml").write_text(
+                '[project]\ndependencies = [\n  "fastapi>=0.115.0",\n  "pydantic>=2.7.0,<3.0",\n]\n',
+                encoding="utf-8",
+            )
+            (root / "requirements.txt").write_text(
+                "fastapi>=0.115.0,<1.0\npydantic>=2.7.0,<3.0\n",
+                encoding="utf-8",
+            )
+            warnings: List[str] = []
+            AUDIT_MOD.check_dependency_upper_bounds(warnings, root_dir=root)
+            joined = "\n".join(warnings)
+            self.assertIn("DEPS UNBOUNDED", joined)
+            self.assertIn("fastapi", joined)
+            self.assertIn("DEPS SPEC DRIFT", joined)
 
 
 if __name__ == "__main__":

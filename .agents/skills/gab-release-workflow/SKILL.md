@@ -36,6 +36,7 @@ description: >-
    `py -m compileall -q gab run_gab.py tests && py -m unittest discover -s tests -v && py .agents/skills/gab-architecture-audit/scripts/audit_repo.py --scope global`
 4. 运行前端全量 ES Module 语法与样式规范检查：
    `py .agents/skills/gab-frontend-guard/scripts/check_frontend.py --all-js`
+5. 若改动了 `src-tauri/` Rust 源码，须通过 `py scripts/build_desktop.py` 重编桌面壳（内置 MinGW/ASCII 路径探测，勿直接裸跑无探测的 `cargo` 命令）。
 
 ## 4. Commit、Tag、打包与 GitHub Release 发布
 
@@ -50,12 +51,14 @@ description: >-
    git tag -a vX.Y.Z -m "GameAutomationBox vX.Y.Z"
    git push origin vX.Y.Z
    ```
-3. **构建绿色便携封装版（默认 `--onedir --noconsole --uac-admin`）**：
+3. **核验远端 GitHub Actions CI 全绿**：
+   推送后运行 `gh run list --limit 3`（或 `gh run watch <run_id>`），确认 `python-and-frontend-checks`（含 Ruff、Pyrefly、单测、E2E）与 `tauri-rust-check` 均已 `success`。
+4. **构建绿色便携封装版（默认 `--onedir --noconsole --uac-admin`）**：
    ```bash
    F:\python\python.exe scripts/build_release.py --zip
    ```
    产物输出至 `dist/GameAutomationBox_vX.Y.Z/` 与 `dist/GameAutomationBox_vX.Y.Z.zip`。
-4. **上架 GitHub Release**：
+5. **上架 GitHub Release**：
    ```bash
    gh release create vX.Y.Z "dist/GameAutomationBox_vX.Y.Z.zip" --title "GameAutomationBox vX.Y.Z" --notes "<更新说明>"
    ```

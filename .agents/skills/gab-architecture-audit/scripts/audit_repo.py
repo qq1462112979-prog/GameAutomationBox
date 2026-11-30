@@ -181,26 +181,58 @@ def _norm_pkg_name(spec: str) -> str:
     return base.strip().lower().replace("_", "-")
 
 
-def _parse_pyproject_deps(pyproject: Path) -> Tuple[Set[str], Set[str]]:
+def _parse_pyproject_dep_specs(pyproject: Path) -> Tuple[List[str], List[str]]:
     raw = pyproject.read_text(encoding="utf-8")
     if _tomllib is not None:
         data: Dict[str, Any] = _tomllib.loads(raw)
         proj = data.get("project") or {}
-        runtime = {_norm_pkg_name(str(s)) for s in (proj.get("dependencies") or []) if str(s).strip()}
+        runtime = [str(s).strip() for s in (proj.get("dependencies") or []) if str(s).strip()]
         opt = proj.get("optional-dependencies") or {}
-        dev: Set[str] = set()
+        dev: List[str] = []
         for group_items in opt.values():
             if isinstance(group_items, list):
-                dev.update(_norm_pkg_name(str(s)) for s in group_items if str(s).strip())
+                dev.extend(str(s).strip() for s in group_items if str(s).strip())
         return runtime, dev
 
-    def _extract_array(key: str) -> Set[str]:
+    def _extract_array(key: str) -> List[str]:
         m = re.search(rf"^{re.escape(key)}\s*=\s*\[(.*?)\]", raw, re.MULTILINE | re.DOTALL)
         if not m:
-            return set()
-        return {_norm_pkg_name(item) for item in re.findall(r'"([^"]+)"', m.group(1))}
+            return []
+        return [item.strip() for item in re.findall(r'"([^"]+)"', m.group(1)) if item.strip()]
 
     return _extract_array("dependencies"), _extract_array("dev")
+
+
+def _parse_pyproject_deps(pyproject: Path) -> Tuple[Set[str], Set[str]]:
+    runtime_specs, dev_specs = _parse_pyproject_dep_specs(pyproject)
+    return {_norm_pkg_name(s) for s in runtime_specs}, {_norm_pkg_name(s) for s in dev_specs}
+
+
+def check_dependency_upper_bounds(warnings: List[str], root_dir: Path = ROOT_DIR) -> None:
+    """检查 pyproject.toml 与 requirements.txt 是否为依赖声明了兼容上界 (< / == / ~=)"""
+    pyproject = root_dir / "pyproject.toml"
+    if not pyproject.exists():
+        return
+    runtime_specs, dev_specs = _parse_pyproject_dep_specs(pyproject)
+    unbounded: List[str] = []
+    for spec in runtime_specs + dev_specs:
+        ver_part = spec.split(";", 1)[0].strip()
+        if not any(op in ver_part for op in ("<", "==", "~=")):
+            unbounded.append(_norm_pkg_name(ver_part))
+    if unbounded:
+        warnings.append(
+            f"[DEPS UNBOUNDED] pyproject.toml 以下依赖缺少版本上界约束 (<next_major>): {', '.join(sorted(set(unbounded)))}"
+        )
+
+    req_file = root_dir / "requirements.txt"
+    if req_file.exists():
+        req_lines = [
+            line.strip()
+            for line in req_file.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        if set(req_lines) != set(runtime_specs):
+            warnings.append("[DEPS SPEC DRIFT] requirements.txt 与 pyproject.toml 的版本约束表达式未完全对齐")
 
 
 def _collect_third_party_imports(py_files: List[Path], errors: List[str]) -> Set[str]:
@@ -376,6 +408,7 @@ def main() -> int:
     check_agents_links(errors)
     check_docs_consistency(errors)
     check_python_dependencies(errors, warnings)
+    check_dependency_upper_bounds(warnings)
 
     if args.scope == "local":
         changed = check_local_changes_hint(warnings)
