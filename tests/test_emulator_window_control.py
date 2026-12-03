@@ -396,7 +396,7 @@ class TestBlueStacksDriverAndWindowControl(unittest.TestCase):
                 self.assertEqual(pid_map[1001], "BlueStacks #0 (Nougat32) (主窗口)")
                 self.assertEqual(pid_map[1002], "BlueStacks #1 (Pie64_1) (主窗口)")
 
-            with patch("gab.services.emulator_driver.launch_detached_process") as mock_launch:
+            with patch("gab.services.emulator_bluestacks.launch_detached_process") as mock_launch:
                 self.assertTrue(drv.launch(1))
                 mock_launch.assert_called_once_with([str(player), "--instance", "Pie64_1"], cwd=tmp)
 
