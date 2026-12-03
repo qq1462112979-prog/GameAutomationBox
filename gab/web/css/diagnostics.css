@@ -471,3 +471,12 @@ details[open] > :not(summary) {
     border: 1px dashed var(--border-subtle);
     border-radius: var(--radius-md);
 }
+
+/* 进程监控与异常诊断补充样式（从 utilities.css 归位） */
+.proc-section-heading { font-size: var(--fs-sm); font-weight: 500; color: var(--text-secondary); margin-bottom: 4px; }
+.proc-group-title { font-size: var(--fs-xs); font-weight: 500; color: var(--text-secondary); margin-bottom: 5px; text-transform: uppercase; letter-spacing: 0.5px; }
+.proc-err-text { font-size: var(--fs-xs); color: var(--c-danger); padding: 8px; }
+
+.diag-empty-box { color: var(--text-secondary); font-size: var(--fs-sm); padding: 8px; }
+.diag-err-pre { background: var(--bg-terminal); padding: 8px; border-radius: var(--radius-sm); margin-top: 5px; overflow-x: auto; max-height: 180px; overflow-y: auto; color: var(--c-danger-text); }
+.diag-danger-box { border-color: rgba(239, 68, 68, 0.4); margin-bottom: 6px; }

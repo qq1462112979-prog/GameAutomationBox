@@ -148,28 +148,7 @@
     border-radius: 3px;
 }
 
-/* 极简下拉浮层（对齐 .gab-select-portal-menu 尺寸、阴影与内边距规范） */
-.gab-flow-picker-portal {
-    display: none;
-    position: fixed;
-    z-index: 3500;
-    box-sizing: border-box;
-    background: var(--bg-surface);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-    box-shadow: var(--shadow-popover);
-    max-height: 260px;
-    overflow-y: auto;
-    padding: 4px;
-}
-
-.gab-flow-picker-portal.open {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    animation: fadeIn var(--duration-fast) var(--ease-out-expo);
-}
-
+/* 极简下拉浮层（通用容器与交互复用 widgets.css，此处仅保留流程选择器特化排版） */
 .flow-picker-menu-sep {
     height: 1px;
     margin: 3px 6px;
@@ -181,30 +160,10 @@
     display: flex;
     align-items: center;
     gap: 7px;
-    width: 100%;
-    box-sizing: border-box;
-    padding: 6px 10px;
-    background: transparent;
     border: none;
-    border-radius: var(--radius-sm);
-    cursor: pointer;
     text-align: left;
     font-family: inherit;
-    font-size: var(--fs-sm);
-    color: var(--text-soft);
     flex-shrink: 0;
-    transition: background-color 0.12s ease, color 0.12s ease;
-}
-
-.flow-picker-option:hover {
-    background: var(--border-subtle);
-    color: var(--text-bright);
-}
-
-.flow-picker-option.active {
-    background: var(--border-subtle);
-    color: var(--c-active);
-    font-weight: 500;
 }
 
 .flow-picker-option-name {

@@ -5,10 +5,32 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>GameAutomationBox (GAB) - 二游自动化日常控制台</title>
     <link rel="icon" href="/static/assets/icon.ico">
-    <link rel="stylesheet" href="/static/tokens.css?v=1.0.11">
-    <link rel="stylesheet" href="/static/styles.css?v=4.1.31">
+    <link rel="stylesheet" href="/static/tokens.css?v=1.0.12">
+    <link rel="stylesheet" href="/static/styles.css?v=4.1.32">
 </head>
 <body>
+    <svg class="svg-sprite" aria-hidden="true">
+        <defs>
+            <symbol id="icon-chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></symbol>
+            <symbol id="icon-chevron-left" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"></polyline></symbol>
+            <symbol id="icon-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect></symbol>
+            <symbol id="icon-window" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></symbol>
+            <symbol id="icon-activity" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></symbol>
+            <symbol id="icon-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></symbol>
+            <symbol id="icon-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></symbol>
+            <symbol id="icon-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></symbol>
+            <symbol id="icon-play" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></symbol>
+            <symbol id="icon-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"></rect></symbol>
+            <symbol id="icon-save" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></symbol>
+            <symbol id="icon-refresh" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></symbol>
+            <symbol id="icon-terminal" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></symbol>
+            <symbol id="icon-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></symbol>
+            <symbol id="icon-cpu" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" ry="2"></rect><rect x="9" y="9" width="6" height="6"></rect></symbol>
+            <symbol id="icon-tray" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"></rect><line x1="2" y1="15" x2="22" y2="15"></line><circle cx="17" cy="17.5" r="1"></circle></symbol>
+            <symbol id="icon-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></symbol>
+            <symbol id="icon-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></symbol>
+        </defs>
+    </svg>
     <!-- 顶部全局控制栏 (兼容 Tauri 与标准桌面无边框拖拽) -->
     <header class="topbar" data-tauri-drag-region>
         <div class="brand">
@@ -63,7 +85,7 @@
             <div class="sidebar-top-bar">
                 <span class="nav-group-label sidebar-nav-label">工作台</span>
                 <button class="sidebar-toggle-btn" onclick="toggleSidebarCollapse()" title="收起/展开左侧导航">
-                    <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"></polyline></svg>
+                    <svg class="icon icon-sm"><use href="#icon-chevron-left"></use></svg>
                 </button>
             </div>
 
@@ -81,22 +103,13 @@
             </div>
 
             <div class="nav-item" data-view="tools" onclick="switchView('tools')" title="脚本库管理">
-                <svg class="icon icon-lg" viewBox="0 0 24 24">
-                    <rect x="3" y="3" width="7" height="7" rx="1"></rect>
-                    <rect x="14" y="3" width="7" height="7" rx="1"></rect>
-                    <rect x="14" y="14" width="7" height="7" rx="1"></rect>
-                    <rect x="3" y="14" width="7" height="7" rx="1"></rect>
-                </svg>
+                <svg class="icon icon-lg"><use href="#icon-grid"></use></svg>
                 <span>脚本库</span>
                 <span id="badgeToolCount" class="nav-badge">2</span>
             </div>
 
             <div class="nav-item" data-view="webui" onclick="switchView('webui')" title="WebUI 内嵌窗口">
-                <svg class="icon icon-lg" viewBox="0 0 24 24">
-                    <rect x="2" y="3" width="20" height="14" rx="1"></rect>
-                    <line x1="8" y1="21" x2="16" y2="21"></line>
-                    <line x1="12" y1="17" x2="12" y2="21"></line>
-                </svg>
+                <svg class="icon icon-lg"><use href="#icon-window"></use></svg>
                 <span>WebUI</span>
                 <span id="badgeWebuiCount" class="nav-badge">0</span>
             </div>
@@ -135,7 +148,7 @@
                             <div id="statTotalTools" class="stat-value">2</div>
                         </div>
                         <div class="stat-icon-box">
-                            <svg class="icon icon-lg" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect></svg>
+                            <svg class="icon icon-lg"><use href="#icon-grid"></use></svg>
                         </div>
                     </div>
                     <div class="stat-card">
@@ -144,7 +157,7 @@
                             <div id="statRunningTools" class="stat-value">0</div>
                         </div>
                         <div class="stat-icon-box">
-                            <svg class="icon icon-lg" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
+                            <svg class="icon icon-lg"><use href="#icon-activity"></use></svg>
                         </div>
                     </div>
                     <div class="stat-card">
@@ -153,7 +166,7 @@
                             <div id="statActiveSchedules" class="stat-value">0 启用</div>
                         </div>
                         <div class="stat-icon-box">
-                            <svg class="icon icon-lg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                            <svg class="icon icon-lg"><use href="#icon-clock"></use></svg>
                         </div>
                     </div>
                     <div class="stat-card u-pointer" onclick="focusRightSection('diagnostics')" title="查看异常诊断">
@@ -162,7 +175,7 @@
                             <div id="statAnomalies" class="stat-value">0</div>
                         </div>
                         <div class="stat-icon-box">
-                            <svg class="icon icon-lg" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+                            <svg class="icon icon-lg"><use href="#icon-shield"></use></svg>
                         </div>
                     </div>
                 </div>
@@ -173,26 +186,26 @@
                     <div id="card_pipeline" class="collapsible-card">
                         <div class="collapsible-header" onclick="toggleCollapsible('card_pipeline')">
                             <div class="collapsible-title">
-                                <svg class="icon chevron-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                <svg class="icon chevron-icon"><use href="#icon-chevron"></use></svg>
                                 <svg class="icon" viewBox="0 0 24 24"><polyline points="16 3 21 3 21 8"></polyline><line x1="4" y1="20" x2="21" y2="3"></line><polyline points="21 16 21 21 16 21"></polyline><line x1="15" y1="15" x2="21" y2="21"></line><line x1="4" y1="4" x2="9" y2="9"></line></svg>
                                 <span>任务序列</span>
                                 <span id="queueStateTag" class="tag">空闲待命</span>
                             </div>
                             <div class="collapsible-actions" onclick="event.stopPropagation()">
                                 <button class="btn btn-sm" onclick="openAddStepModal()" title="添加执行步骤">
-                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                                    <svg class="icon icon-sm"><use href="#icon-plus"></use></svg>
                                     <span>添加步骤</span>
                                 </button>
                                 <button id="btnPipelineRun" class="btn btn-sm btn-primary" onclick="startMainQueue()" title="顺序执行序列">
-                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                                    <svg class="icon icon-sm"><use href="#icon-play"></use></svg>
                                     <span>立即执行</span>
                                 </button>
                                 <button id="btnPipelineStop" class="btn btn-sm btn-danger u-hidden" onclick="stopActiveQueue()" title="终止当前序列">
-                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"></rect></svg>
+                                    <svg class="icon icon-sm"><use href="#icon-stop"></use></svg>
                                     <span>终止序列</span>
                                 </button>
                                 <button class="btn btn-sm" onclick="saveQueueChanges()" title="保存当前序列">
-                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
+                                    <svg class="icon icon-sm"><use href="#icon-save"></use></svg>
                                     <span>保存序列</span>
                                 </button>
                             </div>
@@ -207,14 +220,14 @@
                     <div id="card_schedules" class="collapsible-card">
                         <div class="collapsible-header" onclick="toggleCollapsible('card_schedules')">
                             <div class="collapsible-title">
-                                <svg class="icon chevron-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                                <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                                <svg class="icon chevron-icon"><use href="#icon-chevron"></use></svg>
+                                <svg class="icon"><use href="#icon-clock"></use></svg>
                                 <span>定时计划</span>
                                 <span id="scheduleCountTag" class="tag">0 项</span>
                             </div>
                             <div class="collapsible-actions" onclick="event.stopPropagation()">
                                 <button class="btn btn-sm" onclick="addNewSchedule()" title="新增定时计划">
-                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                                    <svg class="icon icon-sm"><use href="#icon-plus"></use></svg>
                                     <span>新增计划</span>
                                 </button>
                             </div>
@@ -228,14 +241,14 @@
                     <div id="card_history" class="collapsible-card is-collapsed">
                         <div class="collapsible-header" onclick="toggleCollapsible('card_history')">
                             <div class="collapsible-title">
-                                <svg class="icon chevron-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                                <svg class="icon" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
+                                <svg class="icon chevron-icon"><use href="#icon-chevron"></use></svg>
+                                <svg class="icon"><use href="#icon-activity"></use></svg>
                                 <span>运行历史记录</span>
                                 <span id="historyCountTag" class="tag">0 条记录</span>
                             </div>
                             <div class="collapsible-actions" onclick="event.stopPropagation()">
                                 <button class="btn-icon" onclick="refreshState()" title="刷新历史记录">
-                                    <svg class="icon" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+                                    <svg class="icon"><use href="#icon-refresh"></use></svg>
                                 </button>
                             </div>
                         </div>
@@ -276,7 +289,7 @@
                             <span>适配器中心</span>
                         </button>
                         <button class="btn btn-primary" onclick="openCreateGameModal()">
-                            <svg class="icon" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                            <svg class="icon"><use href="#icon-plus"></use></svg>
                             <span>新建游戏</span>
                         </button>
                     </div>
@@ -290,7 +303,7 @@
                             <div id="gameTabsContainer" class="game-tabs-track"></div>
                             <div class="game-tabs-tray-actions">
                                 <button type="button" class="game-tab-nav-btn is-overflow" onclick="toggleGameTabsOverflowMenu(event)" title="全部游戏标签">
-                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                    <svg class="icon icon-sm"><use href="#icon-chevron"></use></svg>
                                 </button>
                                 <button type="button" class="game-tab-plus-btn" onclick="openCreateGameModal()" title="新建游戏标签">+</button>
                             </div>
@@ -313,7 +326,7 @@
                                 </div>
                                 <div class="game-scripts-actions">
                                     <button class="btn btn-primary btn-sm" onclick="addToolToActiveGame()" title="添加自动化脚本">
-                                        <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                                        <svg class="icon icon-sm"><use href="#icon-plus"></use></svg>
                                         <span>添加脚本</span>
                                     </button>
                                     <button class="btn btn-sm" onclick="toggleToolsViewMode()" title="切换双列紧凑 / 单列整宽排版">
@@ -323,7 +336,7 @@
                                     <button class="btn btn-sm" onclick="toggleAllToolCards(false)" title="收起全部脚本卡片">收起全部</button>
                                     <button class="btn btn-sm" onclick="toggleAllToolCards(true)" title="展开全部脚本卡片">展开全部</button>
                                     <button class="btn btn-sm" onclick="checkAllToolsUpdate()" title="检测更新">
-                                        <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+                                        <svg class="icon icon-sm"><use href="#icon-refresh"></use></svg>
                                         <span>检测更新</span>
                                     </button>
                                 </div>
@@ -353,7 +366,7 @@
                             <div id="webuiTabsContainer" class="game-tabs-track"></div>
                             <div class="game-tabs-tray-actions">
                                 <button type="button" class="game-tab-nav-btn is-overflow" onclick="toggleWebuiTabsMenu('opened', event)" title="全部已打开标签">
-                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                    <svg class="icon icon-sm"><use href="#icon-chevron"></use></svg>
                                 </button>
                                 <button type="button" class="game-tab-plus-btn" onclick="toggleWebuiTabsMenu('picker', event)" title="按需打开 WebUI 标签页">+</button>
                             </div>
@@ -368,250 +381,9 @@
             </section>
 
             <!-- =====================================================================
-                 模块 3：全局设置
+                 模块 3：全局设置（由 js/views/settings_modals.js 按 Schema 声明式渲染）
             ===================================================================== -->
-            <section id="view-settings" class="view-panel">
-                <div class="section-header">
-                    <div class="section-header-top">
-                        <div class="section-title">全局设置</div>
-                        <div class="section-desc">配置界面外观、模拟器联动参数及自动化默认策略。</div>
-                    </div>
-                    <div class="section-actions">
-                        <button class="btn btn-primary" onclick="saveGlobalSettingsFromUI()">
-                            <svg class="icon" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
-                            <span>保存设置</span>
-                        </button>
-                    </div>
-                </div>
-
-                <!-- 设置分组 1：界面外观 -->
-                <div id="set_group_ui" class="collapsible-card">
-                    <div class="collapsible-header" onclick="toggleCollapsible('set_group_ui')">
-                        <div class="collapsible-title">
-                            <svg class="icon chevron-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                            <svg class="icon" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
-                            <span>界面外观</span>
-                        </div>
-                    </div>
-                    <div class="collapsible-body">
-                        <div class="setting-row">
-                            <div class="setting-info">
-                                <div class="setting-label">界面排版密度</div>
-                                <div class="setting-sub">切换标准或紧凑布局</div>
-                            </div>
-                            <div class="setting-control">
-                                <div id="setUiDensity" class="gab-select w-155" data-val="standard"></div>
-                            </div>
-                        </div>
-
-                        <div class="setting-row">
-                            <div class="setting-info">
-                                <div class="setting-label">终端字号与日志缓存</div>
-                                <div class="setting-sub">终端文字大小与保留行数</div>
-                            </div>
-                            <div class="setting-control">
-                                <div id="setTerminalFontSize" class="gab-select w-105" data-val="13"></div>
-                                <input type="number" id="setMaxLogLines" class="input input-w-md" value="1500" title="最大日志行数">
-                                <span class="text-muted-sm">行</span>
-                            </div>
-                        </div>
-
-                        <div class="setting-row">
-                            <div class="setting-info">
-                                <div class="setting-label">删除二次确认</div>
-                                <div class="setting-sub">防止误删工具或序列步骤</div>
-                            </div>
-                            <div class="setting-control">
-                                <input type="checkbox" id="setConfirmBeforeDelete" checked>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- 设置分组 1.5：系统托盘与后台保活 -->
-                <div id="set_group_tray" class="collapsible-card">
-                    <div class="collapsible-header" onclick="toggleCollapsible('set_group_tray')">
-                        <div class="collapsible-title">
-                            <svg class="icon chevron-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                            <svg class="icon" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"></rect><line x1="2" y1="15" x2="22" y2="15"></line><circle cx="17" cy="17.5" r="1"></circle></svg>
-                            <span>系统托盘与后台保活</span>
-                        </div>
-                        <span id="trayStatusTag" class="tag">检测中</span>
-                    </div>
-                    <div class="collapsible-body">
-                        <div class="display-metrics-banner">
-                            <span id="trayStatusBannerText">正在读取系统托盘与后端常驻状态...</span>
-                            <button class="btn btn-sm btn-xs-compact" onclick="refreshTrayStatus()">刷新状态</button>
-                        </div>
-
-                        <div class="setting-row">
-                            <div class="setting-info">
-                                <div class="setting-label">点击关闭按钮 (×) 时的默认行为</div>
-                                <div class="setting-sub">最小化到托盘后将彻底释放桌面前端窗口内存，后端继续驻留并支持托盘右键快捷控制</div>
-                            </div>
-                            <div class="setting-control">
-                                <div id="setCloseToTrayBehavior" class="gab-select w-155" data-val="minimize_to_tray"></div>
-                            </div>
-                        </div>
-
-                        <div class="setting-row">
-                            <div class="setting-info">
-                                <div class="setting-label">手动启动 GAB 时直接静默驻留托盘</div>
-                                <div class="setting-sub">不自动弹出主窗口，需要查看日志或调整配置时双击托盘图标即可按需唤起</div>
-                            </div>
-                            <div class="setting-control">
-                                <input type="checkbox" id="setStartMinimizedToTray">
-                            </div>
-                        </div>
-
-                        <div class="setting-row">
-                            <div class="setting-info">
-                                <div class="setting-label">定时计划唤醒保持静默（不弹主窗口）</div>
-                                <div class="setting-sub">Windows 任务计划冷启动触发日常时仅在后台托盘运行，避免打断桌面或无谓拉起前端</div>
-                            </div>
-                            <div class="setting-control">
-                                <input type="checkbox" id="setSilentScheduleWakeup" checked>
-                            </div>
-                        </div>
-
-                        <div class="setting-row">
-                            <div class="setting-info">
-                                <div class="setting-label">启用系统托盘气泡通知</div>
-                                <div class="setting-sub">首次收起至托盘、异常卡死拦截、任务序列完成或触发自动关机倒计时时发送系统提醒</div>
-                            </div>
-                            <div class="setting-control">
-                                <input type="checkbox" id="setTrayNotificationsEnabled" checked>
-                            </div>
-                        </div>
-
-                        <div class="setting-row">
-                            <div class="setting-info">
-                                <div class="setting-label">Windows 登录时开机静默自启</div>
-                                <div class="setting-sub">通过系统任务计划程序在登录后静默拉起 GAB 后端并驻留托盘（支持高权限免 UAC 拦截）</div>
-                            </div>
-                            <div class="setting-control">
-                                <span id="autostartStatusTag" class="tag">未注册</span>
-                                <input type="checkbox" id="setAutoStartOnBoot">
-                            </div>
-                        </div>
-
-                        <div class="setting-row">
-                            <div class="setting-info">
-                                <div class="setting-label">后台服务控制</div>
-                                <div class="setting-sub">可直接平滑重启或彻底停止 GAB 后台常驻服务与托盘进程</div>
-                            </div>
-                            <div class="setting-control">
-                                <button class="btn btn-sm" onclick="restartGabBackendFromSettings()">平滑重启后台</button>
-                                <button class="btn btn-sm btn-danger" onclick="exitGabCompletelyFromUI()">彻底退出 GAB</button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- 设置分组 2：自动化与日志策略 -->
-                <div id="set_group_sys" class="collapsible-card is-collapsed">
-                    <div class="collapsible-header" onclick="toggleCollapsible('set_group_sys')">
-                        <div class="collapsible-title">
-                            <svg class="icon chevron-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                            <svg class="icon" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
-                            <span>自动化与日志策略</span>
-                        </div>
-                        <span class="tag">终端与日志偏好</span>
-                    </div>
-                    <div class="collapsible-body">
-                        <div class="setting-row">
-                            <div class="setting-info">
-                                <div class="setting-label">启动新任务前自动清空旧日志</div>
-                                <div class="setting-sub">保持实时终端仅显示当前任务或序列的最新运行输出</div>
-                            </div>
-                            <div class="setting-control">
-                                <input type="checkbox" id="setAutoClearLogsOnRun">
-                            </div>
-                        </div>
-                        <div class="setting-row">
-                            <div class="setting-info">
-                                <div class="setting-label">启动任务时自动最小化 GAB 到后台</div>
-                                <div class="setting-sub">放行子窗口前台焦点并收起桌面端主窗口，避免遮挡或窗口激活回退异常</div>
-                            </div>
-                            <div class="setting-control">
-                                <input type="checkbox" id="setAutoMinimizeOnRun" checked>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- 设置分组 3：脚本更新与网络代理 -->
-                <div id="set_group_net" class="collapsible-card is-collapsed">
-                    <div class="collapsible-header" onclick="toggleCollapsible('set_group_net')">
-                        <div class="collapsible-title">
-                            <svg class="icon chevron-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                            <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
-                            <span>脚本更新与网络代理</span>
-                        </div>
-                        <span class="tag">Release 下载源与网络代理</span>
-                    </div>
-                    <div class="collapsible-body">
-                        <div class="setting-row">
-                            <div class="setting-info">
-                                <div class="setting-label">启动 GAB 时自动检测更新</div>
-                                <div class="setting-sub">后台静默比对各工具 GitHub Release 与远端最新版本</div>
-                            </div>
-                            <div class="setting-control">
-                                <input type="checkbox" id="setCheckUpdatesOnStartup">
-                            </div>
-                        </div>
-
-                        <div class="setting-row">
-                            <div class="setting-info">
-                                <div class="setting-label">GitHub Release 下载加速镜像</div>
-                                <div class="setting-sub">国内高速下载 Release 压缩包的前缀镜像源，留空则直连官方 GitHub</div>
-                            </div>
-                            <div class="setting-control">
-                                <input type="text" id="setGithubProxyPrefix" class="input w-260" placeholder="https://ghfast.top/">
-                            </div>
-                        </div>
-
-                        <div class="setting-row">
-                            <div class="setting-info">
-                                <div class="setting-label">网络代理 (HTTP / SOCKS5)</div>
-                                <div class="setting-sub">例如 http://127.0.0.1:7890，留空则自动跟随系统环境代理</div>
-                            </div>
-                            <div class="setting-control">
-                                <input type="text" id="setHttpProxy" class="input w-260" placeholder="留空使用系统代理">
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- 设置分组 4：GAB 版本检测与升级 -->
-                <div id="set_group_self_update" class="collapsible-card">
-                    <div class="collapsible-header" onclick="toggleCollapsible('set_group_self_update')">
-                        <div class="collapsible-title">
-                            <svg class="icon chevron-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                            <svg class="icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                            <span>GAB 本体版本与升级</span>
-                        </div>
-                        <span id="gabSelfUpdateStatusTag" class="tag">待检测</span>
-                    </div>
-                    <div class="collapsible-body">
-                        <div class="setting-row">
-                            <div class="setting-info">
-                                <div class="setting-label">当前版本状态与升级渠道</div>
-                                <div id="gabSelfUpdateSummary" class="setting-sub">支持比对 GitHub Release 新版本并在便携版下保留 data/ 配置平滑升级</div>
-                            </div>
-                            <div class="setting-control">
-                                <button id="btnCheckGabSelfUpdate" type="button" class="btn btn-sm" onclick="checkGabSelfUpdateFromUI(true)">检查新版本</button>
-                                <button id="btnApplyGabSelfUpdate" type="button" class="btn btn-sm btn-primary u-hidden" onclick="applyGabSelfUpdateFromUI()">下载并升级</button>
-                                <button type="button" class="btn btn-sm" onclick="openGabReleasePageFromUI()">查看 Release</button>
-                            </div>
-                        </div>
-                        <div id="gabSelfUpdateNotesWrap" class="self-update-notes-wrap u-hidden">
-                            <div class="setting-sub">更新日志摘要</div>
-                            <pre id="gabSelfUpdateNotes" class="self-update-notes"></pre>
-                        </div>
-                    </div>
-                </div>
-            </section>
+            <section id="view-settings" class="view-panel"></section>
         </main>
 
         <!-- =====================================================================
@@ -621,7 +393,7 @@
             <!-- 收起状态下的窄竖条 -->
             <div class="right-collapsed-rail" onclick="toggleRightSidebar()" title="展开实时监控与诊断边栏">
                 <button class="btn-icon primary" title="展开边栏">
-                    <svg class="icon" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"></polyline></svg>
+                    <svg class="icon"><use href="#icon-chevron-left"></use></svg>
                 </button>
                 <span id="railAnomalyBadge" class="nav-badge u-m-0">0</span>
                 <div class="rail-vertical-label">实时监控与诊断</div>
@@ -632,10 +404,7 @@
                 <!-- 顶部栏头 -->
                 <div class="right-sidebar-header">
                     <div class="flex-row gap-2 title-135">
-                        <svg class="icon text-primary-link" viewBox="0 0 24 24">
-                            <polyline points="4 17 10 11 4 5"></polyline>
-                            <line x1="12" y1="19" x2="20" y2="19"></line>
-                        </svg>
+                        <svg class="icon text-primary-link"><use href="#icon-terminal"></use></svg>
                         <span>实时监控与诊断</span>
                     </div>
                     <div class="flex-row gap-5px">
@@ -654,16 +423,16 @@
                         <span>全部显示</span>
                     </button>
                     <button id="rtab_procs" class="right-tab-btn" onclick="switchRightFilter('procs')">
-                        <svg class="icon icon-sm" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" ry="2"></rect><rect x="9" y="9" width="6" height="6"></rect></svg>
+                        <svg class="icon icon-sm"><use href="#icon-cpu"></use></svg>
                         <span>进程监控</span>
                         <span id="badgeProcCount" class="nav-badge u-ml-xs">0</span>
                     </button>
                     <button id="rtab_monitor" class="right-tab-btn" onclick="switchRightFilter('monitor')">
-                        <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
+                        <svg class="icon icon-sm"><use href="#icon-terminal"></use></svg>
                         <span>终端日志</span>
                     </button>
                     <button id="rtab_diagnostics" class="right-tab-btn" onclick="switchRightFilter('diagnostics')">
-                        <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+                        <svg class="icon icon-sm"><use href="#icon-shield"></use></svg>
                         <span>异常诊断</span>
                         <span id="badgeAnomalyCount" class="nav-badge u-ml-xs">0</span>
                     </button>
@@ -675,8 +444,8 @@
                     <div id="rcard_cockpit" class="collapsible-card" data-rgroup="procs monitor">
                         <div class="collapsible-header" onclick="toggleCollapsible('rcard_cockpit')">
                             <div class="collapsible-title">
-                                <svg class="icon chevron-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                                <svg class="icon" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
+                                <svg class="icon chevron-icon"><use href="#icon-chevron"></use></svg>
+                                <svg class="icon"><use href="#icon-activity"></use></svg>
                                 <span>运行态监测</span>
                                 <span id="cockpitStateTag" class="tag">待命</span>
                             </div>
@@ -690,14 +459,14 @@
                     <div id="rcard_processes" class="collapsible-card" data-rgroup="procs">
                         <div class="collapsible-header" onclick="toggleCollapsible('rcard_processes')">
                             <div class="collapsible-title">
-                                <svg class="icon chevron-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                                <svg class="icon" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" ry="2"></rect><rect x="9" y="9" width="6" height="6"></rect></svg>
+                                <svg class="icon chevron-icon"><use href="#icon-chevron"></use></svg>
+                                <svg class="icon"><use href="#icon-cpu"></use></svg>
                                 <span>游戏与进程</span>
                                 <span id="procSummaryTag" class="tag">0 运行</span>
                             </div>
                             <div class="collapsible-actions" onclick="event.stopPropagation()">
                                 <button class="btn-icon icon-26" onclick="refreshProcessStatus()" title="刷新进程状态">
-                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+                                    <svg class="icon icon-sm"><use href="#icon-refresh"></use></svg>
                                 </button>
                                 <button class="btn btn-sm btn-danger btn-24-compact" onclick="killAllGamesDialog()" title="清理全部游戏与模拟器进程">
                                     <span>清理残留</span>
@@ -713,13 +482,13 @@
                     <div id="rcard_terminal" class="collapsible-card" data-rgroup="monitor">
                         <div class="collapsible-header" onclick="toggleCollapsible('rcard_terminal')">
                             <div class="collapsible-title">
-                                <svg class="icon chevron-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                                <svg class="icon" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
+                                <svg class="icon chevron-icon"><use href="#icon-chevron"></use></svg>
+                                <svg class="icon"><use href="#icon-terminal"></use></svg>
                                 <span>终端日志</span>
                             </div>
                             <div class="collapsible-actions" onclick="event.stopPropagation()">
                                 <button id="btnStopMonitorTask" class="btn btn-sm btn-danger btn-24 u-hidden" onclick="stopCurrentActiveTask()" title="终止当前正在执行的任务">
-                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"></rect></svg>
+                                    <svg class="icon icon-sm"><use href="#icon-stop"></use></svg>
                                     <span>终止运行</span>
                                 </button>
                                 <label class="check-row-sub" title="新日志自动滚到底部">
@@ -727,7 +496,7 @@
                                 </label>
                                 <div id="terminalFilterSelect" class="gab-select compact w-118" data-val="all"></div>
                                 <button class="btn-icon icon-26" onclick="clearTerminalLogs()" title="清空日志">
-                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                                    <svg class="icon icon-sm"><use href="#icon-trash"></use></svg>
                                 </button>
                             </div>
                         </div>
@@ -745,14 +514,14 @@
                     <div id="rcard_anomalies" class="collapsible-card" data-rgroup="diagnostics">
                         <div class="collapsible-header" onclick="toggleCollapsible('rcard_anomalies')">
                             <div class="collapsible-title">
-                                <svg class="icon chevron-icon" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                <svg class="icon chevron-icon"><use href="#icon-chevron"></use></svg>
                                 <svg class="icon" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
                                 <span>异常诊断报告</span>
                                 <span id="anomalyHeaderTag" class="tag">0 异常</span>
                             </div>
                             <div class="collapsible-actions" onclick="event.stopPropagation()">
                                 <button class="btn-icon danger icon-26" onclick="clearAllAnomalies()" title="清空异常记录">
-                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                                    <svg class="icon icon-sm"><use href="#icon-trash"></use></svg>
                                 </button>
                             </div>
                         </div>
@@ -772,6 +541,6 @@
     <div id="gabFlowPickerPortalMenu" class="gab-flow-picker-portal"></div>
     <div id="gabTimePickerPortalMenu" class="gab-timepicker-portal-menu"></div>
     <div id="toastContainer" class="toast-container"></div>
-    <script type="module" src="/static/js/main.js?v=1.0.90"></script>
+    <script type="module" src="/static/js/main.js?v=1.0.91"></script>
 </body>
 </html>

@@ -1,6 +1,8 @@
 import { appState, uiState, GAB_STORAGE_KEYS, collapseMemory, saveCollapseMemory, isCollapsed, setCollapsibleState } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
 import { escapeHtml, showToast, showConfirmDialog, playTabFadeEnter } from "../core/utils.js";
+import { classifyLogSeverity, matchesTerminalFilter } from "../shared/formatters.js";
+export { matchesTerminalFilter };
 import { ICONS } from "../ui/icons.js";
 import { mountGabSelect, getGabSelectVal, setGabSelectVal } from "../ui/select.js";
 import { renderHeaderAndBadges } from "./dashboard.js";
@@ -121,15 +123,6 @@ export function renderTerminalSelectors() {
     mountGabSelect("stdinTargetSelect", stdinOpts, prevStdin || stdinOpts[0].value);
 }
 
-export function matchesTerminalFilter(line, filterVal) {
-    if (!filterVal || filterVal === "all") return true;
-    const text = String(line || "");
-    if (filterVal === "__gab__") {
-        return text.includes("[GAB系统]") || text.includes("[模拟器控制]") || text.includes("[GAB]");
-    }
-    return text.includes(`[${filterVal}]`);
-}
-
 const MAX_TERMINAL_DOM_LINES = 500;
 
 export function renderTerminalLogs() {
@@ -166,21 +159,17 @@ export function appendSingleLogLine(line) {
     }
 }
 
+const LOG_SEVERITY_CLASSES = {
+    err: "log-line-error",
+    warn: "log-line-warn",
+    ok: "log-line-ok",
+    sys: "log-line-sys",
+};
+
 export function formatLogLineHtml(line) {
     const safe = escapeHtml(line);
-    if (line.includes("告警") || line.includes("异常") || line.includes("失败") || line.includes("Error") || line.includes("闪退")) {
-        return `<span class="log-line-error">${safe}</span>`;
-    }
-    if (line.includes("Watchdog") || line.includes("等待")) {
-        return `<span class="log-line-warn">${safe}</span>`;
-    }
-    if (line.includes("顺利完成") || line.includes("执行完毕") || line.includes("成功")) {
-        return `<span class="log-line-ok">${safe}</span>`;
-    }
-    if (line.includes("[GAB系统]") || line.includes("[模拟器控制]")) {
-        return `<span class="log-line-sys">${safe}</span>`;
-    }
-    return `<span>${safe}</span>`;
+    const cls = LOG_SEVERITY_CLASSES[classifyLogSeverity(line)] || "";
+    return cls ? `<span class="${cls}">${safe}</span>` : `<span>${safe}</span>`;
 }
 
 export async function clearTerminalLogs() {

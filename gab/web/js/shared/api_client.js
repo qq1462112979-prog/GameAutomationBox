@@ -48,3 +48,22 @@ export async function requestJson(url, options = {}) {
     }
     return await resp.json();
 }
+
+export function buildKillProcessPayload({
+    pid,
+    name = "",
+    adbAddress = "",
+    androidPackage = "",
+    emuDir = "",
+} = {}) {
+    if (adbAddress && androidPackage) {
+        return {
+            pid,
+            name,
+            adb_address: adbAddress,
+            android_package: androidPackage,
+            emu_dir: emuDir,
+        };
+    }
+    return { pid, name };
+}

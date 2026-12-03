@@ -2,6 +2,7 @@
 import { appState, uiState } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
 import { escapeHtml, showToast, showConfirmDialog, resolveToolTakeoverMode } from "../core/utils.js";
+import { buildKillProcessPayload } from "../shared/api_client.js";
 import { syncToolCardsRunningState } from "./tool_cards.js";
 import { openToolWebUiInGab } from "./webui.js";
 import { takeoverToolNativeWindow } from "./tool_actions.js";
@@ -175,9 +176,13 @@ export async function killProcess(pid, rawName, rawAdbAddr = "", rawAndroidPkg =
     if (!ok) return;
 
     try {
-        const payload = isAdb
-            ? { pid, name, adb_address, android_package, emu_dir }
-            : { pid, name };
+        const payload = buildKillProcessPayload({
+            pid,
+            name,
+            adbAddress: adb_address,
+            androidPackage: android_package,
+            emuDir: emu_dir,
+        });
         const res = await apiCall("/api/system/kill-process", "POST", payload);
         if (res.success) {
             showToast(res.message || `已成功终止进程 [${name}]`, "#10b981");

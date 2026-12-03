@@ -4,12 +4,15 @@ import assert from "node:assert/strict";
 import {
     POST_ACTION_LABELS,
     buildGameIconUrl,
+    buildGameIconUrlFromGame,
     buildToolIconUrl,
     buildToolIconVersion,
+    classifyLogSeverity,
     escapeHtml,
     escapeRegex,
     fmtSecClock,
     formatScheduleCycleSummary,
+    matchesTerminalFilter,
 } from "../../gab/web/js/shared/formatters.js";
 
 test("escapeHtml escapes dangerous HTML characters and handles nullish", () => {
@@ -83,5 +86,30 @@ test("formatScheduleCycleSummary formats daily, weekly, interval, monthly, once,
     assert.equal(formatScheduleCycleSummary({ schedule_mode: "once", once_datetime: "" }), "单次待设时间");
     assert.equal(formatScheduleCycleSummary({ schedule_mode: "once", once_datetime: "2099-03-04T12:34:00" }), "单次 2099-03-04 12:34");
     assert.equal(POST_ACTION_LABELS.close_games, "关游戏与模拟器");
+});
+
+test("buildGameIconUrlFromGame, classifyLogSeverity and matchesTerminalFilter share PC/Mobile contracts", () => {
+    assert.equal(buildGameIconUrlFromGame(null), "");
+    assert.equal(buildGameIconUrlFromGame({ game_exec_path: "", android_package: "" }), "");
+    const url = buildGameIconUrlFromGame({
+        game_exec_path: "D:\\App.exe",
+        android_package: "com.pkg",
+        emulator_dir: "D:\\Emu",
+    }, 64, "3");
+    assert.match(url, /\/api\/games\/icon\?/);
+    assert.match(url, /v=3/);
+
+    assert.equal(classifyLogSeverity("[ERROR] traceback oops"), "err");
+    assert.equal(classifyLogSeverity("任务执行失败，触发告警"), "err");
+    assert.equal(classifyLogSeverity("Watchdog 等待响应中"), "warn");
+    assert.equal(classifyLogSeverity("今日任务顺利完成"), "ok");
+    assert.equal(classifyLogSeverity("[GAB系统] 已就绪"), "ok"); // "已就绪" matches ok before sys unless without ok word
+    assert.equal(classifyLogSeverity("[GAB系统] 启动定时器"), "sys");
+    assert.equal(classifyLogSeverity("plain info"), "");
+
+    assert.equal(matchesTerminalFilter("anything", "all"), true);
+    assert.equal(matchesTerminalFilter("[GAB系统] hello", "__gab__"), true);
+    assert.equal(matchesTerminalFilter("[ToolA] hello", "__gab__"), false);
+    assert.equal(matchesTerminalFilter("[ToolA] hello", "ToolA"), true);
 });
 

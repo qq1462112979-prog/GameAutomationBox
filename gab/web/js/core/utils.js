@@ -10,7 +10,7 @@ import {
 import { apiCall } from "./api.js";
 import { ICONS } from "../ui/icons.js";
 import {
-    buildGameIconUrl,
+    buildGameIconUrlFromGame,
     buildToolIconUrl,
     buildToolIconVersion,
     escapeHtml,
@@ -124,11 +124,7 @@ export function resolveToolTakeoverMode(tool) {
 }
 
 export function getGameIconUrl(game, size = 64) {
-    const execPath = (game?.game_exec_path || "").trim();
-    const androidPkg = (game?.android_package || "").trim();
-    const emuDir = (game?.emulator_dir || "").trim();
-    if (!execPath && !androidPkg) return "";
-    return buildGameIconUrl(execPath, androidPkg, emuDir, size, String(uiState.gameIconRevision || 0));
+    return buildGameIconUrlFromGame(game, size, String(uiState.gameIconRevision || 0));
 }
 
 export function getToolAvatarHtml(tool) {

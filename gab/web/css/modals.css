@@ -295,3 +295,54 @@
     margin: 3px 2px;
 }
 
+/* 弹窗、模拟器扫描面板与远程配对专有样式（从 utilities.css 归位） */
+.modal-content-xl {
+    width: 960px;
+    max-width: 95vw;
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+}
+.modal-wide-840 { width: 840px; max-width: 95vw; max-height: 90vh; display: flex; flex-direction: column; }
+.modal-wide-860 { width: 860px; max-width: 95vw; max-height: 90vh; display: flex; flex-direction: column; }
+.modal-wide-1080 { width: 1080px; max-width: 96vw; max-height: 92vh; display: flex; flex-direction: column; }
+.modal-w-520, .modal-w-540 { max-width: 560px; }
+.modal-title-lg { font-size: var(--fs-lg); font-weight: 600; color: var(--text-primary); }
+.modal-heading-md { font-size: var(--fs-md); font-weight: 600; margin-bottom: 10px; }
+.modal-topbar-pad { border-bottom: 1px solid var(--border-subtle); padding: 10px 14px; }
+.modal-header-bar { flex-shrink: 0; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--border-subtle); display: flex; justify-content: space-between; align-items: center; }
+.modal-section-divider { flex-shrink: 0; padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid var(--border-subtle); }
+.modal-scroll-pane { overflow-y: auto; scrollbar-gutter: stable; flex: 1; padding-right: 4px; }
+.modal-actions-end-xs { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.modal-actions-end-sm { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.modal-empty-center { padding: 20px; text-align: center; color: var(--text-secondary); }
+.modal-checkbox-row { width: 100%; display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-secondary); margin-bottom: 12px; cursor: pointer; }
+.modal-cli-preview { background: var(--bg-card-elevated); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); max-height: 130px; overflow-y: auto; padding: 6px 10px; font-size: var(--fs-sm); }
+.modal-help-pre { font-size: var(--fs-xs); color: var(--text-secondary); margin: 0; white-space: pre-wrap; max-height: 120px; }
+.modal-log-wrap { flex: 1; overflow: hidden; display: flex; flex-direction: column; background: var(--bg-terminal); padding: 8px; }
+.modal-log-meta { padding: 6px 14px; background: var(--bg-base); border-bottom: 1px solid var(--border-subtle); font-size: var(--fs-xs); color: var(--text-secondary); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.hist-log-pre { margin: 0; padding: 10px; flex: 1; overflow-y: auto; font-size: var(--fs-sm); line-height: 1.55; color: var(--text-soft); white-space: pre-wrap; word-break: break-all; user-select: text; }
+.adapter-empty-box { text-align: center; padding: 20px; font-size: var(--fs-sm); color: var(--text-muted); }
+
+.emu-pkg-panel { display: none; margin-top: var(--space-2); padding: 6px; background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+.emu-pkg-header { display: flex; align-items: center; justify-content: space-between; padding: 2px 6px 6px; font-family: var(--font-sans); font-size: var(--fs-xs); color: var(--text-secondary); border-bottom: 1px solid var(--border-hairline); margin-bottom: 4px; }
+.emu-pkg-close { background: transparent; border: none; color: var(--text-muted); font-family: var(--font-sans); font-size: var(--fs-xs); padding: 2px 6px; border-radius: var(--radius-sm); cursor: pointer; transition: background var(--transition-fast), color var(--transition-fast); }
+.emu-pkg-close:hover { background: var(--c-neutral-hover); color: var(--text-primary); }
+.emu-pkg-list { display: flex; flex-direction: column; gap: 2px; max-height: 140px; overflow-y: auto; }
+.emu-pkg-item { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: var(--control-h-sm); padding: 4px 8px; background: transparent; border: none; border-radius: var(--radius-sm); cursor: pointer; text-align: left; transition: background var(--transition-fast), color var(--transition-fast); }
+.emu-pkg-item:hover { background: var(--bg-card-elevated); }
+.emu-pkg-name { font-family: var(--font-mono); font-size: var(--fs-sm); color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.emu-pkg-action { font-family: var(--font-sans); font-size: var(--fs-xs); color: var(--text-muted); flex-shrink: 0; margin-left: var(--space-2); }
+.emu-pkg-item:hover .emu-pkg-action { color: var(--c-primary); }
+.emu-pkg-fg-badge { display: inline-flex; align-items: center; gap: 5px; padding: 1px 6px; border-radius: var(--radius-sm); background: var(--c-active-soft); color: var(--c-active); font-family: var(--font-sans); font-size: var(--fs-xs); font-weight: 500; flex-shrink: 0; margin-left: var(--space-2); }
+.emu-pkg-fg-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--c-active); }
+.emu-pkg-empty { padding: 8px 6px; font-family: var(--font-sans); font-size: var(--fs-xs); color: var(--text-secondary); }
+.emu-adb-grid { display: grid; grid-template-columns: 1fr 180px; gap: 10px; margin-top: 10px; }
+
+.remote-qr-card { display: none; background: var(--bg-terminal); border: 1px solid var(--border-subtle); padding: 16px; border-radius: var(--radius-sm); }
+.remote-pin-card { background: var(--bg-card); border: 1px solid var(--border-subtle); padding: 16px; border-radius: var(--radius-sm); margin-bottom: 14px; }
+.remote-err-text { font-size: var(--fs-sm); color: var(--c-danger); padding: 12px; text-align: center; }
+

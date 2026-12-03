@@ -4,7 +4,7 @@ import { escapeHtml, getGameIconUrl, showToast, playTabFadeEnter } from "../core
 import { buildGameIconUrl } from "../shared/formatters.js";
 import { mountGabSelect } from "../ui/select.js";
 import { closeOtherFloatingMenus } from "../ui/portal_utils.js";
-import { ICONS } from "../ui/icons.js";
+import { ICONS, iconSvg } from "../ui/icons.js";
 import { renderHeaderAndBadges, renderLiveCockpit } from "./dashboard.js";
 import { previewUiCustomizations } from "./settings_modals.js";
 import { renderToolsGrid, syncToolsMasonryColumns } from "./game_workspace.js";
@@ -294,7 +294,7 @@ export function renderTriggerRulesSubHtml(game, rulesMeta) {
                                     <span>${escapeHtml(activePreset.name)}</span>
                                     <span class="tag policy-tag" data-policy="${escapeHtml(activePreset.key)}">${escapeHtml(activePreset.tag)}</span>
                                 </div>
-                                <svg class="icon icon-sm dropdown-chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                                ${iconSvg("down", "icon-sm dropdown-chevron")}
                             </div>
                             <div class="custom-dropdown-menu">
                                 ${POLICY_PRESET_ITEMS.map(p => `
@@ -319,7 +319,7 @@ export function renderTriggerRulesSubHtml(game, rulesMeta) {
             <div class="trigger-rules-grid">
                 <div class="trigger-rule-box">
                     <div class="trigger-rule-box-title">
-                        <svg class="icon icon-sm" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                        ${iconSvg("play", "icon-sm")}
                         <span>启动前 (Pre-Run)</span>
                     </div>
                     <div class="env-inline-checks">
@@ -344,7 +344,7 @@ export function renderTriggerRulesSubHtml(game, rulesMeta) {
 
                 <div class="trigger-rule-box">
                     <div class="trigger-rule-box-title">
-                        <svg class="icon icon-sm" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"></rect></svg>
+                        ${iconSvg("stop", "icon-sm")}
                         <span>终态清理 (Post-Run)</span>
                     </div>
 

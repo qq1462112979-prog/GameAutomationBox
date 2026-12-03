@@ -715,3 +715,47 @@
     user-select: none;
 }
 
+/* 游戏工作台与工具卡片补充样式（从 utilities.css 归位） */
+.tool-emu-override-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: 6px 8px; background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); }
+.tool-emu-override-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tool-emu-override-label { font-family: var(--font-sans); font-size: var(--fs-sm); font-weight: 500; color: var(--text-primary); }
+.tool-emu-override-hint { font-family: var(--font-sans); font-size: var(--fs-xs); color: var(--text-secondary); }
+.tool-emu-override-input { width: 84px; height: var(--control-h-sm); flex-shrink: 0; text-align: center; font-family: var(--font-mono); font-size: var(--fs-sm); }
+.tool-cli-args-input { height: var(--control-h-sm); font-size: var(--fs-sm); }
+.tool-local-ver-text { color: var(--text-primary); }
+.tool-remote-ver-link { display: inline-flex; align-items: center; gap: 4px; padding: 1px 5px; margin: 0 -4px; border: none; border-radius: var(--radius-sm); background: transparent; color: var(--c-active); font-family: inherit; font-size: inherit; font-weight: 600; line-height: 1.4; cursor: pointer; vertical-align: baseline; transition: background-color 0.14s ease, color 0.14s ease; }
+.tool-remote-ver-link:hover { background: var(--c-active-soft); text-decoration: underline; text-underline-offset: 2px; }
+.tool-remote-ver-link .icon { width: 12px; height: 12px; opacity: 0.85; }
+.tool-remote-ver-link.is-unconfigured { color: var(--text-secondary); }
+.tool-remote-ver-link.is-unconfigured:hover { background: rgba(255, 255, 255, 0.06); color: var(--text-primary); }
+
+.tool-run-action-slot { display: inline-flex; align-items: center; gap: 5px; }
+.tool-run-badge-slot { display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.tool-run-badge-slot:empty { display: none; }
+.tool-avatar-fallback { display: inline-flex; align-items: center; justify-content: center; color: var(--text-secondary); }
+.tool-avatar-fallback svg { width: 14px; height: 14px; }
+.tool-card-head-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.tool-card-sub-row { font-size: var(--fs-xs); color: var(--text-secondary); font-weight: 400; margin-top: 2px; }
+.tool-card-title-text { font-size: var(--fs-base); font-weight: 600; }
+.tool-card-min-w { min-width: 0; }
+.tool-card-mini-title { font-size: var(--fs-xs); font-weight: 500; color: var(--text-primary); margin-bottom: 0; }
+.tool-save-hint { font-size: var(--fs-sm); color: var(--c-active); font-weight: 500; display: none; }
+
+.policy-dot[data-policy="standard"] { background: var(--c-primary); }
+.policy-dot[data-policy="pipeline"] { background: var(--c-active); }
+.policy-dot[data-policy="keep_alive"] { background: var(--c-warn); }
+.policy-dot[data-policy="custom"] { background: var(--c-accent-pink); }
+.policy-tag { font-size: var(--fs-2xs); padding: 0 4px; }
+.policy-tag[data-policy="standard"] { border-color: var(--c-primary); color: var(--c-primary); }
+.policy-tag[data-policy="pipeline"] { border-color: var(--c-active); color: var(--c-active); }
+.policy-tag[data-policy="keep_alive"] { border-color: var(--c-warn); color: var(--c-warn); }
+.policy-tag[data-policy="custom"] { border-color: var(--c-accent-pink); color: var(--c-accent-pink); }
+.wd-field-unit.is-active-hint { color: var(--c-active); }
+
+.ws-hero-title { font-size: var(--fs-lg); font-weight: 600; color: var(--text-primary); margin-bottom: 8px; }
+.ws-hero-desc { font-size: var(--fs-base); color: var(--text-secondary); margin-bottom: 16px; }
+.ws-section-subtitle { font-size: var(--fs-base); font-weight: 500; color: var(--text-secondary); margin-bottom: 12px; }
+.ws-icon-slot { width: 17px; height: 17px; display: flex; align-items: center; justify-content: center; color: var(--text-secondary); }
+.empty-card-lg { grid-column: 1 / -1; padding: 40px 20px; text-align: center; background: var(--bg-card); border: 1px dashed var(--border-subtle); border-radius: var(--radius-lg); }
+.empty-surface-lg { grid-column: 1 / -1; padding: 32px 20px; text-align: center; background: var(--bg-surface); border: 1px dashed var(--border-subtle); border-radius: var(--radius-lg); }
+

@@ -247,7 +247,7 @@ export async function mobileLogout() {
     setStoredToken("");
     mobileRealtimeSync.disconnect();
     if (mProcTimer) { clearInterval(mProcTimer); mProcTimer = null; }
-    if (mSession.shutdownTickTimer) { clearInterval(mSession.shutdownTickTimer); mSession.shutdownTickTimer = null; }
+    mobileViewsMod.stopShutdownCountdownLoop();
     updateConnBadge(false, "已退出");
     showAuthOverlay("");
 }
@@ -256,7 +256,7 @@ async function startMobileSession() {
     await manualRefreshAll();
     mobileRealtimeSync.connect();
     startMobileProcessPolling();
-    mobileViewsMod.startShutdownCountdownLoop();
+    mobileViewsMod.renderShutdownBanner();
 }
 
 function handleMobileWsMessage(msg) {

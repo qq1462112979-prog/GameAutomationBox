@@ -8,7 +8,9 @@ import {
     mobileHooks,
     showMobileToast,
 } from "./js/mobile_state.js";
-import { buildGameIconUrl } from "./js/shared/formatters.js";
+import { buildGameIconUrlFromGame } from "./js/shared/formatters.js";
+import { buildKillProcessPayload } from "./js/shared/api_client.js";
+import { createShutdownBannerController } from "./js/shared/ui_helpers.js";
 import {
     renderMobileAnomalies,
     renderMobileHistory,
@@ -63,38 +65,26 @@ export function renderAllMobile() {
     syncMobileStdinTargetLabel();
 }
 
-export function startShutdownCountdownLoop() {
-    if (mSession.shutdownTickTimer) return;
-    mSession.shutdownTickTimer = setInterval(() => {
-        if (mState.shutdown_remaining_seconds > 0) {
-            mState.shutdown_remaining_seconds = Math.max(0, mState.shutdown_remaining_seconds - 1);
-            renderShutdownBanner();
-        }
-    }, 1000);
+const mobileShutdownBanner = createShutdownBannerController({
+    bannerId: "mShutdownBanner",
+    textId: "mShutdownText",
+    getSeconds: () => mState.shutdown_remaining_seconds,
+    setSeconds: (val) => { mState.shutdown_remaining_seconds = val; },
+    onCancelPost: () => mApiCall("/api/system/cancel-shutdown", "POST"),
+    onCancelSuccess: (res) => showMobileToast(res.message || "已取消系统关机", "#10b981"),
+    onCancelError: (e) => showMobileToast("取消关机失败: " + e.message, "#ef4444"),
+});
+
+export function stopShutdownCountdownLoop() {
+    mobileShutdownBanner.stop();
 }
 
 export function renderShutdownBanner() {
-    const banner = document.getElementById("mShutdownBanner");
-    const txt = document.getElementById("mShutdownText");
-    if (!banner || !txt) return;
-    const rem = Number(mState.shutdown_remaining_seconds || 0);
-    if (rem > 0) {
-        banner.style.display = "flex";
-        txt.textContent = `电脑将在 ${rem} 秒后自动关机`;
-    } else {
-        banner.style.display = "none";
-    }
+    mobileShutdownBanner.render();
 }
 
 export async function cancelShutdownFromMobile() {
-    try {
-        const res = await mApiCall("/api/system/cancel-shutdown", "POST");
-        mState.shutdown_remaining_seconds = 0;
-        renderShutdownBanner();
-        showMobileToast(res.message || "已取消系统关机", "#10b981");
-    } catch (e) {
-        showMobileToast("取消关机失败: " + e.message, "#ef4444");
-    }
+    return mobileShutdownBanner.cancel();
 }
 
 function getMainQueue() {
@@ -294,13 +284,7 @@ export async function mobileStopQueue() {
 // 游戏与脚本快捷控台
 // -------------------------------------------------------------------------
 function getGameAvatarSrc(game) {
-    const execPath = (game?.game_exec_path || "").trim();
-    const androidPkg = (game?.android_package || "").trim();
-    const emuDir = (game?.emulator_dir || "").trim();
-    if (execPath || androidPkg) {
-        return buildGameIconUrl(execPath, androidPkg, emuDir, 64);
-    }
-    return "";
+    return buildGameIconUrlFromGame(game, 64);
 }
 
 export function renderMobileGamesAndTools() {
@@ -577,9 +561,7 @@ export async function mobileKillSingleProcess(pid, name, adbAddress = "", androi
     const ok = await showMobileConfirm(title, msg, isAdb ? "关闭游戏" : "强杀");
     if (!ok) return;
     try {
-        const payload = isAdb
-            ? { pid, name, adb_address: adbAddress, android_package: androidPackage, emu_dir: emuDir }
-            : { pid, name };
+        const payload = buildKillProcessPayload({ pid, name, adbAddress, androidPackage, emuDir });
         const res = await mApiCall("/api/system/kill-process", "POST", payload);
         showMobileToast(res.message || "已终止进程", "#10b981");
         mobileHooks.mobileRefreshProcesses();

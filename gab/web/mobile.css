@@ -16,7 +16,7 @@ html, body {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
-    font-size: 13.5px;
+    font-size: var(--fs-base);
     overflow: hidden;
     display: flex;
     flex-direction: column;
@@ -92,14 +92,14 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 
 .m-brand-title {
-    font-size: 14px;
+    font-size: var(--fs-md);
     font-weight: 700;
     color: var(--text-primary);
     line-height: 1.2;
 }
 
 .m-brand-sub {
-    font-size: 11px;
+    font-size: var(--fs-xs);
     color: var(--text-muted);
     white-space: nowrap;
     overflow: hidden;
@@ -119,7 +119,7 @@ input[type="number"]::-webkit-outer-spin-button {
     align-items: center;
     gap: 5px;
     padding: 4px 8px;
-    font-size: 11px;
+    font-size: var(--fs-xs);
     font-weight: 600;
     background: var(--c-active-soft);
     border: 1px solid rgba(16, 185, 129, 0.35);
@@ -156,7 +156,7 @@ input[type="number"]::-webkit-outer-spin-button {
     align-items: center;
     gap: 6px;
     color: var(--c-danger-tint);
-    font-size: 12px;
+    font-size: var(--fs-sm);
     font-weight: 600;
 }
 
@@ -172,7 +172,7 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 
 .m-install-text {
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
     line-height: 1.3;
 }
@@ -224,13 +224,13 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 
 .m-stat-label {
-    font-size: 10.5px;
+    font-size: var(--fs-2xs);
     color: var(--text-secondary);
     margin-bottom: 2px;
 }
 
 .m-stat-val {
-    font-size: 15px;
+    font-size: var(--fs-lg);
     font-weight: 700;
     color: var(--text-primary);
 }
@@ -275,13 +275,13 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 
 .m-card-title {
-    font-size: 14px;
+    font-size: var(--fs-md);
     font-weight: 700;
     color: var(--text-primary);
 }
 
 .m-section-label {
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     font-weight: 700;
     color: var(--text-secondary);
     letter-spacing: 0.4px;
@@ -289,7 +289,7 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 
 .m-sub-text {
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
     line-height: 1.4;
 }
@@ -329,7 +329,7 @@ input[type="number"]::-webkit-outer-spin-button {
     display: inline-flex;
     align-items: center;
     padding: 2px 6px;
-    font-size: 11px;
+    font-size: var(--fs-xs);
     font-weight: 600;
     background: var(--bg-input);
     border: 1px solid var(--border-strong);
@@ -367,9 +367,9 @@ input[type="number"]::-webkit-outer-spin-button {
     align-items: center;
     justify-content: center;
     gap: 5px;
-    height: 36px;
+    height: var(--control-h-lg);
     padding: 0 12px;
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     font-weight: 600;
     font-family: inherit;
     background: var(--c-neutral);
@@ -400,13 +400,13 @@ input[type="number"]::-webkit-outer-spin-button {
 .m-btn-sm {
     height: 31px;
     padding: 0 10px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 
 .m-btn-xs {
     height: 26px;
     padding: 0 8px;
-    font-size: 11px;
+    font-size: var(--fs-xs);
 }
 
 .m-icon-btn {
@@ -429,12 +429,12 @@ input[type="number"]::-webkit-outer-spin-button {
 
 /* 定制扁平选择器触发按钮 (严禁原生 <select>) */
 .m-select-btn {
-    height: 32px;
+    height: var(--control-h-md);
     padding: 0 9px;
     background: var(--bg-input);
     border: 1px solid var(--border-strong);
     color: var(--text-primary);
-    font-size: 12px;
+    font-size: var(--fs-sm);
     font-family: inherit;
     display: inline-flex;
     align-items: center;
@@ -451,12 +451,12 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 
 .m-input {
-    height: 36px;
+    height: var(--control-h-lg);
     padding: 0 10px;
     background: var(--bg-input);
     border: 1px solid var(--border-strong);
     color: var(--text-primary);
-    font-size: 13px;
+    font-size: var(--fs-base);
     font-family: inherit;
     outline: none;
 }
@@ -479,7 +479,7 @@ input[type="number"]::-webkit-outer-spin-button {
     padding: 4px 8px;
     background: var(--bg-input);
     border: 1px solid var(--border-strong);
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     color: var(--text-secondary);
 }
 
@@ -572,7 +572,7 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 
 .m-tool-name {
-    font-size: 13px;
+    font-size: var(--fs-base);
     font-weight: 700;
     color: var(--text-primary);
 }
@@ -604,11 +604,11 @@ input[type="number"]::-webkit-outer-spin-button {
 
 .m-sched-title {
     font-weight: 700;
-    font-size: 13px;
+    font-size: var(--fs-base);
 }
 
 .m-sched-sub {
-    font-size: 11px;
+    font-size: var(--fs-xs);
     margin-top: 2px;
 }
 

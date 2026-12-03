@@ -72,6 +72,13 @@ body {
     width: 14px;
     height: 14px;
 }
+.svg-sprite {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+    pointer-events: none;
+}
 
 .game-avatar {
     width: 28px;
@@ -124,6 +131,59 @@ body {
     margin-left: 10px;
     padding-left: 10px;
     border-left: 1px solid var(--border-strong);
+}
+
+.badge-version {
+    display: inline-flex;
+    align-items: center;
+    background: var(--bg-surface);
+    border: 1px solid rgba(16, 185, 129, 0.55);
+    color: var(--c-active);
+    font-size: var(--fs-xs);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    padding: 1px 7px;
+    border-radius: var(--radius-sm);
+}
+
+.badge-update-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: rgba(59, 130, 246, 0.14);
+    border: 1px solid rgba(59, 130, 246, 0.5);
+    color: var(--c-primary);
+    font-size: var(--fs-xs);
+    font-weight: 500;
+    padding: 1px 8px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
+}
+
+.badge-update-pill:hover {
+    background: rgba(59, 130, 246, 0.24);
+    border-color: var(--c-primary);
+}
+
+.self-update-notes-wrap {
+    padding: 8px 0 4px;
+}
+
+.self-update-notes {
+    margin: 4px 0 0;
+    padding: 10px 12px;
+    max-height: 180px;
+    overflow: auto;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-base);
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
 }
 
 .topbar-actions {

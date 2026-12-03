@@ -40,6 +40,69 @@ export function buildGameIconUrl(execPath, androidPkg = "", emuDir = "", size = 
     return `/api/games/icon?${p.toString()}`;
 }
 
+export function buildGameIconUrlFromGame(game, size = 64, cacheKey = "") {
+    const execPath = (game?.game_exec_path || "").trim();
+    const androidPkg = (game?.android_package || "").trim();
+    const emuDir = (game?.emulator_dir || "").trim();
+    if (!execPath && !androidPkg) return "";
+    return buildGameIconUrl(execPath, androidPkg, emuDir, size, cacheKey);
+}
+
+export function classifyLogSeverity(line) {
+    const text = String(line || "");
+    const low = text.toLowerCase();
+    if (
+        low.includes("[error]") ||
+        low.includes("error") ||
+        text.includes("告警") ||
+        text.includes("异常") ||
+        text.includes("错误") ||
+        text.includes("失败") ||
+        low.includes("exception") ||
+        low.includes("traceback") ||
+        text.includes("闪退") ||
+        text.includes("卡死")
+    ) {
+        return "err";
+    }
+    if (
+        low.includes("[warn]") ||
+        low.includes("watchdog") ||
+        text.includes("警告") ||
+        text.includes("重试") ||
+        text.includes("等待")
+    ) {
+        return "warn";
+    }
+    if (
+        text.includes("顺利完成") ||
+        text.includes("执行完毕") ||
+        text.includes("完成") ||
+        text.includes("成功") ||
+        text.includes("已就绪")
+    ) {
+        return "ok";
+    }
+    if (
+        text.includes("[GAB系统]") ||
+        text.includes("[模拟器控制]") ||
+        low.includes("[gab") ||
+        text.includes("[系统")
+    ) {
+        return "sys";
+    }
+    return "";
+}
+
+export function matchesTerminalFilter(line, filterVal) {
+    if (!filterVal || filterVal === "all") return true;
+    const text = String(line || "");
+    if (filterVal === "__gab__") {
+        return text.includes("[GAB系统]") || text.includes("[模拟器控制]") || text.includes("[GAB]");
+    }
+    return text.includes(`[${filterVal}]`);
+}
+
 function hashStringFnv1a(str) {
     let hash = 0x811c9dc5;
     for (let i = 0; i < str.length; i++) {

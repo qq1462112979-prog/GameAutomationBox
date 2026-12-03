@@ -1,6 +1,6 @@
 // 脚本卡片内部子板块 HTML 构造函数（拆解 renderSingleToolCardHtml 巨石模板）
 import { escapeHtml } from "../core/utils.js";
-import { ICONS } from "../ui/icons.js";
+import { ICONS, iconSvg } from "../ui/icons.js";
 
 export function buildToolParamsSectionHtml(tool, ctx) {
     const { paramsSubId, paramsCollapsed, execMode, execModeMeta, showCliChecklist, activeGame, showSandboxStrip, adSummary, hasCardSeqPreset, hasBlackboxProfile, cardSeqEnabledCnt } = ctx;
@@ -110,7 +110,7 @@ export function buildToolWatchdogSectionHtml(tool, ctx) {
                 <div class="collapsible-sub-header" onclick="toggleCollapsible('${wdSubId}')" title="${ruleTooltip}">
                     <div class="flex-row gap-sm">
                         ${ICONS.chevron}
-                        <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+                        ${iconSvg("shield", "icon-sm")}
                         <span>监控与自愈 (Watchdog)</span>
                     </div>
                     <span id="wd_badge_${tool.id}" class="tag ${wdEnabled ? 'tag-active' : ''}" title="${ruleTooltip}">${wdEnabled ? `${wdMax}m/${wdIdle}m · 重试${wdRetries}次` : '未启用'}</span>

@@ -8,46 +8,30 @@ import {
     POST_ACTION_LABELS,
     showMobileToast,
 } from "./js/mobile_state.js";
-import { formatScheduleCycleSummary } from "./js/shared/formatters.js";
+import {
+    classifyLogSeverity,
+    formatScheduleCycleSummary,
+    matchesTerminalFilter,
+} from "./js/shared/formatters.js";
 
 // -------------------------------------------------------------------------
 // 终端日志、异常诊断与运行历史
 // -------------------------------------------------------------------------
-function classifyLogLine(line) {
-    const low = String(line || "").toLowerCase();
-    if (low.includes("[error]") || low.includes("错误") || low.includes("失败") || low.includes("exception") || low.includes("traceback") || low.includes("卡死")) {
-        return "err";
-    }
-    if (low.includes("[warn]") || low.includes("警告") || low.includes("重试")) return "warn";
-    if (low.includes("完成") || low.includes("成功") || low.includes("已就绪")) return "ok";
-    if (low.includes("[gab") || low.includes("[系统")) return "sys";
-    return "";
-}
-
-function lineMatchesFilter(line) {
-    if (mSession.termFilter === "all") return true;
-    const text = String(line || "");
-    if (mSession.termFilter === "__gab__") {
-        return text.includes("[GAB系统]") || text.includes("[模拟器控制]") || text.includes("[GAB]");
-    }
-    return text.includes(`[${mSession.termFilter}]`);
-}
-
 export function renderMobileLogs() {
     const box = document.getElementById("mTerminalBox");
     if (!box) return;
-    const logs = (mState.logs || []).filter(lineMatchesFilter);
+    const logs = (mState.logs || []).filter(line => matchesTerminalFilter(line, mSession.termFilter));
     const slice = logs.slice(-400);
-    box.innerHTML = slice.map(line => `<div class="m-log-line ${classifyLogLine(line)}">${escapeHtml(line)}</div>`).join("");
+    box.innerHTML = slice.map(line => `<div class="m-log-line ${classifyLogSeverity(line)}">${escapeHtml(line)}</div>`).join("");
     scrollMobileLogsToBottom();
 }
 
 export function appendMobileLogLine(line) {
-    if (!lineMatchesFilter(line)) return;
+    if (!matchesTerminalFilter(line, mSession.termFilter)) return;
     const box = document.getElementById("mTerminalBox");
     if (!box) return;
     const div = document.createElement("div");
-    div.className = `m-log-line ${classifyLogLine(line)}`;
+    div.className = `m-log-line ${classifyLogSeverity(line)}`;
     div.textContent = line;
     box.appendChild(div);
     while (box.childElementCount > 450) {

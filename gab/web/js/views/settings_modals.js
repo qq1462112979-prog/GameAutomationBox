@@ -7,6 +7,187 @@ import { isAutoScrollEnabled } from "./diagnostics.js";
 export * from "./adapter_center.js";
 export * from "./remote_portal.js";
 
+const _useIcon = (name, cls = "") =>
+    `<svg class="icon${cls ? ` ${cls}` : ""}"><use href="#icon-${name}"></use></svg>`;
+
+const SETTINGS_GROUPS_SCHEMA = [
+    {
+        id: "set_group_ui",
+        icon: "window",
+        title: "界面外观",
+        rows: [
+            {
+                label: "界面排版密度",
+                sub: "切换标准或紧凑布局",
+                controlHtml: `<div id="setUiDensity" class="gab-select w-155" data-val="standard"></div>`,
+            },
+            {
+                label: "终端字号与日志缓存",
+                sub: "终端文字大小与保留行数",
+                controlHtml: `<div id="setTerminalFontSize" class="gab-select w-105" data-val="13"></div>
+                    <input type="number" id="setMaxLogLines" class="input input-w-md" value="1500" title="最大日志行数">
+                    <span class="text-muted-sm">行</span>`,
+            },
+            {
+                label: "删除二次确认",
+                sub: "防止误删工具或序列步骤",
+                controlHtml: `<input type="checkbox" id="setConfirmBeforeDelete" checked>`,
+            },
+        ],
+    },
+    {
+        id: "set_group_tray",
+        icon: "tray",
+        title: "系统托盘与后台保活",
+        tagHtml: `<span id="trayStatusTag" class="tag">检测中</span>`,
+        bannerHtml: `<div class="display-metrics-banner">
+            <span id="trayStatusBannerText">正在读取系统托盘与后端常驻状态...</span>
+            <button class="btn btn-sm btn-xs-compact" onclick="refreshTrayStatus()">刷新状态</button>
+        </div>`,
+        rows: [
+            {
+                label: "点击关闭按钮 (×) 时的默认行为",
+                sub: "最小化到托盘后将彻底释放桌面前端窗口内存，后端继续驻留并支持托盘右键快捷控制",
+                controlHtml: `<div id="setCloseToTrayBehavior" class="gab-select w-155" data-val="minimize_to_tray"></div>`,
+            },
+            {
+                label: "手动启动 GAB 时直接静默驻留托盘",
+                sub: "不自动弹出主窗口，需要查看日志或调整配置时双击托盘图标即可按需唤起",
+                controlHtml: `<input type="checkbox" id="setStartMinimizedToTray">`,
+            },
+            {
+                label: "定时计划唤醒保持静默（不弹主窗口）",
+                sub: "Windows 任务计划冷启动触发日常时仅在后台托盘运行，避免打断桌面或无谓拉起前端",
+                controlHtml: `<input type="checkbox" id="setSilentScheduleWakeup" checked>`,
+            },
+            {
+                label: "启用系统托盘气泡通知",
+                sub: "首次收起至托盘、异常卡死拦截、任务序列完成或触发自动关机倒计时时发送系统提醒",
+                controlHtml: `<input type="checkbox" id="setTrayNotificationsEnabled" checked>`,
+            },
+            {
+                label: "Windows 登录时开机静默自启",
+                sub: "通过系统任务计划程序在登录后静默拉起 GAB 后端并驻留托盘（支持高权限免 UAC 拦截）",
+                controlHtml: `<span id="autostartStatusTag" class="tag">未注册</span>
+                    <input type="checkbox" id="setAutoStartOnBoot">`,
+            },
+            {
+                label: "后台服务控制",
+                sub: "可直接平滑重启或彻底停止 GAB 后台常驻服务与托盘进程",
+                controlHtml: `<button class="btn btn-sm" onclick="restartGabBackendFromSettings()">平滑重启后台</button>
+                    <button class="btn btn-sm btn-danger" onclick="exitGabCompletelyFromUI()">彻底退出 GAB</button>`,
+            },
+        ],
+    },
+    {
+        id: "set_group_sys",
+        icon: "activity",
+        title: "自动化与日志策略",
+        collapsed: true,
+        tagHtml: `<span class="tag">终端与日志偏好</span>`,
+        rows: [
+            {
+                label: "启动新任务前自动清空旧日志",
+                sub: "保持实时终端仅显示当前任务或序列的最新运行输出",
+                controlHtml: `<input type="checkbox" id="setAutoClearLogsOnRun">`,
+            },
+            {
+                label: "启动任务时自动最小化 GAB 到后台",
+                sub: "放行子窗口前台焦点并收起桌面端主窗口，避免遮挡或窗口激活回退异常",
+                controlHtml: `<input type="checkbox" id="setAutoMinimizeOnRun" checked>`,
+            },
+        ],
+    },
+    {
+        id: "set_group_net",
+        icon: "globe",
+        title: "脚本更新与网络代理",
+        collapsed: true,
+        tagHtml: `<span class="tag">Release 下载源与网络代理</span>`,
+        rows: [
+            {
+                label: "启动 GAB 时自动检测更新",
+                sub: "后台静默比对各工具 GitHub Release 与远端最新版本",
+                controlHtml: `<input type="checkbox" id="setCheckUpdatesOnStartup">`,
+            },
+            {
+                label: "GitHub Release 下载加速镜像",
+                sub: "国内高速下载 Release 压缩包的前缀镜像源，留空则直连官方 GitHub",
+                controlHtml: `<input type="text" id="setGithubProxyPrefix" class="input w-260" placeholder="https://ghfast.top/">`,
+            },
+            {
+                label: "网络代理 (HTTP / SOCKS5)",
+                sub: "例如 http://127.0.0.1:7890，留空则自动跟随系统环境代理",
+                controlHtml: `<input type="text" id="setHttpProxy" class="input w-260" placeholder="留空使用系统代理">`,
+            },
+        ],
+    },
+    {
+        id: "set_group_self_update",
+        icon: "download",
+        title: "GAB 本体版本与升级",
+        tagHtml: `<span id="gabSelfUpdateStatusTag" class="tag">待检测</span>`,
+        rows: [
+            {
+                label: "当前版本状态与升级渠道",
+                subId: "gabSelfUpdateSummary",
+                sub: "支持比对 GitHub Release 新版本并在便携版下保留 data/ 配置平滑升级",
+                controlHtml: `<button id="btnCheckGabSelfUpdate" type="button" class="btn btn-sm" onclick="checkGabSelfUpdateFromUI(true)">检查新版本</button>
+                    <button id="btnApplyGabSelfUpdate" type="button" class="btn btn-sm btn-primary u-hidden" onclick="applyGabSelfUpdateFromUI()">下载并升级</button>
+                    <button type="button" class="btn btn-sm" onclick="openGabReleasePageFromUI()">查看 Release</button>`,
+            },
+        ],
+        footerHtml: `<div id="gabSelfUpdateNotesWrap" class="self-update-notes-wrap u-hidden">
+            <div class="setting-sub">更新日志摘要</div>
+            <pre id="gabSelfUpdateNotes" class="self-update-notes"></pre>
+        </div>`,
+    },
+];
+
+export function mountSettingsView() {
+    const viewEl = document.getElementById("view-settings");
+    if (!viewEl || viewEl.dataset.mounted === "1") return;
+    const groupsHtml = SETTINGS_GROUPS_SCHEMA.map((group) => {
+        const rowsHtml = group.rows.map((r) => `
+            <div class="setting-row">
+                <div class="setting-info">
+                    <div class="setting-label">${r.label}</div>
+                    <div${r.subId ? ` id="${r.subId}"` : ""} class="setting-sub">${r.sub}</div>
+                </div>
+                <div class="setting-control">${r.controlHtml}</div>
+            </div>`).join("");
+        return `
+            <div id="${group.id}" class="collapsible-card${group.collapsed ? " is-collapsed" : ""}">
+                <div class="collapsible-header" onclick="toggleCollapsible('${group.id}')">
+                    <div class="collapsible-title">
+                        ${_useIcon("chevron", "chevron-icon")}
+                        ${_useIcon(group.icon)}
+                        <span>${group.title}</span>
+                    </div>
+                    ${group.tagHtml || ""}
+                </div>
+                <div class="collapsible-body">
+                    ${group.bannerHtml || ""}${rowsHtml}${group.footerHtml || ""}
+                </div>
+            </div>`;
+    }).join("");
+
+    viewEl.innerHTML = `
+        <div class="section-header">
+            <div class="section-header-top">
+                <div class="section-title">全局设置</div>
+                <div class="section-desc">配置界面外观、模拟器联动参数及自动化默认策略。</div>
+            </div>
+            <div class="section-actions">
+                <button class="btn btn-primary" onclick="saveGlobalSettingsFromUI()">
+                    ${_useIcon("save")}
+                    <span>保存设置</span>
+                </button>
+            </div>
+        </div>${groupsHtml}`;
+    viewEl.dataset.mounted = "1";
+}
+
 let _selfUpdateLatestData = null;
 let _selfUpdatePollTimer = null;
 

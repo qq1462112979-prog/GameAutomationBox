@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { extractApiErrorMessage, requestJson } from "../../gab/web/js/shared/api_client.js";
+import { buildKillProcessPayload, extractApiErrorMessage, requestJson } from "../../gab/web/js/shared/api_client.js";
 
 test("extractApiErrorMessage handles strings, FastAPI validation arrays, objects, and fallback", () => {
     assert.equal(extractApiErrorMessage({ detail: "直接错误" }), "直接错误");
@@ -60,5 +60,28 @@ test("requestJson sends JSON body, token header, and handles 401 and error paylo
     } finally {
         globalThis.fetch = origFetch;
     }
+});
+
+test("buildKillProcessPayload includes ADB fields only when both address and package are provided", () => {
+    assert.deepEqual(
+        buildKillProcessPayload({ pid: 123, name: "game.exe", adbAddress: "127.0.0.1:5555", androidPackage: "" }),
+        { pid: 123, name: "game.exe" },
+    );
+    assert.deepEqual(
+        buildKillProcessPayload({
+            pid: 0,
+            name: "com.game",
+            adbAddress: "127.0.0.1:5555",
+            androidPackage: "com.game",
+            emuDir: "D:\\Emu",
+        }),
+        {
+            pid: 0,
+            name: "com.game",
+            adb_address: "127.0.0.1:5555",
+            android_package: "com.game",
+            emu_dir: "D:\\Emu",
+        },
+    );
 });
 

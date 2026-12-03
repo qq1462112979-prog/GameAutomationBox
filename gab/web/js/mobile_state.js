@@ -26,7 +26,6 @@ export const mSession = {
     stdinTargetId: "",
     stepEditorOpen: false,
     confirmResolver: null,
-    shutdownTickTimer: null,
 };
 
 export const mobileHooks = {

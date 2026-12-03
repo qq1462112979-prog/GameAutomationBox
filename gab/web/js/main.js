@@ -14,8 +14,9 @@ import { installInputAutofillGuard } from "./shared/input_guard.js";
 import { initGlobalContextMenu } from "./views/global_context_menu.js";
 import { mountAppModalsShell } from "./views/modals_shell.js";
 
-// 优先挂载全局静态模态框 DOM 模板，确保后续监听器与选择器初始化可定位全部 ID
+// 优先挂载全局静态模态框与设置页 DOM 模板，确保后续监听器与选择器初始化可定位全部 ID
 mountAppModalsShell();
+settingsMod.mountSettingsView();
 installInputAutofillGuard(document);
 
 // 仅将静态 HTML 与模板事件属性实际引用的处理器绑定至 window，防止隐式全局掩盖缺失 import

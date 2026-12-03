@@ -1,5 +1,5 @@
 // GameAutomationBox (GAB) Mobile PWA Service Worker
-const CACHE_NAME = "gab-mobile-shell-v35";
+const CACHE_NAME = "gab-mobile-shell-v36";
 const SHELL_ASSETS = [
     "/m",
     "/static/tokens.css",
@@ -13,6 +13,7 @@ const SHELL_ASSETS = [
     "/static/js/shared/api_client.js",
     "/static/js/shared/realtime_sync.js",
     "/static/js/shared/input_guard.js",
+    "/static/js/shared/ui_helpers.js",
     "/static/assets/pwa-192.png",
     "/static/assets/pwa-512.png"
 ];
@@ -47,7 +48,7 @@ self.addEventListener("fetch", (event) => {
             .then((resp) => {
                 if (resp && resp.ok && (url.pathname === "/m" || url.pathname.startsWith("/static/"))) {
                     const cloned = resp.clone();
-                    caches.open(CACHE_NAME).then((cache) => cache.put(req, cloned)).catch(() => {});
+                    caches.open(CACHE_NAME).then((cache) => cache.put(url.pathname, cloned)).catch(() => {});
                 }
                 return resp;
             })
