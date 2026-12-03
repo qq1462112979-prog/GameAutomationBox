@@ -242,18 +242,6 @@ export async function refreshTrayStatus() {
     }
 }
 
-export async function refreshDisplayMetrics() {
-    try {
-        const m = await apiCall("/api/window/metrics");
-        const el = document.getElementById("displayMetricsText");
-        if (el) {
-            el.textContent = `主屏物理: ${m.screen_w}×${m.screen_h} | 系统缩放: ${Math.round(m.scale * 100)}% (${m.dpi} DPI) | 逻辑工作区: ${m.logical_work_w}×${m.logical_work_h} 像素`;
-        }
-    } catch (e) {
-        console.warn("读取显示器参数失败", e);
-    }
-}
-
 function getTauriWindowLabel() {
     return window.__TAURI_INTERNALS__?.metadata?.currentWindow?.label || "main";
 }
@@ -266,9 +254,7 @@ export async function minimizeDesktopWindow() {
         }
         if (typeof window.__TAURI_INTERNALS__?.invoke === "function") {
             await window.__TAURI_INTERNALS__.invoke("plugin:window|minimize", { label: getTauriWindowLabel() });
-            return;
         }
-        await apiCall("/api/window/minimize", "POST");
     } catch (e) {
         showToast("最小化失败: " + e.message, "#ef4444");
     }
@@ -282,9 +268,7 @@ export async function toggleMaximizeDesktopWindow() {
         }
         if (typeof window.__TAURI_INTERNALS__?.invoke === "function") {
             await window.__TAURI_INTERNALS__.invoke("plugin:window|toggle_maximize", { label: getTauriWindowLabel() });
-            return;
         }
-        await apiCall("/api/window/maximize", "POST");
     } catch (e) {
         showToast("窗口状态切换失败: " + e.message, "#ef4444");
     }
@@ -300,7 +284,7 @@ async function _closeCurrentDesktopWindowOnly() {
             await window.__TAURI_INTERNALS__.invoke("plugin:window|close", { label: getTauriWindowLabel() });
             return;
         }
-        await apiCall("/api/window/close", "POST");
+        window.close();
     } catch (e) {
         window.close();
     }

@@ -1,6 +1,6 @@
 import { appState, uiState, isCollapsed, setCollapsibleState } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
-import { escapeHtml, getGameIconUrl, showToast } from "../core/utils.js";
+import { escapeHtml, getGameIconUrl, showToast, playTabFadeEnter } from "../core/utils.js";
 import { buildGameIconUrl } from "../shared/formatters.js";
 import { mountGabSelect } from "../ui/select.js";
 import { closeOtherFloatingMenus } from "../ui/portal_utils.js";
@@ -9,7 +9,6 @@ import { renderHeaderAndBadges, renderLiveCockpit } from "./dashboard.js";
 import { previewUiCustomizations } from "./settings_modals.js";
 import { renderToolsGrid, syncToolsMasonryColumns } from "./game_workspace.js";
 import { onGamePlatformChange } from "./game_modals.js";
-import { animateTabEnter } from "../ui/motion.js";
 import { renderWindowControlPanelHtml } from "./game_window_panel.js";
 
 export {
@@ -96,7 +95,7 @@ export function selectGameTab(gameId) {
     localStorage.setItem("gab_active_game_id", gameId);
     renderToolsGrid();
     if (changed) {
-        animateTabEnter([
+        playTabFadeEnter([
             document.getElementById("gameActiveBaseSettingsContainer"),
             document.getElementById("toolsGridContainer")
         ]);

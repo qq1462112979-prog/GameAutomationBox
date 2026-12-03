@@ -1,9 +1,8 @@
 // GameAutomationBox (GAB) - 第三方工具内部任务序列探测与卡片沙盒预设弹窗
 import { appState } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
-import { escapeHtml, showToast, closeModal, showConfirmDialog, getAdapterDisplayName, resolveToolExecutionMode } from "../core/utils.js";
+import { escapeHtml, showToast, closeModal, showConfirmDialog, getAdapterDisplayName, resolveToolExecutionMode, playTabFadeEnter } from "../core/utils.js";
 import { ICONS } from "../ui/icons.js";
-import { animateTabEnter } from "../ui/motion.js";
 
 const cfgModalState = {
     toolId: "",
@@ -139,7 +138,7 @@ export function switchToolConfigModalTab(tabName) {
     cfgModalState.activeTab = nextTab;
     renderToolConfigModalBody();
     if (changed) {
-        animateTabEnter(document.getElementById("cfgModalTabPane"));
+        playTabFadeEnter(document.getElementById("cfgModalTabPane"));
     }
 }
 

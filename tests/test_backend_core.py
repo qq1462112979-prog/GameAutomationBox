@@ -31,12 +31,7 @@ class TestWinUtilsAndWindowManager(unittest.TestCase):
         self.assertEqual(decode_console_bytes("中文GBK输出".encode("gbk")), "中文GBK输出")
         self.assertEqual(decode_console_bytes(b""), "")
 
-    def test_window_manager_metrics_and_annotations(self):
-        metrics = window_manager.get_display_metrics()
-        self.assertIn("screen_w", metrics)
-        self.assertIn("logical_work_w", metrics)
-        self.assertGreater(metrics["dpi"], 0)
-        self.assertGreater(metrics["scale"], 0)
+    def test_window_manager_annotations(self):
         # 确保注解可正常求值且不抛 NameError
         _ = window_manager.find_gab_window_hwnd.__annotations__
 
@@ -327,9 +322,9 @@ class TestRemoteAuthAndApi(unittest.TestCase):
         self.assertIn("config", data)
         self.assertIn("adapters", data)
 
-        resp_metrics = client.get("/api/window/metrics")
-        self.assertEqual(resp_metrics.status_code, 200)
-        self.assertIn("dpi", resp_metrics.json())
+        resp_mon = client.get("/api/window/monitors")
+        self.assertEqual(resp_mon.status_code, 200)
+        self.assertTrue(resp_mon.json()["success"])
 
 
 class TestEmulatorDriverAndAdb(unittest.TestCase):
@@ -1173,7 +1168,6 @@ class TestRemoteSecurityBoundaries(unittest.TestCase):
                 ("POST", "/api/dialog/pick", {"mode": "folder"}),
                 ("POST", "/api/system/exit", None),
                 ("POST", "/api/system/tray-notify", {"message": "hi"}),
-                ("POST", "/api/window/minimize", None),
                 ("POST", "/api/history/nonexistent/open-file", None),
                 ("POST", "/api/adapters/draft", {"adapter_id": "x", "name": "x"}),
             ]

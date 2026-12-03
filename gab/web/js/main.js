@@ -5,7 +5,6 @@ import * as utilsMod from "./core/utils.js";
 import * as selectMod from "./ui/select.js";
 import * as flowPickerMod from "./ui/flow_picker.js";
 import * as timepickerMod from "./ui/timepicker.js";
-import * as tabsTrayMod from "./ui/tabs_tray.js";
 import * as dashboardMod from "./views/dashboard.js";
 import * as toolsMod from "./views/tools.js";
 import * as diagMod from "./views/diagnostics.js";
@@ -46,7 +45,7 @@ const HTML_EVENT_HANDLER_NAMES = new Set([
     "openToolConfigModal", "openToolGithubVersion", "openToolWebUiInGab",
     "openWebuiTab", "pickFileFromBtn", "pickFolderForField", "pickGameExecForModal",
     "previewMobilePortalLocally", "probeEmulatorWindowForGame", "probeGameProcessesForModal", "probePcLaunchForGame", "promptCreateAdapter",
-    "refreshCliOptionsForTool", "refreshDisplayMetrics", "refreshModalGameIconPreview",
+    "refreshCliOptionsForTool", "refreshModalGameIconPreview",
     "refreshProcessStatus", "refreshSelectedRemoteQr", "refreshState",
     "refreshToolSummaryLive", "refreshTrayStatus", "regenerateRemotePinNow",
     "reloadSimpleWebuiFrame", "removeStep", "resolveConfirmDialog",
@@ -54,7 +53,7 @@ const HTML_EVENT_HANDLER_NAMES = new Set([
     "runAdapterDirectoryTest", "runSingleTool", "saveActiveAdapterYaml",
     "saveCustomTriggerRules", "saveGlobalSettingsFromUI", "saveQueueChanges", "saveWindowControlSettings",
     "saveRemotePortalConfig", "saveScheduleIdx", "saveToolConfigFromCard",
-    "saveToolConfigSequenceModal", "scanEmulatorPackagesForModal", "scrollTabsTray",
+    "saveToolConfigSequenceModal", "scanEmulatorPackagesForModal",
     "selectAdapter", "selectGameTab", "selectPolicyFromDropdown", "selectScannedPackage",
     "selectSimpleWebuiTab", "selectTacticalPill", "sendStdinCommand",
     "setScheduleMonthPreset", "setScheduleWeekdaysPreset", "setStepParamMode",
@@ -81,7 +80,6 @@ const modulesToExpose = [
     selectMod,
     flowPickerMod,
     timepickerMod,
-    tabsTrayMod,
     dashboardMod,
     toolsMod,
     diagMod,
@@ -125,7 +123,8 @@ initGlobalContextMenu();
 window.addEventListener("DOMContentLoaded", () => {
     mountAppModalsShell();
     installInputAutofillGuard(document);
-    tabsTrayMod.initTabsTrayListeners();
+    document.body.classList.toggle("is-tauri-shell", Boolean(window.__TAURI__ || window.__TAURI_INTERNALS__));
+    utilsMod.initTabsPopoverGlobalListener();
     toolsMod.initToolsGlobalListeners();
     if (localStorage.getItem("gab_sidebar_collapsed") === "1") {
         const sb = document.getElementById("leftAppSidebar");

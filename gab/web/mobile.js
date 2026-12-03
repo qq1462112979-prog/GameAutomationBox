@@ -359,8 +359,6 @@ const mobileExportsToBind = {
     cancelShutdownFromMobile: mobilePanelsMod.cancelShutdownFromMobile,
     closeMobileLogModal: mobilePanelsMod.closeMobileLogModal,
     closeMobileSheet: mobilePanelsMod.closeMobileSheet,
-    confirmSaveBookmark: mobilePanelsMod.confirmSaveBookmark,
-    jumpToBookmark: mobilePanelsMod.jumpToBookmark,
     jumpToTerminalSubtab: mobileViewsMod.jumpToTerminalSubtab,
     mobileClearAnomalies: mobilePanelsMod.mobileClearAnomalies,
     mobileClearLogs: mobilePanelsMod.mobileClearLogs,
@@ -376,8 +374,6 @@ const mobileExportsToBind = {
     openMobileHistoryLog: mobilePanelsMod.openMobileHistoryLog,
     openMobileStdinTargetPicker: mobilePanelsMod.openMobileStdinTargetPicker,
     openMobileTerminalFilterPicker: mobilePanelsMod.openMobileTerminalFilterPicker,
-    promptSaveCurrentOrCustomEndpoint: mobilePanelsMod.promptSaveCurrentOrCustomEndpoint,
-    removeBookmark: mobilePanelsMod.removeBookmark,
     resolveMobileConfirm: mobilePanelsMod.resolveMobileConfirm,
     stopMobileSchedule: mobilePanelsMod.stopMobileSchedule,
     switchMobilePage: mobileViewsMod.switchMobilePage,
@@ -400,10 +396,8 @@ window.addEventListener("DOMContentLoaded", async () => {
     const infoHost = document.getElementById("mInfoCurrentHost");
     if (infoHost) infoHost.textContent = window.location.origin;
 
-    mobilePanelsMod.saveBookmarkAutomatically(window.location.origin, "当前节点");
     registerPwaServiceWorker();
     initPwaInstallPromptBanner();
-    mobilePanelsMod.renderBookmarks();
 
     await bootstrapAuthAndConnect();
 });

@@ -1,5 +1,4 @@
 // GameAutomationBox (GAB) - 全局共享状态与 UI 折叠记忆管理器
-import { animateCollapsibleToggle } from "../ui/motion.js";
 
 export const appState = {
     config: { games: [], tools: [], queues: [], schedules: [], settings: {} },
@@ -148,7 +147,7 @@ export function toggleCollapsible(domId, onExpandCallback = null) {
     const nextCollapsed = !el.classList.contains("is-collapsed");
     collapseMemory[domId] = nextCollapsed;
     saveCollapseMemory();
-    animateCollapsibleToggle(el, nextCollapsed);
+    el.classList.toggle("is-collapsed", nextCollapsed);
     if (!nextCollapsed && typeof onExpandCallback === "function") {
         onExpandCallback();
     }
@@ -160,10 +159,7 @@ export function setCollapsibleState(domId, collapsed) {
     collapseMemory[domId] = nextCollapsed;
     saveCollapseMemory();
     if (el) {
-        const alreadyCollapsed = el.classList.contains("is-collapsed") && !el.classList.contains("is-collapsing");
-        if (alreadyCollapsed !== nextCollapsed) {
-            animateCollapsibleToggle(el, nextCollapsed);
-        }
+        el.classList.toggle("is-collapsed", nextCollapsed);
     }
 }
 

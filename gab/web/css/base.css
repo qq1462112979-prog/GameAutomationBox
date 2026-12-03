@@ -103,14 +103,12 @@ body {
 }
 
 .brand-logo {
-    width: 32px;
-    height: 32px;
-    border-radius: 7px;
-    background: var(--c-primary);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--text-white);
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-md);
+    object-fit: cover;
+    display: block;
+    flex-shrink: 0;
 }
 
 .brand-title {
@@ -473,8 +471,8 @@ body.density-compact .workspace {
     border-top: 1px solid var(--border-subtle);
 }
 
-.collapsible-card.is-collapsed:not(.is-collapsing) > .collapsible-body,
-.collapsible-sub.is-collapsed:not(.is-collapsing) > .collapsible-sub-body {
+.collapsible-card.is-collapsed > .collapsible-body,
+.collapsible-sub.is-collapsed > .collapsible-sub-body {
     display: none !important;
 }
 

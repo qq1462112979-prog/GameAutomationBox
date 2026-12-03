@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
 """
-GameAutomationBox (GAB) - Windows 托盘 Win32 底层与图标绘制原语
-封装剪贴板写入、DPI 感知与暗色菜单、状态角标 .ico 生成及 HMENU 构建逻辑。
+GameAutomationBox (GAB) - Windows 托盘 Win32 底层原语
+封装剪贴板写入、DPI 感知、静态主图标查找及 HMENU 构建逻辑。
 """
 
 import ctypes
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, cast
+from typing import Any, Dict, List, Optional, Tuple
 
 from gab.core.win_utils import get_app_base_dir, get_resource_root
 
@@ -63,8 +63,8 @@ def get_module_handle() -> int:
     return int(kernel32.GetModuleHandleW(None) or 0)
 
 
-def enable_native_dpi_and_dark_menu(hwnd: int = 0) -> None:
-    """启用 Per-Monitor v2 高清 DPI 缩放与 Windows 10/11 原生暗色托盘菜单"""
+def enable_native_dpi() -> None:
+    """启用 Per-Monitor v2 高清 DPI 缩放感知"""
     if os.name != "nt":
         return
     try:
@@ -87,24 +87,6 @@ def enable_native_dpi_and_dark_menu(hwnd: int = 0) -> None:
             except Exception:
                 pass
 
-    try:
-        uxtheme = cast(Any, ctypes.WinDLL("uxtheme.dll"))
-        set_mode = uxtheme[135]  # SetPreferredAppMode
-        set_mode.argtypes = [ctypes.c_int]
-        set_mode.restype = ctypes.c_int
-        set_mode(2)  # ForceDark
-        if hwnd:
-            allow_win = uxtheme[133]  # AllowDarkModeForWindow
-            allow_win.argtypes = [ctypes.c_void_p, ctypes.c_bool]
-            allow_win.restype = ctypes.c_bool
-            allow_win(ctypes.c_void_p(hwnd), True)
-        flush = uxtheme[136]  # FlushMenuThemes
-        flush.argtypes = []
-        flush.restype = None
-        flush()
-    except Exception:
-        pass
-
 
 def resolve_base_icon_path() -> Optional[Path]:
     """按打包态与源码态统一查找 GAB 主图标 (.ico)"""
@@ -119,33 +101,6 @@ def resolve_base_icon_path() -> Optional[Path]:
         if path.is_file():
             return path
     return None
-
-
-def build_status_ico_files(temp_dir: Path, base_icon: Optional[Path]) -> Dict[str, Path]:
-    """使用 Pillow 为待命 / 运行中 / 告警三种状态预生成带状态角标的 .ico 文件"""
-    result: Dict[str, Path] = {}
-    if not base_icon or not base_icon.is_file():
-        return result
-
-    result["idle"] = base_icon
-    try:
-        from PIL import Image, ImageDraw
-
-        with Image.open(base_icon) as img:
-            base_rgba = img.convert("RGBA").resize((32, 32), Image.Resampling.LANCZOS)
-
-        for state_key, fill_rgba in (("running", (16, 185, 129, 255)), ("alert", (239, 68, 68, 255))):
-            canvas = base_rgba.copy()
-            draw = ImageDraw.Draw(canvas)
-            draw.ellipse((19, 19, 31, 31), fill=(15, 23, 42, 255))
-            draw.ellipse((21, 21, 29, 29), fill=fill_rgba)
-            out_path = temp_dir / f"gab_tray_{state_key}.ico"
-            canvas.save(out_path, format="ICO", sizes=[(32, 32), (16, 16)])
-            result[state_key] = out_path
-    except Exception:
-        result.setdefault("running", base_icon)
-        result.setdefault("alert", base_icon)
-    return result
 
 
 def populate_hmenu(

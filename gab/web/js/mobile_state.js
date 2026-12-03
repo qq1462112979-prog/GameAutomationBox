@@ -5,7 +5,6 @@ import { requestJson } from "./shared/api_client.js";
 export { escapeHtml, fmtSecClock, POST_ACTION_LABELS };
 
 export const TOKEN_STORAGE_KEY = "gab_remote_token";
-export const BOOKMARK_STORAGE_KEY = "gab_mobile_bookmarks";
 
 export let mState = {
     config: { games: [], tools: [], queues: [], schedules: [], settings: {}, remote: {} },

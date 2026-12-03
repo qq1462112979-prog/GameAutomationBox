@@ -21,7 +21,7 @@ import {
     closeAllFlowPickers,
 } from "../ui/flow_picker.js";
 import { ICONS } from "../ui/icons.js";
-import { animateDrawerToggle } from "../ui/motion.js";
+import { playTabFadeEnter } from "../core/utils.js";
 import { getCliInspectionFromStorage, renderCliOptionsForContainer } from "./tools.js";
 import { focusRightSection } from "./diagnostics.js";
 
@@ -503,10 +503,12 @@ export function toggleStepDrawer(drawerKey) {
     if (!el) return;
     const isHidden = el.classList.contains("u-hidden") || el.style.display === "none";
     const shouldCollapse = !isHidden;
-    const openDisplay = el.dataset.display || "";
     collapseMemory[drawerKey] = shouldCollapse;
     saveCollapseMemory();
-    animateDrawerToggle(el, shouldCollapse, openDisplay);
+    el.classList.toggle("u-hidden", shouldCollapse);
+    if (!shouldCollapse) {
+        playTabFadeEnter(el);
+    }
 }
 
 export async function toggleStepEnabled(idx, val) {

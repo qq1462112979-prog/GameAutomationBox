@@ -24,12 +24,9 @@ if not getattr(sys, "frozen", False) and str(_SCRIPT_DIR) not in sys.path:
 
 from gab.core.instance_guard import (
     find_available_port,
-    normalize_dir_path,
-    probe_gab_instance,
     release_existing_port,
     release_instance_mutex,
     resolve_existing_instance_conflict,
-    trigger_schedule_on_instance,
     try_acquire_instance_mutex,
 )
 from gab.core.win_utils import (
@@ -276,14 +273,6 @@ def main():
                     f"请检查日志文件：\n{BASE_DIR / 'data' / 'logs' / 'gab_backend.log'}",
                 )
             sys.exit(1)
-
-    if target_sched_id:
-        # 兼容性兜底：若同源服务已就绪但未持有互斥体（例如开发热启场景），直接短超时转发
-        info = probe_gab_instance(probe_host, args.port, timeout=1.5)
-        if info.get("reachable") and normalize_dir_path(info.get("base_dir", "")) == normalize_dir_path(str(BASE_DIR)):
-            if trigger_schedule_on_instance(target_sched_id, probe_host, args.port):
-                release_instance_mutex()
-                sys.exit(0)
 
     try:
         release_existing_port(args.port)

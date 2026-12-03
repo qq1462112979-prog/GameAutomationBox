@@ -34,12 +34,8 @@
     height: 100%;
     overflow-x: auto;
     overflow-y: hidden;
-    scrollbar-width: none;
-    scroll-behavior: smooth;
-}
-
-.game-tabs-track::-webkit-scrollbar {
-    display: none;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
 }
 
 .game-tabs-tray-actions {
@@ -51,7 +47,7 @@
 }
 
 .game-tab-nav-btn {
-    display: none;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
     width: 28px;
@@ -65,18 +61,9 @@
     transition: background 0.12s ease, color 0.12s ease;
 }
 
-.game-tabs-header-tray.is-overflowing .game-tab-nav-btn {
-    display: inline-flex;
-}
-
 .game-tab-nav-btn:hover:not(:disabled) {
     background: rgba(255, 255, 255, 0.06);
     color: var(--text-primary);
-}
-
-.game-tab-nav-btn:disabled {
-    opacity: 0.3;
-    cursor: default;
 }
 
 .tabs-tray-popover {

@@ -461,36 +461,6 @@
     font-size: var(--fs-sm);
 }
 
-.tag-beta {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0 5px;
-    height: 17px;
-    font-size: var(--fs-2xs);
-    font-weight: 600;
-    letter-spacing: 0.4px;
-    line-height: 1;
-    vertical-align: middle;
-    border: 1px solid rgba(245, 158, 11, 0.45);
-    background: rgba(245, 158, 11, 0.12);
-    color: var(--c-warn);
-    border-radius: var(--radius-sm);
-    flex-shrink: 0;
-}
-
-.nav-item .tag-beta {
-    margin-left: auto;
-}
-
-.nav-item .tag-beta + .nav-badge {
-    margin-left: 4px;
-}
-
-.section-title .tag-beta {
-    margin-left: 8px;
-}
-
 .btn-game-launch {
     background: rgba(16, 185, 129, 0.14);
     border-color: rgba(16, 185, 129, 0.45);

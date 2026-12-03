@@ -298,7 +298,7 @@
     margin-bottom: 0;
 }
 
-.game-env-sections .collapsible-sub:not(.is-collapsed):not(.is-collapsing) {
+.game-env-sections .collapsible-sub:not(.is-collapsed) {
     overflow: visible;
 }
 

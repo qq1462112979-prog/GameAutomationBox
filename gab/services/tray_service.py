@@ -12,22 +12,18 @@ GameAutomationBox (GAB) - Windows 系统托盘后台保活服务 (System Tray Se
 
 import ctypes
 import os
-import shutil
 import subprocess
-import tempfile
 import threading
 import time
 from collections import deque
-from pathlib import Path
 from typing import Any, Deque, Dict, List, Optional, Tuple, cast
 
 from gab.core.config import LOGS_DIR, config_manager
 from gab.core.win_utils import NO_WINDOW_FLAGS, is_user_admin, request_graceful_shutdown
 from gab.services.app_lifecycle import exit_gab_application, restart_backend_process
 from gab.services.tray_win32 import (
-    build_status_ico_files,
     copy_text_to_clipboard,
-    enable_native_dpi_and_dark_menu,
+    enable_native_dpi,
     get_module_handle,
     populate_hmenu,
     resolve_base_icon_path,
@@ -67,8 +63,7 @@ class SystemTrayService:
         self._active: bool = False
         self._class_atom = None
         self._taskbar_created_msg: int = 0
-        self._icon_handles: Dict[str, int] = {}
-        self._icon_temp_dir: Optional[Path] = None
+        self._icon_handle: int = 0
         self._current_icon_state: str = "idle"
         self._current_tooltip: str = "GameAutomationBox (GAB)"
         self._pending_notifications: Deque[Tuple[str, str, int]] = deque(maxlen=16)
@@ -585,39 +580,27 @@ class SystemTrayService:
     def _load_icon_handles(self) -> None:
         self._cleanup_icons()
         base_ico = resolve_base_icon_path()
-        try:
-            self._icon_temp_dir = Path(tempfile.mkdtemp(prefix="gab_tray_icons_"))
-        except Exception:
-            self._icon_temp_dir = None
-
-        ico_files = build_status_ico_files(self._icon_temp_dir, base_ico) if self._icon_temp_dir else {}
         fallback_hicon = win32gui.LoadIcon(0, win32con.IDI_APPLICATION)
-        for key in ("idle", "running", "alert"):
-            ico_path = ico_files.get(key)
-            handle = 0
-            if ico_path and ico_path.is_file():
-                try:
-                    handle = int(win32gui.LoadImage(0, str(ico_path), win32con.IMAGE_ICON, 32, 32, win32con.LR_LOADFROMFILE) or 0)
-                except Exception:
-                    handle = 0
-            self._icon_handles[key] = handle or fallback_hicon
+        handle = 0
+        if base_ico and base_ico.is_file():
+            try:
+                handle = int(win32gui.LoadImage(0, str(base_ico), win32con.IMAGE_ICON, 32, 32, win32con.LR_LOADFROMFILE) or 0)
+            except Exception:
+                handle = 0
+        self._icon_handle = handle or fallback_hicon
 
     def _cleanup_icons(self) -> None:
-        if HAS_WIN32_TRAY:
+        if HAS_WIN32_TRAY and self._icon_handle:
             try:
                 default_icon = int(win32gui.LoadIcon(0, win32con.IDI_APPLICATION) or 0)
             except Exception:
                 default_icon = 0
-            for handle in set(self._icon_handles.values()):
-                if handle and handle != default_icon:
-                    try:
-                        win32gui.DestroyIcon(handle)
-                    except Exception:
-                        pass
-        self._icon_handles.clear()
-        if self._icon_temp_dir and self._icon_temp_dir.exists():
-            shutil.rmtree(self._icon_temp_dir, ignore_errors=True)
-        self._icon_temp_dir = None
+            if self._icon_handle != default_icon:
+                try:
+                    win32gui.DestroyIcon(self._icon_handle)
+                except Exception:
+                    pass
+        self._icon_handle = 0
 
     def _sync_notify_icon(self, add: bool = False) -> None:
         if not self._hwnd:
@@ -625,7 +608,7 @@ class SystemTrayService:
         snap = self.compute_tray_snapshot()
         self._current_icon_state = snap["state"]
         self._current_tooltip = snap["tooltip"]
-        hicon = self._icon_handles.get(self._current_icon_state) or win32gui.LoadIcon(0, win32con.IDI_APPLICATION)
+        hicon = self._icon_handle or win32gui.LoadIcon(0, win32con.IDI_APPLICATION)
         flags = win32gui.NIF_ICON | win32gui.NIF_MESSAGE | win32gui.NIF_TIP
         nid = (self._hwnd, 0, flags, WM_TRAY_CALLBACK, hicon, self._current_tooltip)
         primary = win32gui.NIM_ADD if add else win32gui.NIM_MODIFY
@@ -647,7 +630,7 @@ class SystemTrayService:
         if not payload:
             return
         title, message, info_flag = payload
-        hicon = self._icon_handles.get(self._current_icon_state) or win32gui.LoadIcon(0, win32con.IDI_APPLICATION)
+        hicon = self._icon_handle or win32gui.LoadIcon(0, win32con.IDI_APPLICATION)
         flags = win32gui.NIF_ICON | win32gui.NIF_MESSAGE | win32gui.NIF_TIP | win32gui.NIF_INFO
         nid = (self._hwnd, 0, flags, WM_TRAY_CALLBACK, hicon, self._current_tooltip, message, 5000, title, info_flag)
         try:
@@ -733,7 +716,7 @@ class SystemTrayService:
         return win32gui.DefWindowProc(hwnd, msg, wparam, lparam)
 
     def _run_message_loop(self) -> None:
-        enable_native_dpi_and_dark_menu()
+        enable_native_dpi()
         hinst = get_module_handle()
         class_name = f"GAB_SystemTray_Wnd_{os.getpid()}_{id(self)}"
         self._taskbar_created_msg = win32gui.RegisterWindowMessage("TaskbarCreated")
@@ -746,7 +729,6 @@ class SystemTrayService:
             self._class_atom = win32gui.RegisterClass(wc)
             self._load_icon_handles()
             self._hwnd = win32gui.CreateWindow(self._class_atom, "GAB Tray Host", 0, 0, 0, 0, 0, 0, 0, hinst, None)
-            enable_native_dpi_and_dark_menu(self._hwnd)
             self._sync_notify_icon(add=True)
             self._active = True
             self._ready_event.set()

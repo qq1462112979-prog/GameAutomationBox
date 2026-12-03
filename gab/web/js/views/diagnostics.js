@@ -1,9 +1,8 @@
 import { appState, uiState, GAB_STORAGE_KEYS, collapseMemory, saveCollapseMemory, isCollapsed, setCollapsibleState } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
-import { escapeHtml, showToast, showConfirmDialog } from "../core/utils.js";
+import { escapeHtml, showToast, showConfirmDialog, playTabFadeEnter } from "../core/utils.js";
 import { ICONS } from "../ui/icons.js";
 import { mountGabSelect, getGabSelectVal, setGabSelectVal } from "../ui/select.js";
-import { animateTabEnter } from "../ui/motion.js";
 import { renderHeaderAndBadges } from "./dashboard.js";
 import { renderToolsGrid, refreshProcessStatus } from "./tools.js";
 
@@ -43,7 +42,7 @@ export function switchRightFilter(mode, isUserAction = true) {
         }
     });
     if (isUserAction && !wasActive && visibleCards.length > 0) {
-        animateTabEnter(visibleCards);
+        playTabFadeEnter(visibleCards);
     }
     // 仅在用户显式点击切换且未特意记忆收起时展开对应核心卡片
     if (mode === "procs") {

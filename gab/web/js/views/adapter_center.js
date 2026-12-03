@@ -1,9 +1,8 @@
 // 适配器中心弹窗（列表、草稿预填、YAML 编辑、本地目录探测实测）
 import { appState, uiState } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
-import { escapeHtml, showToast, showConfirmDialog, openModal, closeModal } from "../core/utils.js";
+import { escapeHtml, showToast, showConfirmDialog, openModal, closeModal, playTabFadeEnter } from "../core/utils.js";
 import { renderAdapterContractHtml } from "../ui/adapter_contract.js";
-import { animateTabEnter } from "../ui/motion.js";
 import { renderToolsGrid } from "./game_workspace.js";
 
 export async function openAdapterCenterModal(preferredId = null) {
@@ -190,7 +189,7 @@ export function switchAdapterTab(tabName) {
     document.getElementById("apane_editor").style.display = tabName === "editor" ? "flex" : "none";
     document.getElementById("apane_test").style.display = tabName === "test" ? "flex" : "none";
     if (changed) {
-        animateTabEnter(document.getElementById(`apane_${tabName}`));
+        playTabFadeEnter(document.getElementById(`apane_${tabName}`));
     }
 }
 

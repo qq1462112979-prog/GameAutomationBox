@@ -334,30 +334,10 @@ def save_global_settings(settings: GlobalPresetSettings):
     }
 
 
-@router.get("/api/window/metrics")
-def get_window_display_metrics():
-    return window_manager.get_display_metrics()
-
-
 @router.get("/api/window/monitors")
 def list_window_monitors():
     """枚举当前主机所有可用显示器，供 PC 多显示器启动与窗口定位选择"""
     return {"success": True, "monitors": window_manager.list_monitors()}
-
-
-@router.post("/api/window/minimize", dependencies=[Depends(require_local_request)])
-def minimize_desktop_window():
-    return window_manager.minimize()
-
-
-@router.post("/api/window/maximize", dependencies=[Depends(require_local_request)])
-def toggle_maximize_desktop_window():
-    return window_manager.toggle_maximize()
-
-
-@router.post("/api/window/close", dependencies=[Depends(require_local_request)])
-def close_desktop_window():
-    return window_manager.close()
 
 
 @router.get("/api/history/{run_id}/log")

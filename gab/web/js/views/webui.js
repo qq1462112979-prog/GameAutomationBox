@@ -1,9 +1,7 @@
 import { appState, uiState } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
-import { escapeHtml, showToast, getToolAvatarHtml, resolveToolTakeoverMode } from "../core/utils.js";
+import { escapeHtml, showToast, getToolAvatarHtml, resolveToolTakeoverMode, toggleTabsPopover, closeAllTabsPopovers, playTabFadeEnter } from "../core/utils.js";
 import { ICONS } from "../ui/icons.js";
-import { syncTabsTray, toggleTabsPopover, closeAllTabsPopovers } from "../ui/tabs_tray.js";
-import { animateTabEnter } from "../ui/motion.js";
 import { switchView } from "./dashboard_cockpit.js";
 
 const nativeChildState = {
@@ -353,7 +351,7 @@ export function selectSimpleWebuiTab(toolId) {
     _persistOpenWebuiTabs();
     renderSimpleWebuiView();
     if (changed) {
-        animateTabEnter([
+        playTabFadeEnter([
             document.getElementById("webuiToolbar"),
             document.getElementById("webuiViewport")
         ]);
@@ -468,7 +466,6 @@ export function renderSimpleWebuiView(forceRender = false) {
         nativeChildState.targetUrl = "";
         scheduleNativeWebuiSync(0);
         tabsEl.innerHTML = "";
-        syncTabsTray("webuiTabsTray", false);
         toolbarEl.innerHTML = `<span class="webui-toolbar-hint">暂无已配置 Web 地址的脚本</span>`;
         viewportEl.innerHTML = `
         <div class="webui-empty-wrap">
@@ -487,7 +484,6 @@ export function renderSimpleWebuiView(forceRender = false) {
         nativeChildState.targetUrl = "";
         scheduleNativeWebuiSync(0);
         tabsEl.innerHTML = "";
-        syncTabsTray("webuiTabsTray", false);
         toolbarEl.innerHTML = `
         <div class="webui-toolbar-left">
             <span class="webui-toolbar-title">WebUI 工具列表</span>
@@ -538,7 +534,6 @@ export function renderSimpleWebuiView(forceRender = false) {
             <button type="button" class="game-tab-close-btn" onclick="closeWebuiTab('${escapeHtml(t.id)}', event)" title="关闭此标签页" aria-label="关闭标签">${ICONS.close}</button>
         </div>`;
     }).join("");
-    syncTabsTray("webuiTabsTray", true);
 
     const targetUrl = getEffectiveWebUiUrl(active);
     const status = uiState.webuiStatusByTool[active.id] || {

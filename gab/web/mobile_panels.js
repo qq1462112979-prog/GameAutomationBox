@@ -1,6 +1,5 @@
 // GameAutomationBox (GAB) - 移动控制台终端日志、异常历史、定时计划与弹窗抽屉
 import {
-    BOOKMARK_STORAGE_KEY,
     escapeHtml,
     mApiCall,
     mSession,
@@ -327,103 +326,6 @@ export async function triggerMobileSchedule(idx) {
 
 // -------------------------------------------------------------------------
 // 远程连接书签管理
-// -------------------------------------------------------------------------
-function loadBookmarks() {
-    try {
-        const list = JSON.parse(localStorage.getItem(BOOKMARK_STORAGE_KEY) || "[]");
-        return Array.isArray(list) ? list : [];
-    } catch (e) {
-        return [];
-    }
-}
-
-export function saveBookmarkAutomatically(originUrl, label) {
-    if (!originUrl) return;
-    const list = loadBookmarks();
-    if (!list.some(item => item.url === originUrl)) {
-        list.unshift({ url: originUrl, label: label || originUrl });
-        try {
-            localStorage.setItem(BOOKMARK_STORAGE_KEY, JSON.stringify(list.slice(0, 8)));
-        } catch (e) {}
-    }
-}
-
-export function renderBookmarks() {
-    const container = document.getElementById("mBookmarksList");
-    if (!container) return;
-    const list = loadBookmarks();
-    if (list.length === 0) {
-        container.innerHTML = `<div class="m-sub-text">暂无保存的节点地址。</div>`;
-        return;
-    }
-    container.innerHTML = list.map((b, idx) => {
-        const isCurrent = b.url === window.location.origin;
-        return `
-        <div class="m-sched-item">
-            <div class="m-row-between">
-                <div class="u-min-w-0">
-                    <div class="m-flex-row">
-                        <span class="m-title-sm">${escapeHtml(b.label)}</span>
-                        ${isCurrent ? `<span class="m-tag active">当前</span>` : ""}
-                    </div>
-                    <div class="m-sub-text m-mono-wrap">${escapeHtml(b.url)}/m</div>
-                </div>
-                <div class="m-inline-actions">
-                    ${isCurrent ? "" : `<button class="m-btn m-btn-primary m-btn-xs" data-url="${escapeHtml(b.url)}" onclick="jumpToBookmark(this.dataset.url)">切换</button>`}
-                    <button class="m-btn m-btn-xs" onclick="removeBookmark(${idx})">删</button>
-                </div>
-            </div>
-        </div>`;
-    }).join("");
-}
-
-export function jumpToBookmark(baseUrl) {
-    const clean = String(baseUrl || "").replace(/\/+$/, "");
-    if (!clean) return;
-    window.location.href = `${clean}/m`;
-}
-
-export function removeBookmark(idx) {
-    const list = loadBookmarks();
-    list.splice(idx, 1);
-    localStorage.setItem(BOOKMARK_STORAGE_KEY, JSON.stringify(list));
-    renderBookmarks();
-}
-
-export function promptSaveCurrentOrCustomEndpoint() {
-    const titleEl = document.getElementById("mSheetTitle");
-    const bodyEl = document.getElementById("mSheetBody");
-    const bd = document.getElementById("mSheetBackdrop");
-    if (!titleEl || !bodyEl || !bd) return;
-    titleEl.textContent = "添加远程连接节点";
-    bodyEl.innerHTML = `
-        <div class="m-stack-sm">
-            <div class="m-sub-text">输入 PC 端 GAB 的局域网或 Tailscale / FRP 地址（例如 http://192.168.1.97:8765）</div>
-            <input id="mNewBmLabel" class="m-input" placeholder="节点备注 (如 家里电脑 / 外出Tailscale)">
-            <input id="mNewBmUrl" class="m-input" placeholder="地址 (如 http://100.x.x.x:8765)">
-            <button class="m-btn m-btn-primary" onclick="confirmSaveBookmark()">保存节点</button>
-        </div>
-    `;
-    bd.classList.add("open");
-}
-
-export function confirmSaveBookmark() {
-    const label = (document.getElementById("mNewBmLabel")?.value || "").trim() || "远程节点";
-    let url = (document.getElementById("mNewBmUrl")?.value || "").trim().replace(/\/+$/, "");
-    if (!url) {
-        showMobileToast("请填写连接地址", "#f59e0b");
-        return;
-    }
-    if (!/^https?:\/\//i.test(url)) url = `http://${url}`;
-    url = url.replace(/\/(m|mobile)$/i, "");
-    const list = loadBookmarks().filter(x => x.url !== url);
-    list.unshift({ label, url });
-    localStorage.setItem(BOOKMARK_STORAGE_KEY, JSON.stringify(list.slice(0, 8)));
-    closeMobileSheet();
-    renderBookmarks();
-    showMobileToast("节点书签已保存", "#10b981");
-}
-
 // -------------------------------------------------------------------------
 // 通用底部选择抽屉 & 确认框
 // -------------------------------------------------------------------------

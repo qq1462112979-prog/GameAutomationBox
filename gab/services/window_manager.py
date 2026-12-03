@@ -6,7 +6,6 @@ GameAutomationBox (GAB) - 极简桌面窗口控制服务 (Window Manager)
 """
 
 import os
-import shutil
 import subprocess
 import time
 import ctypes
@@ -98,49 +97,6 @@ class WindowManager:
         windows = self.find_windows_for_pids(pids, title_hints=["GameAutomationBox"])
         return int(windows[0]["hwnd"]) if windows else None
 
-    def get_display_metrics(self) -> Dict[str, Any]:
-        """获取当前工作区与 DPI 缩放指标"""
-        default_metrics = {
-            "screen_w": 1920,
-            "screen_h": 1080,
-            "logical_work_w": 1920,
-            "logical_work_h": 1080,
-            "dpi": 96,
-            "scale": 1.0,
-        }
-        if os.name != "nt":
-            return default_metrics
-        try:
-            user32 = ctypes.windll.user32
-            screen_w = int(user32.GetSystemMetrics(0) or 1920)
-            screen_h = int(user32.GetSystemMetrics(1) or 1080)
-            dpi = 96
-            hwnd = self.find_gab_window_hwnd()
-            if hwnd and hasattr(user32, "GetDpiForWindow"):
-                dpi = int(user32.GetDpiForWindow(hwnd) or 96)
-            elif hasattr(user32, "GetDpiForSystem"):
-                dpi = int(user32.GetDpiForSystem() or 96)
-            scale = round(dpi / 96.0, 2) if dpi > 0 else 1.0
-
-            work_rect = wintypes.RECT()
-            if user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(work_rect), 0):  # SPI_GETWORKAREA
-                work_w = max(640, int((work_rect.right - work_rect.left) / scale))
-                work_h = max(480, int((work_rect.bottom - work_rect.top) / scale))
-            else:
-                work_w = int(screen_w / scale)
-                work_h = int(screen_h / scale)
-
-            return {
-                "screen_w": screen_w,
-                "screen_h": screen_h,
-                "logical_work_w": work_w,
-                "logical_work_h": work_h,
-                "dpi": dpi,
-                "scale": scale,
-            }
-        except Exception:
-            return default_metrics
-
     def minimize(self) -> Dict[str, Any]:
         """最小化 GAB 桌面窗口（若已处于最小化状态则幂等跳过）"""
         if not HAS_WIN32 or os.name != "nt":
@@ -153,25 +109,6 @@ class WindowManager:
                 return {"success": True, "already_minimized": True}
             win32gui.ShowWindow(hwnd, win32con.SW_MINIMIZE)
             return {"success": True, "already_minimized": False}
-        except Exception as e:
-            return {"success": False, "error": str(e)}
-
-    def toggle_maximize(self) -> Dict[str, Any]:
-        """切换 GAB 桌面窗口的最大化 / 还原状态"""
-        if not HAS_WIN32 or os.name != "nt":
-            return {"success": False, "error": "不支持"}
-        hwnd = self.find_gab_window_hwnd()
-        if not hwnd:
-            return {"success": False, "error": "未找到窗口句柄"}
-        try:
-            user32 = ctypes.windll.user32
-            if user32.IsZoomed(hwnd):
-                win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
-                state = "restored"
-            else:
-                win32gui.ShowWindow(hwnd, win32con.SW_MAXIMIZE)
-                state = "maximized"
-            return {"success": True, "state": state}
         except Exception as e:
             return {"success": False, "error": str(e)}
 
@@ -230,7 +167,7 @@ class WindowManager:
         wait_ready: bool = True,
         base_dir: Optional[Path] = None,
     ) -> bool:
-        """按需启动 GAB 前端窗口：优先原生 Tauri 桌面壳 (8765 端口)，次选 Chromium --app，最后系统默认浏览器"""
+        """按需启动 GAB 前端窗口：优先原生 Tauri 桌面壳 (8765 端口)，否则回退系统默认浏览器"""
         if wait_ready and not self.wait_for_server_ready(url, timeout=15.0):
             print(f"[GAB] 提示：等待服务就绪超时，正在尝试通过默认通道打开: {url}")
             webbrowser.open(url)
@@ -253,39 +190,7 @@ class WindowManager:
                 self._frontend_proc = subprocess.Popen([str(tauri_exe)], cwd=str(tauri_exe.parent))
                 return True
             except Exception as e:
-                print(f"[GAB] 启动原生客户端失败: {e}，将回退至 Chromium 模式...")
-
-        # 2. 备选：回退至 Chromium / Edge 独立 App 模式
-        if os.name == "nt":
-            browser_candidates = [
-                os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"),
-                os.path.expandvars(r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"),
-                shutil.which("msedge"),
-                os.path.expandvars(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe"),
-                os.path.expandvars(r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"),
-                os.path.expandvars(r"%LocalAppData%\Google\Chrome\Application\chrome.exe"),
-                shutil.which("chrome"),
-            ]
-            exe = next((cand for cand in browser_candidates if cand and os.path.exists(cand)), None)
-            if exe:
-                try:
-                    profile_dir = str(root_dir / "data" / "gab_browser_profile")
-                    os.makedirs(profile_dir, exist_ok=True)
-                    self._frontend_proc = subprocess.Popen([
-                        exe,
-                        f"--app={url}",
-                        "--window-size=1440,960",
-                        f"--user-data-dir={profile_dir}",
-                        "--proxy-bypass-list=<-loopback>;127.0.0.1;localhost;::1",
-                        "--no-first-run",
-                        "--no-default-browser-check",
-                        "--disable-extensions",
-                        "--disable-component-update",
-                        "--disable-background-networking",
-                    ])
-                    return True
-                except Exception as e:
-                    print(f"[GAB] 启动独立桌面应用窗口失败: {e}，正在回退至系统默认浏览器...")
+                print(f"[GAB] 启动原生客户端失败: {e}，将回退至系统默认浏览器...")
 
         webbrowser.open(url)
         return True

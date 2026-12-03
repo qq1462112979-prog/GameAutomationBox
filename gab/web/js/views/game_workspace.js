@@ -1,8 +1,7 @@
 // 脚本库顶层游戏标签轨、游戏环境概览与脚本卡片容器渲染
 import { appState, uiState, isCollapsed } from '../core/state.js';
-import { escapeHtml } from '../core/utils.js';
+import { escapeHtml, toggleTabsPopover } from '../core/utils.js';
 import { ICONS } from '../ui/icons.js';
-import { syncTabsTray, toggleTabsPopover } from '../ui/tabs_tray.js';
 import { getGameIconHtml, renderGameEnvModulesHtml } from './tools_cockpit.js';
 import { ensureWindowMonitorsLoaded } from './game_window_panel.js';
 import { renderSingleToolCardHtml } from './tool_cards.js';
@@ -112,7 +111,6 @@ export function renderToolsGrid() {
             </div>`;
         }
         tabsContainer.innerHTML = tabsHtml;
-        syncTabsTray("toolsTabsTray", true);
     }
 
     if (baseSettingsContainer) {

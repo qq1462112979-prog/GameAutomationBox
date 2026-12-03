@@ -281,3 +281,41 @@ export function initConfirmModalKeybindings() {
         }
     });
 }
+
+export function playTabFadeEnter(targets) {
+    const list = (Array.isArray(targets) ? targets : [targets]).filter(Boolean);
+    list.forEach(el => {
+        el.classList.remove("u-fade-enter");
+        void el.offsetWidth;
+        el.classList.add("u-fade-enter");
+    });
+}
+
+let tabsPopoverListenerBound = false;
+export function initTabsPopoverGlobalListener() {
+    if (tabsPopoverListenerBound) return;
+    tabsPopoverListenerBound = true;
+    document.addEventListener("click", (e) => {
+        if (!e.target.closest(".tabs-tray-popover")) {
+            closeAllTabsPopovers();
+        }
+    });
+}
+
+export function closeAllTabsPopovers() {
+    document.querySelectorAll(".tabs-tray-popover.open").forEach(el => {
+        el.classList.remove("open");
+    });
+}
+
+export function toggleTabsPopover(menuId, html, event = null, modeKey = "") {
+    if (event) event.stopPropagation();
+    const menu = document.getElementById(menuId);
+    if (!menu) return;
+    const wasOpen = menu.classList.contains("open") && (!modeKey || menu.dataset.mode === modeKey);
+    closeAllTabsPopovers();
+    if (wasOpen) return;
+    menu.dataset.mode = modeKey || "";
+    menu.innerHTML = html;
+    menu.classList.add("open");
+}

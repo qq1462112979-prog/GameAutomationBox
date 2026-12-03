@@ -9,12 +9,15 @@
     -webkit-app-region: no-drag;
 }
 .win-controls {
-    display: flex;
+    display: none;
     align-items: center;
     margin-left: 8px;
     border-left: 1px solid var(--border-subtle);
     padding-left: 8px;
     gap: 2px;
+}
+body.is-tauri-shell .win-controls {
+    display: flex;
 }
 .win-btn {
     width: 32px;

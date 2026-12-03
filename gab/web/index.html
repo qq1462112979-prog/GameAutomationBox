@@ -5,20 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>GameAutomationBox (GAB) - 二游自动化日常控制台</title>
     <link rel="icon" href="/static/assets/icon.ico">
-    <link rel="stylesheet" href="/static/tokens.css?v=1.0.10">
-    <link rel="stylesheet" href="/static/styles.css?v=4.1.30">
+    <link rel="stylesheet" href="/static/tokens.css?v=1.0.11">
+    <link rel="stylesheet" href="/static/styles.css?v=4.1.31">
 </head>
 <body>
     <!-- 顶部全局控制栏 (兼容 Tauri 与标准桌面无边框拖拽) -->
     <header class="topbar" data-tauri-drag-region>
         <div class="brand">
-            <div class="brand-logo" title="GameAutomationBox">
-                <svg class="icon icon-lg" viewBox="0 0 24 24">
-                    <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
-                    <polyline points="2 17 12 22 22 17"></polyline>
-                    <polyline points="2 12 12 17 22 12"></polyline>
-                </svg>
-            </div>
+            <img class="brand-logo" src="/static/assets/pwa-192.png" alt="GameAutomationBox" title="GameAutomationBox">
             <div class="flex-row gap-2">
                 <span class="brand-title">GameAutomationBox</span>
                 <span class="badge-version">v0.6.3</span>
@@ -97,14 +91,13 @@
                 <span id="badgeToolCount" class="nav-badge">2</span>
             </div>
 
-            <div class="nav-item" data-view="webui" onclick="switchView('webui')" title="WebUI 内嵌窗口 (BETA)">
+            <div class="nav-item" data-view="webui" onclick="switchView('webui')" title="WebUI 内嵌窗口">
                 <svg class="icon icon-lg" viewBox="0 0 24 24">
                     <rect x="2" y="3" width="20" height="14" rx="1"></rect>
                     <line x1="8" y1="21" x2="16" y2="21"></line>
                     <line x1="12" y1="17" x2="12" y2="21"></line>
                 </svg>
                 <span>WebUI</span>
-                <span class="tag-beta">BETA</span>
                 <span id="badgeWebuiCount" class="nav-badge">0</span>
             </div>
 
@@ -294,14 +287,8 @@
                     <!-- 标签页顶轨 (与背景同色) -->
                     <div class="game-tabs-tray-wrap">
                         <div class="game-tabs-header-tray" data-tab-tray="toolsTabsTray" id="toolsTabsTray">
-                            <button type="button" class="game-tab-nav-btn is-prev" onclick="scrollTabsTray('toolsTabsTray', -1)" title="向左滚动">
-                                <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"></polyline></svg>
-                            </button>
                             <div id="gameTabsContainer" class="game-tabs-track"></div>
                             <div class="game-tabs-tray-actions">
-                                <button type="button" class="game-tab-nav-btn is-next" onclick="scrollTabsTray('toolsTabsTray', 1)" title="向右滚动">
-                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"></polyline></svg>
-                                </button>
                                 <button type="button" class="game-tab-nav-btn is-overflow" onclick="toggleGameTabsOverflowMenu(event)" title="全部游戏标签">
                                     <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
                                 </button>
@@ -355,7 +342,7 @@
             <section id="view-webui" class="view-panel">
                 <div class="section-header u-mb-3 u-shrink-0">
                     <div class="section-header-top">
-                        <div class="section-title">WebUI 窗口<span class="tag-beta">BETA</span></div>
+                        <div class="section-title">WebUI 窗口</div>
                         <div class="section-desc">内置网页控制台与服务接管</div>
                     </div>
                 </div>
@@ -363,14 +350,8 @@
                 <div class="webui-workspace-shell">
                     <div class="game-tabs-tray-wrap">
                         <div class="game-tabs-header-tray" data-tab-tray="webuiTabsTray" id="webuiTabsTray">
-                            <button type="button" class="game-tab-nav-btn is-prev" onclick="scrollTabsTray('webuiTabsTray', -1)" title="向左滚动">
-                                <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"></polyline></svg>
-                            </button>
                             <div id="webuiTabsContainer" class="game-tabs-track"></div>
                             <div class="game-tabs-tray-actions">
-                                <button type="button" class="game-tab-nav-btn is-next" onclick="scrollTabsTray('webuiTabsTray', 1)" title="向右滚动">
-                                    <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"></polyline></svg>
-                                </button>
                                 <button type="button" class="game-tab-nav-btn is-overflow" onclick="toggleWebuiTabsMenu('opened', event)" title="全部已打开标签">
                                     <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
                                 </button>
@@ -413,11 +394,6 @@
                         </div>
                     </div>
                     <div class="collapsible-body">
-                        <div class="display-metrics-banner">
-                            <span id="displayMetricsText">正在读取主显示器 DPI 与有效工作区...</span>
-                            <button class="btn btn-sm btn-xs-compact" onclick="refreshDisplayMetrics()">刷新检测</button>
-                        </div>
-
                         <div class="setting-row">
                             <div class="setting-info">
                                 <div class="setting-label">界面排版密度</div>
@@ -796,6 +772,6 @@
     <div id="gabFlowPickerPortalMenu" class="gab-flow-picker-portal"></div>
     <div id="gabTimePickerPortalMenu" class="gab-timepicker-portal-menu"></div>
     <div id="toastContainer" class="toast-container"></div>
-    <script type="module" src="/static/js/main.js?v=1.0.89"></script>
+    <script type="module" src="/static/js/main.js?v=1.0.90"></script>
 </body>
 </html>

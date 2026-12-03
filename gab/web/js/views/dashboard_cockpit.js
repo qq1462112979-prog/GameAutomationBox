@@ -4,11 +4,10 @@ import { apiCall } from "../core/api.js";
 import { escapeHtml, fmtSecClock, showToast, openModal } from "../core/utils.js";
 import { getGabSelectVal } from "../ui/select.js";
 import { ICONS } from "../ui/icons.js";
-import { syncTabsTray } from "../ui/tabs_tray.js";
 import { renderToolsGrid, refreshProcessStatus, stopSingleTool } from "./tools.js";
 import { renderTerminalSelectors, renderTerminalLogs, renderAnomaliesOnly } from "./diagnostics.js";
 import { renderSimpleWebuiView } from "./webui.js";
-import { renderGlobalSettingsForm, refreshDisplayMetrics, refreshTrayStatus, syncGabSelfUpdateStatus } from "./settings_modals.js";
+import { renderGlobalSettingsForm, refreshTrayStatus, syncGabSelfUpdateStatus } from "./settings_modals.js";
 import { renderPipeline, stopActiveQueue } from "./dashboard_pipeline.js";
 import { renderSchedules, stopRunningSchedule } from "./dashboard_schedules.js";
 
@@ -19,11 +18,7 @@ export function switchView(viewName) {
     document.querySelectorAll(".view-panel").forEach(el => {
         el.classList.toggle("active", el.id === `view-${viewName}`);
     });
-    if (viewName === "tools") {
-        syncTabsTray("toolsTabsTray", false);
-    }
     if (viewName === "settings") {
-        refreshDisplayMetrics();
         refreshTrayStatus();
         syncGabSelfUpdateStatus();
     }

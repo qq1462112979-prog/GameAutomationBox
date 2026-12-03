@@ -493,6 +493,7 @@
 .u-flex-1 { flex: 1; }
 .u-fw-600, .fw-600 { font-weight: 600; }
 .u-hidden { display: none; }
+.u-fade-enter { animation: fadeIn var(--duration-fast) var(--ease-out-expo); }
 .u-m-0 { margin: 0; }
 .u-mb-0 { margin-bottom: 0; }
 .u-mb-1 { margin-bottom: 4px; }
