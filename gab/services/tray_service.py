@@ -262,10 +262,14 @@ class SystemTrayService:
             return window_manager.open_or_focus_desktop_window(wait_ready=False)
 
         if action_id == "cancel_shutdown":
-            scheduler_service.clear_shutdown_pending()
-            if os.name == "nt":
-                subprocess.run(["shutdown", "/a"], shell=False, creationflags=NO_WINDOW_FLAGS)
-            runner_service.emit_system_log("[系统托盘] 已取消 Windows 自动关机倒计时 (shutdown /a)")
+            from gab.services.app_lifecycle import cancel_system_shutdown
+
+            cancel_system_shutdown(
+                clear_pending_fn=scheduler_service.clear_shutdown_pending,
+                run_fn=subprocess.run,
+                log_message="[系统托盘] 已取消 Windows 自动关机倒计时 (shutdown /a)",
+                response_message="已取消自动关机",
+            )
             self.notify("已取消自动关机", "Windows 定时关机倒计时已中止。", level="info", force=True)
             self.request_refresh()
             return {"success": True, "message": "已取消自动关机"}

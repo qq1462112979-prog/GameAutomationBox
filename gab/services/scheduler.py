@@ -10,9 +10,7 @@
 import os
 import time
 import calendar
-import ctypes
 import threading
-import subprocess
 from datetime import datetime
 from typing import Dict, Any, Optional, List, Callable
 
@@ -22,7 +20,6 @@ from gab.core.models import (
     OnStuckPolicy,
 )
 from gab.core.config import config_manager
-from gab.core.win_utils import NO_WINDOW_FLAGS, request_graceful_shutdown
 from gab.services.runner import runner_service
 
 
@@ -508,143 +505,32 @@ class QueueSchedulerService:
 
             time.sleep(15.0)
 
+    def _is_queue_running(self) -> bool:
+        with self._lock:
+            return bool(self.active_queue_state.get("running"))
+
     def execute_termination_action(
         self,
         action: Optional[str],
         condition: Optional[str] = "always",
         success: bool = True,
-        source_label: str = "定时任务"
+        source_label: str = "定时任务",
     ) -> Dict[str, Any]:
-        """
-        在特定条件下执行定时模块预设的终止操作
-        actions:
-          - none: 保持运行 (无动作)
-          - close_games: 自动关闭全部关联游戏与模拟器
-          - close_gab_window: 自动关闭 GAB 桌面应用窗口
-          - exit_gab: 彻底退出 GAB 全部服务 (前端与后台)
-          - system_sleep: 电脑节能休眠
-          - system_shutdown: 电脑自动关机
-        conditions:
-          - always: 不论成功失败均执行
-          - on_success: 仅当任务全部成功完成时执行
-          - on_failure: 仅当任务发生异常或卡死失败时执行
-        """
-        action = action or "none"
-        condition = condition or "always"
+        """在特定条件下执行定时模块预设的终止操作（委派至 app_lifecycle）"""
+        from gab.services.app_lifecycle import execute_termination_action as _exec_termination
 
-        if action == "none":
-            return {"success": True, "action": "none", "executed": False}
-
-        # 校验特定触发条件
-        should_execute = False
-        if condition == "always":
-            should_execute = True
-        elif condition == "on_success" and success:
-            should_execute = True
-        elif condition == "on_failure" and not success:
-            should_execute = True
-
-        status_text = "全部成功" if success else "出现异常/未完全成功"
-        if not should_execute:
-            runner_service.emit_system_log(
-                f"[终止预设跳过] {source_label} 运行结束 (状态: {status_text})，不满足触发条件 '{condition}'，终止动作 [{action}] 未执行。"
-            )
-            return {"success": True, "action": action, "executed": False, "reason": "条件未满足"}
-
-        # 安全守卫：关机/休眠/退出等高危终局动作前，必须检查当前是否仍有其他队列或工具正在运行
-        if action in ("system_shutdown", "system_sleep", "exit_gab"):
-            with self._lock:
-                queue_running = bool(self.active_queue_state.get("running"))
-            running_tools_count = runner_service.get_running_tasks_count()
-            if queue_running or running_tools_count > 0:
-                runner_service.emit_system_log(
-                    f"⚠️ [终止预设安全拦截] {source_label} 准备执行终止动作 [{action}]，但检测到当前系统仍有任务在运行中 "
-                    f"(队列正在执行={queue_running}, 运行中脚本数={running_tools_count})！为保护自动化任务，已紧急取消该终止行为！"
-                )
-                return {"success": False, "action": action, "executed": False, "reason": "系统仍有任务在运行中，已紧急拦截"}
-
-        runner_service.emit_system_log(
-            f"🎯 [触发终止预设] {source_label} 运行结束 (状态: {status_text})，命中条件 '{condition}'，正在执行终止行为: 【{action}】..."
+        res = _exec_termination(
+            action=action,
+            condition=condition,
+            success=success,
+            source_label=source_label,
+            is_queue_running_fn=self._is_queue_running,
+            os_name=os.name,
         )
-
-        if action == "close_games":
-            # 自动强杀全部关联游戏与模拟器进程
-            from gab.services.process_monitor import process_monitor_service
-            res = process_monitor_service.kill_all_game_and_emulator_processes()
-            killed_list = res.get("killed_processes", [])
-            runner_service.emit_system_log(f"[{source_label} 终止动作] 已查杀关闭全部游戏与模拟器进程: {killed_list}")
-            return {"success": True, "action": action, "executed": True, "killed": killed_list}
-
-        elif action == "close_gab_window":
-            # 自动关闭 GAB 桌面应用窗口
-            runner_service.emit_system_log(f"[{source_label} 终止动作] 正在自动关闭 GAB 桌面应用窗口...")
-            from gab.services.window_manager import window_manager
-            window_manager.close()
-            return {"success": True, "action": action, "executed": True}
-
-        elif action == "exit_gab":
-            # 彻底退出 GAB 全部服务 (关闭窗口、移除托盘并优雅终止进程)
-            runner_service.emit_system_log(f"[{source_label} 终止动作] GAB 正在自动关闭窗口并退出后台服务进程...")
-            from gab.services.tray_service import tray_service
-            from gab.services.window_manager import window_manager
-
-            window_manager.close()
-            tray_service.stop()
-            request_graceful_shutdown(delay_sec=2.0, force_fallback_sec=3.0)
-            return {"success": True, "action": action, "executed": True}
-
-        elif action == "system_sleep":
-            # 电脑节能休眠
-            runner_service.emit_system_log(f"[{source_label} 终止动作] 电脑即将进入节能睡眠休眠状态...")
-
-            def _sleep_delayed():
-                time.sleep(3.0)
-                if os.name == "nt":
-                    try:
-                        ctypes.windll.PowrProf.SetSuspendState(0, 1, 0)
-                    except Exception:
-                        subprocess.run(
-                            ["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"],
-                            shell=False,
-                            creationflags=NO_WINDOW_FLAGS,
-                        )
-
-            threading.Thread(target=_sleep_delayed, daemon=True).start()
-            return {"success": True, "action": action, "executed": True}
-
-        elif action == "system_shutdown":
-            # 电脑自动关机 (带 60 秒倒计时防误触)
-            if os.name == "nt":
-                proc = subprocess.run(
-                    [
-                        "shutdown",
-                        "/s",
-                        "/t",
-                        "60",
-                        "/c",
-                        "GAB 定时计划已完成，将在 60 秒后自动关机。运行 shutdown /a 可取消。",
-                    ],
-                    shell=False,
-                    capture_output=True,
-                    text=True,
-                    errors="replace",
-                    creationflags=NO_WINDOW_FLAGS,
-                )
-                if proc.returncode != 0:
-                    err_detail = (proc.stderr or proc.stdout or f"returncode={proc.returncode}").strip()
-                    runner_service.emit_system_log(f"[{source_label} 终止动作失败] 自动关机命令执行失败: {err_detail}")
-                    return {"success": False, "action": action, "executed": False, "reason": err_detail}
-            self.shutdown_pending_until = time.time() + 60.0
-            runner_service.broadcast_event(
-                "shutdown_countdown",
-                {"remaining_seconds": 60, "source_label": source_label},
-            )
-            runner_service.emit_system_log(
-                f"[{source_label} 终止动作] 电脑已触发自动关机！系统将在 60 秒后关机 (若需取消请在 CMD 执行 shutdown /a)..."
-            )
-            return {"success": True, "action": action, "executed": True}
-
-        return {"success": False, "error": f"未知终止行为: {action}"}
+        pending_until = res.pop("shutdown_pending_until", None)
+        if pending_until is not None:
+            self.shutdown_pending_until = float(pending_until)
+        return res
 
     def trigger_schedule_now(
         self,
@@ -759,62 +645,46 @@ class QueueSchedulerService:
                 runner_service.emit_system_log(f"[定时执行异常] {err_msg}，终止动作已取消。")
                 return {"success": False, "error": err_msg}
 
-            max_attempts = runner_service._compute_max_attempts(tool)
-            reserved = runner_service.try_reserve_tool(
+            def _on_tool_reserved() -> None:
+                _persist_trigger_mark()
+                self._set_schedule_state(sched.id, {
+                    "schedule_id": sched.id,
+                    "schedule_name": sched.name,
+                    "target_type": "tool",
+                    "target_id": tool.id,
+                    "status": "running",
+                    "phase_label": "执行脚本中",
+                    "current_tool_id": tool.id,
+                    "current_tool_name": tool.name,
+                    "started_at": started_at,
+                    "stop_requested": False,
+                })
+                runner_service.emit_system_log(
+                    f"⏰ [定时触发] 执行计划 【{sched.name}】 -> 目标脚本 [{tool.name}]，预设终止动作: [{action_name}] (条件: {cond_name})",
+                    tool.id,
+                )
+
+            def _on_tool_complete(record: Optional[Any]) -> None:
+                was_stopped = (record is None) or (record.status == "terminated") or _is_sched_stop_requested()
+                success = bool(record and record.status == "completed")
+                _finish_schedule(success=success, was_stopped=was_stopped)
+
+            res = runner_service.start_tool_async(
                 tool,
+                override_args="",
                 use_gui=False,
-                max_attempts=max_attempts,
                 trigger_source="schedule",
                 source_id=sched.id,
                 source_label=f"定时 · {sched.name}",
+                on_reserved=_on_tool_reserved,
+                on_complete=_on_tool_complete,
             )
-            if not reserved:
+            if not res.get("success"):
                 self._clear_schedule_state(sched.id)
-                conflict = runner_service.find_root_conflict(tool)
-                err_msg = (
-                    f"同目录流程卡 [{conflict['tool_name']}] 正在运行中"
-                    if conflict
-                    else f"[{tool.name}] 当前已在运行或准备中"
-                )
                 runner_service.emit_system_log(
-                    f"[定时跳过] {err_msg}，跳过本次重复触发，终止动作已取消。", tool.id
+                    f"[定时跳过] {res.get('error')}，跳过本次重复触发，终止动作已取消。", tool.id
                 )
-                return {"success": False, "error": err_msg}
-
-            _persist_trigger_mark()
-            self._set_schedule_state(sched.id, {
-                "schedule_id": sched.id,
-                "schedule_name": sched.name,
-                "target_type": "tool",
-                "target_id": tool.id,
-                "status": "running",
-                "phase_label": "执行脚本中",
-                "current_tool_id": tool.id,
-                "current_tool_name": tool.name,
-                "started_at": started_at,
-                "stop_requested": False,
-            })
-            runner_service.broadcast_event("monitor_tick", runner_service.get_running_tools_summary())
-            runner_service.emit_system_log(
-                f"⏰ [定时触发] 执行计划 【{sched.name}】 -> 目标脚本 [{tool.name}]，预设终止动作: [{action_name}] (条件: {cond_name})",
-                tool.id,
-            )
-
-            def _run_single_tool():
-                record = None
-                try:
-                    record = runner_service.run_tool_sync(
-                        tool,
-                        override_args="",
-                        use_gui=False,
-                        reserved_ctx=reserved,
-                    )
-                finally:
-                    was_stopped = (record is None) or (record.status == "terminated") or _is_sched_stop_requested()
-                    success = bool(record and record.status == "completed")
-                    _finish_schedule(success=success, was_stopped=was_stopped)
-
-            threading.Thread(target=_run_single_tool, daemon=True).start()
+                return res
             return {"success": True, "message": f"已启动定时计划 【{sched.name}】"}
 
         self._clear_schedule_state(sched.id)

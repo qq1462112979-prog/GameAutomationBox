@@ -229,11 +229,12 @@ def open_external_url(req: OpenExternalUrlRequest):
 @router.post("/api/system/cancel-shutdown")
 def cancel_system_shutdown():
     """取消已触发的 Windows 系统关机倒计时 (shutdown /a)"""
-    scheduler_service.clear_shutdown_pending()
-    if os.name == "nt":
-        subprocess.run(["shutdown", "/a"], shell=False, creationflags=NO_WINDOW_FLAGS)
-    runner_service.emit_system_log("已执行取消 Windows 自动关机指令 (shutdown /a)")
-    return {"success": True, "message": "已执行取消系统关机"}
+    from gab.services.app_lifecycle import cancel_system_shutdown as _cancel_shutdown
+
+    return _cancel_shutdown(
+        clear_pending_fn=scheduler_service.clear_shutdown_pending,
+        run_fn=subprocess.run,
+    )
 
 
 @router.post("/api/system/exit", dependencies=[Depends(require_local_request)])

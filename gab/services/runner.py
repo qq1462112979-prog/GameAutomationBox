@@ -293,6 +293,8 @@ class RunnerService:
         source_label: str = "",
         config_override: Optional[Dict[str, Any]] = None,
         force_override_args: bool = False,
+        on_reserved: Optional[Callable[[], None]] = None,
+        on_complete: Optional[Callable[[Optional[TaskRunRecord]], None]] = None,
     ) -> Dict[str, Any]:
         """原子抢占槽位后异步拉起任务，彻底杜绝连点或定时并发重入"""
         max_attempts = self._compute_max_attempts(tool)
@@ -309,13 +311,33 @@ class RunnerService:
                 return {"success": False, "error": self._format_root_conflict_error(conflict)}
             return {"success": False, "error": f"{tool.name} 当前已在运行或准备中"}
 
+        if on_reserved is not None:
+            on_reserved()
+
         self.broadcast_event("monitor_tick", self.get_running_tools_summary())
-        t = threading.Thread(
-            target=self.run_tool_sync,
-            args=(tool, override_args, use_gui, reserved),
-            kwargs={"config_override": config_override, "force_override_args": force_override_args},
-            daemon=True,
-        )
+        if on_complete is None:
+            t = threading.Thread(
+                target=self.run_tool_sync,
+                args=(tool, override_args, use_gui, reserved),
+                kwargs={"config_override": config_override, "force_override_args": force_override_args},
+                daemon=True,
+            )
+        else:
+            def _run_with_callback() -> None:
+                record: Optional[TaskRunRecord] = None
+                try:
+                    record = self.run_tool_sync(
+                        tool,
+                        override_args,
+                        use_gui,
+                        reserved,
+                        config_override=config_override,
+                        force_override_args=force_override_args,
+                    )
+                finally:
+                    on_complete(record)
+
+            t = threading.Thread(target=_run_with_callback, daemon=True)
         t.start()
         return {"success": True, "message": f"已启动 {tool.name}"}
 
