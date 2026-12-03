@@ -921,7 +921,7 @@ class TestBattleEditorAdapterAndCleanup(unittest.TestCase):
 
     def test_probe_http_requires_http_response_not_tcp_only(self):
         import socket
-        from gab.services.runner import runner_service
+        from gab.services.web_takeover import web_takeover_service
 
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.bind(("127.0.0.1", 0))
@@ -929,7 +929,7 @@ class TestBattleEditorAdapterAndCleanup(unittest.TestCase):
         port = sock.getsockname()[1]
         try:
             # 仅完成 TCP listen 但未返回合法 HTTP 响应时，不应误判为 Web 服务已就绪
-            probe = runner_service._probe_http_web_endpoint(f"http://127.0.0.1:{port}", port, timeout=0.3)
+            probe = web_takeover_service.probe_http_web_endpoint(f"http://127.0.0.1:{port}", port, timeout=0.3)
             self.assertFalse(probe["ready"])
         finally:
             sock.close()
@@ -1116,35 +1116,6 @@ class TestBattleEditorAdapterAndCleanup(unittest.TestCase):
             self.assertFalse(runner_service.is_tool_running(tool.id))
 
 
-class TestBuildVersionAndAuditParity(unittest.TestCase):
-    def test_app_version_matches_package_json_and_all_five_files_aligned(self):
-        import importlib.util
-        import json
-        from pathlib import Path
-        from gab.api.server import _read_app_version
-        from scripts.bump_version import update_version_files
-
-        root = Path(__file__).resolve().parent.parent
-        pkg_ver = str(json.loads((root / "package.json").read_text(encoding="utf-8")).get("version") or "").strip()
-        self.assertTrue(pkg_ver)
-        self.assertEqual(_read_app_version(), pkg_ver)
-        self.assertEqual(update_version_files(pkg_ver, dry_run=True), [])
-
-        audit_path = root / ".agents" / "skills" / "gab-architecture-audit" / "scripts" / "audit_repo.py"
-        spec = importlib.util.spec_from_file_location("gab_audit_repo", audit_path)
-        self.assertIsNotNone(spec)
-        assert spec is not None and spec.loader is not None
-        audit_mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(audit_mod)
-
-        errors: list[str] = []
-        warnings: list[str] = []
-        audit_mod.check_version_parity(errors)
-        audit_mod.check_python_dependencies(errors, warnings)
-        audit_mod.check_agents_links(errors)
-        self.assertEqual(errors, [])
-
-
 class TestRemoteSecurityBoundaries(unittest.TestCase):
     def test_pin_ratelimit_ignores_spoofed_xff_and_bounds_cache(self):
         from fastapi.testclient import TestClient
@@ -1213,7 +1184,6 @@ class TestRemoteSecurityBoundaries(unittest.TestCase):
                 ("POST", "/api/system/tray-notify", {"message": "hi"}),
                 ("POST", "/api/window/minimize", None),
                 ("POST", "/api/history/nonexistent/open-file", None),
-                ("POST", "/api/adapters/create", {"adapter_id": "x", "name": "x"}),
                 ("POST", "/api/adapters/draft", {"adapter_id": "x", "name": "x"}),
             ]
             for method, path, payload in guarded_calls:
@@ -1244,8 +1214,11 @@ class TestSecurityAndDataIntegrityPhase0(unittest.TestCase):
             bad = reg.save_adapter_yaml("../../evil", "adapter_id: ../../evil\nname: Evil\n")
             self.assertFalse(bad["success"])
 
-            created = reg.create_adapter("my_custom_tool", 'Quote"Tool', "desc: with 'quotes'")
-            self.assertTrue(created["success"])
+            saved = reg.save_adapter_yaml(
+                "my_custom_tool",
+                'adapter_id: my_custom_tool\nname: \'Quote"Tool\'\ndescription: "desc: with \'quotes\'"\n',
+            )
+            self.assertTrue(saved["success"])
             detail = reg.get_adapter_detail("my_custom_tool")
             self.assertIsNotNone(detail)
             assert detail is not None
@@ -1444,6 +1417,15 @@ class TestLegacyContractGovernance(unittest.TestCase):
         self.assertEqual(policy["emu_index"], 0)
         self.assertFalse(policy["pre_start"])
         self.assertEqual(policy["post_on_success"], "keep_alive")
+
+        # 4. 未绑定 GameEntry 时同样不得回退读取已废弃的 ToolConfig 旧字段
+        orphan_policy = game_env_manager.resolve_game_policy(None, dirty_tool)
+        self.assertEqual(orphan_policy["platform"], "pc")
+        self.assertEqual(orphan_policy["emu_dir"], "")
+        self.assertEqual(orphan_policy["emu_index"], 0)
+        self.assertFalse(orphan_policy["pre_start"])
+        self.assertEqual(orphan_policy["post_on_success"], "keep_alive")
+        self.assertEqual(orphan_policy["game_procs"], [])
 
 
 if __name__ == "__main__":

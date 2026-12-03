@@ -383,12 +383,6 @@ def main():
         register_shutdown_callback(_graceful_stop)
         uv_server.run()
     except Exception as e:
-        try:
-            from gab.services.tray_service import tray_service
-            tray_service.stop()
-        except Exception:
-            pass
-        release_instance_mutex()
         err_msg = f"[GAB 严重错误] 服务异常退出: {e}"
         print(err_msg)
         traceback.print_exc()

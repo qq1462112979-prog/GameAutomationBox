@@ -123,7 +123,7 @@ function _openEditableMenu(event, el) {
                     showToast("复制失败，请使用 Ctrl+X", "#f59e0b");
                     return;
                 }
-                const next = snap.supportsRange ? "" : "";
+                const next = "";
                 _applyValueEdit(el, next, snap, true);
             },
         },

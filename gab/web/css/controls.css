@@ -264,7 +264,6 @@ input[type="number"]::-webkit-outer-spin-button {
     box-shadow: var(--focus-ring);
 }
 
-.input-addon-prefix,
 .input-addon-suffix {
     display: inline-flex;
     align-items: center;
@@ -278,13 +277,8 @@ input[type="number"]::-webkit-outer-spin-button {
     user-select: none;
 }
 
-.input-addon.is-sm .input-addon-prefix,
 .input-addon.is-sm .input-addon-suffix {
     padding: 0 8px;
-}
-
-.input-addon-prefix {
-    border-right: 1px solid var(--border-subtle);
 }
 
 .input-addon-suffix {
@@ -478,7 +472,7 @@ input[type="checkbox"].gab-switch:checked:hover:not(:disabled) {
     background: var(--bg-surface);
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-md);
-    transition: border-color 0.15s ease;
+    transition: transform 0.15s ease, opacity 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
     overflow: hidden;
 }
 
@@ -570,10 +564,6 @@ input[type="checkbox"].gab-switch:checked:hover:not(:disabled) {
 
 .step-drag-handle:hover .drag-handle-icon {
     opacity: 1;
-}
-
-.pipeline-step-box {
-    transition: transform 0.15s ease, opacity 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .pipeline-step-box,

@@ -15,8 +15,6 @@ from typing import Any, Dict, Tuple
 
 import yaml
 
-SUPPORTED_FORMATS = ("json", "yaml", "yml", "ini", "text")
-
 
 def normalize_format(fmt: str, path: str = "") -> str:
     norm = (fmt or "").strip().lower()

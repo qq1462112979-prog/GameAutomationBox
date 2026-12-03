@@ -344,9 +344,10 @@ registerMobileHooks({
     showAuthOverlay,
     manualRefreshAll,
     mobileRefreshProcesses,
+    renderMobileOverviewDynamic: mobileViewsMod.renderMobileOverviewDynamic,
 });
 
-// 显式导出 HTML 模板所需回调至 window（替代隐式全局脚本作用域）
+// 显式导出 HTML 模板所需回调至 window（替代隐式全局脚本作用域与全模块透传）
 const mobileExportsToBind = {
     dismissInstallBanner,
     triggerNativePwaInstall,
@@ -355,15 +356,40 @@ const mobileExportsToBind = {
     mobileLogout,
     manualRefreshAll,
     mobileRefreshProcesses,
+    cancelShutdownFromMobile: mobilePanelsMod.cancelShutdownFromMobile,
+    closeMobileLogModal: mobilePanelsMod.closeMobileLogModal,
+    closeMobileSheet: mobilePanelsMod.closeMobileSheet,
+    confirmSaveBookmark: mobilePanelsMod.confirmSaveBookmark,
+    jumpToBookmark: mobilePanelsMod.jumpToBookmark,
+    jumpToTerminalSubtab: mobileViewsMod.jumpToTerminalSubtab,
+    mobileClearAnomalies: mobilePanelsMod.mobileClearAnomalies,
+    mobileClearLogs: mobilePanelsMod.mobileClearLogs,
+    mobileKillAllGames: mobilePanelsMod.mobileKillAllGames,
+    mobileKillProcessFromBtn: mobilePanelsMod.mobileKillProcessFromBtn,
+    mobileRunTool: mobileViewsMod.mobileRunTool,
+    mobileSendStdin: mobilePanelsMod.mobileSendStdin,
+    mobileStartQueue: mobileViewsMod.mobileStartQueue,
+    mobileStopAnyActive: mobileViewsMod.mobileStopAnyActive,
+    mobileStopQueue: mobileViewsMod.mobileStopQueue,
+    mobileStopTool: mobileViewsMod.mobileStopTool,
+    mobileStopWebService: mobileViewsMod.mobileStopWebService,
+    openMobileHistoryLog: mobilePanelsMod.openMobileHistoryLog,
+    openMobileStdinTargetPicker: mobilePanelsMod.openMobileStdinTargetPicker,
+    openMobileTerminalFilterPicker: mobilePanelsMod.openMobileTerminalFilterPicker,
+    promptSaveCurrentOrCustomEndpoint: mobilePanelsMod.promptSaveCurrentOrCustomEndpoint,
+    removeBookmark: mobilePanelsMod.removeBookmark,
+    resolveMobileConfirm: mobilePanelsMod.resolveMobileConfirm,
+    stopMobileSchedule: mobilePanelsMod.stopMobileSchedule,
+    switchMobilePage: mobileViewsMod.switchMobilePage,
+    switchTerminalSubtab: mobilePanelsMod.switchTerminalSubtab,
+    toggleMobileQueueStep: mobileViewsMod.toggleMobileQueueStep,
+    toggleMobileSchedule: mobilePanelsMod.toggleMobileSchedule,
+    toggleMobileStepEditor: mobileViewsMod.toggleMobileStepEditor,
+    triggerMobileSchedule: mobilePanelsMod.triggerMobileSchedule,
 };
 for (const [k, v] of Object.entries(mobileExportsToBind)) {
-    window[k] = v;
-}
-for (const mod of [mobileViewsMod, mobilePanelsMod]) {
-    for (const [k, v] of Object.entries(mod)) {
-        if (typeof v === "function") {
-            window[k] = v;
-        }
+    if (typeof v === "function") {
+        window[k] = v;
     }
 }
 

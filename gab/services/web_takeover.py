@@ -17,12 +17,13 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import psutil
 
 from gab.core.config import config_manager
 from gab.core.models import ToolConfig
+from gab.core.win_utils import GENERIC_INTERPRETER_EXES, GENERIC_SHELL_EXES
 
 
 class WebTakeoverService:
@@ -201,8 +202,168 @@ class WebTakeoverService:
                     all_ports.append(pt)
         return primary_pid, all_ports
 
+    @staticmethod
+    def _collect_tool_owned_pids(tool: ToolConfig, runner: Any) -> Set[int]:
+        """收集已明确归属于目标工具的运行上下文及签名匹配 PID（含直系子进程）"""
+        from gab.services.process_monitor import process_monitor_service
+
+        seed_pids: Set[int] = set()
+        ctx = getattr(runner, "active_contexts", {}).get(tool.id) if runner else None
+        if ctx:
+            proc_obj = getattr(ctx, "process", None)
+            if proc_obj and proc_obj.poll() is None and getattr(proc_obj, "pid", None):
+                seed_pids.add(int(proc_obj.pid))
+            if getattr(ctx, "adopted_pid", None):
+                seed_pids.add(int(ctx.adopted_pid))
+
+        try:
+            running_summary = (
+                runner.get_running_tools_summary()
+                if runner and hasattr(runner, "get_running_tools_summary")
+                else {}
+            )
+            matched = process_monitor_service.find_tool_process_pids(
+                configured_tools=config_manager.config.tools,
+                target_tool_id=tool.id,
+                running_tools_summary=running_summary,
+            )
+            for mp in matched:
+                if mp > 0:
+                    seed_pids.add(mp)
+        except Exception:
+            pass
+
+        owned = set(seed_pids)
+        for spid in list(seed_pids):
+            try:
+                for child in psutil.Process(spid).children(recursive=True):
+                    if child.pid > 0:
+                        owned.add(child.pid)
+            except Exception:
+                pass
+        return owned
+
+    @staticmethod
+    def _is_pid_owned_by_tool(
+        pid: int,
+        tool: ToolConfig,
+        adapter: Any,
+        owned_pids: Set[int],
+    ) -> Tuple[bool, str]:
+        """核验监听端口的 PID 是否确属目标工具，防止端口回收误杀无关本地服务"""
+        generic_exes = set(GENERIC_INTERPRETER_EXES) | set(GENERIC_SHELL_EXES)
+
+        def _norm_posix(raw_path: str) -> str:
+            if not raw_path:
+                return ""
+            return os.path.normcase(os.path.abspath(raw_path)).replace("\\", "/").rstrip("/")
+
+        try:
+            proc = psutil.Process(pid)
+            pname = proc.name()
+        except psutil.NoSuchProcess:
+            return False, ""
+        except psutil.AccessDenied:
+            return False, "<AccessDenied>"
+        except Exception:
+            return False, ""
+
+        if pid in owned_pids:
+            return True, pname
+
+        root_dirs: List[str] = []
+        entry_exes: Set[str] = set()
+        if getattr(tool, "root_dir", ""):
+            root_dirs.append(_norm_posix(tool.root_dir))
+        for raw_ep in (getattr(tool, "cli_exec_path", ""), getattr(tool, "gui_exec_path", "")):
+            ep = (raw_ep or "").strip()
+            if not ep:
+                continue
+            ep_base = os.path.basename(ep).lower()
+            if ep_base in generic_exes:
+                continue
+            if os.path.isabs(ep) or os.sep in ep or "/" in ep:
+                ep_norm = _norm_posix(ep)
+                entry_exes.add(ep_norm)
+                parent_dir = ep_norm.rsplit("/", 1)[0] if "/" in ep_norm else ""
+                if parent_dir and parent_dir not in root_dirs:
+                    root_dirs.append(parent_dir)
+
+        root_prefixes = [d + "/" for d in root_dirs if d]
+
+        adapter_exes: Set[str] = set()
+        if adapter is not None:
+            try:
+                sig = adapter.extract_process_signature(tool)
+                for exe_name in sig.get("primary_exe_names") or []:
+                    low = str(exe_name).strip().lower()
+                    if low and low not in generic_exes:
+                        adapter_exes.add(low)
+                for hint in sig.get("hints") or []:
+                    low = str(hint).strip().lower()
+                    if low.endswith(".exe") and low not in generic_exes:
+                        adapter_exes.add(low)
+            except Exception:
+                pass
+            try:
+                for ap in adapter.get_associated_processes() or []:
+                    low = str(ap).strip().lower()
+                    if low and low not in generic_exes:
+                        adapter_exes.add(low)
+            except Exception:
+                pass
+
+        def _matches_proc(candidate: Any) -> bool:
+            if candidate is None:
+                return False
+            try:
+                if int(candidate.pid) in owned_pids:
+                    return True
+            except Exception:
+                pass
+            try:
+                exe = candidate.exe()
+                if exe:
+                    exe_norm = _norm_posix(exe)
+                    if exe_norm in entry_exes:
+                        return True
+                    if any(exe_norm == d or exe_norm.startswith(p) for d, p in zip(root_dirs, root_prefixes)):
+                        return True
+                    if os.path.basename(exe_norm).lower() in adapter_exes:
+                        return True
+            except Exception:
+                pass
+            try:
+                cwd = candidate.cwd()
+                if cwd:
+                    cwd_norm = _norm_posix(cwd)
+                    if any(cwd_norm == d or cwd_norm.startswith(p) for d, p in zip(root_dirs, root_prefixes)):
+                        return True
+            except Exception:
+                pass
+            try:
+                cmdline = candidate.cmdline() or []
+                for arg in cmdline:
+                    arg_norm = str(arg).strip("\"'").replace("\\", "/").lower()
+                    if any(arg_norm == d or arg_norm.startswith(p) or p in arg_norm for d, p in zip(root_dirs, root_prefixes)):
+                        return True
+            except Exception:
+                pass
+            return False
+
+        if _matches_proc(proc):
+            return True, pname
+        try:
+            parent = proc.parent()
+            if parent and parent.pid != os.getpid() and _matches_proc(parent):
+                return True, pname
+        except Exception:
+            pass
+
+        return False, pname
+
     def reclaim_tool_web_ports(self, tool: ToolConfig, runner: Any) -> None:
-        """若目标工具绑定的适配器启用单实例防冲突，在启动前排他性回收端口；多开模式直接放行"""
+        """若目标工具绑定的适配器启用单实例防冲突，在启动前排他性回收归属该工具的占用端口；多开模式直接放行"""
         from gab.adapters.registry import adapter_registry
 
         adapter = adapter_registry.get_adapter(tool.adapter_id)
@@ -226,6 +387,7 @@ class WebTakeoverService:
         if not target_ports:
             return
 
+        owned_pids = self._collect_tool_owned_pids(tool, runner)
         curr_pid = os.getpid()
         for port in target_ports:
             try:
@@ -234,7 +396,13 @@ class WebTakeoverService:
                         pid = conn.pid
                         if pid and pid != curr_pid:
                             try:
-                                pname = psutil.Process(pid).name()
+                                is_owner, pname = self._is_pid_owned_by_tool(pid, tool, adapter, owned_pids)
+                                if not is_owner:
+                                    runner.emit_system_log(
+                                        f"[{tool.name}] 端口 {port} 被非本工具进程占用 (PID={pid}, {pname or '未知'})，已跳过强杀以防误伤",
+                                        tool.id,
+                                    )
+                                    continue
                                 runner.emit_system_log(
                                     f"[{tool.name}] 按适配器规则释放被占用的 Web 端口 {port} (PID={pid}, {pname})，杜绝端口漂移...",
                                     tool.id,

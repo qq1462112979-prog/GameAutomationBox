@@ -610,59 +610,6 @@ class WindowsSchedulerService:
             uac_msg=f"已通过管理员权限移除系统任务: {task_name}",
         )
 
-    def get_task_status(self, schedule_id: str) -> Dict[str, Any]:
-        """查询指定的任务在 Windows 系统的当前注册与执行状态"""
-        if not self.is_available():
-            return {"registered": False, "available": False}
-
-        task_name = self._full_task_path(self._get_task_name(schedule_id))
-        task, raw_csv = self._query_task_common(task_name)
-        if task is not None:
-            next_run = ""
-            last_run = ""
-            try:
-                next_run = str(task.NextRunTime)
-            except Exception:
-                pass
-            try:
-                last_run = str(task.LastRunTime)
-            except Exception:
-                pass
-            state_names = {0: "未知", 1: "已禁用", 2: "队列中", 3: "就绪", 4: "运行中"}
-            return {
-                "registered": True,
-                "available": True,
-                "task_name": task_name,
-                "enabled": bool(task.Enabled),
-                "state_code": task.State,
-                "state_label": state_names.get(task.State, "已就绪"),
-                "next_run_time": next_run,
-                "last_run_time": last_run,
-                "last_result": task.LastTaskResult,
-            }
-        if raw_csv:
-            return {
-                "registered": True,
-                "available": True,
-                "task_name": task_name,
-                "state_label": "已就绪",
-                "raw_query": raw_csv,
-            }
-
-        return {
-            "registered": False,
-            "available": True,
-            "task_name": task_name,
-            "state_label": "未注册",
-        }
-
-    def get_all_schedules_status(self) -> Dict[str, Any]:
-        """批量获取所有配置中计划的 Windows 系统任务状态"""
-        res = {}
-        for s in config_manager.config.schedules:
-            res[s.id] = self.get_task_status(s.id)
-        return res
-
     def sync_all_configured_schedules(self) -> Dict[str, Any]:
         """启动或应用配置时，自动根据配置将已勾选 sync_to_windows 的计划对齐至系统底层"""
         if not self.is_available():

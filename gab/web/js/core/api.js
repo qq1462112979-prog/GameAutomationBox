@@ -122,10 +122,6 @@ const pcRealtimeSync = createRealtimeSync({
     },
 });
 
-export function startHttpPollFallback() {
-    pcRealtimeSync.startPollFallback();
-}
-
 export function connectWebSocket() {
     pcRealtimeSync.connect();
 }

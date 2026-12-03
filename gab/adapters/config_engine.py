@@ -21,7 +21,6 @@ import os
 from typing import Any, Dict, List, Optional, Tuple
 
 from gab.adapters.config_io import (
-    SUPPORTED_FORMATS,
     normalize_format,
     parse_config_text,
     read_dotted_value,
@@ -34,7 +33,6 @@ from gab.adapters.config_io import (
 )
 
 __all__ = [
-    "SUPPORTED_FORMATS",
     "normalize_format",
     "resolve_safe_tool_path",
     "read_dotted_value",

@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>GameAutomationBox (GAB) - 二游自动化日常控制台</title>
     <link rel="icon" href="/static/assets/icon.ico">
-    <link rel="stylesheet" href="/static/tokens.css?v=1.0.9">
-    <link rel="stylesheet" href="/static/styles.css?v=4.1.29">
+    <link rel="stylesheet" href="/static/tokens.css?v=1.0.10">
+    <link rel="stylesheet" href="/static/styles.css?v=4.1.30">
 </head>
 <body>
     <!-- 顶部全局控制栏 (兼容 Tauri 与标准桌面无边框拖拽) -->
@@ -68,7 +68,7 @@
         <aside class="sidebar" id="leftAppSidebar">
             <div class="sidebar-top-bar">
                 <span class="nav-group-label sidebar-nav-label">工作台</span>
-                <button id="btnToggleSidebar" class="sidebar-toggle-btn" onclick="toggleSidebarCollapse()" title="收起/展开左侧导航">
+                <button class="sidebar-toggle-btn" onclick="toggleSidebarCollapse()" title="收起/展开左侧导航">
                     <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"></polyline></svg>
                 </button>
             </div>
@@ -175,7 +175,7 @@
                 </div>
 
                 <!-- 核心执行序列与定时模块 -->
-                <div id="pipelineScheduleGrid" class="pipeline-schedule-grid">
+                <div class="pipeline-schedule-grid">
                     <!-- 模块 1：日常任务序列 -->
                     <div id="card_pipeline" class="collapsible-card">
                         <div class="collapsible-header" onclick="toggleCollapsible('card_pipeline')">
@@ -329,7 +329,7 @@
                                         <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
                                         <span>添加脚本</span>
                                     </button>
-                                    <button id="toggleToolsViewBtn" class="btn btn-sm" onclick="toggleToolsViewMode()" title="切换双列紧凑 / 单列整宽排版">
+                                    <button class="btn btn-sm" onclick="toggleToolsViewMode()" title="切换双列紧凑 / 单列整宽排版">
                                         <svg class="icon icon-sm" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="18" rx="1"></rect><rect x="14" y="3" width="7" height="18" rx="1"></rect></svg>
                                         <span id="toolsViewModeText">双列紧凑</span>
                                     </button>
@@ -413,7 +413,7 @@
                         </div>
                     </div>
                     <div class="collapsible-body">
-                        <div id="displayMetricsBanner" class="display-metrics-banner">
+                        <div class="display-metrics-banner">
                             <span id="displayMetricsText">正在读取主显示器 DPI 与有效工作区...</span>
                             <button class="btn btn-sm btn-xs-compact" onclick="refreshDisplayMetrics()">刷新检测</button>
                         </div>
@@ -626,7 +626,7 @@
                             <div class="setting-control">
                                 <button id="btnCheckGabSelfUpdate" type="button" class="btn btn-sm" onclick="checkGabSelfUpdateFromUI(true)">检查新版本</button>
                                 <button id="btnApplyGabSelfUpdate" type="button" class="btn btn-sm btn-primary u-hidden" onclick="applyGabSelfUpdateFromUI()">下载并升级</button>
-                                <button id="btnOpenGabRelease" type="button" class="btn btn-sm" onclick="openGabReleasePageFromUI()">查看 Release</button>
+                                <button type="button" class="btn btn-sm" onclick="openGabReleasePageFromUI()">查看 Release</button>
                             </div>
                         </div>
                         <div id="gabSelfUpdateNotesWrap" class="self-update-notes-wrap u-hidden">
@@ -796,6 +796,6 @@
     <div id="gabFlowPickerPortalMenu" class="gab-flow-picker-portal"></div>
     <div id="gabTimePickerPortalMenu" class="gab-timepicker-portal-menu"></div>
     <div id="toastContainer" class="toast-container"></div>
-    <script type="module" src="/static/js/main.js?v=1.0.88"></script>
+    <script type="module" src="/static/js/main.js?v=1.0.89"></script>
 </body>
 </html>

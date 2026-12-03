@@ -89,19 +89,6 @@ class TestGabSelfUpdater(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 SelfUpdaterService.prepare_portable_payload(str(bad_zip), str(tmp_dir / "ext_bad"))
 
-    def test_build_windows_apply_script_is_ascii_and_excludes_data(self):
-        script = SelfUpdaterService.build_windows_apply_script(
-            src_dir=r"C:\Temp\src",
-            target_dir=r"D:\GAB_Prod",
-            current_pid=12345,
-            relaunch_exe=r"D:\GAB_Prod\GameAutomationBox_Server.exe",
-            temp_root=r"C:\Temp",
-        )
-        script.encode("ascii")
-        self.assertIn("/XD data", script)
-        self.assertIn("12345", script)
-        self.assertIn("GameAutomationBox_Server.exe", script)
-
     def test_start_self_upgrade_guards_source_mode_and_active_tasks(self):
         svc = SelfUpdaterService()
         with patch.object(svc, "_has_active_tasks", return_value=True):

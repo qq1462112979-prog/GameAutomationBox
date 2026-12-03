@@ -123,24 +123,26 @@ class TestProcessMonitorAdbCache(unittest.TestCase):
 
 class TestUpdaterAndAdapterSpecs(unittest.TestCase):
     def test_version_comparison_and_windows_asset_scoring(self):
-        self.assertTrue(UpdaterService._is_newer_version("v1.0.0", "v1.0.1"))
-        self.assertTrue(UpdaterService._is_newer_version("1.2.0-beta.1", "1.2.0"))
-        self.assertFalse(UpdaterService._is_newer_version("1.2.0", "1.2.0-beta.1"))
-        self.assertFalse(UpdaterService._is_newer_version("未知", "1.0.0"))
+        from gab.services.github_release_client import is_newer_version, select_best_windows_asset
+
+        self.assertTrue(is_newer_version("v1.0.0", "v1.0.1"))
+        self.assertTrue(is_newer_version("1.2.0-beta.1", "1.2.0"))
+        self.assertFalse(is_newer_version("1.2.0", "1.2.0-beta.1"))
+        self.assertFalse(is_newer_version("未知", "1.0.0"))
         # 本地处于某 Tag 之后（git describe）与同版 Release 对比应判定无需更新，更高 Release 才更新
-        self.assertFalse(UpdaterService._is_newer_version("v2.6.1-9-gc2e3865b", "v2.6.1"))
-        self.assertTrue(UpdaterService._is_newer_version("v2.6.1-9-gc2e3865b", "v2.6.2"))
+        self.assertFalse(is_newer_version("v2.6.1-9-gc2e3865b", "v2.6.1"))
+        self.assertTrue(is_newer_version("v2.6.1-9-gc2e3865b", "v2.6.2"))
         # 本地仅有无 Tag 的 git@<sha> 时，面对正式 Release 应判定需要更新；同 SHA 不同截断长度不误报
-        self.assertTrue(UpdaterService._is_newer_version("git@c2e3865b", "v2.6.1"))
-        self.assertFalse(UpdaterService._is_newer_version("git@c2e3865b", "git@c2e3865"))
-        self.assertTrue(UpdaterService._is_newer_version("git@c2e3865b", "git@deadbee"))
+        self.assertTrue(is_newer_version("git@c2e3865b", "v2.6.1"))
+        self.assertFalse(is_newer_version("git@c2e3865b", "git@c2e3865"))
+        self.assertTrue(is_newer_version("git@c2e3865b", "git@deadbee"))
 
         assets = [
             {"name": "MaaFgo-linux-x64.tar.gz"},
             {"name": "MaaFgo-win-x64-debug.zip"},
             {"name": "MaaFgo-win-x64.zip"},
         ]
-        picked = UpdaterService.select_best_windows_asset(assets, "MaaFgo")
+        picked = select_best_windows_asset(assets, "MaaFgo")
         self.assertIsNotNone(picked)
         self.assertEqual(picked["name"], "MaaFgo-win-x64.zip")
 
@@ -247,8 +249,8 @@ class TestUpdaterAndAdapterSpecs(unittest.TestCase):
         }
         with (
             patch("gab.services.updater.config_manager.patch_tool_fields"),
-            patch.object(svc, "_fetch_latest_github_release", return_value=fake_release) as mock_rel,
-            patch.object(svc, "_fetch_latest_github_commit") as mock_cm,
+            patch("gab.services.updater.fetch_latest_github_release", return_value=fake_release) as mock_rel,
+            patch("gab.services.updater.fetch_latest_github_commit") as mock_cm,
         ):
             res = svc.check_tool_update(tool_git_only)
             mock_rel.assert_called_once()
@@ -270,9 +272,9 @@ class TestUpdaterAndAdapterSpecs(unittest.TestCase):
         )
         with (
             patch("gab.services.updater.config_manager.patch_tool_fields"),
-            patch.object(svc, "_fetch_latest_github_release", return_value=fake_release),
-            patch.object(svc, "_fetch_release_staleness", return_value={"commits_since": 9, "age_days": 5.0}),
-            patch.object(svc, "_fetch_latest_github_commit") as mock_cm2,
+            patch("gab.services.updater.fetch_latest_github_release", return_value=fake_release),
+            patch("gab.services.updater.fetch_release_staleness", return_value={"commits_since": 9, "age_days": 5.0}),
+            patch("gab.services.updater.fetch_latest_github_commit") as mock_cm2,
         ):
             res2 = svc.check_tool_update(tool_tagged)
             mock_cm2.assert_not_called()
@@ -282,9 +284,9 @@ class TestUpdaterAndAdapterSpecs(unittest.TestCase):
         # Release 滞后 >=20 commit 且 >=14 天，且远端 Commit 不同于本地 -> 提示 Commit 更新
         with (
             patch("gab.services.updater.config_manager.patch_tool_fields"),
-            patch.object(svc, "_fetch_latest_github_release", return_value=fake_release),
-            patch.object(svc, "_fetch_release_staleness", return_value={"commits_since": 25, "age_days": 20.0}),
-            patch.object(svc, "_fetch_latest_github_commit", return_value={"found": True, "sha": "abcdef1", "message": "new", "error": ""}),
+            patch("gab.services.updater.fetch_latest_github_release", return_value=fake_release),
+            patch("gab.services.updater.fetch_release_staleness", return_value={"commits_since": 25, "age_days": 20.0}),
+            patch("gab.services.updater.fetch_latest_github_commit", return_value={"found": True, "sha": "abcdef1", "message": "new", "error": ""}),
         ):
             res3 = svc.check_tool_update(tool_tagged)
             self.assertTrue(res3["has_update"])
@@ -293,9 +295,9 @@ class TestUpdaterAndAdapterSpecs(unittest.TestCase):
         # 若滞后但远端 Commit 与本地相同 -> 无需更新
         with (
             patch("gab.services.updater.config_manager.patch_tool_fields"),
-            patch.object(svc, "_fetch_latest_github_release", return_value=fake_release),
-            patch.object(svc, "_fetch_release_staleness", return_value={"commits_since": 25, "age_days": 20.0}),
-            patch.object(svc, "_fetch_latest_github_commit", return_value={"found": True, "sha": "c2e3865", "message": "same", "error": ""}),
+            patch("gab.services.updater.fetch_latest_github_release", return_value=fake_release),
+            patch("gab.services.updater.fetch_release_staleness", return_value={"commits_since": 25, "age_days": 20.0}),
+            patch("gab.services.updater.fetch_latest_github_commit", return_value={"found": True, "sha": "c2e3865", "message": "same", "error": ""}),
         ):
             res4 = svc.check_tool_update(tool_tagged)
             self.assertFalse(res4["has_update"])
@@ -429,6 +431,69 @@ class TestTakeoverContractAndWindowControl(unittest.TestCase):
             svc.reclaim_tool_web_ports(tool, runner)
             mock_conns.assert_not_called()
             self.assertEqual(runner.killed_pids, [])
+
+        # 单实例启用端口回收时，只强杀归属于本工具的 PID，绝不误杀同端口无关进程
+        spec_single = AdapterSpec(
+            adapter_id="single_reclaim_ad",
+            name="SingleReclaim",
+            web_service={"enabled": True, "single_instance": True, "reclaim_ports": [19432]},
+        )
+        ad_single = YamlDeclarativeAdapter(spec=spec_single, raw_yaml="", file_path="")
+        tool_reclaim = ToolConfig(
+            id="t_single",
+            name="SingleTool",
+            adapter_id="single_reclaim_ad",
+            root_dir=r"C:\Tools\SingleTool",
+            cli_exec_path="worker.exe",
+        )
+        from types import SimpleNamespace
+        fake_conns = [
+            SimpleNamespace(laddr=SimpleNamespace(port=19432), status="LISTEN", pid=9001),
+            SimpleNamespace(laddr=SimpleNamespace(port=19432), status="LISTEN", pid=9002),
+        ]
+
+        class _FakeProc:
+            def __init__(self, pid: int, name: str, exe: str, cwd: str, cmdline: list[str]):
+                self.pid = pid
+                self._name = name
+                self._exe = exe
+                self._cwd = cwd
+                self._cmdline = cmdline
+
+            def name(self):
+                return self._name
+
+            def exe(self):
+                return self._exe
+
+            def cwd(self):
+                return self._cwd
+
+            def cmdline(self):
+                return self._cmdline
+
+            def children(self, recursive=False):
+                return []
+
+            def parent(self):
+                return None
+
+        fake_procs = {
+            9001: _FakeProc(9001, "nginx.exe", r"C:\Apps\nginx\nginx.exe", r"C:\Apps\nginx", ["nginx.exe"]),
+            9002: _FakeProc(9002, "python.exe", r"C:\Python312\python.exe", r"C:\Tools\SingleTool", ["python.exe", "-m", "web"]),
+        }
+        runner_reclaim = _DummyRunner()
+        with (
+            patch("gab.adapters.registry.adapter_registry.get_adapter", return_value=ad_single),
+            patch("gab.services.web_takeover.psutil.net_connections", return_value=fake_conns),
+            patch("gab.services.web_takeover.psutil.CONN_LISTEN", "LISTEN"),
+            patch("gab.services.web_takeover.psutil.Process", side_effect=lambda pid: fake_procs[pid]),
+            patch.object(svc, "_collect_tool_owned_pids", return_value=set()),
+            patch("gab.services.web_takeover.time.sleep"),
+        ):
+            svc.reclaim_tool_web_ports(tool_reclaim, runner_reclaim)
+        self.assertEqual(runner_reclaim.killed_pids, [9002])
+        self.assertTrue(any("已跳过强杀以防误伤" in msg for _, msg in runner_reclaim.logs))
 
         # 工具实际监听在 detect_ports 之外的浮动端口 19432，优先通过 PID 反查并同步 URL
         def _fake_probe(url, port, timeout=1.2):
@@ -592,6 +657,7 @@ class TestExecutionModeAndCliHelpParsing(unittest.TestCase):
         self.assertIn(("option", "-v"), cg_map)
 
     def test_execution_mode_resolution_and_gui_pe_probe_guard(self):
+        from gab.services.process_launcher import resolve_execution_target
         from gab.adapters.base import AdapterSpec, GenericScriptAdapter, YamlDeclarativeAdapter
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -659,25 +725,28 @@ class TestExecutionModeAndCliHelpParsing(unittest.TestCase):
             cli_args="",
         )
 
+        from gab.services.process_launcher import format_mode_label, resolve_execution_target
+
         with patch("gab.adapters.registry.adapter_registry.get_adapter", return_value=ad_gui):
-            ep, args, mode, eff_gui = RunnerService._resolve_execution_target(tool_gui, override_args="", use_gui=False)
+            ep, args, mode, eff_gui = resolve_execution_target(tool_gui, override_args="", use_gui=False)
             self.assertEqual(mode, "gui_observe")
             self.assertTrue(eff_gui)
             self.assertTrue(ep.endswith("GuiClient.exe"))
             self.assertEqual(args, "--minimized")
-            self.assertEqual(RunnerService._format_mode_label(mode, eff_gui, "task"), "GUI 观测")
+            self.assertEqual(format_mode_label(mode, eff_gui, "task"), "GUI 观测")
 
         with patch("gab.adapters.registry.adapter_registry.get_adapter", return_value=ad_cfg):
-            ep, args, mode, eff_gui = RunnerService._resolve_execution_target(tool_cfg, override_args="", use_gui=False)
+            ep, args, mode, eff_gui = resolve_execution_target(tool_cfg, override_args="", use_gui=False)
             self.assertEqual(mode, "config_driven")
             self.assertFalse(eff_gui)
             self.assertTrue(ep.endswith("worker.exe"))
             self.assertEqual(args, "")
-            self.assertEqual(RunnerService._format_mode_label(mode, eff_gui, "task"), "配置驱动")
+            self.assertEqual(format_mode_label(mode, eff_gui, "task"), "配置驱动")
 
     def test_execution_mode_override_and_api_state_effective_mode(self):
         import tempfile
         from pathlib import Path
+        from gab.services.process_launcher import resolve_execution_target
         from gab.adapters.base import AdapterSpec, GenericScriptAdapter, YamlDeclarativeAdapter
         from gab.adapters.registry import adapter_registry
         from gab.api.routers.system import _sanitized_config_dump
@@ -728,7 +797,7 @@ class TestExecutionModeAndCliHelpParsing(unittest.TestCase):
         self.assertEqual(status_ov, "skipped_gui_mode")
 
         with patch("gab.adapters.registry.adapter_registry.get_adapter", return_value=ad_hybrid):
-            ep, args, mode, eff_gui = RunnerService._resolve_execution_target(tool_overridden, override_args="", use_gui=False)
+            ep, args, mode, eff_gui = resolve_execution_target(tool_overridden, override_args="", use_gui=False)
             self.assertEqual(mode, "gui_observe")
             self.assertTrue(eff_gui)
             self.assertEqual(args, "--minimized")
@@ -764,8 +833,10 @@ class TestExecutionModeAndCliHelpParsing(unittest.TestCase):
 class TestProcessMonitorClassification(unittest.TestCase):
     def test_emulator_and_game_names_not_overwritten_by_tool_or_adapter(self):
         from gab.core.models import WatchdogConfig
-        from gab.services.process_monitor import KNOWN_EMULATOR_EXES, KNOWN_GAME_EXES
+        from gab.services import process_monitor as pm_mod
+        from gab.services.process_monitor import KNOWN_EMULATOR_EXES
 
+        self.assertFalse(hasattr(pm_mod, "KNOWN_GAME_EXES"))
         self.assertIn("ld9boxheadless.exe", KNOWN_EMULATOR_EXES)
         self.assertIn("ld9boxsvc.exe", KNOWN_EMULATOR_EXES)
         self.assertIn("mumunxdevice.exe", KNOWN_EMULATOR_EXES)
@@ -816,7 +887,6 @@ class TestProcessMonitorClassification(unittest.TestCase):
         self.assertEqual(targets["dnplayer.exe"], KNOWN_EMULATOR_EXES["dnplayer.exe"])
         self.assertEqual(targets["zenlesszonezero.exe"], "绝区零 游戏客户端")
         self.assertEqual(targets["customclient.exe"], "FGO 游戏客户端")
-        self.assertEqual(KNOWN_GAME_EXES, {})
         self.assertNotIn("starrail.exe", targets)
         # 已绑定 GameEntry 的工具，其废弃 watchdog.game_process_names 不应再污染目标表
         self.assertNotIn("legacyonly.exe", targets)
@@ -849,12 +919,14 @@ class TestProcessMonitorClassification(unittest.TestCase):
 
 class TestIssue27ServiceFixes(unittest.TestCase):
     def test_updater_asset_zip_only_sibling_dir_and_rollback(self):
+        from gab.services.github_release_client import select_best_windows_asset
+
         assets = [
             {"name": "MaaFgo-win-x64.exe"},
             {"name": "MaaFgo-win-x64.7z"},
             {"name": "MaaFgo-win-x64.zip"},
         ]
-        picked = UpdaterService.select_best_windows_asset(assets, "MaaFgo")
+        picked = select_best_windows_asset(assets, "MaaFgo")
         self.assertIsNotNone(picked)
         assert picked is not None
         self.assertEqual(picked["name"], "MaaFgo-win-x64.zip")

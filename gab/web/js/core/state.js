@@ -35,7 +35,6 @@ export const uiState = {
     monitorsLoaded: false,
     lastProcessList: null,
     toolPresence: {},
-    activeContextMenuToolId: null,
     currentViewingRunId: "",
     currentViewingLogContent: "",
     currentAdapters: [],

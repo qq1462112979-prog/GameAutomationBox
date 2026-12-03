@@ -318,7 +318,7 @@ const APP_MODALS_HTML = `
                     </button>
                 </div>
             </div>
-            <div class="modal-log-meta" id="histLogMetaBar">
+            <div class="modal-log-meta">
                 <span id="histLogMetaFile">日志文件: -</span>
                 <span id="histLogMetaDuration">耗时: -</span>
             </div>

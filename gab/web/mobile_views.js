@@ -152,7 +152,7 @@ export function renderMobileOverviewDynamic() {
     const activeCard = document.getElementById("mActiveRunSummary");
     if (activeCard) {
         if (anyActive) {
-            const names = taskItems.map(i => `${i.tool_name} (${fmtClock(i.elapsed_seconds)})`).join(" · ");
+            const names = taskItems.map(i => `${i.tool_name} (${fmtSecClock(i.elapsed_seconds)})`).join(" · ");
             activeCard.style.display = "block";
             activeCard.innerHTML = `
                 <div class="m-row-between">
@@ -503,11 +503,11 @@ export function renderMobileCockpit() {
                 ${stopBtn}
             </div>
             <div class="m-sub-text m-text-xs">
-                PID: ${item.pid || "-"} · 模式: ${escapeHtml(item.mode_label || "直连")} · 已跑 ${fmtClock(elapsed)}${maxDur > 0 ? " / " + fmtClock(maxDur) : ""}
+                PID: ${item.pid || "-"} · 模式: ${escapeHtml(item.mode_label || "直连")} · 已跑 ${fmtSecClock(elapsed)}${maxDur > 0 ? " / " + fmtSecClock(maxDur) : ""}
             </div>
             ${maxDur > 0 ? `<div class="m-meter-track"><div class="m-meter-fill ${durCls}" style="width:${durPct}%;"></div></div>` : ""}
             ${maxIdle > 0 ? `
-                <div class="m-sub-text m-note-xs">日志静默: ${fmtClock(idle)} / ${fmtClock(maxIdle)}</div>
+                <div class="m-sub-text m-note-xs">日志静默: ${fmtSecClock(idle)} / ${fmtSecClock(maxIdle)}</div>
                 <div class="m-meter-track"><div class="m-meter-fill ${idleCls}" style="width:${idlePct}%;"></div></div>
             ` : ""}
         </div>`;

@@ -493,10 +493,6 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.env-form-grid.cols-2-wide {
-    grid-template-columns: 1.25fr 1fr;
-}
-
 .env-section-card {
     display: flex;
     flex-direction: column;
@@ -526,7 +522,6 @@
     .trigger-rules-grid,
     .env-form-grid.cols-3,
     .env-form-grid.cols-2,
-    .env-form-grid.cols-2-wide,
     .env-split-fail-delay {
         grid-template-columns: 1fr;
     }

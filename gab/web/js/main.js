@@ -22,12 +22,12 @@ installInputAutofillGuard(document);
 // 仅将静态 HTML 与模板事件属性实际引用的处理器绑定至 window，防止隐式全局掩盖缺失 import
 const HTML_EVENT_HANDLER_NAMES = new Set([
     "addNewSchedule", "addToolToActiveGame", "addToolToGame", "allowRemoteFirewallNow", "applyGabSelfUpdateFromUI",
-    "applyAdapterSelectionFromModal", "applyPcResolutionPresetForGame", "applyPresetFromEl", "applySuggestedPcPresetForGame", "cancelShutdownFromPc",
+    "applyAdapterSelectionFromModal", "applyPresetFromEl", "applySuggestedPcPresetForGame", "cancelShutdownFromPc",
     "captureToolBlackboxProfile", "checkAllToolsUpdate", "checkGabSelfUpdateFromUI", "checkSingleToolUpdate",
     "clearAllAnomalies",
     "clearTerminalLogs", "clearToolBlackboxProfile", "clearToolCardPresetOverride",
-    "cloneScheduleItem", "cloneToolConfig", "closeAllTabsPopovers", "closeConfigFileSlotPreview",
-    "closeContextMenu", "closeDesktopWindow", "closeModal", "closeWebuiTab",
+    "cloneToolConfig", "closeAllTabsPopovers", "closeConfigFileSlotPreview",
+    "closeDesktopWindow", "closeModal", "closeWebuiTab",
     "confirmAddStep", "confirmSaveGameModal", "copyConfigFileSlotContent",
     "copyCurrentHistoryLog", "copyRemoteMobileUrl", "copyToolArgsToAddStepInput",
     "deleteActiveAdapter", "deleteGame", "deleteSchedule", "deleteTool", "discardAdapterDraft",
@@ -36,7 +36,7 @@ const HTML_EVENT_HANDLER_NAMES = new Set([
     "launchToolGuiOnly", "loadAdaptersList", "manuallyTriggerSchedule",
     "minimizeDesktopWindow", "moveConfigTaskItem", "onAdapterYamlInput", "onCardDrawerClick",
     "onFlowPickerIconError", "onGabTimePickerBlur", "onGabTimePickerKeydown", "onGameExeIconError",
-    "onEmulatorResInput", "onEmulatorResPresetSelect", "onEmulatorSyncToggle",
+    "onEmulatorResInput", "onEmulatorSyncToggle",
     "onModalGameExecPathInput", "onPcResolutionInput", "onPcWin32EnforceToggle", "onRemoteFieldPreviewChange", "onStepArgsInput", "onStepInputBlur", "onStepPointerDown", "onToolAvatarError",
     "onWatchdogLogEvToggle", "onWatchdogMasterToggle", "onWatchdogMonGameToggle",
     "onWatchdogRetriesChange", "openAdapterCenterModal", "openAdapterSettings",
@@ -56,7 +56,7 @@ const HTML_EVENT_HANDLER_NAMES = new Set([
     "saveRemotePortalConfig", "saveScheduleIdx", "saveToolConfigFromCard",
     "saveToolConfigSequenceModal", "scanEmulatorPackagesForModal", "scrollTabsTray",
     "selectAdapter", "selectGameTab", "selectPolicyFromDropdown", "selectScannedPackage",
-    "selectSimpleWebuiTab", "selectTacticalPill", "sendStdinCommand", "setScheduleIntervalUnit",
+    "selectSimpleWebuiTab", "selectTacticalPill", "sendStdinCommand",
     "setScheduleMonthPreset", "setScheduleWeekdaysPreset", "setStepParamMode",
     "showScheduleContextMenu", "showToolContextMenu", "startMainQueue", "stopActiveQueue", "stopCurrentActiveTask",
     "stopRunningSchedule", "stopSingleTool", "stopToolWebServiceFromWebui", "submitCreateAdapterDraft",
@@ -70,7 +70,7 @@ const HTML_EVENT_HANDLER_NAMES = new Set([
     "toggleScheduleMonthDay", "toggleScheduleMonthLastDay", "toggleScheduleWeekday",
     "toggleSidebarCollapse", "toggleStepEnabled", "toggleToolsViewMode",
     "toggleWebuiTabsMenu", "updateScheduleField", "updateScheduleIntervalValue",
-    "updateScheduleOnceDate", "updateScheduleOnceTime",
+    "updateScheduleOnceDate",
     "updateStepField", "viewHistoryLog",
 ]);
 

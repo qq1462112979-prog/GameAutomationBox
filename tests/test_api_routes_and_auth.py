@@ -117,14 +117,12 @@ class TestAdaptersAndScheduleRouters(unittest.TestCase):
                 self.assertEqual(r_list.status_code, 200)
                 self.assertGreaterEqual(len(r_list.json()["adapters"]), 1)
 
-                r_create = client.post(
-                    "/api/adapters/create",
-                    json={"adapter_id": "demo_ad", "name": "Demo Adapter", "description": "unit test"},
+                r_draft = client.post(
+                    "/api/adapters/draft",
+                    json={"adapter_id": "demo_ad", "name": "Demo Adapter", "description": "unit test", "root_dir": str(tool_dir)},
                 )
-                self.assertEqual(r_create.status_code, 200)
-
-                r_detail = client.get("/api/adapters/demo_ad")
-                self.assertEqual(r_detail.status_code, 200)
+                self.assertEqual(r_draft.status_code, 200)
+                self.assertTrue(r_draft.json()["success"])
 
                 new_yaml = (
                     "adapter_id: demo_ad\n"
@@ -135,6 +133,9 @@ class TestAdaptersAndScheduleRouters(unittest.TestCase):
                 )
                 r_save = client.post("/api/adapters/demo_ad", json={"raw_yaml": new_yaml})
                 self.assertEqual(r_save.status_code, 200)
+
+                r_detail = client.get("/api/adapters/demo_ad")
+                self.assertEqual(r_detail.status_code, 200)
 
                 r_test = client.post("/api/adapters/demo_ad/test", json={"root_dir": str(tool_dir)})
                 self.assertEqual(r_test.status_code, 200)

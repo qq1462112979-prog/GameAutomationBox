@@ -367,52 +367,6 @@ class SelfUpdaterService:
                 removed += 1
         return removed
 
-    @staticmethod
-    def build_windows_apply_script(
-        src_dir: str,
-        target_dir: str,
-        current_pid: int,
-        relaunch_exe: str,
-        temp_root: str,
-    ) -> str:
-        """生成纯 ASCII Windows 批处理兜底跳板脚本（仅用于旧平铺目录升级，带日志与错误守卫）"""
-        log_file = f"{target_dir}\\data\\logs\\self_update.log"
-        lines = [
-            "@echo off",
-            "setlocal",
-            f"set \"SRC={src_dir}\"",
-            f"set \"DST={target_dir}\"",
-            f"set \"TMP={temp_root}\"",
-            f"set \"EXE={relaunch_exe}\"",
-            f"set \"LOG={log_file}\"",
-            "if not exist \"%DST%\\data\\logs\" mkdir \"%DST%\\data\\logs\" >NUL 2>&1",
-            f"echo [GAB-Updater] waiting pid={current_pid} >> \"%LOG%\"",
-            "set /a WAIT_COUNT=0",
-            ":wait_loop",
-            f"tasklist /FI \"PID eq {current_pid}\" 2>NUL | find /I \"{current_pid}\" >NUL",
-            "if not errorlevel 1 (",
-            "  set /a WAIT_COUNT+=1",
-            "  if %WAIT_COUNT% GEQ 30 goto wait_ui",
-            "  ping 127.0.0.1 -n 2 >NUL",
-            "  goto wait_loop",
-            ")",
-            ":wait_ui",
-            "taskkill /F /IM GameAutomationBox.exe >NUL 2>&1",
-            "ping 127.0.0.1 -n 2 >NUL",
-            "robocopy \"%SRC%\" \"%DST%\" /E /XD data /IS /IT /R:5 /W:1 >> \"%LOG%\" 2>&1",
-            "if errorlevel 8 (",
-            "  echo [GAB-Updater] robocopy failed errorlevel=%ERRORLEVEL% >> \"%LOG%\"",
-            "  goto cleanup",
-            ")",
-            "if exist \"%EXE%\" (",
-            f"  start \"\" \"%EXE%\" --wait-pid {current_pid} --delay-start 0.3",
-            ")",
-            ":cleanup",
-            "if exist \"%TMP%\" rmdir /S /Q \"%TMP%\" >NUL 2>&1",
-            "del /F /Q \"%~f0\" >NUL 2>&1",
-        ]
-        return "\r\n".join(lines) + "\r\n"
-
     def _has_active_tasks(self) -> bool:
         from gab.services.runner import runner_service
         from gab.services.scheduler import scheduler_service
@@ -587,60 +541,33 @@ class SelfUpdaterService:
                 raise RuntimeError("自动升级重启仅支持 Windows 平台")
 
             payload_dir, new_launcher, payload_is_versioned = self.resolve_versioned_payload(src_dir)
-            use_versioned_switch = self.is_versioned_install() or payload_is_versioned
+            if not (self.is_versioned_install() or payload_is_versioned):
+                raise RuntimeError("当前仅支持版本化便携包 (versions/<ver>/) 平滑切换，请重新下载完整便携发行包")
 
-            if use_versioned_switch:
-                # 方案 1：无锁版本子目录切换，零 .cmd / 零 robocopy / 零闪黑框
-                target_dir, relaunch_exe = self.apply_versioned_staging(
-                    payload_dir=payload_dir,
-                    new_launcher=new_launcher,
-                    target_ver=target_ver or asset_name,
-                    base_dir=base_dir,
-                    current_runtime_dir=runtime_dir,
-                )
-                shutil.rmtree(work_root, ignore_errors=True)
+            # 无锁版本子目录切换，零 .cmd / 零 robocopy / 零闪黑框
+            target_dir, relaunch_exe = self.apply_versioned_staging(
+                payload_dir=payload_dir,
+                new_launcher=new_launcher,
+                target_ver=target_ver or asset_name,
+                base_dir=base_dir,
+                current_runtime_dir=runtime_dir,
+            )
+            shutil.rmtree(work_root, ignore_errors=True)
 
-                with self._lock:
-                    self._task["status"] = "applying"
-                    self._task["percent"] = 100
-                    self._task["message"] = f"新版本已就绪 ({target_dir.name})，正在平滑重启切换..."
+            with self._lock:
+                self._task["status"] = "applying"
+                self._task["percent"] = 100
+                self._task["message"] = f"新版本已就绪 ({target_dir.name})，正在平滑重启切换..."
 
-                runner_service.emit_system_log(
-                    f"[GAB 自更新] 新版本 {target_ver} 已就绪 (versions/{target_dir.name})，正在平滑重启切换（已锁定保留 data/ 目录）。"
-                )
-                popen_fn(
-                    [str(relaunch_exe), "--wait-pid", str(os.getpid()), "--delay-start", "0.3"],
-                    cwd=str(relaunch_exe.parent),
-                    creationflags=DETACHED_FLAGS,
-                    close_fds=True,
-                )
-            else:
-                # 兼容旧平铺包回退路径：仅使用 NO_WINDOW_FLAGS，禁用矛盾的 DETACHED|NO_WINDOW 标志
-                relaunch_exe = base_dir / APP_SERVER_EXE_NAME
-                script_path = Path(tempfile.gettempdir()) / f"gab_apply_upd_{uuid.uuid4().hex[:8]}.cmd"
-                script_text = self.build_windows_apply_script(
-                    src_dir=str(payload_dir),
-                    target_dir=str(base_dir),
-                    current_pid=os.getpid(),
-                    relaunch_exe=str(relaunch_exe),
-                    temp_root=str(work_root),
-                )
-                script_path.write_text(script_text, encoding="ascii")
-
-                with self._lock:
-                    self._task["status"] = "applying"
-                    self._task["percent"] = 100
-                    self._task["message"] = f"更新包就绪，正在退出主程序以应用 {target_ver} 并保留 data/ 配置..."
-
-                runner_service.emit_system_log(
-                    f"[GAB 自更新] 更新包 {target_ver} 已校验完成，即将退出并平滑覆盖升级（已锁定保留 data/ 目录）。"
-                )
-                popen_fn(
-                    ["cmd.exe", "/c", str(script_path)],
-                    cwd=tempfile.gettempdir(),
-                    creationflags=NO_WINDOW_FLAGS,
-                    close_fds=True,
-                )
+            runner_service.emit_system_log(
+                f"[GAB 自更新] 新版本 {target_ver} 已就绪 (versions/{target_dir.name})，正在平滑重启切换（已锁定保留 data/ 目录）。"
+            )
+            popen_fn(
+                [str(relaunch_exe), "--wait-pid", str(os.getpid()), "--delay-start", "0.3"],
+                cwd=str(relaunch_exe.parent),
+                creationflags=DETACHED_FLAGS,
+                close_fds=True,
+            )
 
             self._close_frontend_gracefully(window_manager)
             tray_service.stop()

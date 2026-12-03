@@ -201,55 +201,6 @@ class AdapterRegistry:
             template_path=self.specs_dir / TEMPLATE_FILENAME,
         )
 
-    def create_adapter(self, adapter_id: str, name: str, description: str = "") -> Dict[str, Any]:
-        """基于标准模板创建新的声明式适配器"""
-        clean_id = normalize_adapter_id(adapter_id)
-        if not clean_id or not _SAFE_ADAPTER_ID_RE.match(clean_id):
-            return {"success": False, "error": "适配器 ID 不能为空且必须以字母或数字开头"}
-        if clean_id == "generic":
-            return {"success": False, "error": "generic 为系统保留 ID"}
-
-        if clean_id in self._adapters:
-            return {"success": False, "error": f"适配器 ID [{clean_id}] 已存在"}
-
-        template_file = self.specs_dir / TEMPLATE_FILENAME
-        parsed_tmpl: Optional[Dict[str, Any]] = None
-        if template_file.exists():
-            try:
-                loaded = yaml.safe_load(template_file.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict):
-                    parsed_tmpl = loaded
-            except Exception:
-                parsed_tmpl = None
-
-        clean_name = (name or "").strip() or clean_id
-        clean_desc = (description or "").strip()
-        if parsed_tmpl is not None:
-            parsed_tmpl["adapter_id"] = clean_id
-            parsed_tmpl["name"] = clean_name
-            if clean_desc:
-                parsed_tmpl["description"] = clean_desc
-            spec = AdapterSpec(**parsed_tmpl)
-            content = yaml.safe_dump(parsed_tmpl, allow_unicode=True, sort_keys=False)
-        else:
-            spec = AdapterSpec(adapter_id=clean_id, name=clean_name, description=clean_desc)
-            content = yaml.safe_dump(spec.model_dump(), allow_unicode=True, sort_keys=False)
-
-        safe_slug = clean_id.replace("adapter_", "")
-        specs_root = self._writable_specs_dir.resolve()
-        fpath = (specs_root / f"{safe_slug}.yml").resolve()
-        if fpath.parent != specs_root:
-            return {"success": False, "error": "适配器目标路径越界"}
-        with open(fpath, "w", encoding="utf-8") as f:
-            f.write(content)
-
-        self.reload()
-        return {
-            "success": True,
-            "message": f"新建适配器 [{name}] 成功",
-            "adapter_id": clean_id,
-        }
-
     def delete_adapter(self, adapter_id: str) -> Dict[str, Any]:
         """删除自定义 YAML 适配器（内置 generic 与打包只读 specs 受保护）"""
         if adapter_id == "generic":

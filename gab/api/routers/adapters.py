@@ -16,12 +16,6 @@ class SaveAdapterYamlRequest(BaseModel):
     raw_yaml: str
 
 
-class CreateAdapterRequest(BaseModel):
-    adapter_id: str
-    name: str
-    description: str = ""
-
-
 class DraftAdapterRequest(BaseModel):
     adapter_id: str
     name: str = ""
@@ -49,14 +43,6 @@ def generate_adapter_draft(req: DraftAdapterRequest):
     )
     if not res.get("success"):
         raise HTTPException(status_code=400, detail=res.get("error", "生成适配器草稿失败"))
-    return res
-
-
-@router.post("/api/adapters/create", dependencies=[Depends(require_local_request)])
-def create_new_adapter(req: CreateAdapterRequest):
-    res = adapter_registry.create_adapter(req.adapter_id, req.name, req.description)
-    if not res.get("success"):
-        raise HTTPException(status_code=400, detail=res.get("error", "创建失败"))
     return res
 
 

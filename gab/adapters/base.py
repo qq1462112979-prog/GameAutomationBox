@@ -21,13 +21,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import yaml
 
 from gab.adapters.help_parser import parse_cli_help_text
-from gab.adapters.schema import (
-    AdapterCliFlagSpec, AdapterCliPresetSpec, AdapterCliSpec,
-    AdapterConfigFileSpec, AdapterConfigSchemaSpec, AdapterDetectionSpec,
-    AdapterObservationSpec, AdapterRuntimeSpec, AdapterSpec,
-    AdapterTaskSequenceSpec, AdapterVersionSpec, AdapterWatchdogDefaults,
-    AdapterWebServiceSpec,
-)
+from gab.adapters.schema import AdapterSpec
 from gab.adapters.version_probe import probe_cli_version, probe_tool_version
 from gab.core.win_utils import (
     GENERIC_SHELL_EXES, NO_WINDOW_FLAGS, decode_console_bytes,
@@ -764,4 +758,4 @@ class BaseAdapter(ABC):
 
 
 # 向后兼容导入：保留原有从 gab.adapters.base 导入内置实现类的路径
-from gab.adapters.builtin import GENERIC_BUILTIN_YAML, GenericScriptAdapter, YamlDeclarativeAdapter  # noqa: E402, F401
+from gab.adapters.builtin import GenericScriptAdapter, YamlDeclarativeAdapter  # noqa: E402, F401

@@ -59,23 +59,6 @@ def delete_schedule_item(sched_id: str):
     return {"success": True}
 
 
-@router.post("/api/schedules/{sched_id}/sync-windows")
-def sync_schedule_to_windows(sched_id: str):
-    target = next((s for s in config_manager.config.schedules if s.id == sched_id), None)
-    if not target:
-        raise HTTPException(status_code=404, detail="未找到定时计划")
-    win_res = windows_scheduler_service.register_schedule(target)
-    if win_res.get("success"):
-        config_manager.set_schedule_windows_sync(sched_id, True)
-    return win_res
-
-
-@router.post("/api/schedules/{sched_id}/unsync-windows")
-def unsync_schedule_from_windows(sched_id: str):
-    config_manager.set_schedule_windows_sync(sched_id, False)
-    return windows_scheduler_service.unregister_schedule(sched_id)
-
-
 @router.post("/api/schedules/{sched_id}/trigger")
 def manually_trigger_schedule(sched_id: str, scheduled: bool = False):
     target = config_manager.get_schedule(sched_id)

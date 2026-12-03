@@ -672,17 +672,6 @@ class RunnerService:
             self.broadcast_event("monitor_tick", self.get_running_tools_summary())
             self.broadcast_event("process_refresh", {"tool_id": tool.id})
 
-    _format_mode_label = staticmethod(format_mode_label)
-
-    @staticmethod
-    def _resolve_execution_target(
-        tool: ToolConfig,
-        override_args: str = "",
-        use_gui: bool = False,
-        force_override_args: bool = False,
-    ) -> Tuple[str, str, str, bool]:
-        return resolve_execution_target(tool, override_args=override_args, use_gui=use_gui, force_override_args=force_override_args)
-
     def _reset_context_for_attempt(
         self,
         ctx: ActiveProcessContext,
@@ -752,10 +741,6 @@ class RunnerService:
         config_manager.save_anomaly(report)
         self.broadcast_event("anomaly", report.model_dump())
         return report
-
-    @classmethod
-    def _probe_http_web_endpoint(cls, url: str, port: Optional[int], timeout: float = 1.2) -> Dict[str, Any]:
-        return web_takeover_service.probe_http_web_endpoint(url, port, timeout=timeout)
 
     def launch_tool_client(self, tool: ToolConfig, background: bool = False) -> Dict[str, Any]:
         return launcher_launch_tool_client(tool, self, background=background)

@@ -1,5 +1,5 @@
 // GameAutomationBox (GAB) Mobile PWA Service Worker
-const CACHE_NAME = "gab-mobile-shell-v33";
+const CACHE_NAME = "gab-mobile-shell-v34";
 const SHELL_ASSETS = [
     "/m",
     "/static/tokens.css",

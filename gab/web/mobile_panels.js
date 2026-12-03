@@ -293,9 +293,7 @@ export async function toggleMobileSchedule(idx, enabled) {
     sched.enabled = Boolean(enabled);
     try {
         await mApiCall("/api/schedules", "POST", sched);
-        if (typeof window.renderMobileOverviewDynamic === "function") {
-            window.renderMobileOverviewDynamic();
-        }
+        mobileHooks.renderMobileOverviewDynamic?.();
         renderMobileSchedules();
         showMobileToast(enabled ? `已启用计划 [${sched.name}]` : `已停用计划 [${sched.name}]`, "#10b981");
     } catch (e) {

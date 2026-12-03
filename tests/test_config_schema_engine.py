@@ -239,7 +239,7 @@ class TestConfigEngineAndSchemas(unittest.TestCase):
     def test_ini_slot_read_validate_and_write(self):
         ad = adapter_registry.get_adapter("generic")
         spec_copy = ad.spec.model_copy(deep=True)
-        from gab.adapters.base import AdapterConfigFileSpec
+        from gab.adapters.schema import AdapterConfigFileSpec
 
         spec_copy.config_schema.supports_schema_edit = True
         spec_copy.config_schema.config_files = [
@@ -514,13 +514,15 @@ class TestConfigSchemaApiEndpoints(unittest.TestCase):
                     runner_service.active_contexts.pop("t_flow1", None)
 
             # param_mode=custom 且自定义参数显式留空时，不应错误回退到 tool.cli_args
-            _, forced_empty_args, _, _ = RunnerService._resolve_execution_target(
+            from gab.services.process_launcher import resolve_execution_target
+
+            _, forced_empty_args, _, _ = resolve_execution_target(
                 flow1, override_args="", use_gui=False, force_override_args=True
             )
             self.assertEqual(forced_empty_args, "")
 
             # use_gui=True 且 gui_args 留空时，应继承卡片预设 cli_args
-            _, gui_inherited_args, _, eff_gui = RunnerService._resolve_execution_target(
+            _, gui_inherited_args, _, eff_gui = resolve_execution_target(
                 flow1, override_args="", use_gui=True, force_override_args=False
             )
             self.assertTrue(eff_gui)

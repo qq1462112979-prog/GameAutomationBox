@@ -18,7 +18,6 @@ from gab.core.win_utils import (
     get_app_base_dir,
     get_resource_root,
     is_user_admin,
-    request_graceful_shutdown,
 )
 from gab.services.process_monitor import process_monitor_service
 from gab.services.remote_access import require_local_request

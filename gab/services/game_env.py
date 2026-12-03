@@ -64,19 +64,19 @@ class GameEnvironmentManager:
         """解析所属游戏条目生效的进程管控策略（预设与自定义互不污染）"""
         if not game:
             return {
-                "platform": "emulator" if tool.emulator_dir else "pc",
-                "emu_dir": tool.emulator_dir or "",
-                "emu_index": tool.emulator_index or 0,
+                "platform": "pc",
+                "emu_dir": "",
+                "emu_index": 0,
                 "android_package": "",
                 "adb_address": "",
-                "pre_start": tool.auto_start_emulator,
+                "pre_start": False,
                 "pre_kill_stale": False,
                 "pre_wait_sec": 8,
                 "pre_launch_cmd": "",
-                "post_on_success": "close_all" if tool.close_emulator_after else "keep_alive",
-                "post_on_failure": "kill_all" if tool.close_emulator_after else "keep_alive",
+                "post_on_success": "keep_alive",
+                "post_on_failure": "keep_alive",
                 "post_delay_sec": 0,
-                "game_procs": list(tool.watchdog.game_process_names or []),
+                "game_procs": [],
             }
 
         policy_key = getattr(game, "process_policy", "standard")

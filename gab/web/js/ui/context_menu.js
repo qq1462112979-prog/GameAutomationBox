@@ -77,10 +77,6 @@ export function isEditableContextTarget(target) {
     return false;
 }
 
-export function getActiveContextMenuMeta() {
-    return { ...activeContextMenuMeta };
-}
-
 export function openGabContextMenu(cfg) {
     const {
         key = "default",

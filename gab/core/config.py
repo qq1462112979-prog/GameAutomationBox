@@ -126,7 +126,6 @@ class ConfigManager:
                         emulator_index=t.emulator_index,
                         game_process_names=list(t.watchdog.game_process_names or []),
                         process_policy=ProcessControlPolicy.STANDARD,
-                        sort_order=len(games_map) + 1
                     )
                     games_map[gname] = game_entry
                 t.game_id = games_map[gname].id
@@ -188,10 +187,6 @@ class ConfigManager:
                 CONFIG_FILE,
                 json.dumps(self.config.model_dump(), ensure_ascii=False, indent=2),
             )
-
-    def get_games(self) -> List[GameEntry]:
-        with self._lock:
-            return list(self.config.games)
 
     def get_game(self, game_id: str) -> Optional[GameEntry]:
         with self._lock:

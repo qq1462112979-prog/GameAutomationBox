@@ -127,7 +127,7 @@ export async function cloneToolConfig(toolId) {
     }
 
     // 优先从卡片当前实际编辑的表单中提取最新参数配置，未保存修改也可直接带入副本
-    const sourceData = (typeof buildToolPayloadFromCard === "function" ? buildToolPayloadFromCard(toolId) : null) || JSON.parse(JSON.stringify(existing));
+    const sourceData = buildToolPayloadFromCard(toolId) || JSON.parse(JSON.stringify(existing));
     const newTool = JSON.parse(JSON.stringify(sourceData));
 
     // 生成唯一的新ID（保留原ID前缀，便于语义识别）
@@ -287,7 +287,6 @@ export function showToolContextMenu(event, toolId) {
         },
     ];
 
-    uiState.activeContextMenuToolId = toolId;
     openGabContextMenu({
         key: "tool",
         targetId: tool.id,
@@ -297,11 +296,6 @@ export function showToolContextMenu(event, toolId) {
         sections: [primarySection, runSection, configSection, dangerSection],
         event,
     });
-}
-
-export function closeContextMenu() {
-    closeGabContextMenu();
-    uiState.activeContextMenuToolId = null;
 }
 
 export function buildToolPayloadFromCard(toolId) {

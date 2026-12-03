@@ -25,12 +25,9 @@ GENERIC_EMULATOR_EXES = (
     "MuMuNxDevice.exe",
     "NemuPlayer.exe",
     "dnplayer.exe",
-    "HD-Player.exe",
     "Nox.exe",
     "MEmu.exe",
 )
-
-GENERIC_EMULATOR_ROLES: Dict[str, str] = {}
 
 
 class AdbHelper:
@@ -868,7 +865,6 @@ class EmulatorDriverManager:
         merged: Dict[str, str] = {}
         for cls in (LDPlayerDriver, MuMu12Driver, NoxDriver, MEmuDriver, BlueStacksDriver):
             merged.update(cls.process_roles)
-        merged.update(GENERIC_EMULATOR_ROLES)
         return merged
 
     @classmethod

@@ -21,7 +21,6 @@ import threading
 import subprocess
 from datetime import datetime
 from typing import Dict, Any, Optional, List, Tuple
-import requests
 import psutil
 
 from gab.core.config import config_manager
@@ -30,18 +29,15 @@ from gab.core.win_utils import NO_WINDOW_FLAGS, decode_console_bytes, split_safe
 from gab.services.github_release_client import (
     STALE_RELEASE_MIN_COMMITS,
     STALE_RELEASE_MIN_DAYS,
-    calc_age_days,
     download_github_release_asset,
     extract_commit_sha,
     fetch_latest_github_commit,
     fetch_latest_github_release,
     fetch_release_staleness,
     get_network_config,
-    github_get,
     is_newer_version,
     is_same_commit,
     select_best_windows_asset,
-    split_git_describe_version,
 )
 from gab.services.runner import runner_service
 
@@ -57,14 +53,6 @@ class UpdaterService:
         self._lock = threading.Lock()
         # 跟踪当前进行中的更新任务: tool_id -> task_status_dict
         self._tasks: Dict[str, Dict[str, Any]] = {}
-
-    @staticmethod
-    def get_network_config() -> Dict[str, Any]:
-        return get_network_config()
-
-    @staticmethod
-    def select_best_windows_asset(assets: List[Dict[str, Any]], tool_name: str = "") -> Optional[Dict[str, Any]]:
-        return select_best_windows_asset(assets, tool_name)
 
     @staticmethod
     def release_dir_occupations(root_dir: str, tool_name: str) -> None:
@@ -146,52 +134,6 @@ class UpdaterService:
         finally:
             shutil.rmtree(backup_dir, ignore_errors=True)
 
-    @staticmethod
-    def _split_git_describe_version(ver: str) -> Tuple[str, int, str]:
-        return split_git_describe_version(ver)
-
-    @classmethod
-    def _extract_commit_sha(cls, ver: str) -> str:
-        return extract_commit_sha(ver)
-
-    @staticmethod
-    def _is_same_commit(local_sha: str, remote_sha: str) -> bool:
-        return is_same_commit(local_sha, remote_sha)
-
-    @classmethod
-    def _is_newer_version(cls, current_ver: str, latest_ver: str) -> bool:
-        return is_newer_version(current_ver, latest_ver)
-
-    @staticmethod
-    def _github_get(
-        url: str,
-        headers: Dict[str, str],
-        proxies: Dict[str, str],
-        timeout: int = 10,
-        allow_redirects: bool = True,
-    ) -> requests.Response:
-        return github_get(url, headers, proxies, timeout=timeout, allow_redirects=allow_redirects)
-
-    def _fetch_latest_github_release(self, repo: str, net_cfg: Dict[str, Any]) -> Dict[str, Any]:
-        return fetch_latest_github_release(repo, net_cfg)
-
-    def _fetch_latest_github_commit(self, repo: str, net_cfg: Dict[str, Any]) -> Dict[str, Any]:
-        return fetch_latest_github_commit(repo, net_cfg)
-
-    @staticmethod
-    def _calc_age_days(iso_str: str) -> Optional[float]:
-        return calc_age_days(iso_str)
-
-    def _fetch_release_staleness(
-        self,
-        repo: str,
-        tag_name: str,
-        branch: str,
-        published_at: str,
-        net_cfg: Dict[str, Any],
-    ) -> Dict[str, Any]:
-        return fetch_release_staleness(repo, tag_name, branch, published_at, net_cfg)
-
     # -------------------------------------------------------------------------
     # 版本检测接口
     # -------------------------------------------------------------------------
@@ -227,11 +169,11 @@ class UpdaterService:
         }
 
         if repo:
-            net_cfg = self.get_network_config()
+            net_cfg = get_network_config()
             prefer_commit = (tool.update.method == UpdateMethod.GIT_PULL)
 
             if not prefer_commit:
-                rel = self._fetch_latest_github_release(repo, net_cfg)
+                rel = fetch_latest_github_release(repo, net_cfg)
                 if rel.get("found"):
                     tag_name = rel["tag_name"]
                     assets = rel.get("assets", [])
@@ -246,7 +188,7 @@ class UpdaterService:
                             "size_mb": round((asset.get("size") or 0) / (1024 * 1024), 2)
                         })
 
-                    best_asset = self.select_best_windows_asset(assets, tool.name)
+                    best_asset = select_best_windows_asset(assets, tool.name)
                     if best_asset:
                         release_info["recommended_asset"] = {
                             "name": best_asset.get("name"),
@@ -254,10 +196,10 @@ class UpdaterService:
                             "size_mb": round((best_asset.get("size") or 0) / (1024 * 1024), 2)
                         }
 
-                    if self._is_newer_version(tool.update.current_version, tag_name):
+                    if is_newer_version(tool.update.current_version, tag_name):
                         release_info["has_update"] = True
                     else:
-                        staleness = self._fetch_release_staleness(
+                        staleness = fetch_release_staleness(
                             repo=repo,
                             tag_name=tag_name,
                             branch=tool.update.branch,
@@ -272,11 +214,11 @@ class UpdaterService:
                             and age_days is not None
                             and age_days >= STALE_RELEASE_MIN_DAYS
                         ):
-                            cm = self._fetch_latest_github_commit(repo, net_cfg)
+                            cm = fetch_latest_github_commit(repo, net_cfg)
                             if cm.get("found"):
                                 sha = cm["sha"]
-                                local_sha = self._extract_commit_sha(tool.update.current_version)
-                                if not (local_sha and self._is_same_commit(local_sha, sha)):
+                                local_sha = extract_commit_sha(tool.update.current_version)
+                                if not (local_sha and is_same_commit(local_sha, sha)):
                                     git_ver = f"git@{sha}"
                                     tool.update.latest_version = git_ver
                                     release_info["latest_version"] = (
@@ -290,16 +232,16 @@ class UpdaterService:
                     release_info["error"] = f"连接 GitHub 检测更新失败: {rel['error']}"
 
             if prefer_commit and not release_info.get("error"):
-                cm = self._fetch_latest_github_commit(repo, net_cfg)
+                cm = fetch_latest_github_commit(repo, net_cfg)
                 if cm.get("found"):
                     sha = cm["sha"]
                     msg = cm.get("message", "")
                     git_ver = f"git@{sha}"
                     tool.update.latest_version = git_ver
                     release_info["latest_version"] = f"{git_ver} ({msg[:30]})" if msg else git_ver
-                    local_sha = self._extract_commit_sha(tool.update.current_version)
+                    local_sha = extract_commit_sha(tool.update.current_version)
                     if local_sha:
-                        release_info["has_update"] = not self._is_same_commit(local_sha, sha)
+                        release_info["has_update"] = not is_same_commit(local_sha, sha)
                     elif tool.update.current_version not in ("未知", "待导入目录检测"):
                         release_info["has_update"] = (tool.update.current_version != git_ver)
                 elif cm.get("error"):
@@ -474,8 +416,8 @@ class UpdaterService:
 
             # 步骤 2: 查询最新 Release 信息并挑选最佳 Windows 压缩包 (API 限流时自动回退网页端)
             repo = tool.update.github_repo.strip().strip("/")
-            net_cfg = self.get_network_config()
-            rel = self._fetch_latest_github_release(repo, net_cfg)
+            net_cfg = get_network_config()
+            rel = fetch_latest_github_release(repo, net_cfg)
             if not rel.get("found"):
                 err_detail = rel.get("error") or "仓库未发布任何 Release"
                 raise RuntimeError(f"获取 GitHub Release 失败: {err_detail}")
@@ -483,7 +425,7 @@ class UpdaterService:
             tag_name = rel.get("tag_name") or "latest"
             assets = rel.get("assets", [])
 
-            best_asset = self.select_best_windows_asset(assets, tool_name)
+            best_asset = select_best_windows_asset(assets, tool_name)
             if not best_asset:
                 raise RuntimeError("未在 Release 中找到适用于 Windows 系统的压缩包资产")
 

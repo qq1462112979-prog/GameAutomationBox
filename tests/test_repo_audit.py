@@ -84,9 +84,20 @@ class TestRepoDocsConsistency(unittest.TestCase):
             self.assertIn("4 处/4 个版本号", joined)
 
     def test_current_repo_passes_docs_and_agents_parity(self) -> None:
+        import json
+        from gab.api.server import _read_app_version
+        from scripts.bump_version import update_version_files
+
+        root = Path(__file__).resolve().parent.parent
+        pkg_ver = str(json.loads((root / "package.json").read_text(encoding="utf-8")).get("version") or "").strip()
+        self.assertTrue(pkg_ver)
+        self.assertEqual(_read_app_version(), pkg_ver)
+        self.assertEqual(update_version_files(pkg_ver, dry_run=True), [])
+
         errors: List[str] = []
         warnings: List[str] = []
         AUDIT_MOD.check_version_parity(errors)
+        AUDIT_MOD.check_python_dependencies(errors, warnings)
         AUDIT_MOD.check_agents_links(errors)
         AUDIT_MOD.check_docs_consistency(errors)
         AUDIT_MOD.check_dependency_upper_bounds(warnings)

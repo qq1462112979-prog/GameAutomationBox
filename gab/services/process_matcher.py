@@ -223,7 +223,6 @@ def classify_host_process(
     tool_presence: Dict[str, Dict[str, Any]],
     driver_emu_pids: Dict[int, str],
     known_emulator_exes: Dict[str, str],
-    known_game_exes: Dict[str, str],
     anchors: Dict[str, Any],
     target_lower_keys: Dict[str, Tuple[str, str]],
 ) -> Tuple[Optional[str], Optional[str], bool, Dict[str, Any]]:
@@ -294,8 +293,6 @@ def classify_host_process(
         return driver_emu_pids[pid], "emulator", False, {}
     if pname in known_emulator_exes:
         return known_emulator_exes[pname], "emulator", False, {}
-    if pname in known_game_exes:
-        return known_game_exes[pname], "game", False, {}
 
     path_match = match_game_or_emu_by_path(exe_posix, pname, anchors)
     if path_match:

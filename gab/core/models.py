@@ -139,7 +139,6 @@ class GameEntry(BaseModel):
     process_policy: ProcessControlPolicy = ProcessControlPolicy.STANDARD
     policy_custom_config: Dict[str, Any] = Field(default_factory=dict, description="自定义启动与终止触发条件配置")
     window_control: WindowControlConfig = Field(default_factory=WindowControlConfig, description="游戏自启动参数与窗口控制预设")
-    sort_order: int = Field(default=0)
     enabled: bool = True
 
     @field_validator("process_policy", mode="before")
@@ -218,8 +217,6 @@ class WatchdogConfig(BaseModel):
 
 class UpdateConfig(BaseModel):
     """自动更新配置"""
-    auto_check: bool = True
-    auto_apply: bool = False
     method: UpdateMethod = UpdateMethod.GITHUB_RELEASE
     github_repo: str = Field(default="", description="GitHub 仓库路径，格式为 owner/repo")
     builtin_updater_cmd: str = Field(default="", description="第三方工具内置更新器可执行文件或命令")
@@ -507,7 +504,6 @@ class GlobalPresetSettings(BaseModel):
 
     # 2. 模拟器默认预设
     default_emulator_dir: str = ""
-    default_emulator_index: int = 0
 
     # 3. 全局自动化开关
     check_updates_on_startup: bool = False

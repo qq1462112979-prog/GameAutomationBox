@@ -148,8 +148,7 @@ body {
     font-weight: 500;
 }
 
-.ws-badge.offline,
-.ws-badge.disconnected {
+.ws-badge.offline {
     background: var(--c-danger-soft);
     border-color: rgba(239, 68, 68, 0.35);
     color: var(--c-danger);

@@ -347,18 +347,16 @@ export async function applyAdapterSelectionFromModal(toolId) {
                 execution_mode_override: payload.execution_mode_override || ""
             });
             const effMode = modeOverride || info.execution_mode || "cli";
-            if (typeof saveCliInspectionToStorage === "function") {
-                saveCliInspectionToStorage(newKey, {
-                    success: true,
-                    execution_mode: effMode,
-                    probe_status: modeOverride === "gui_observe" ? "skipped_gui_mode" : (info.cli_probe_status || "not_run"),
-                    probe_message: modeOverride === "gui_observe" ? "当前卡片已切换为纯 GUI 观测覆盖模式" : (info.cli_probe_message || ""),
-                    presets: info.cli_presets || [],
-                    options: info.cli_options || [],
-                    subcommands: info.cli_subcommands || [],
-                    raw_help: ""
-                });
-            }
+            saveCliInspectionToStorage(newKey, {
+                success: true,
+                execution_mode: effMode,
+                probe_status: modeOverride === "gui_observe" ? "skipped_gui_mode" : (info.cli_probe_status || "not_run"),
+                probe_message: modeOverride === "gui_observe" ? "当前卡片已切换为纯 GUI 观测覆盖模式" : (info.cli_probe_message || ""),
+                presets: info.cli_presets || [],
+                options: info.cli_options || [],
+                subcommands: info.cli_subcommands || [],
+                raw_help: ""
+            });
         }
 
         await apiCall("/api/tools", "POST", payload);

@@ -323,7 +323,7 @@ export async function clearToolBlackboxProfile(targetToolId = "", reloadModal = 
         }
         await refreshState();
         showToast("已清除本卡黑盒配置模板", "#10b981");
-        if (reloadModal && cfgModalState.mode === "tool" && cfgModalState.toolId === tid) {
+        if (reloadModal && cfgModalState.toolId === tid) {
             await _loadToolConfigModalData(_getActiveOverlaySource(cfgModalState.instanceId));
         }
     } catch (e) {

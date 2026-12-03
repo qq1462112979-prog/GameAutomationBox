@@ -19,8 +19,6 @@
     --bg-card-elevated: #1c2438;
     --bg-card-alt: #1a2338;
     --bg-input: #080c16;
-    --bg-secondary: var(--bg-surface);
-    --bg-tertiary: var(--bg-card-elevated);
 
     /* 边框层级 */
     --border-subtle: #1e293b;
@@ -44,9 +42,7 @@
 
     /* 4 种受控功能色 + 轻量告警 */
     --c-primary: #3b82f6;
-    --accent-color: var(--c-primary);
     --c-primary-hover: #2563eb;
-    --c-primary-active: #2563eb;
     --c-primary-tint: #60a5fa;
     --c-primary-text: #93c5fd;
     --c-primary-soft: rgba(59, 130, 246, 0.14);
@@ -62,7 +58,6 @@
     --c-active-soft: rgba(16, 185, 129, 0.14);
 
     --c-danger: #ef4444;
-    --c-danger-hover: #dc2626;
     --c-danger-light: #f87171;
     --c-danger-text: #fca5a5;
     --c-danger-tint: #fecaca;
