@@ -1,0 +1,211 @@
+# -*- coding: utf-8 -*-
+"""
+GAB 工具更新器、压缩包安全合并与内置 YAML 适配器规格校验测试
+"""
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from gab.adapters.registry import adapter_registry
+from gab.core.models import ToolConfig, UpdateConfig, UpdateMethod
+from gab.services.updater import UpdaterService
+
+
+class TestUpdaterAndAdapterSpecs(unittest.TestCase):
+    def test_version_comparison_and_windows_asset_scoring(self):
+        from gab.services.github_release_client import is_newer_version, select_best_windows_asset
+
+        self.assertTrue(is_newer_version("v1.0.0", "v1.0.1"))
+        self.assertTrue(is_newer_version("1.2.0-beta.1", "1.2.0"))
+        self.assertFalse(is_newer_version("1.2.0", "1.2.0-beta.1"))
+        self.assertFalse(is_newer_version("未知", "1.0.0"))
+        # 本地处于某 Tag 之后（git describe）与同版 Release 对比应判定无需更新，更高 Release 才更新
+        self.assertFalse(is_newer_version("v2.6.1-9-gc2e3865b", "v2.6.1"))
+        self.assertTrue(is_newer_version("v2.6.1-9-gc2e3865b", "v2.6.2"))
+        # 本地仅有无 Tag 的 git@<sha> 时，面对正式 Release 应判定需要更新；同 SHA 不同截断长度不误报
+        self.assertTrue(is_newer_version("git@c2e3865b", "v2.6.1"))
+        self.assertFalse(is_newer_version("git@c2e3865b", "git@c2e3865"))
+        self.assertTrue(is_newer_version("git@c2e3865b", "git@deadbee"))
+
+        assets = [
+            {"name": "MaaFgo-linux-x64.tar.gz"},
+            {"name": "MaaFgo-win-x64-debug.zip"},
+            {"name": "MaaFgo-win-x64.zip"},
+        ]
+        picked = select_best_windows_asset(assets, "MaaFgo")
+        self.assertIsNotNone(picked)
+        self.assertEqual(picked["name"], "MaaFgo-win-x64.zip")
+
+    def test_safe_extract_and_merge_preserves_protected_user_configs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src"
+            dst = Path(tmp) / "dst"
+            (src / "config").mkdir(parents=True)
+            (dst / "config").mkdir(parents=True)
+
+            (src / "app.exe").write_text("new_binary", encoding="utf-8")
+            (dst / "app.exe").write_text("old_binary", encoding="utf-8")
+            (src / "config" / "user.json").write_text('{"new": true}', encoding="utf-8")
+            (dst / "config" / "user.json").write_text('{"keep": true}', encoding="utf-8")
+            (src / "config" / "new_default.json").write_text('{"added": true}', encoding="utf-8")
+
+            UpdaterService.safe_extract_and_merge(str(src), str(dst), "TestTool")
+
+            self.assertEqual((dst / "app.exe").read_text(encoding="utf-8"), "new_binary")
+            self.assertEqual((dst / "config" / "user.json").read_text(encoding="utf-8"), '{"keep": true}')
+            self.assertEqual((dst / "config" / "new_default.json").read_text(encoding="utf-8"), '{"added": true}')
+
+    def test_all_builtin_yaml_adapters_load_and_validate(self):
+        adapter_registry.reload()
+        adapters = adapter_registry.list_adapters()
+        ids = {item["adapter_id"] for item in adapters}
+        self.assertIn("generic", ids)
+        self.assertIn("maafgo", ids)
+        self.assertIn("maafgo_battle_editor", ids)
+        self.assertIn("zzzauto", ids)
+
+        summary_map = {item["adapter_id"]: item for item in adapters}
+        self.assertEqual(summary_map["maafgo"]["takeover_mode"], "webui")
+        self.assertEqual(summary_map["maafgo_battle_editor"]["takeover_mode"], "webui")
+        self.assertEqual(summary_map["zzzauto"]["takeover_mode"], "native_window")
+        self.assertEqual(summary_map["generic"]["takeover_mode"], "auto")
+
+    def test_probe_version_prefers_git_tag_and_parses_toml_py_files(self):
+        import subprocess
+        from gab.adapters.base import AdapterSpec, YamlDeclarativeAdapter
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "pyproject.toml").write_text('[project]\nname = "demo"\nversion = "2.0.0"\n', encoding="utf-8")
+            (root / "ver.py").write_text('# -*- coding: utf-8 -*-\n__version__ = "v1.4.2"\n', encoding="utf-8")
+
+            ad_toml = YamlDeclarativeAdapter(
+                spec=AdapterSpec(
+                    adapter_id="test_toml",
+                    name="TestToml",
+                    versioning={"version_files": ["pyproject.toml"], "version_field": "version"},
+                ),
+                raw_yaml="",
+                file_path="",
+            )
+            self.assertEqual(ad_toml.probe_version(root_dir=str(root)), "2.0.0")
+
+            ad_py = YamlDeclarativeAdapter(
+                spec=AdapterSpec(
+                    adapter_id="test_py",
+                    name="TestPy",
+                    versioning={"version_files": ["ver.py"], "version_field": "version"},
+                ),
+                raw_yaml="",
+                file_path="",
+            )
+            self.assertEqual(ad_py.probe_version(root_dir=str(root)), "v1.4.2")
+
+            # 初始化 Git 仓库并打 Tag，应优先识别 Git Tag（含领先提交 describe）而非 git@<sha> 或 pyproject 静态字段
+            env_git = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+            subprocess.run(["git", "init"], cwd=tmp, check=True, capture_output=True)
+            subprocess.run(["git", "add", "."], cwd=tmp, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=tmp, env=env_git, check=True, capture_output=True)
+            subprocess.run(["git", "tag", "v2.6.1"], cwd=tmp, check=True, capture_output=True)
+            (root / "a.txt").write_text("1", encoding="utf-8")
+            subprocess.run(["git", "add", "a.txt"], cwd=tmp, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "next"], cwd=tmp, env=env_git, check=True, capture_output=True)
+
+            probed = ad_toml.probe_version(root_dir=str(root))
+            self.assertTrue(probed.startswith("v2.6.1-1-g"), f"unexpected probed version: {probed}")
+
+    def test_check_tool_update_prefers_release_and_handles_stale_release(self):
+        svc = UpdaterService()
+        tool_git_only = ToolConfig(
+            id="t_git",
+            name="ZZZAuto",
+            adapter_id="generic",
+            update=UpdateConfig(
+                method=UpdateMethod.GITHUB_RELEASE,
+                github_repo="OneDragon-Anything/ZenlessZoneZero-OneDragon",
+                current_version="git@c2e3865b",
+            ),
+        )
+        fake_release = {
+            "found": True,
+            "no_releases": False,
+            "source": "web",
+            "tag_name": "v2.6.1",
+            "release_url": "https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/releases/tag/v2.6.1",
+            "release_notes": "",
+            "published_at": "",
+            "assets": [{"name": "ZZZ-win-x64.zip", "browser_download_url": "https://example.com/zzz.zip", "size": 1024}],
+            "error": "",
+        }
+        with (
+            patch("gab.services.updater.config_manager.patch_tool_fields"),
+            patch("gab.services.updater.fetch_latest_github_release", return_value=fake_release) as mock_rel,
+            patch("gab.services.updater.fetch_latest_github_commit") as mock_cm,
+        ):
+            res = svc.check_tool_update(tool_git_only)
+            mock_rel.assert_called_once()
+            mock_cm.assert_not_called()
+            self.assertTrue(res["has_update"])
+            self.assertEqual(res["latest_version"], "v2.6.1")
+            self.assertEqual(res["recommended_asset"]["name"], "ZZZ-win-x64.zip")
+
+        # 本地为 v2.6.1-9-gc2e3865b，Release 为 v2.6.1 且未严重滞后 -> 以 Release 为准，无需更新
+        tool_tagged = ToolConfig(
+            id="t_tag",
+            name="ZZZAuto",
+            adapter_id="generic",
+            update=UpdateConfig(
+                method=UpdateMethod.GITHUB_RELEASE,
+                github_repo="OneDragon-Anything/ZenlessZoneZero-OneDragon",
+                current_version="v2.6.1-9-gc2e3865b",
+            ),
+        )
+        with (
+            patch("gab.services.updater.config_manager.patch_tool_fields"),
+            patch("gab.services.updater.fetch_latest_github_release", return_value=fake_release),
+            patch("gab.services.updater.fetch_latest_github_commit") as mock_cm2,
+        ):
+            res2 = svc.check_tool_update(tool_tagged)
+            mock_cm2.assert_not_called()
+            self.assertFalse(res2["has_update"])
+            self.assertEqual(res2["latest_version"], "v2.6.1")
+
+    def test_updater_asset_zip_only_sibling_dir_and_rollback(self):
+        from gab.services.github_release_client import select_best_windows_asset
+
+        assets = [
+            {"name": "MaaFgo-win-x64.exe"},
+            {"name": "MaaFgo-win-x64.7z"},
+            {"name": "MaaFgo-win-x64.zip"},
+        ]
+        picked = select_best_windows_asset(assets, "MaaFgo")
+        self.assertIsNotNone(picked)
+        assert picked is not None
+        self.assertEqual(picked["name"], "MaaFgo-win-x64.zip")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "MaaFgo"
+            sibling = Path(tmp) / "MaaFgoBackup"
+            root.mkdir()
+            sibling.mkdir()
+            sibling_exe = sibling / "worker.exe"
+            sibling_exe.write_text("x", encoding="utf-8")
+
+            from unittest.mock import MagicMock
+
+            mock_proc = MagicMock()
+            mock_proc.info = {"pid": 12345, "name": "worker.exe", "exe": str(sibling_exe)}
+            with patch("gab.services.updater.psutil.process_iter", return_value=[mock_proc]):
+                UpdaterService.release_dir_occupations(str(root), "MaaFgo")
+                mock_proc.terminate.assert_not_called()
+
+            src = Path(tmp) / "src"
+            src.mkdir()
+            (src / "app.exe").write_text("new_v2", encoding="utf-8")
+            (root / "app.exe").write_text("old_v1", encoding="utf-8")
+            with patch("gab.services.updater.shutil.copy2", side_effect=OSError("locked")):
+                with self.assertRaises(RuntimeError):
+                    UpdaterService.safe_extract_and_merge(str(src), str(root), "MaaFgo")
+            self.assertEqual((root / "app.exe").read_text(encoding="utf-8"), "old_v1")

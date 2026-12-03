@@ -306,3 +306,134 @@ class TestPhase1ProcessAndAdapterHardening(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+
+class TestProcessMonitorAdbCache(unittest.TestCase):
+    def setUp(self):
+        ProcessMonitorService.invalidate_adb_cache()
+
+    def tearDown(self):
+        ProcessMonitorService.invalidate_adb_cache()
+
+    def test_adb_probe_uses_ttl_cache_and_invalidates_on_kill(self):
+        game = GameEntry(
+            id="g_fgo",
+            name="FGO",
+            platform="emulator",
+            emulator_dir=r"C:\LDPlayer",
+            emulator_index=0,
+            android_package="com.bilibili.fatego",
+            adb_address="127.0.0.1:5555",
+        )
+        results_1 = {"summary": {"total_running": 0, "total_memory_mb": 0.0}, "emulators": [{"name": "dnplayer.exe"}], "games": []}
+        results_2 = {"summary": {"total_running": 0, "total_memory_mb": 0.0}, "emulators": [{"name": "dnplayer.exe"}], "games": []}
+        results_3 = {"summary": {"total_running": 0, "total_memory_mb": 0.0}, "emulators": [{"name": "dnplayer.exe"}], "games": []}
+
+        with (
+            patch("gab.services.emulator_driver.emulator_driver_manager.is_instance_running", return_value=True),
+            patch("gab.services.emulator_driver.AdbHelper.get_package_pid", return_value=4321) as mock_pid,
+            patch("gab.services.emulator_driver.AdbHelper.force_stop_package", return_value=True),
+        ):
+            ProcessMonitorService._append_adb_game_processes(results_1, [game])
+            ProcessMonitorService._append_adb_game_processes(results_2, [game])
+            # 第二次轮询应命中 TTL 缓存，不会重复拉起 adb
+            self.assertEqual(mock_pid.call_count, 1)
+            self.assertEqual(len(results_2["games"]), 1)
+            self.assertEqual(results_2["games"][0]["pid"], 4321)
+
+            # kill_process 后应主动清理缓存，下一次轮询重新探测
+            res = ProcessMonitorService.kill_process(
+                adb_address="127.0.0.1:5555",
+                android_package="com.bilibili.fatego",
+                emu_dir=r"C:\LDPlayer",
+            )
+            self.assertTrue(res["success"])
+            ProcessMonitorService._append_adb_game_processes(results_3, [game])
+            self.assertEqual(mock_pid.call_count, 2)
+
+
+class TestProcessMonitorClassification(unittest.TestCase):
+    def test_emulator_and_game_names_not_overwritten_by_tool_or_adapter(self):
+        from gab.core.models import WatchdogConfig
+        from gab.services import process_monitor as pm_mod
+        from gab.services.process_monitor import KNOWN_EMULATOR_EXES
+
+        self.assertFalse(hasattr(pm_mod, "KNOWN_GAME_EXES"))
+        self.assertIn("ld9boxheadless.exe", KNOWN_EMULATOR_EXES)
+        self.assertIn("ld9boxsvc.exe", KNOWN_EMULATOR_EXES)
+        self.assertIn("mumunxdevice.exe", KNOWN_EMULATOR_EXES)
+        self.assertIn("memu.exe", KNOWN_EMULATOR_EXES)
+
+        games = [
+            GameEntry(
+                id="game_fgo",
+                name="FGO",
+                platform="emulator",
+                game_process_names=["dnplayer.exe", "Ld9BoxHeadless.exe", "CustomClient.exe"],
+            ),
+            GameEntry(
+                id="game_zzz",
+                name="绝区零",
+                platform="pc",
+                game_process_names=["ZenlessZoneZero.exe"],
+            ),
+        ]
+        tools = [
+            ToolConfig(
+                id="t_maafgo",
+                game_id="game_fgo",
+                name="MaaFgo",
+                adapter_id="maafgo",
+                cli_exec_path=r"C:\Tools\MaaFgo\MaaFgo.exe",
+                watchdog=WatchdogConfig(game_process_names=["Ld9BoxHeadless.exe", "dnplayer.exe", "LegacyOnly.exe"]),
+            ),
+            ToolConfig(
+                id="t_zzz",
+                game_id="game_zzz",
+                name="ZZZAuto",
+                adapter_id="zzzauto",
+                cli_exec_path=r"C:\Tools\ZZZ\OneDragon-Launcher.exe",
+            ),
+            ToolConfig(
+                id="t_orphan",
+                game_id="",
+                game_name="旧游戏",
+                name="OrphanTool",
+                adapter_id="generic",
+                watchdog=WatchdogConfig(game_process_names=["OrphanGame.exe", "dnplayer.exe"]),
+            ),
+        ]
+
+        targets = ProcessMonitorService.get_target_process_names(configured_tools=tools, configured_games=games)
+        self.assertEqual(targets["ld9boxheadless.exe"], KNOWN_EMULATOR_EXES["ld9boxheadless.exe"])
+        self.assertEqual(targets["dnplayer.exe"], KNOWN_EMULATOR_EXES["dnplayer.exe"])
+        self.assertEqual(targets["zenlesszonezero.exe"], "绝区零 游戏客户端")
+        self.assertEqual(targets["customclient.exe"], "FGO 游戏客户端")
+        self.assertNotIn("starrail.exe", targets)
+        # 已绑定 GameEntry 的工具，其废弃 watchdog.game_process_names 不应再污染目标表
+        self.assertNotIn("legacyonly.exe", targets)
+        # 未绑定 GameEntry 的孤立工具仍保留向下兼容，且归类为游戏客户端而不覆盖已知模拟器
+        self.assertEqual(targets["orphangame.exe"], "旧游戏 游戏客户端")
+        self.assertEqual(targets["bbchannel.exe"], "MaaFgo 关联进程")
+
+    def test_record_process_item_routes_ld9box_and_custom_games_correctly(self):
+        results = {
+            "summary": {"total_running": 0, "total_memory_mb": 0.0},
+            "emulators": [],
+            "games": [],
+            "tools": [],
+            "others": [],
+        }
+        ProcessMonitorService._record_process_item(
+            results, {"pid": 1, "name": "Ld9BoxHeadless.exe"}, "ld9boxheadless.exe", "雷电模拟器 (虚拟内核)", 512.0
+        )
+        ProcessMonitorService._record_process_item(
+            results, {"pid": 2, "name": "CustomClient.exe"}, "customclient.exe", "终末地 游戏客户端", 1024.0
+        )
+        ProcessMonitorService._record_process_item(
+            results, {"pid": 3, "name": "Helper.exe"}, "helper.exe", "MaaFgo 关联进程", 32.0
+        )
+
+        self.assertEqual([x["name"] for x in results["emulators"]], ["Ld9BoxHeadless.exe"])
+        self.assertEqual([x["name"] for x in results["games"]], ["CustomClient.exe"])
+        self.assertEqual([x["name"] for x in results["others"]], ["Helper.exe"])
+
