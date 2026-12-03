@@ -10,10 +10,10 @@ import configparser
 import io
 import json
 import os
-import tempfile
 from typing import Any, Dict, Tuple
 
 import yaml
+from gab.core.io_utils import write_bytes_atomic
 
 
 def normalize_format(fmt: str, path: str = "") -> str:
@@ -139,26 +139,6 @@ def read_structured_file(abs_path: str, fmt: str) -> Tuple[Any, str]:
     with open(abs_path, "r", encoding="utf-8-sig") as f:
         raw_text = f.read()
     return parse_config_text(raw_text, fmt), raw_text
-
-
-def write_bytes_atomic(abs_path: str, payload: bytes) -> None:
-    parent = os.path.dirname(abs_path)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
-    fd, tmp_path = tempfile.mkstemp(prefix=".gab_cfg_", suffix=".tmp", dir=parent or None)
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(payload)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp_path, abs_path)
-    except Exception:
-        try:
-            if os.path.exists(tmp_path):
-                os.remove(tmp_path)
-        except Exception:
-            pass
-        raise
 
 
 def write_structured_file_atomic(abs_path: str, fmt: str, data: Any) -> str:

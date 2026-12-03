@@ -14,7 +14,7 @@ import ctypes
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 NO_WINDOW_FLAGS: int = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0
 DETACHED_FLAGS: int = (0x00000008 | 0x00000200) if os.name == "nt" else 0
@@ -127,6 +127,35 @@ def is_gui_executable(file_path: str) -> bool:
             return subsystem == 2  # 2: IMAGE_SUBSYSTEM_WINDOWS_GUI, 3: IMAGE_SUBSYSTEM_WINDOWS_CUI
     except Exception:
         return False
+
+
+def run_safe_cli_probe(
+    cmd: List[str],
+    *,
+    cwd: Optional[str] = None,
+    timeout: int = 4,
+    check_target: Optional[str] = None,
+    combine_stderr: bool = False,
+    stdout_only: bool = False,
+    run_fn: Callable[..., Any] = subprocess.run,
+    is_gui_fn: Callable[[str], bool] = is_gui_executable,
+) -> Tuple[Optional[int], str]:
+    """在确认 PE 子系统非纯 GUI 后执行静默 CLI 探测，返回 (returncode, decoded_text)"""
+    target = check_target or (cmd[0] if cmd else "")
+    if not target or not os.path.isfile(target) or is_gui_fn(target):
+        return None, ""
+    try:
+        res = run_fn(cmd, cwd=cwd, capture_output=True, timeout=timeout, creationflags=NO_WINDOW_FLAGS)
+        if combine_stderr:
+            raw = (res.stdout or b"") + (res.stderr or b"")
+        elif stdout_only:
+            raw = res.stdout or b""
+        else:
+            raw = res.stdout or res.stderr or b""
+        rc = getattr(res, "returncode", 0)
+        return (int(rc) if rc is not None else 0), decode_console_bytes(raw).strip()
+    except Exception:
+        return None, ""
 
 
 def is_user_admin() -> bool:
@@ -263,6 +292,14 @@ def resolve_shortcut_target(lnk_path: str) -> Tuple[str, str, str]:
             pythoncom.CoUninitialize()
     except Exception:
         return "", "", ""
+
+
+def resolve_shortcut_or_self(path: str) -> str:
+    """若为存在目标的 Windows .lnk 快捷方式则返回其真实目标，否则返回原路径"""
+    if not path or os.path.splitext(path)[1].lower() != ".lnk":
+        return path
+    sc_target, _, _ = resolve_shortcut_target(path)
+    return sc_target if (sc_target and os.path.exists(sc_target)) else path
 
 
 def resolve_shortcut_icon_target(lnk_path: str) -> Tuple[str, int]:

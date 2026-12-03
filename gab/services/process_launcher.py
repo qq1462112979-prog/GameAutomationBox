@@ -17,8 +17,10 @@ from gab.core.models import GameEntry, TaskRunRecord, ToolConfig
 from gab.core.win_utils import (
     DETACHED_FLAGS,
     NO_WINDOW_FLAGS,
+    build_gui_startupinfo,
     is_user_admin,
     resolve_ahk_executable,
+    resolve_shortcut_or_self,
     resolve_shortcut_target,
     resolve_tool_executable_path,
     resolve_tool_python,
@@ -122,14 +124,6 @@ def _build_adapter_env_and_cwd(
     return env, cwd
 
 
-def _make_show_window_startupinfo(show_window: int) -> Any:
-    """构造带 STARTF_USESHOWWINDOW 的 Windows STARTUPINFO"""
-    si = subprocess.STARTUPINFO()
-    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-    si.wShowWindow = show_window
-    return si
-
-
 def build_launch_command(
     tool: ToolConfig,
     exec_path: str,
@@ -225,11 +219,7 @@ def launch_tool_client(tool: ToolConfig, runner: Any, background: bool = False) 
     if not gui_path or not os.path.exists(gui_path):
         return {"success": False, "error": f"未找到可执行程序: {raw_gui_path or '未填写'}", "status_code": 400}
 
-    launch_path = gui_path
-    if os.path.splitext(gui_path)[1].lower() == ".lnk":
-        resolved_lnk, _, _ = resolve_shortcut_target(gui_path)
-        if resolved_lnk and os.path.exists(resolved_lnk):
-            launch_path = resolved_lnk
+    launch_path = resolve_shortcut_or_self(gui_path)
 
     if launch_path.lower().endswith((".exe", ".py", ".ahk", ".bat", ".cmd")):
         existing_pid = process_monitor_service.find_existing_instance_pid(launch_path, tool=tool)
@@ -263,8 +253,10 @@ def launch_tool_client(tool: ToolConfig, runner: Any, background: bool = False) 
         "creationflags": DETACHED_FLAGS,
         "close_fds": True,
     }
-    if background and os.name == "nt":
-        popen_kwargs["startupinfo"] = _make_show_window_startupinfo(7)  # SW_SHOWMINNOACTIVE
+    if background:
+        si = build_gui_startupinfo(7)  # SW_SHOWMINNOACTIVE
+        if si is not None:
+            popen_kwargs["startupinfo"] = si
 
     try:
         ext = os.path.splitext(launch_path)[1].lower()

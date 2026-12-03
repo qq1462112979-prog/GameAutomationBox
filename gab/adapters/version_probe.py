@@ -17,7 +17,8 @@ from gab.core.win_utils import (
     NO_WINDOW_FLAGS,
     decode_console_bytes,
     is_gui_executable,
-    resolve_python_executable,
+    resolve_tool_python,
+    run_safe_cli_probe,
 )
 
 
@@ -148,25 +149,30 @@ def probe_cli_version(
     is_gui_fn: Callable[[str], bool] = is_gui_executable,
 ) -> str:
     """在 PE 头非纯 GUI 时执行 CLI 版本参数探测"""
-    if not exec_path or not os.path.isfile(exec_path) or is_gui_fn(exec_path):
+    if not exec_path or not os.path.isfile(exec_path):
         return ""
 
     ext = os.path.splitext(exec_path)[1].lower()
     if ext in (".bat", ".cmd", ".ahk", ".lnk"):
         return ""
-    try:
-        cwd = root_dir if (root_dir and os.path.exists(root_dir)) else os.path.dirname(exec_path)
-        if ext == ".py":
-            cmd = [resolve_python_executable(prefer_windowless=False), exec_path, flag]
-        else:
-            cmd = [exec_path, flag]
-        res = run_fn(cmd, cwd=cwd, capture_output=True, timeout=4, creationflags=NO_WINDOW_FLAGS)
-        out = decode_console_bytes(res.stdout or res.stderr or b"").strip()
+    cwd = root_dir if (root_dir and os.path.exists(root_dir)) else os.path.dirname(exec_path)
+    cmd = (
+        [resolve_tool_python(root_dir, prefer_windowless=False), exec_path, flag]
+        if ext == ".py"
+        else [exec_path, flag]
+    )
+    _, out = run_safe_cli_probe(
+        cmd,
+        cwd=cwd,
+        timeout=4,
+        check_target=exec_path,
+        run_fn=run_fn,
+        is_gui_fn=is_gui_fn,
+    )
+    if out:
         m = re.search(r"v?(\d+\.\d+(?:\.\d+)?)", out)
         if m:
             return "v" + m.group(1)
-    except Exception:
-        pass
     return ""
 
 

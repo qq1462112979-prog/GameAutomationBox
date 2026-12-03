@@ -8,7 +8,6 @@ GameAutomationBox (GAB) - 自身版本检测与便携版平滑升级服务 (Self
 """
 
 import hashlib
-import json
 import os
 import re
 import shutil
@@ -17,12 +16,11 @@ import tempfile
 import threading
 import time
 import uuid
-import zipfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from gab.core.config import _write_text_atomic
+from gab.core.io_utils import read_app_package_version, safe_extract_zip, write_text_atomic
 from gab.core.win_utils import (
     DETACHED_FLAGS,
     NO_WINDOW_FLAGS,
@@ -65,16 +63,7 @@ class SelfUpdaterService:
     @staticmethod
     def get_current_version() -> str:
         """从内置 package.json 读取当前 GAB 版本号"""
-        pkg_path = get_resource_root() / "package.json"
-        if pkg_path.is_file():
-            try:
-                data = json.loads(pkg_path.read_text(encoding="utf-8"))
-                ver = str(data.get("version") or "").strip()
-                if ver:
-                    return ver
-            except Exception:
-                pass
-        return "0.0.0"
+        return read_app_package_version(get_resource_root(), fallback="0.0.0")
 
     @staticmethod
     def is_portable_install() -> bool:
@@ -221,17 +210,7 @@ class SelfUpdaterService:
         """
         extract_dir = Path(extract_root).resolve()
         extract_dir.mkdir(parents=True, exist_ok=True)
-        extract_real = os.path.realpath(str(extract_dir))
-
-        with zipfile.ZipFile(zip_path, "r") as zf:
-            bad_member = zf.testzip()
-            if bad_member is not None:
-                raise RuntimeError(f"压缩包损坏或 CRC 校验失败: {bad_member}")
-            for member in zf.infolist():
-                dest_real = os.path.realpath(os.path.join(extract_real, member.filename))
-                if os.path.commonpath([extract_real, dest_real]) != extract_real:
-                    raise RuntimeError(f"压缩包包含非法越界路径: {member.filename}")
-            zf.extractall(extract_dir)
+        safe_extract_zip(zip_path, extract_dir, verify_crc=True)
 
         top_items = list(extract_dir.iterdir())
         src_dir = top_items[0] if len(top_items) == 1 and top_items[0].is_dir() else extract_dir
@@ -317,7 +296,7 @@ class SelfUpdaterService:
 
         shutil.move(str(payload_dir), str(target_dir))
         cls._sync_root_launcher(new_launcher, base_dir)
-        _write_text_atomic(base_dir / CURRENT_VERSION_FILE, f"{target_dir.name}\n")
+        write_text_atomic(base_dir / CURRENT_VERSION_FILE, f"{target_dir.name}\n")
 
         relaunch_exe = base_dir / ROOT_LAUNCHER_EXE_NAME
         if not relaunch_exe.is_file():
@@ -371,12 +350,10 @@ class SelfUpdaterService:
         from gab.services.runner import runner_service
         from gab.services.scheduler import scheduler_service
 
-        running = [
-            it
-            for it in (runner_service.get_running_tools_summary() or {}).values()
-            if it and it.get("run_kind") != "service"
-        ]
-        return bool(running) or bool(scheduler_service.get_queue_state().get("running"))
+        return (
+            runner_service.get_running_tasks_count() > 0
+            or bool(scheduler_service.get_queue_state().get("running"))
+        )
 
     def start_self_upgrade(
         self,

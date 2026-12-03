@@ -335,8 +335,7 @@ class SystemTrayService:
             for sid in list(scheduler_service.get_schedule_states().keys()):
                 scheduler_service.stop_schedule(sid)
                 stopped_any = True
-            for tid in list(runner_service.active_contexts.keys()):
-                runner_service.stop_tool(tid, reason="用户从系统托盘全部停止", kill_game=True)
+            if runner_service.stop_all_tools(reason="用户从系统托盘全部停止", kill_game=True) > 0:
                 stopped_any = True
             if stopped_any:
                 self.notify("已停止全部运行中任务", "所有自动化脚本与任务序列均已中止。", level="info")

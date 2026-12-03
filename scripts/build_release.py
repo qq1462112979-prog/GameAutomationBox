@@ -9,7 +9,6 @@ GameAutomationBox (GAB) - 绿色便携发布版一键打包工具
 """
 
 import hashlib
-import json
 import os
 import shutil
 import subprocess
@@ -17,6 +16,11 @@ import sys
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
+
+from gab.core.io_utils import read_app_package_version
+
 DIST_ROOT = BASE_DIR / "dist"
 BUILD_WORK_DIR = BASE_DIR / "build" / "pyinstaller"
 APP_EXE_NAME = "GameAutomationBox_Server"
@@ -25,16 +29,7 @@ ROOT_LAUNCHER_NAME = "GameAutomationBox.exe"
 
 def read_project_version() -> str:
     """从 package.json 读取当前统一版本号"""
-    pkg_file = BASE_DIR / "package.json"
-    if pkg_file.exists():
-        try:
-            data = json.loads(pkg_file.read_text(encoding="utf-8"))
-            ver = str(data.get("version", "")).strip()
-            if ver:
-                return ver
-        except Exception:
-            pass
-    return "0.0.0"
+    return read_app_package_version(BASE_DIR, fallback="0.0.0")
 
 
 def ensure_pyinstaller_ready():

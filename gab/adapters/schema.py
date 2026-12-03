@@ -159,6 +159,14 @@ class AdapterWebServiceSpec(BaseModel):
     default_web_url_template: str = Field(default="", description="默认 WebUI 地址模板，如 http://127.0.0.1:{port}")
 
 
+SAFE_ADAPTER_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
+
+
+def is_valid_adapter_id(adapter_id: str) -> bool:
+    """校验 adapter_id 是否符合安全命名契约"""
+    return bool(SAFE_ADAPTER_ID_RE.match((adapter_id or "").strip()))
+
+
 class AdapterSpec(BaseModel):
     """统一脚本适配器规格模型 (Single Source of Truth)"""
     adapter_id: str
@@ -169,7 +177,7 @@ class AdapterSpec(BaseModel):
     @classmethod
     def _validate_adapter_id(cls, v: Any) -> str:
         cleaned = str(v or "").strip()
-        if not re.match(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$", cleaned):
+        if not is_valid_adapter_id(cleaned):
             raise ValueError("adapter_id 仅允许字母、数字、下划线或连字符，且必须以字母或数字开头")
         return cleaned
     author: str = "GAB"

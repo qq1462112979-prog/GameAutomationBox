@@ -61,13 +61,11 @@ def exit_gab_application(
     from gab.services.scheduler import scheduler_service
     from gab.services.window_manager import window_manager
 
-    running_tasks = [
-        it for it in (runner_service.get_running_tools_summary() or {}).values() if it.get("run_kind") != "service"
-    ]
+    has_running_tasks = runner_service.get_running_tasks_count() > 0
     queue_active = bool(scheduler_service.get_queue_state().get("running"))
     should_stop_tools = stop_running_tools
 
-    if (running_tasks or queue_active) and interactive and os.name == "nt":
+    if (has_running_tasks or queue_active) and interactive and os.name == "nt":
         ret = ctypes.windll.user32.MessageBoxW(
             0,
             "当前仍有自动化任务或队列正在运行。\n\n确定要中止运行中的任务并彻底退出 GameAutomationBox 吗？",
@@ -83,8 +81,7 @@ def exit_gab_application(
         try:
             if queue_active:
                 scheduler_service.stop_active_queue()
-            for tid in list(runner_service.active_contexts.keys()):
-                runner_service.stop_tool(tid, reason="GAB 彻底退出", kill_game=False)
+            runner_service.stop_all_tools(reason="GAB 彻底退出", kill_game=False)
         except Exception:
             pass
 

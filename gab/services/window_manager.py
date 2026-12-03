@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Dict, Any, List, Optional, cast
 from urllib.parse import urlparse
 
+from gab.core.io_utils import build_no_proxy_opener
 from gab.core.win_utils import allow_set_foreground_any, get_app_base_dir, get_runtime_dir
 
 win32gui: Any = None
@@ -133,7 +134,7 @@ class WindowManager:
         """发起本地直连 HTTP 探活（绕过代理），确保后端就绪后再拉起前端窗口"""
         health_url = f"{url.rstrip('/')}/api/state"
         start = time.time()
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        opener = build_no_proxy_opener()
 
         while time.time() - start < timeout:
             try:
@@ -173,11 +174,7 @@ class WindowManager:
             webbrowser.open(url)
             return True
 
-        if os.name == "nt":
-            try:
-                ctypes.windll.user32.AllowSetForegroundWindow(0xFFFFFFFF)
-            except Exception:
-                pass
+        allow_set_foreground_any()
 
         root_dir = Path(base_dir) if base_dir else get_app_base_dir()
         parsed_port = urlparse(url).port or 8765

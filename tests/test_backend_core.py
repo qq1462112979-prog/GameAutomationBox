@@ -1412,6 +1412,73 @@ class TestLegacyContractGovernance(unittest.TestCase):
         self.assertEqual(orphan_policy["post_on_success"], "keep_alive")
         self.assertEqual(orphan_policy["game_procs"], [])
 
+    def test_p3_shared_io_cli_probe_and_adapter_ssot(self):
+        import subprocess
+        import zipfile
+        from pathlib import Path
+        from gab.core.io_utils import read_app_package_version, safe_extract_zip, write_text_atomic
+        from gab.core.win_utils import run_safe_cli_probe
+        from gab.adapters.registry import adapter_registry
+        from gab.adapters.schema import is_valid_adapter_id
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pkg = root / "package.json"
+            write_text_atomic(pkg, '{"version": "9.8.7"}')
+            self.assertEqual(read_app_package_version(root), "9.8.7")
+            self.assertEqual(read_app_package_version(root / "missing", fallback="1.2.3"), "1.2.3")
+
+            # safe_extract_zip normal + traversal defense
+            good_zip = root / "good.zip"
+            with zipfile.ZipFile(good_zip, "w") as zf:
+                zf.writestr("sub/hello.txt", "world")
+            out_dir = root / "out"
+            safe_extract_zip(good_zip, out_dir, verify_crc=True)
+            self.assertEqual((out_dir / "sub" / "hello.txt").read_text(encoding="utf-8"), "world")
+
+            bad_zip = root / "bad.zip"
+            with zipfile.ZipFile(bad_zip, "w") as zf:
+                zf.writestr("../escape.txt", "oops")
+            with self.assertRaises(RuntimeError):
+                safe_extract_zip(bad_zip, root / "out_bad")
+
+            # run_safe_cli_probe blocks GUI executable and decodes CUI output
+            fake_exe = root / "cli.exe"
+            fake_exe.write_bytes(b"MZ")
+            called = []
+
+            def _fake_run(cmd, **kwargs):
+                called.append(cmd)
+                return subprocess.CompletedProcess(cmd, 0, stdout=b"ok-stdout", stderr=b"err-stderr")
+
+            rc_gui, txt_gui = run_safe_cli_probe(
+                [str(fake_exe), "--help"],
+                is_gui_fn=lambda _: True,
+                run_fn=_fake_run,
+            )
+            self.assertIsNone(rc_gui)
+            self.assertEqual(txt_gui, "")
+            self.assertEqual(called, [])
+
+            rc_cui, txt_cui = run_safe_cli_probe(
+                [str(fake_exe), "--help"],
+                combine_stderr=True,
+                is_gui_fn=lambda _: False,
+                run_fn=_fake_run,
+            )
+            self.assertEqual(rc_cui, 0)
+            self.assertEqual(txt_cui, "ok-stdouterr-stderr")
+
+        self.assertTrue(is_valid_adapter_id("zzz_auto-1"))
+        self.assertFalse(is_valid_adapter_id("../bad"))
+        zzz = adapter_registry.get_adapter("zzzauto")
+        self.assertIsNotNone(zzz)
+        seqs = {s.key: s.label_map for s in zzz.spec.config_schema.task_sequences}
+        self.assertIn("one_dragon_group", seqs)
+        self.assertIn("one_dragon_app_legacy", seqs)
+        self.assertEqual(seqs["one_dragon_group"], seqs["one_dragon_app_legacy"])
+        self.assertGreaterEqual(len(seqs["one_dragon_group"]), 20)
+
 
 if __name__ == "__main__":
     unittest.main()

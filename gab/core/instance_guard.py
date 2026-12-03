@@ -4,14 +4,13 @@ GameAutomationBox (GAB) - 单实例互斥与残留后端清理
 """
 
 import ctypes
-import json
 import os
 import socket
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
+
+from gab.core.io_utils import request_local_json
 
 _GLOBAL_MUTEX_HANDLE = None
 
@@ -23,23 +22,13 @@ def normalize_dir_path(path_str: str) -> str:
 
 def _http_request(url: str, method: str = "GET", data: Optional[bytes] = None, timeout: float = 1.5) -> Tuple[int, Dict]:
     """直连本机 HTTP（绕过系统代理），返回 (status_code, json_dict)"""
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    headers = {"User-Agent": "GAB-InstanceGuard/1.0"}
-    if data is not None:
-        headers["Content-Type"] = "application/json"
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    try:
-        with opener.open(req, timeout=timeout) as resp:
-            body = resp.read().decode("utf-8", errors="replace")
-            try:
-                parsed = json.loads(body) if body else {}
-            except Exception:
-                parsed = {}
-            return int(resp.status), parsed if isinstance(parsed, dict) else {}
-    except urllib.error.HTTPError as e:
-        return e.code, {}
-    except Exception:
-        return 0, {}
+    return request_local_json(
+        url,
+        method=method,
+        data=data,
+        timeout=timeout,
+        user_agent="GAB-InstanceGuard/1.0",
+    )
 
 
 def is_port_truly_available(host: str, port: int) -> bool:

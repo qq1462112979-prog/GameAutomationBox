@@ -171,7 +171,7 @@ config_schema:
       items_path: "app_list"
       id_field: "app_id"
       enabled_field: "enabled"
-      label_map:
+      label_map: &zzz_task_labels
         daily_signin: "每日签到"
         scratch_card: "刮刮卡"
         random_play: "录像店营业"
@@ -210,30 +210,7 @@ config_schema:
       storage_mode: "split_order_and_enabled"
       order_path: "app_order"
       enabled_list_path: "app_run_list"
-      label_map:
-        daily_signin: "每日签到"
-        scratch_card: "刮刮卡"
-        random_play: "录像店营业"
-        coffee: "咖啡店"
-        charge_plan: "体力刷本"
-        redemption_code: "兑换码"
-        city_fund: "丽都城募"
-        ridu_weekly: "丽都周纪 (领奖励)"
-        engagement_reward: "活跃度奖励"
-        email: "邮件"
-        trigrams_collection: "卦象集录"
-        lost_void: "迷失之地"
-        suibian_temple: "随便观"
-        notorious_hunt: "恶名狩猎"
-        hollow_eval_speed: "零号业绩速刷"
-        shiyu_defense: "式舆防卫战"
-        drive_disc_dismantle: "驱动盘拆解"
-        life_on_line: "真·拿命验收"
-        notify: "通知"
-        world_patrol: "锄大地"
-        withered_domain: "枯萎之都"
-        intel_board: "情报板"
-        hou_hou_bakery: "吼吼饼铺"
+      label_map: *zzz_task_labels
 
 # 5. 版本与更新契约
 versioning:

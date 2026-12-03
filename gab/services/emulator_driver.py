@@ -255,6 +255,10 @@ class BaseEmulatorDriver(ABC):
         """可选：通过驱动原生 CLI 查询运行中实例的宿主 PID -> 展示名称"""
         return {}
 
+    def get_console_executable(self) -> str:
+        """可选：返回该驱动对应的控制台 CLI 可执行文件路径"""
+        return ""
+
 
 class LDPlayerDriver(BaseEmulatorDriver):
     """雷电模拟器驱动 (ldconsole.exe)"""
@@ -273,6 +277,9 @@ class LDPlayerDriver(BaseEmulatorDriver):
     def __init__(self, emu_dir: str, console_exe: str):
         super().__init__(emu_dir)
         self.console_exe = console_exe
+
+    def get_console_executable(self) -> str:
+        return self.console_exe
 
     def get_running_pids(self) -> Dict[int, str]:
         pids: Dict[int, str] = {}
@@ -363,7 +370,10 @@ class MuMu12Driver(BaseEmulatorDriver):
         super().__init__(emu_dir)
         self.manager_exe = manager_exe
 
-    def _query_info(self, index: int) -> Optional[Dict[str, Any]]:
+    def get_console_executable(self) -> str:
+        return self.manager_exe
+
+    def query_info(self, index: int) -> Optional[Dict[str, Any]]:
         try:
             out = subprocess.check_output(
                 [self.manager_exe, "info", "-v", str(index)],
@@ -378,7 +388,7 @@ class MuMu12Driver(BaseEmulatorDriver):
         return None
 
     def is_running(self, index: int) -> Optional[bool]:
-        info = self._query_info(index)
+        info = self.query_info(index)
         if info is not None:
             if "is_process_started" in info:
                 return bool(info["is_process_started"])
@@ -410,7 +420,7 @@ class MuMu12Driver(BaseEmulatorDriver):
             return False
 
     def get_adb_address(self, index: int) -> str:
-        info = self._query_info(index)
+        info = self.query_info(index)
         if info:
             host = info.get("adb_host_ip") or "127.0.0.1"
             port = info.get("adb_port")
@@ -432,6 +442,9 @@ class NoxDriver(BaseEmulatorDriver):
     def __init__(self, emu_dir: str, console_exe: str):
         super().__init__(emu_dir)
         self.console_exe = console_exe
+
+    def get_console_executable(self) -> str:
+        return self.console_exe
 
     def get_running_pids(self) -> Dict[int, str]:
         pids: Dict[int, str] = {}
@@ -508,6 +521,9 @@ class MEmuDriver(BaseEmulatorDriver):
     def __init__(self, emu_dir: str, memuc_exe: str):
         super().__init__(emu_dir)
         self.memuc_exe = memuc_exe
+
+    def get_console_executable(self) -> str:
+        return self.memuc_exe
 
     def is_running(self, index: int) -> Optional[bool]:
         try:

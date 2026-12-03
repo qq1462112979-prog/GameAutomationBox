@@ -162,7 +162,7 @@ class QueueSchedulerService:
 
         if (
             getattr(config_manager.config.settings, "auto_clear_logs_on_run", False)
-            and not runner_service.active_contexts
+            and not runner_service.has_any_active_contexts()
         ):
             runner_service.clear_global_logs()
 

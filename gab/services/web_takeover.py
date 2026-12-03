@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 import psutil
 
 from gab.core.config import config_manager
+from gab.core.io_utils import build_no_proxy_opener
 from gab.core.models import ToolConfig
 from gab.core.win_utils import GENERIC_INTERPRETER_EXES, GENERIC_SHELL_EXES
 
@@ -102,7 +103,7 @@ class WebTakeoverService:
         http_responded = False
         if reachable and url:
             try:
-                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                opener = build_no_proxy_opener()
                 req = urllib.request.Request(url, method="GET", headers={"User-Agent": "GAB-WebProbe/1.0"})
                 with opener.open(req, timeout=timeout) as resp:
                     if int(getattr(resp, "status", 200)) < 500:

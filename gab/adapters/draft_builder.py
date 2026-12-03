@@ -17,10 +17,10 @@ from typing import Any, Dict, List, Optional, Tuple
 import yaml
 
 from gab.adapters.base import BaseAdapter, YamlDeclarativeAdapter
+from gab.adapters.schema import SAFE_ADAPTER_ID_RE as _SAFE_ADAPTER_ID_RE
 from gab.adapters.schema import AdapterSpec
 from gab.core.win_utils import NO_WINDOW_FLAGS, decode_console_bytes, is_gui_executable
 
-_SAFE_ADAPTER_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
 _GITHUB_REPO_RE = re.compile(r"github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$", re.IGNORECASE)
 _GENERIC_PY_ENTRY_NAMES = frozenset({"main.py", "run.py", "app.py", "start.py", "cli.py"})
 _IGNORED_CONFIG_NAMES = frozenset({

@@ -31,11 +31,11 @@ from gab.adapters.base import (
 )
 from gab.adapters.draft_builder import build_adapter_draft as _build_adapter_draft
 from gab.adapters.draft_builder import normalize_adapter_id
+from gab.adapters.schema import SAFE_ADAPTER_ID_RE as _SAFE_ADAPTER_ID_RE
 
 SPECS_DIR = get_resource_root() / "gab" / "adapters" / "specs"
 USER_SPECS_DIR = get_app_base_dir() / "data" / "adapters"
 TEMPLATE_FILENAME = "template_adapter.yml"
-_SAFE_ADAPTER_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
 
 
 class AdapterRegistry:

@@ -186,6 +186,19 @@ class RunnerService:
                 if ctx.is_active and ctx.run_kind != "service"
             )
 
+    def has_any_active_contexts(self) -> bool:
+        """线程安全判断是否仍有任意运行中的任务或常驻托管服务"""
+        with self._lock:
+            return bool(self.active_contexts)
+
+    def stop_all_tools(self, reason: str = "系统中止全部任务", kill_game: bool = False) -> int:
+        """统一停止当前全部运行中工具上下文并返回停止数量"""
+        with self._lock:
+            tool_ids = list(self.active_contexts.keys())
+        for tid in tool_ids:
+            self.stop_tool(tid, reason=reason, kill_game=kill_game)
+        return len(tool_ids)
+
     @staticmethod
     def _auto_minimize_on_run_if_needed(ctx: ActiveProcessContext) -> None:
         """真实任务进入启动阶段前，按全局设置自动最小化可见 GAB 窗口以让出前台焦点锁"""

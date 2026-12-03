@@ -26,6 +26,7 @@ from gab.adapters.version_probe import probe_cli_version, probe_tool_version
 from gab.core.win_utils import (
     GENERIC_SHELL_EXES, NO_WINDOW_FLAGS, decode_console_bytes,
     is_gui_executable, resolve_tool_executable_path, resolve_tool_python,
+    run_safe_cli_probe,
 )
 
 
@@ -529,18 +530,21 @@ class BaseAdapter(ABC):
 
         cwd = root_dir if (root_dir and os.path.exists(root_dir)) else os.path.dirname(resolved_exec)
         for hflag in self.spec.cli_parameters.help_flags:
-            try:
-                cmd = (
-                    [resolve_tool_python(root_dir, prefer_windowless=False), resolved_exec, hflag]
-                    if ext == ".py"
-                    else [resolved_exec, hflag]
-                )
-                res = subprocess.run(cmd, cwd=cwd, capture_output=True, timeout=4, creationflags=NO_WINDOW_FLAGS)
-                out = decode_console_bytes(res.stdout or res.stderr or b"").strip()
-                if out:
-                    return out
-            except Exception:
-                continue
+            cmd = (
+                [resolve_tool_python(root_dir, prefer_windowless=False), resolved_exec, hflag]
+                if ext == ".py"
+                else [resolved_exec, hflag]
+            )
+            _, out = run_safe_cli_probe(
+                cmd,
+                cwd=cwd,
+                timeout=4,
+                check_target=resolved_exec,
+                run_fn=subprocess.run,
+                is_gui_fn=is_gui_executable,
+            )
+            if out:
+                return out
         return ""
 
     # --- 目标 3：状态感知与外部日志定位 ---

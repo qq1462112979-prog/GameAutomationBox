@@ -15,7 +15,6 @@ import re
 import time
 import uuid
 import shutil
-import zipfile
 import tempfile
 import threading
 import subprocess
@@ -24,6 +23,7 @@ from typing import Dict, Any, Optional, List, Tuple
 import psutil
 
 from gab.core.config import config_manager
+from gab.core.io_utils import safe_extract_zip
 from gab.core.models import ToolConfig, UpdateMethod
 from gab.core.win_utils import NO_WINDOW_FLAGS, decode_console_bytes, split_safe_command
 from gab.services.github_release_client import (
@@ -496,14 +496,7 @@ class UpdaterService:
 
             temp_extract_dir = os.path.join(tempfile.gettempdir(), f"gab_ext_{tool_id}_{uuid.uuid4().hex[:6]}")
             os.makedirs(temp_extract_dir, exist_ok=True)
-
-            extract_root_real = os.path.realpath(temp_extract_dir)
-            with zipfile.ZipFile(temp_zip_path, 'r') as zip_ref:
-                for member in zip_ref.infolist():
-                    dest_real = os.path.realpath(os.path.join(extract_root_real, member.filename))
-                    if os.path.commonpath([extract_root_real, dest_real]) != extract_root_real:
-                        raise RuntimeError(f"压缩包包含非法越界路径: {member.filename}")
-                zip_ref.extractall(temp_extract_dir)
+            safe_extract_zip(temp_zip_path, temp_extract_dir)
 
             # 检查解压根层级：若解压目录只包含一个单文件夹且无平级文件，自动下沉一级
             extracted_items = os.listdir(temp_extract_dir)

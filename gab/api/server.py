@@ -6,7 +6,6 @@ GAB 后端核心 API 服务入口 (FastAPI + WebSocket + 静态前端托管)
 """
 
 import asyncio
-import json
 import os
 import threading
 import webbrowser  # noqa: F401 - 由 routers/system.py 复用，保留导出供单测 monkeypatch
@@ -20,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 
 from gab.api.routers import ALL_ROUTERS
 from gab.core.config import config_manager
+from gab.core.io_utils import read_app_package_version
 from gab.core.win_utils import get_resource_root
 from gab.services.config_snapshot import config_snapshot_service
 from gab.services.remote_access import remote_auth_manager
@@ -32,13 +32,7 @@ from gab.services.windows_scheduler import windows_scheduler_service
 
 
 def _read_app_version() -> str:
-    try:
-        pkg_file = get_resource_root() / "package.json"
-        if pkg_file.exists():
-            return str(json.loads(pkg_file.read_text(encoding="utf-8")).get("version") or "1.0.0")
-    except Exception:
-        pass
-    return "1.0.0"
+    return read_app_package_version(get_resource_root(), fallback="1.0.0")
 
 
 class WSConnectionManager:

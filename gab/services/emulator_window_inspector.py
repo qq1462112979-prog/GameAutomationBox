@@ -15,7 +15,7 @@ import time
 from typing import Any, Callable, Dict, List, Optional
 
 from gab.core.models import GameEntry, WindowControlConfig
-from gab.core.win_utils import NO_WINDOW_FLAGS, decode_console_bytes, is_gui_executable
+from gab.core.win_utils import NO_WINDOW_FLAGS, decode_console_bytes, is_gui_executable, run_safe_cli_probe
 from gab.services.emulator_driver import (
     BaseEmulatorDriver,
     BlueStacksDriver,
@@ -54,34 +54,22 @@ def infer_recommended_dpi(width: int, height: int, explicit_dpi: int = 0) -> int
 
 def resolve_driver_console_exe(driver: Optional[BaseEmulatorDriver]) -> str:
     """提取驱动关联的控制台 CLI 可执行文件路径（通用回退驱动返回空）"""
-    if isinstance(driver, (LDPlayerDriver, NoxDriver)):
-        return driver.console_exe
-    if isinstance(driver, MuMu12Driver):
-        return driver.manager_exe
-    if isinstance(driver, MEmuDriver):
-        return driver.memuc_exe
-    return ""
+    return driver.get_console_executable() if driver else ""
 
 
 def _read_cui_help_text(console_exe: str) -> str:
     """在确认 PE 子系统非 GUI 后，安全读取控制台帮助文本"""
-    if not console_exe or not os.path.isfile(console_exe):
-        return ""
-    if is_gui_executable(console_exe):
-        return ""
     for args in ([console_exe, "--help"], [console_exe, "-h"], [console_exe]):
-        try:
-            res = subprocess.run(
-                args,
-                capture_output=True,
-                timeout=4,
-                creationflags=NO_WINDOW_FLAGS,
-            )
-            txt = decode_console_bytes((res.stdout or b"") + (res.stderr or b"")).strip()
-            if txt:
-                return txt
-        except Exception:
-            continue
+        _, txt = run_safe_cli_probe(
+            args,
+            timeout=4,
+            check_target=console_exe,
+            combine_stderr=True,
+            run_fn=subprocess.run,
+            is_gui_fn=is_gui_executable,
+        )
+        if txt:
+            return txt
     return ""
 
 
@@ -200,18 +188,17 @@ def _filter_driver_pids_for_index(driver: BaseEmulatorDriver, index: int) -> Lis
 
 def _query_mumu_setting(manager_exe: str, index: int, key: str) -> str:
     """安全读取 MuMuManager.exe 单个配置键值"""
-    if not manager_exe or not os.path.isfile(manager_exe) or is_gui_executable(manager_exe):
+    rc, raw = run_safe_cli_probe(
+        [manager_exe, "setting", "-v", str(index), "-k", key],
+        timeout=4,
+        check_target=manager_exe,
+        stdout_only=True,
+        run_fn=subprocess.run,
+        is_gui_fn=is_gui_executable,
+    )
+    if rc != 0 or not raw:
         return ""
     try:
-        res = subprocess.run(
-            [manager_exe, "setting", "-v", str(index), "-k", key],
-            capture_output=True,
-            timeout=4,
-            creationflags=NO_WINDOW_FLAGS,
-        )
-        if res.returncode != 0:
-            return ""
-        raw = decode_console_bytes(res.stdout or b"").strip()
         if raw.startswith("{"):
             import json
 
@@ -287,7 +274,7 @@ def inspect_emulator_instance_window(
         except Exception:
             pass
     elif isinstance(driver, MuMu12Driver):
-        info = driver._query_info(index)
+        info = driver.query_info(index)
         if isinstance(info, dict):
             result["instance_name"] = str(info.get("name") or "")
             if _safe_int(info.get("pid")) > 0:
