@@ -287,15 +287,41 @@ class ConfigManager:
         with self._lock:
             return next((s for s in self.config.schedules if s.id == sched_id), None)
 
-    def upsert_schedule(self, item: ScheduleItem):
+    _SCHEDULE_TRIGGER_FIELDS = (
+        "enabled",
+        "target_type",
+        "target_id",
+        "schedule_mode",
+        "daily_time",
+        "interval_minutes",
+        "interval_window_enabled",
+        "interval_window_start",
+        "interval_window_end",
+        "weekdays",
+        "month_days",
+        "monthly_last_day",
+        "once_datetime",
+    )
+
+    def upsert_schedule(self, item: ScheduleItem) -> ScheduleItem:
         with self._lock:
             for idx, existing in enumerate(self.config.schedules):
                 if existing.id == item.id:
+                    trigger_changed = any(
+                        getattr(existing, f) != getattr(item, f) for f in self._SCHEDULE_TRIGGER_FIELDS
+                    )
+                    item = item.model_copy(
+                        update={
+                            "last_triggered_date": None if trigger_changed else existing.last_triggered_date,
+                            "last_triggered_ts": 0.0 if trigger_changed else existing.last_triggered_ts,
+                        }
+                    )
                     self.config.schedules[idx] = item
                     self.save()
-                    return
+                    return item
             self.config.schedules.append(item)
             self.save()
+            return item
 
     def delete_schedule(self, sched_id: str) -> bool:
         with self._lock:

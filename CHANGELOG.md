@@ -5,6 +5,16 @@
 
 ---
 
+## [v0.6.1] - 2026-12-03 (定时序列触发状态去重与改期重置修复)
+
+### 1. 定时计划与序列调度修复
+* **分离手动试跑与自动定时水位**：`QueueSchedulerService.trigger_schedule_now` 仅在 `scheduled_run=True` 时落盘 `last_triggered_date` 与 `last_triggered_ts`（及单次计划自动停用），彻底避免白天手动点击「立即执行」后导致当天后续正式定时序列被跳过。
+* **按目标时间槽去重取代按整天拦截**：`_is_hhmm_due_today` 优先使用 `last_triggered_ts < target_dt.timestamp()` 判定（兼容仅含 `last_triggered_date` 的旧数据），保证同 5 分钟容错窗口不重入的同时，同日改期至更晚时间点可正常触发。
+* **修改调度规则自动重置过期触发标记**：`ConfigManager.upsert_schedule` 在触发关键字段变化时自动清空 `last_triggered_date` / `last_triggered_ts`，未改动触发条件时保留后端最新水位防止前端脏数据回写；`save_schedule_item` 同步使用持久化后的模型对象响应并更新 Windows 任务计划。
+* **单元测试补充**：在 `tests/test_backend_core.py` 补充手动试跑不污染定时、同日改期触发与 `upsert_schedule` 触发水位保留/重置用例。
+
+---
+
 ## [v0.6.0] - 2026-11-30 (BlueStacks 驱动生态、GAB 本体自更新、全站交互打磨与前端/E2E 门禁体系)
 
 ### 1. 核心生态与自更新能力 (Close #33)

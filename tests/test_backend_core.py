@@ -94,9 +94,15 @@ class TestScheduler(unittest.TestCase):
         # 超过 5 分钟窗口不补跑
         now_too_late = datetime(2026, 11, 15, 4, 36, 0)
         self.assertFalse(QueueSchedulerService.is_schedule_due(sched, now_too_late, now_too_late.timestamp()))
-        # 当天已触发不再触发
+        # 仅有旧日期字段且无时间戳时，当天不重复触发
         sched.last_triggered_date = "2026-11-15"
         self.assertFalse(QueueSchedulerService.is_schedule_due(sched, now_exact, now_exact.timestamp()))
+        # 有精确时间戳时：同一时间槽内不重入，但同日修改至未来新时间点仍应触发
+        sched.last_triggered_ts = now_exact.timestamp()
+        self.assertFalse(QueueSchedulerService.is_schedule_due(sched, now_late, now_late.timestamp()))
+        sched.daily_time = "20:00"
+        now_evening = datetime(2026, 11, 15, 20, 1, 0)
+        self.assertTrue(QueueSchedulerService.is_schedule_due(sched, now_evening, now_evening.timestamp()))
 
     def test_is_schedule_due_weekly_monthly_interval_once(self):
         # 1. weekly: 2026-11-16 是周一 (weekday=0)
@@ -147,6 +153,105 @@ class TestScheduler(unittest.TestCase):
         self.assertTrue(QueueSchedulerService.is_schedule_due(once, t_once_ok, t_once_ok.timestamp()))
         once.last_triggered_ts = t_once_ok.timestamp()
         self.assertFalse(QueueSchedulerService.is_schedule_due(once, t_once_ok, t_once_ok.timestamp()))
+
+    def test_manual_trigger_and_schedule_edit_do_not_suppress_next_run(self):
+        import threading
+        import time as _time
+        from gab.core.config import ConfigManager, config_manager
+        from gab.core.models import GABSystemConfig, SequenceStep, TaskQueueConfig
+        from gab.services.runner import runner_service
+
+        svc = QueueSchedulerService()
+        t1 = ToolConfig(id="t_sched_manual", name="手动不污染定时")
+        q1 = TaskQueueConfig(
+            id="q_sched_manual",
+            name="测试队列",
+            steps=[SequenceStep(step_id="s1", tool_id=t1.id, enabled=True, wait_after_seconds=0)],
+        )
+        sched = ScheduleItem(
+            id="sched_manual_test",
+            name="日常队列计划",
+            enabled=True,
+            target_type="queue",
+            target_id=q1.id,
+            schedule_mode="daily",
+            daily_time="20:00",
+        )
+
+        orig_tools = list(config_manager.config.tools)
+        orig_queues = list(config_manager.config.queues)
+        orig_scheds = list(config_manager.config.schedules)
+        try:
+            config_manager.config.tools = [t1]
+            config_manager.config.queues = [q1]
+            config_manager.config.schedules = [sched]
+
+            with (
+                patch.object(config_manager, "save"),
+                patch.object(
+                    runner_service,
+                    "run_tool_sync",
+                    return_value=TaskRunRecord(tool_id=t1.id, tool_name=t1.name, start_time="2026-12-03 10:00:00", status="completed"),
+                ),
+            ):
+                # 1) 手动立即执行（scheduled_run=False）不应写入定时去重标注
+                res_manual = svc.trigger_schedule_now(sched, persist=True, scheduled_run=False)
+                self.assertTrue(res_manual["success"])
+                for _ in range(40):
+                    if not svc.get_queue_state().get("running") and not svc.get_schedule_states():
+                        break
+                    _time.sleep(0.05)
+                self.assertIsNone(sched.last_triggered_date)
+                self.assertEqual(sched.last_triggered_ts, 0.0)
+
+                # 2) 真正由定时调度触发（scheduled_run=True）才记录水位
+                res_auto = svc.trigger_schedule_now(sched, persist=True, scheduled_run=True)
+                self.assertTrue(res_auto["success"])
+                for _ in range(40):
+                    if not svc.get_queue_state().get("running") and not svc.get_schedule_states():
+                        break
+                    _time.sleep(0.05)
+                self.assertIsNotNone(sched.last_triggered_date)
+                self.assertGreater(sched.last_triggered_ts, 0.0)
+
+            # 3) upsert_schedule：仅改名称保留水位；修改触发时间则清理旧水位
+            mgr = ConfigManager.__new__(ConfigManager)
+            mgr._lock = threading.RLock()
+            mgr.config = GABSystemConfig(
+                schedules=[
+                    ScheduleItem(
+                        id="s_edit",
+                        name="旧名",
+                        enabled=True,
+                        daily_time="04:30",
+                        last_triggered_date="2026-12-03",
+                        last_triggered_ts=123456.0,
+                    )
+                ]
+            )
+            with patch.object(ConfigManager, "save", return_value=None):
+                kept = mgr.upsert_schedule(
+                    ScheduleItem(id="s_edit", name="新名", enabled=True, daily_time="04:30")
+                )
+                self.assertEqual(kept.last_triggered_date, "2026-12-03")
+                self.assertEqual(kept.last_triggered_ts, 123456.0)
+
+                reset = mgr.upsert_schedule(
+                    ScheduleItem(
+                        id="s_edit",
+                        name="新名",
+                        enabled=True,
+                        daily_time="21:00",
+                        last_triggered_date="2026-12-03",
+                        last_triggered_ts=123456.0,
+                    )
+                )
+                self.assertIsNone(reset.last_triggered_date)
+                self.assertEqual(reset.last_triggered_ts, 0.0)
+        finally:
+            config_manager.config.tools = orig_tools
+            config_manager.config.queues = orig_queues
+            config_manager.config.schedules = orig_scheds
 
     def test_close_games_reads_killed_processes(self):
         svc = QueueSchedulerService()

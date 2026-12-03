@@ -32,22 +32,22 @@ def stop_task_queue():
 
 @router.post("/api/schedules")
 def save_schedule_item(item: ScheduleItem):
-    config_manager.upsert_schedule(item)
+    saved_item = config_manager.upsert_schedule(item)
 
-    if getattr(item, "sync_to_windows", False) and item.enabled:
-        win_res = windows_scheduler_service.register_schedule(item)
+    if getattr(saved_item, "sync_to_windows", False) and saved_item.enabled:
+        win_res = windows_scheduler_service.register_schedule(saved_item)
         if win_res.get("success"):
             runner_service.emit_system_log(f"已同步计划至 Windows 任务计划: {win_res.get('message', '')}")
         else:
-            config_manager.set_schedule_windows_sync(item.id, False)
-            item.sync_to_windows = False
+            config_manager.set_schedule_windows_sync(saved_item.id, False)
+            saved_item.sync_to_windows = False
             runner_service.emit_system_log(
                 f"同步计划至 Windows 任务计划失败，已回滚同步标记: {win_res.get('error', win_res.get('message', '未知错误'))}"
             )
     else:
-        win_res = windows_scheduler_service.unregister_schedule(item.id)
+        win_res = windows_scheduler_service.unregister_schedule(saved_item.id)
 
-    return {"success": True, "schedule": item.model_dump(), "windows_sync": win_res}
+    return {"success": True, "schedule": saved_item.model_dump(), "windows_sync": win_res}
 
 
 @router.delete("/api/schedules/{sched_id}")

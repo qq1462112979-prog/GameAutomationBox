@@ -403,18 +403,24 @@ class QueueSchedulerService:
         return cur_min >= start_min or cur_min <= end_min
 
     @staticmethod
-    def _is_hhmm_due_today(now: datetime, time_hhmm: str, last_triggered_date: Optional[str]) -> bool:
-        """判断当日固定时间点是否已到且在 5 分钟容错窗内（同日不重复触发）"""
-        today_str = now.strftime("%Y-%m-%d")
-        if last_triggered_date == today_str:
-            return False
+    def _is_hhmm_due_today(
+        now: datetime,
+        time_hhmm: str,
+        last_triggered_date: Optional[str],
+        last_triggered_ts: float = 0.0,
+    ) -> bool:
+        """判断当日固定时间点是否已到且在 5 分钟容错窗内（同时间槽不重复触发）"""
         try:
             hh_str, mm_str = (time_hhmm or "04:30").split(":", 1)
             target_dt = now.replace(hour=int(hh_str), minute=int(mm_str), second=0, microsecond=0)
         except Exception:
             return False
         diff = (now - target_dt).total_seconds()
-        return 0 <= diff < 300
+        if not (0 <= diff < 300):
+            return False
+        if last_triggered_ts > 0.0:
+            return last_triggered_ts < target_dt.timestamp()
+        return last_triggered_date != now.strftime("%Y-%m-%d")
 
     @classmethod
     def is_schedule_due(cls, sched: ScheduleItem, now: datetime, now_ts: float) -> bool:
@@ -430,13 +436,13 @@ class QueueSchedulerService:
             weekdays = sched.weekdays if sched.weekdays is not None else [0, 1, 2, 3, 4, 5, 6]
             if weekday not in weekdays:
                 return False
-            return cls._is_hhmm_due_today(now, sched.daily_time, sched.last_triggered_date)
+            return cls._is_hhmm_due_today(now, sched.daily_time, sched.last_triggered_date, sched.last_triggered_ts)
 
         if mode == "weekly":
             weekdays = sched.weekdays or []
             if weekday not in weekdays:
                 return False
-            return cls._is_hhmm_due_today(now, sched.daily_time, sched.last_triggered_date)
+            return cls._is_hhmm_due_today(now, sched.daily_time, sched.last_triggered_date, sched.last_triggered_ts)
 
         if mode == "monthly":
             last_dom = calendar.monthrange(now.year, now.month)[1]
@@ -444,7 +450,7 @@ class QueueSchedulerService:
             matched_day = (now.day in month_days) or (sched.monthly_last_day and now.day == last_dom)
             if not matched_day:
                 return False
-            return cls._is_hhmm_due_today(now, sched.daily_time, sched.last_triggered_date)
+            return cls._is_hhmm_due_today(now, sched.daily_time, sched.last_triggered_date, sched.last_triggered_ts)
 
         if mode == "interval":
             if sched.interval_window_enabled:
@@ -668,14 +674,14 @@ class QueueSchedulerService:
         cond_name = sched.action_condition or "always"
 
         def _persist_trigger_mark():
-            if not persist:
+            if not persist or not scheduled_run:
                 return
             should_unregister_win = False
             with self._lock:
                 now = datetime.now()
                 sched.last_triggered_date = now.strftime("%Y-%m-%d")
                 sched.last_triggered_ts = time.time()
-                if scheduled_run and sched.schedule_mode == "once":
+                if sched.schedule_mode == "once":
                     sched.enabled = False
                     should_unregister_win = sched.sync_to_windows
                 try:
