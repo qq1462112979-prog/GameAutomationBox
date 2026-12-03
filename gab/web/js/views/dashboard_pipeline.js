@@ -1,29 +1,42 @@
-// 集中执行序列 (Pipeline) 编排、步骤弹窗与 Pointer Events 拖拽排序
+// 集中执行序列 (Pipeline) 编排与运行时状态主视图（聚合拖拽子模块与添加步骤弹窗子模块）
 import { appState, collapseMemory, saveCollapseMemory, isCollapsed } from "../core/state.js";
 import { apiCall, refreshState } from "../core/api.js";
 import {
     escapeHtml,
     showToast,
     showConfirmDialog,
-    openModal,
-    closeModal,
     getToolAvatarHtml,
-    getAdapterDisplayName,
     resolveToolExecutionMode,
     getExecutionModeMeta,
-    buildCliCacheKey,
+    playTabFadeEnter,
 } from "../core/utils.js";
-import { mountGabSelect, getGabSelectVal, renderGabSelectHtml, closeAllGabSelects } from "../ui/select.js";
-import {
-    renderFlowPickerHtml,
-    mountFlowPicker,
-    getFlowPickerVal,
-    closeAllFlowPickers,
-} from "../ui/flow_picker.js";
+import { renderGabSelectHtml } from "../ui/select.js";
+import { renderFlowPickerHtml } from "../ui/flow_picker.js";
 import { ICONS } from "../ui/icons.js";
-import { playTabFadeEnter } from "../core/utils.js";
-import { getCliInspectionFromStorage, renderCliOptionsForContainer } from "./tools.js";
 import { focusRightSection } from "./diagnostics.js";
+import {
+    pipelineDragRuntime,
+    isStepDragging,
+    consumeSuppressStepCardClick,
+    registerPipelineDragHooks,
+} from "./dashboard_pipeline_dnd.js";
+import { registerAddStepModalHooks } from "./dashboard_pipeline_modal.js";
+
+export {
+    onStepPointerDown,
+    onStepPointerMove,
+    onStepPointerUp,
+    onStepPointerCancel,
+    onStepDragKeyDown,
+    cleanupStepDrag,
+} from "./dashboard_pipeline_dnd.js";
+export {
+    copyToolArgsToAddStepInput,
+    onAddStepParamModeChange,
+    openAddStepModal,
+    onAddStepToolChange,
+    confirmAddStep,
+} from "./dashboard_pipeline_modal.js";
 
 export const POST_ACTION_OPTIONS = [
     { value: "none", label: "无动作 (保持运行)" },
@@ -65,15 +78,15 @@ function isEditingPipelineTextInput(container) {
 
 export function renderPipeline(force = false) {
     const container = document.getElementById("pipelineContainer");
-    if (stepDragState) {
-        pendingPipelineRender = true;
+    if (isStepDragging()) {
+        pipelineDragRuntime.pendingRender = true;
         return;
     }
     if (!force && isEditingPipelineTextInput(container)) {
-        pendingPipelineRender = true;
+        pipelineDragRuntime.pendingRender = true;
         return;
     }
-    pendingPipelineRender = false;
+    pipelineDragRuntime.pendingRender = false;
     const footerEl = document.getElementById("queueFooterControls");
     if (!container) return;
     const queue = getMainQueue();
@@ -228,186 +241,17 @@ export function onStepArgsInput(idx, val) {
 }
 
 export function onStepInputBlur() {
-    if (pendingPipelineRender && !stepDragState) {
+    if (pipelineDragRuntime.pendingRender && !isStepDragging()) {
         setTimeout(() => {
             const container = document.getElementById("pipelineContainer");
             if (isEditingPipelineTextInput(container)) {
                 return;
             }
-            if (pendingPipelineRender && !stepDragState) {
-                pendingPipelineRender = false;
+            if (pipelineDragRuntime.pendingRender && !isStepDragging()) {
+                pipelineDragRuntime.pendingRender = false;
                 renderPipeline();
             }
         }, 0);
-    }
-}
-
-export let stepDragState = null;
-export let pendingPipelineRender = false;
-export let suppressStepCardClick = false;
-
-export function onStepPointerDown(e, idx) {
-    if (e.button !== undefined && e.button !== 0) return;
-    if (e.target.closest("input, button, select, textarea, a, label, .gab-select, .flow-picker, .pipeline-step-drawer")) {
-        return;
-    }
-
-    const steps = getMainQueue().steps || [];
-    if (steps.length < 2) return;
-
-    const box = document.getElementById(`step_box_${idx}`);
-    if (!box) return;
-
-    const fromHandle = Boolean(e.target.closest(".step-drag-handle"));
-    e.preventDefault();
-
-    cleanupStepDrag(false);
-    const rect = box.getBoundingClientRect();
-    stepDragState = {
-        sourceIdx: idx,
-        targetIdx: idx,
-        startX: e.clientX,
-        startY: e.clientY,
-        offsetX: e.clientX - rect.left,
-        offsetY: e.clientY - rect.top,
-        width: rect.width,
-        threshold: fromHandle ? 3 : 5,
-        active: false,
-        sourceBox: box,
-        ghostEl: null
-    };
-
-    window.addEventListener("pointermove", onStepPointerMove);
-    window.addEventListener("pointerup", onStepPointerUp);
-    window.addEventListener("pointercancel", onStepPointerCancel);
-    window.addEventListener("blur", onStepPointerCancel);
-    window.addEventListener("keydown", onStepDragKeyDown);
-}
-
-export function onStepPointerMove(e) {
-    if (!stepDragState) return;
-
-    if (!stepDragState.active) {
-        const dist = Math.hypot(e.clientX - stepDragState.startX, e.clientY - stepDragState.startY);
-        if (dist < stepDragState.threshold) return;
-
-        stepDragState.active = true;
-        window.getSelection()?.removeAllRanges();
-        closeAllGabSelects();
-        closeAllFlowPickers();
-        document.body.classList.add("is-step-dragging");
-        stepDragState.sourceBox.classList.add("is-dragging");
-
-        const ghost = stepDragState.sourceBox.cloneNode(true);
-        ghost.removeAttribute("id");
-        ghost.querySelectorAll("[id]").forEach(el => el.removeAttribute("id"));
-        ghost.classList.remove("is-dragging", "drag-over", "drag-over-top", "drag-over-bottom");
-        ghost.classList.add("pipeline-step-ghost");
-        ghost.style.width = `${stepDragState.width}px`;
-        ghost.style.left = `${e.clientX - stepDragState.offsetX}px`;
-        ghost.style.top = `${e.clientY - stepDragState.offsetY}px`;
-        document.body.appendChild(ghost);
-        stepDragState.ghostEl = ghost;
-    }
-
-    if (stepDragState.ghostEl) {
-        stepDragState.ghostEl.style.left = `${e.clientX - stepDragState.offsetX}px`;
-        stepDragState.ghostEl.style.top = `${e.clientY - stepDragState.offsetY}px`;
-    }
-
-    const boxes = Array.from(document.querySelectorAll("#pipelineContainer .pipeline-step-box"));
-    let hoverIdx = stepDragState.sourceIdx;
-
-    if (boxes.length > 0) {
-        const firstRect = boxes[0].getBoundingClientRect();
-        const lastRect = boxes[boxes.length - 1].getBoundingClientRect();
-        if (e.clientY < firstRect.top) {
-            hoverIdx = 0;
-        } else if (e.clientY > lastRect.bottom) {
-            hoverIdx = boxes.length - 1;
-        } else {
-            for (let i = 0; i < boxes.length; i++) {
-                const r = boxes[i].getBoundingClientRect();
-                if (e.clientY >= r.top && e.clientY <= r.bottom) {
-                    hoverIdx = i;
-                    break;
-                }
-                if (i > 0) {
-                    const prevR = boxes[i - 1].getBoundingClientRect();
-                    if (e.clientY > prevR.bottom && e.clientY < r.top) {
-                        hoverIdx = (e.clientY - prevR.bottom) < (r.top - e.clientY) ? i - 1 : i;
-                        break;
-                    }
-                }
-            }
-        }
-    }
-
-    stepDragState.targetIdx = hoverIdx;
-    boxes.forEach((b, i) => {
-        b.classList.remove("drag-over", "drag-over-top", "drag-over-bottom");
-        if (i === hoverIdx && hoverIdx !== stepDragState.sourceIdx) {
-            b.classList.add("drag-over");
-            b.classList.add(hoverIdx < stepDragState.sourceIdx ? "drag-over-top" : "drag-over-bottom");
-        }
-    });
-}
-
-export async function onStepPointerUp() {
-    if (!stepDragState) return;
-    const { active, sourceIdx, targetIdx } = stepDragState;
-    cleanupStepDrag(false);
-
-    if (active) {
-        suppressStepCardClick = true;
-        setTimeout(() => { suppressStepCardClick = false; }, 120);
-    }
-
-    if (active && targetIdx !== null && targetIdx !== sourceIdx) {
-        const steps = getMainQueue().steps;
-        if (steps && sourceIdx >= 0 && sourceIdx < steps.length && targetIdx >= 0 && targetIdx < steps.length) {
-            const [movedStep] = steps.splice(sourceIdx, 1);
-            steps.splice(targetIdx, 0, movedStep);
-            pendingPipelineRender = false;
-            renderPipeline();
-            await saveQueueChanges();
-            showToast("已更新步骤顺序", "#10b981");
-            return;
-        }
-    }
-
-    if (pendingPipelineRender) {
-        pendingPipelineRender = false;
-        renderPipeline();
-    }
-}
-
-export function onStepPointerCancel() {
-    cleanupStepDrag(true);
-}
-
-export function onStepDragKeyDown(e) {
-    if (e.key === "Escape") cleanupStepDrag(true);
-}
-
-export function cleanupStepDrag(flushPending = true) {
-    window.removeEventListener("pointermove", onStepPointerMove);
-    window.removeEventListener("pointerup", onStepPointerUp);
-    window.removeEventListener("pointercancel", onStepPointerCancel);
-    window.removeEventListener("blur", onStepPointerCancel);
-    window.removeEventListener("keydown", onStepDragKeyDown);
-
-    if (stepDragState?.ghostEl) stepDragState.ghostEl.remove();
-    stepDragState = null;
-
-    document.body.classList.remove("is-step-dragging");
-    document.querySelectorAll("#pipelineContainer .pipeline-step-box").forEach(el => {
-        el.classList.remove("is-dragging", "drag-over", "drag-over-top", "drag-over-bottom");
-    });
-
-    if (flushPending && pendingPipelineRender) {
-        pendingPipelineRender = false;
-        renderPipeline();
     }
 }
 
@@ -460,36 +304,8 @@ export function fillStepWithToolArgs(idx) {
     showToast("已填入当前脚本库参数", "#10b981");
 }
 
-export function copyToolArgsToAddStepInput() {
-    const toolId = getFlowPickerVal("addStepToolSelect");
-    const tool = (appState.config.tools || []).find(t => t.id === toolId);
-    const args = tool ? (tool.cli_args || tool.gui_args || "") : "";
-    const input = document.getElementById("addStepOverrideArgs");
-    if (input) input.value = args;
-    showToast("已复制当前脚本库参数", "#10b981");
-}
-
-export function onAddStepParamModeChange(val) {
-    const isPreset = val === "preset";
-    const presetNotice = document.getElementById("addStepPresetNotice");
-    const customContainer = document.getElementById("addStepCustomContainer");
-    if (presetNotice) presetNotice.classList.toggle("u-hidden", !isPreset);
-    if (customContainer) customContainer.classList.toggle("u-hidden", isPreset);
-
-    if (!isPreset) {
-        const toolId = getFlowPickerVal("addStepToolSelect");
-        const tool = (appState.config.tools || []).find(t => t.id === toolId);
-        const argsInput = document.getElementById("addStepOverrideArgs");
-        if (argsInput && tool && (argsInput.dataset.toolId !== tool.id || !argsInput.value)) {
-            argsInput.value = tool.cli_args || tool.gui_args || "";
-            argsInput.dataset.toolId = tool.id;
-        }
-    }
-}
-
 export function onCardDrawerClick(e, drawerKey) {
-    if (suppressStepCardClick) {
-        suppressStepCardClick = false;
+    if (consumeSuppressStepCardClick()) {
         return;
     }
     if (e.target.closest("input, button, select, textarea, a, label, .gab-select, .flow-picker, .step-drag-handle, .pipeline-step-drawer")) {
@@ -543,129 +359,6 @@ export async function removeStep(idx) {
     renderPipeline(true);
 }
 
-export function openAddStepModal() {
-    const tools = appState.config.tools || [];
-    if (tools.length === 0) {
-        showToast("请先在脚本库中添加脚本", "#ef4444");
-        return;
-    }
-
-    const argsInput = document.getElementById("addStepOverrideArgs");
-    if (argsInput) {
-        argsInput.value = "";
-        delete argsInput.dataset.toolId;
-    }
-
-    mountFlowPicker("addStepToolSelect", {
-        mode: "tool",
-        value: tools[0].id,
-        fullWidth: true,
-        onChange: () => onAddStepToolChange(),
-    });
-    mountGabSelect(
-        "addStepParamModeSelect",
-        [
-            { value: "preset", label: "脚本库预设参数 (跟随库中配置动态生效)" },
-            { value: "custom", label: "自定义覆盖参数 (为该步骤单独指定参数)" }
-        ],
-        "preset",
-        (val) => onAddStepParamModeChange(val)
-    );
-
-    const waitInput = document.getElementById("addStepWaitSeconds");
-    if (waitInput) waitInput.value = 10;
-    const enabledInput = document.getElementById("addStepEnabled");
-    if (enabledInput) enabledInput.checked = true;
-
-    onAddStepToolChange();
-    onAddStepParamModeChange("preset");
-    openModal("addStepModal");
-}
-
-export async function onAddStepToolChange() {
-    const toolId = getFlowPickerVal("addStepToolSelect");
-    const tool = (appState.config.tools || []).find(t => t.id === toolId);
-    if (!tool) return;
-
-    const execMode = resolveToolExecutionMode(tool);
-    const execModeMeta = getExecutionModeMeta(execMode);
-    const liveArgs = (execMode === "gui_observe" ? (tool.gui_args || tool.cli_args) : (tool.cli_args || tool.gui_args) || "").trim();
-
-    const presetValEl = document.getElementById("addStepPresetVal");
-    if (presetValEl) presetValEl.textContent = liveArgs || execModeMeta.emptyArgsLabel;
-
-    const argsInput = document.getElementById("addStepOverrideArgs");
-    if (argsInput && argsInput.dataset.toolId !== tool.id) {
-        argsInput.value = liveArgs;
-        argsInput.dataset.toolId = tool.id;
-    }
-
-    const preview = document.getElementById("addStepToolPreview");
-    if (preview) {
-        const game = (appState.config.games || []).find(g => g.id === tool.game_id);
-        const gameName = game ? game.name : (tool.game_name || "未指定");
-        const hasExecPath = Boolean((tool.cli_exec_path || tool.gui_exec_path || "").trim());
-        preview.innerHTML = `
-            ${getToolAvatarHtml(tool)}
-            <div class="flex-1">
-                <div class="title-13-primary">${escapeHtml(tool.name)} <span class="tag ${execModeMeta.tagClass}">${escapeHtml(execModeMeta.shortLabel)}</span></div>
-                <div class="text-sub-115 mt-2px">
-                    游戏：${escapeHtml(gameName)} · 适配器：${escapeHtml(getAdapterDisplayName(tool.adapter_id))} · 路径：${hasExecPath ? "已配置" : "未配置"}
-                </div>
-            </div>
-        `;
-    }
-
-    try {
-        const cacheKey = buildCliCacheKey(tool);
-        let res = getCliInspectionFromStorage(cacheKey);
-        if (!res) {
-            res = execMode === "gui_observe"
-                ? { execution_mode: "gui_observe", presets: [], options: [] }
-                : await apiCall("/api/tools/inspect-cli", "POST", {
-                    exec_path: tool.cli_exec_path || "",
-                    adapter_id: tool.adapter_id || "generic",
-                    root_dir: tool.root_dir || "",
-                    run_probe: false,
-                    execution_mode_override: tool.execution_mode_override || ""
-                });
-        }
-        if (res && !res.execution_mode) res = { ...res, execution_mode: execMode };
-        renderCliOptionsForContainer("addStepPresetsBox", "addStepOptionsBox", "addStepOverrideArgs", res);
-    } catch (e) {
-        // 静默
-    }
-}
-
-export async function confirmAddStep() {
-    const toolId = getFlowPickerVal("addStepToolSelect");
-    if (!toolId) {
-        showToast("请选择脚本", "#ef4444");
-        return;
-    }
-
-    const tool = (appState.config.tools || []).find(t => t.id === toolId);
-    const toolName = tool ? tool.name : toolId;
-    const paramMode = getGabSelectVal("addStepParamModeSelect") || "preset";
-    const overrideArgs = paramMode === "custom" ? (document.getElementById("addStepOverrideArgs")?.value || "") : "";
-    const waitSeconds = parseInt(document.getElementById("addStepWaitSeconds")?.value || "10", 10);
-    const enabled = document.getElementById("addStepEnabled") ? document.getElementById("addStepEnabled").checked : true;
-
-    getMainQueue().steps.push({
-        step_id: "step_" + Math.random().toString(36).substring(2, 8),
-        tool_id: toolId,
-        enabled,
-        param_mode: paramMode,
-        override_args: overrideArgs,
-        use_gui_mode: false,
-        wait_after_seconds: isNaN(waitSeconds) ? 10 : Math.max(0, waitSeconds)
-    });
-    await saveQueueChanges();
-    renderPipeline();
-    closeModal("addStepModal");
-    showToast(`已添加步骤: ${toolName}`, "#10b981");
-}
-
 export async function saveQueueChanges(silent = false) {
     try {
         await apiCall("/api/queues", "POST", getMainQueue());
@@ -701,3 +394,6 @@ export async function stopActiveQueue() {
         showToast(e.message, "#ef4444");
     }
 }
+
+registerPipelineDragHooks({ getMainQueue, renderPipeline, saveQueueChanges });
+registerAddStepModalHooks({ getMainQueue, renderPipeline, saveQueueChanges });
