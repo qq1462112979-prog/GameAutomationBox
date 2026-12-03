@@ -940,7 +940,9 @@ class TestIssue27ServiceFixes(unittest.TestCase):
             win_svc = WindowsSchedulerService()
             res = win_svc._register_via_schtasks("GAB_Test", sched, "C:\\GAB.exe", "--run")
             self.assertTrue(res["success"])
+            self.assertEqual(res["task_name"], "\\GAB\\GAB_Test")
             cmd_used = mock_run.call_args[0][0]
+            self.assertIn("\\GAB\\GAB_Test", cmd_used)
             self.assertIn("WEEKLY", cmd_used)
             self.assertIn("MON,WED,FRI", cmd_used)
 
@@ -986,6 +988,67 @@ class TestIssue27ServiceFixes(unittest.TestCase):
             cmd_iv = mock_run.call_args[0][0]
             self.assertIn("DAILY", cmd_iv)
             self.assertIn("2", cmd_iv)
+
+    def test_windows_scheduler_gab_folder_and_legacy_cleanup(self):
+        from unittest.mock import MagicMock
+        from gab.core.models import ScheduleItem
+        from gab.services.windows_scheduler import WindowsSchedulerService
+
+        win_svc = WindowsSchedulerService()
+        self.assertEqual(win_svc._full_task_path("GAB_Schedule_s1"), "\\GAB\\GAB_Schedule_s1")
+        self.assertEqual(win_svc._full_task_path("\\GAB\\GAB_Schedule_s1"), "\\GAB\\GAB_Schedule_s1")
+        self.assertEqual(win_svc._split_task_path("\\GAB_Schedule_s1"), ("\\", "GAB_Schedule_s1"))
+
+        root_folder = MagicMock()
+        gab_folder = MagicMock()
+        created_folders = {}
+
+        def _get_folder(path):
+            if path == "\\":
+                return root_folder
+            if path in created_folders:
+                return created_folders[path]
+            raise RuntimeError("missing folder")
+
+        def _create_folder(name):
+            created_folders[f"\\{name}"] = gab_folder
+            return gab_folder
+
+        root_folder.CreateFolder.side_effect = _create_folder
+        root_folder.GetTask.return_value = MagicMock()
+
+        ts = MagicMock()
+        ts.GetFolder.side_effect = _get_folder
+        ts.NewTask.return_value = MagicMock()
+        gab_folder.RegisterTaskDefinition.return_value = MagicMock(NextRunTime="2026-12-04 04:30:00")
+
+        sched = ScheduleItem(id="s1", name="Daily", target_type="queue", target_id="q1")
+        fake_win32 = MagicMock()
+        fake_win32.Dispatch.return_value = ts
+
+        with patch("gab.services.windows_scheduler.os.name", "nt"), \
+             patch("gab.services.windows_scheduler.HAS_WIN32COM", True), \
+             patch("gab.services.windows_scheduler.win32com.client", fake_win32, create=True), \
+             patch("gab.services.windows_scheduler._ensure_com_initialized"), \
+             patch("gab.services.windows_scheduler.is_user_admin", return_value=True), \
+             patch.object(win_svc, "_build_trigger_action", return_value=("C:\\GAB\\GameAutomationBox.exe", "--trigger-schedule s1")), \
+             patch.object(win_svc, "_build_boot_autostart_action", return_value=("C:\\GAB\\GameAutomationBox.exe", "--tray --silent")):
+            res = win_svc.register_schedule(sched)
+            self.assertTrue(res["success"])
+            self.assertEqual(res["task_name"], "\\GAB\\GAB_Schedule_s1")
+            root_folder.CreateFolder.assert_called_once_with("GAB")
+            self.assertEqual(gab_folder.RegisterTaskDefinition.call_args[0][0], "GAB_Schedule_s1")
+            root_folder.DeleteTask.assert_called_once_with("GAB_Schedule_s1", 0)
+
+            boot_res = win_svc.register_boot_autostart()
+            self.assertTrue(boot_res["success"])
+            self.assertEqual(boot_res["task_name"], "\\GAB\\GAB_AutoStart_OnLogon")
+            self.assertEqual(gab_folder.RegisterTaskDefinition.call_args[0][0], "GAB_AutoStart_OnLogon")
+            root_folder.DeleteTask.assert_any_call("GAB_AutoStart_OnLogon", 0)
+
+            del_res = win_svc.unregister_schedule("s1")
+            self.assertTrue(del_res["success"])
+            gab_folder.DeleteTask.assert_called_with("GAB_Schedule_s1", 0)
 
     def test_log_watchdog_split_utf8_and_resident_mode(self):
         import threading

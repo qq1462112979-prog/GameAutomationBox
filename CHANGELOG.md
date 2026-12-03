@@ -5,6 +5,14 @@
 
 ---
 
+## [v0.6.3] - 2026-12-03 (Windows 任务计划统一收拢至 `\GAB` 目录)
+
+### 1. Windows 任务计划程序目录收拢与平滑迁移
+* **统一收拢至 `\GAB` 子目录**：`WindowsSchedulerService` 新增 `task_folder = "\\GAB"`，定时唤醒任务（`\GAB\GAB_Schedule_<id>`）与开机静默自启任务（`\GAB\GAB_AutoStart_OnLogon`）统一注册至 Windows 任务计划程序库 `\GAB` 文件夹（COM 接口自动按需创建目录，`schtasks.exe` 同步写入 `\GAB\...` 完整路径）。
+* **历史根目录任务无感迁移与清理**：成功注册 `\GAB\` 任务后自动清理根目录 `\` 下遗留的同名旧任务防止双份触发；启动对齐（`sync_all_configured_schedules`）在管理员权限且启用开机自启时自动迁移根目录 `GAB_AutoStart_OnLogon`；查询与卸载接口同步兼容回退检查根目录残留，并补充对应单元测试。
+
+---
+
 ## [v0.6.2] - 2026-12-03 (版本子目录无锁自更新架构与鉴权下载修复)
 
 ### 1. GAB 本体自更新架构升级（方案 1：版本子目录 + 极简根启动器）
