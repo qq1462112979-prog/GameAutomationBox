@@ -1,6 +1,6 @@
 {
   "name": "gab-desktop",
-  "version": "0.6.3",
+  "version": "0.7.0",
   "description": "GameAutomationBox Desktop Application Shell",
   "private": true,
   "scripts": {

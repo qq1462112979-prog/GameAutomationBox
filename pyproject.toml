@@ -1,6 +1,6 @@
 [project]
 name = "gameautomationbox"
-version = "0.6.3"
+version = "0.7.0"
 description = "GameAutomationBox (GAB) - 二游自动化日常脚本统一管理工具箱"
 readme = "README.md"
 requires-python = ">=3.10"

@@ -5,6 +5,24 @@
 
 ---
 
+## [v0.7.0] - 2026-12-03 (全仓架构瘦身、高内聚模块化重构与静态类型零告警治理)
+
+### 1. 后端核心、服务与接口高内聚拆分 (Close #36, #38, #40, #41, #43)
+* **模拟器驱动与游戏环境解耦**：从 `emulator_driver.py` 提取 `adb_helper.py`、`emulator_base.py` 与 `emulator_bluestacks.py`；从 `game_env.py` 提取 `pc_game_launcher.py` 与 `emulator_env_lifecycle.py`，统一 CLI 输出/状态/分离启动原语。
+* **窗口控制与生命周期收拢**：将通用 Win32 窗口枚举、校准与焦距控制从 `window_manager.py` 剥离至 `gab/services/win32_window_ops.py`；将系统取消关机与定时终止动作统一收拢至 `gab/services/app_lifecycle.py`，并在 `runner.py` 补充异步预留/完成回调供 `scheduler.py` 复用。
+* **核心辅助与接口路由拆解**：从 `gab/core/win_utils.py` 提取 `win_process.py` 与 `win_shortcuts.py`；从 `gab/api/routers/system.py` 提取 `system_diagnostics.py` 诊断与历史路由；在 `gab/core/io_utils.py` 收拢原子写、无代理 HTTP 与元数据读取公共原语。
+* **冗余自研替代与深度瘦身**：用标准 `qrcode` 库替代自研 `qr_svg.py`，大幅精简 `icon_extractor.py`、`github_release_client.py`、`web_takeover.py`、`updater.py`、`tray_service.py`、`tray_win32.py` 与 `run_gab.py`。
+
+### 2. 前端模块化拆分、共享工具与样式 Token 统一 (Close #35, #37, #39, #42)
+* **超大视图拆解与解耦**：将 `game_window_panel.js` 拆分为 `game_window_shared.js`、`game_window_pc.js`、`game_window_emulator.js`；将 `dashboard_schedules.js` 拆出 `dashboard_schedule_editor.js`；将 `dashboard_pipeline.js` 拆出 `dashboard_pipeline_dnd.js` 与 `dashboard_pipeline_modal.js`。
+* **共享原语收拢与 HTML/CSS 瘦身**：将重复格式化、API 封装与 UI 辅助函数收敛至 `gab/web/js/shared/`（`formatters.js`、`api_client.js`、`ui_helpers.js`）；移除废弃 `motion.js`、`tabs_tray.js` 与大量冗余 CSS/HTML；统一移动端 PWA (`mobile.css` / `mobile_panels.css`) 与 PC 端 Design Tokens。
+
+### 3. 安全加固、领域测试重组与全仓门禁 (Close #35, #44)
+* **运行时缺陷与死代码清理**：修复 P0 运行时与接管/自更新边界缺陷，清理 P1 遗留死代码，并维持 Ruff 与 Pyrefly（`--min-severity warn`）零告警。
+* **测试按领域重组**：将臃肿的 `test_backend_core.py` 与 `test_services_extended.py` 按领域拆分为 `test_scheduler_and_watchdog.py`、`test_emulator_and_game_env.py`、`test_runner_and_execution_mode.py`、`test_takeover_and_window_control.py`、`test_updater_and_adapters.py`、`test_security_and_contracts.py` 并并入 `test_process_monitor.py`。
+
+---
+
 ## [v0.6.3] - 2026-12-03 (Windows 任务计划统一收拢至 `\GAB` 目录)
 
 ### 1. Windows 任务计划程序目录收拢与平滑迁移
