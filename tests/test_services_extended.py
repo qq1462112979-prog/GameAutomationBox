@@ -273,35 +273,12 @@ class TestUpdaterAndAdapterSpecs(unittest.TestCase):
         with (
             patch("gab.services.updater.config_manager.patch_tool_fields"),
             patch("gab.services.updater.fetch_latest_github_release", return_value=fake_release),
-            patch("gab.services.updater.fetch_release_staleness", return_value={"commits_since": 9, "age_days": 5.0}),
             patch("gab.services.updater.fetch_latest_github_commit") as mock_cm2,
         ):
             res2 = svc.check_tool_update(tool_tagged)
             mock_cm2.assert_not_called()
             self.assertFalse(res2["has_update"])
             self.assertEqual(res2["latest_version"], "v2.6.1")
-
-        # Release 滞后 >=20 commit 且 >=14 天，且远端 Commit 不同于本地 -> 提示 Commit 更新
-        with (
-            patch("gab.services.updater.config_manager.patch_tool_fields"),
-            patch("gab.services.updater.fetch_latest_github_release", return_value=fake_release),
-            patch("gab.services.updater.fetch_release_staleness", return_value={"commits_since": 25, "age_days": 20.0}),
-            patch("gab.services.updater.fetch_latest_github_commit", return_value={"found": True, "sha": "abcdef1", "message": "new", "error": ""}),
-        ):
-            res3 = svc.check_tool_update(tool_tagged)
-            self.assertTrue(res3["has_update"])
-            self.assertTrue(res3["latest_version"].startswith("git@abcdef1"))
-
-        # 若滞后但远端 Commit 与本地相同 -> 无需更新
-        with (
-            patch("gab.services.updater.config_manager.patch_tool_fields"),
-            patch("gab.services.updater.fetch_latest_github_release", return_value=fake_release),
-            patch("gab.services.updater.fetch_release_staleness", return_value={"commits_since": 25, "age_days": 20.0}),
-            patch("gab.services.updater.fetch_latest_github_commit", return_value={"found": True, "sha": "c2e3865", "message": "same", "error": ""}),
-        ):
-            res4 = svc.check_tool_update(tool_tagged)
-            self.assertFalse(res4["has_update"])
-            self.assertEqual(res4["latest_version"], "v2.6.1")
 
 
 class TestTakeoverContractAndWindowControl(unittest.TestCase):

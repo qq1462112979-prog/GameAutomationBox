@@ -227,7 +227,7 @@ export async function scanEmulatorPackagesForModal() {
     }
 }
 
-export async function selectScannedPackage(rawPkg) {
+export function selectScannedPackage(rawPkg) {
     let pkg = rawPkg || "";
     try { pkg = decodeURIComponent(pkg); } catch {}
     const input = document.getElementById("modalGameAndroidPkg");
@@ -235,30 +235,7 @@ export async function selectScannedPackage(rawPkg) {
     const listBox = document.getElementById("modalGamePkgList");
     if (listBox) listBox.style.display = "none";
     showToast(`已关联游戏包名: ${pkg}`, "#10b981");
-
-    // 静默从模拟器 APK 提取图标并持久化缓存，成功后刷新图标预览
-    const emuDir = (document.getElementById("modalGameEmuDir")?.value || "").trim();
-    const emuIdx = parseInt(document.getElementById("modalGameEmuIndex")?.value || "0", 10) || 0;
-    const adbAddr = (document.getElementById("modalGameAdbAddr")?.value || "").trim();
-    try {
-        const res = await apiCall("/api/emulators/extract-icon", "POST", {
-            emu_dir: emuDir,
-            index: emuIdx,
-            adb_address: adbAddr,
-            android_package: pkg,
-        });
-        if (res && res.success) {
-            refreshModalGameIconPreview();
-        } else {
-            const hintEl = document.getElementById("modalGameIconHint");
-            if (hintEl && res?.error) {
-                hintEl.textContent = res.error;
-                hintEl.style.color = "#f59e0b";
-            }
-        }
-    } catch {
-        refreshModalGameIconPreview();
-    }
+    refreshModalGameIconPreview();
 }
 
 export async function probeGameProcessesForModal() {

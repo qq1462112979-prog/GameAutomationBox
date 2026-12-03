@@ -135,7 +135,7 @@ def _clean_path(raw_path: str) -> str:
     return os.path.expandvars(p)
 
 
-def _render_hicon_dib(hicon: int, size: int, bg_white: bool = False) -> bytes:
+def _render_hicon_dib(hicon: int, size: int) -> bytes:
     """将 HICON 绘制到 32-bit 自顶向下 DIB 内存缓冲（带完整 GDI 空句柄与异常清理保护）"""
     hdc_screen = _user32.GetDC(0)
     if not hdc_screen:
@@ -163,7 +163,7 @@ def _render_hicon_dib(hicon: int, size: int, bg_white: bool = False) -> bytes:
 
         old_bmp = _gdi32.SelectObject(hdc_mem, hbmp)
         buf_len = size * size * 4
-        ctypes.memset(bits_ptr, 0xFF if bg_white else 0x00, buf_len)
+        ctypes.memset(bits_ptr, 0x00, buf_len)
         _user32.DrawIconEx(hdc_mem, 0, 0, hicon, size, size, 0, None, 0x0003)  # DI_NORMAL
         return ctypes.string_at(bits_ptr, buf_len)
     finally:
@@ -177,34 +177,11 @@ def _render_hicon_dib(hicon: int, size: int, bg_white: bool = False) -> bytes:
 
 
 def _hicon_to_png_bytes(hicon: int, size: int) -> Optional[bytes]:
-    raw_black = _render_hicon_dib(hicon, size, bg_white=False)
+    raw_black = _render_hicon_dib(hicon, size)
     if not raw_black:
         return None
     # DrawIconEx 在零填充 32bpp DIB 上输出预乘 alpha (BGRa)，转换为直通 RGBA
     img = Image.frombuffer("RGBa", (size, size), raw_black, "raw", "BGRa", 0, 1).convert("RGBA")
-
-    if img.getchannel("A").getextrema() == (0, 0):
-        # 兼容无 alpha 通道的旧式 1-bit 掩码图标（使用 Pillow >=10 通用 tobytes）
-        raw_white = _render_hicon_dib(hicon, size, bg_white=True)
-        if not raw_white:
-            return None
-        img_b = Image.frombuffer("RGBA", (size, size), raw_black, "raw", "BGRA", 0, 1)
-        img_w = Image.frombuffer("RGBA", (size, size), raw_white, "raw", "BGRA", 0, 1)
-        bytes_b = img_b.tobytes()
-        bytes_w = img_w.tobytes()
-        out_buf = bytearray(len(bytes_b))
-        has_opaque = False
-        for off in range(0, len(bytes_b), 4):
-            rb, gb, bb = bytes_b[off], bytes_b[off + 1], bytes_b[off + 2]
-            if rb == bytes_w[off] and gb == bytes_w[off + 1] and bb == bytes_w[off + 2]:
-                out_buf[off] = rb
-                out_buf[off + 1] = gb
-                out_buf[off + 2] = bb
-                out_buf[off + 3] = 255
-                has_opaque = True
-        if not has_opaque:
-            return None
-        img = Image.frombytes("RGBA", (size, size), bytes(out_buf))
 
     out = io.BytesIO()
     img.save(out, format="PNG")
@@ -408,86 +385,12 @@ def get_package_icon_cache_path(package_name: str) -> str:
     return os.path.join(icons_dir, f"{safe_pkg}.png")
 
 
-def save_package_icon_bytes(package_name: str, raw_bytes: bytes, size: int = 128) -> Optional[str]:
-    """将提取到的原始图标字节规范化为透明 PNG 并持久化缓存到 data/icons/"""
-    cache_path = get_package_icon_cache_path(package_name)
-    if not cache_path or not raw_bytes:
-        return None
-    try:
-        img = Image.open(io.BytesIO(raw_bytes)).convert("RGBA")
-        if img.width <= 0 or img.height <= 0:
-            return None
-        target_size = max(32, min(256, size or 128))
-        if img.width != target_size or img.height != target_size:
-            img = img.resize((target_size, target_size), Image.Resampling.LANCZOS)
-        os.makedirs(os.path.dirname(cache_path), exist_ok=True)
-        img.save(cache_path, format="PNG")
-        return cache_path
-    except Exception:
-        return None
-
-
 def load_cached_package_icon(package_name: str, size: int = 64) -> Optional[bytes]:
     """读取已缓存的包名 PNG 图标并按目标尺寸输出"""
     cache_path = get_package_icon_cache_path(package_name)
     if not cache_path or not os.path.isfile(cache_path):
         return None
     return extract_icon_png(cache_path, size=size)
-
-
-def _iter_emulator_icon_candidates(emu_dir: str, safe_pkg: str):
-    """按优先级生成各主流模拟器 (雷电/MuMu/夜神/逍遥/BlueStacks) 可能的宿主机图标缓存路径"""
-    exts = (".png", ".ico", ".webp")
-    # 1. 高频已知路径 (O(1) 命中)
-    rel_dirs = (
-        os.path.join("backup_ads", "appdata_cache"),  # 雷电
-        "icon",                                       # 雷电 / 通用
-        os.path.join("vms", "config", "icon"),        # 雷电多开配置
-        os.path.join("nx_main", "icon"),              # MuMu 12
-        os.path.join("nx_main", "res"),               # MuMu 12
-        os.path.join("shell", "icon"),                # MuMu 9/旧版
-        os.path.join("bin", "icon"),                  # 夜神
-        "image",                                      # 逍遥
-    )
-    for rdir in rel_dirs:
-        for suffix in ("", "_icon", "_icon64"):
-            for ext in exts:
-                yield os.path.join(emu_dir, rdir, f"{safe_pkg}{suffix}{ext}")
-
-    # 2. 受限深度 (<= 3 层) 通用扫描，兼容各品牌新版或多开子目录变化
-    skip_dirs = {"log", "logs", "log_zip", "temp", "tmp", "cache", "python", "qt", "locales"}
-    base_depth = emu_dir.rstrip("\\/").count(os.sep)
-    for root, dirs, files in os.walk(emu_dir):
-        depth = root.rstrip("\\/").count(os.sep) - base_depth
-        if depth >= 3:
-            dirs[:] = []
-        else:
-            dirs[:] = [d for d in dirs if d.lower() not in skip_dirs]
-        for fname in files:
-            low = fname.lower()
-            if low.startswith(safe_pkg.lower()) and low.endswith(exts):
-                yield os.path.join(root, fname)
-
-
-def find_local_emulator_cached_icon(emu_dir: str, package_name: str, size: int = 128) -> Optional[bytes]:
-    """从模拟器宿主机安装目录的图标缓存中直读对应包名图标并持久化 (免开模拟器)"""
-    emu_dir = (emu_dir or "").strip()
-    safe_pkg = _sanitize_package_name(package_name)
-    if not emu_dir or not safe_pkg or not os.path.isdir(emu_dir):
-        return None
-
-    seen = set()
-    for cand in _iter_emulator_icon_candidates(emu_dir, safe_pkg):
-        norm = os.path.normcase(cand)
-        if norm in seen:
-            continue
-        seen.add(norm)
-        if os.path.isfile(cand):
-            png = extract_icon_png(cand, size=size)
-            if png:
-                save_package_icon_bytes(package_name, png, size=128)
-                return png
-    return None
 
 
 def is_path_within_configured_roots(raw_path: str, games: Optional[list] = None, tools: Optional[list] = None) -> bool:
@@ -545,11 +448,9 @@ def is_path_within_configured_roots(raw_path: str, games: Optional[list] = None,
 def resolve_game_icon_png(
     exec_path: str = "",
     package_name: str = "",
-    emu_dir: str = "",
-    configured_games: Optional[list] = None,
     size: int = 64,
 ) -> Optional[bytes]:
-    """统一解析游戏图标：本地可执行路径 -> 已缓存包名图标 -> 模拟器宿主机缓存"""
+    """统一解析游戏图标：本地可执行路径 -> 已缓存包名图标"""
     if exec_path:
         png = extract_icon_png(exec_path, size=size)
         if png:
@@ -559,178 +460,10 @@ def resolve_game_icon_png(
     if not pkg:
         return None
 
-    cached = load_cached_package_icon(pkg, size=size)
-    if cached:
-        return cached
-
-    target_emu = (emu_dir or "").strip()
-    if not target_emu and configured_games:
-        for g in configured_games:
-            g_pkg = getattr(g, "android_package", "") if hasattr(g, "android_package") else g.get("android_package", "")
-            g_emu = getattr(g, "emulator_dir", "") if hasattr(g, "emulator_dir") else g.get("emulator_dir", "")
-            if g_pkg == pkg and g_emu:
-                target_emu = g_emu
-                break
-
-    if target_emu:
-        return find_local_emulator_cached_icon(target_emu, pkg, size=size)
-    return None
-
-
-def pick_best_apk_icon_entry(unzip_list_output: str) -> str:
-    """从 unzip -l 输出中挑选最可能是游戏主图标的高清位图路径"""
-    candidates: list[tuple[int, int, str]] = []
-    dpi_weights = {
-        "xxxhdpi": 60,
-        "xxhdpi": 50,
-        "xhdpi": 40,
-        "hdpi": 30,
-        "mdpi": 20,
-        "ldpi": 10,
-    }
-    for line in unzip_list_output.splitlines():
-        m = re.match(r"^\s*(\d+)\s+\S+\s+\S+\s+(.+?)\s*$", line)
-        if not m:
-            continue
-        fsize = int(m.group(1))
-        entry = m.group(2).strip()
-        lower = entry.lower()
-        if fsize <= 0 or lower.endswith(".9.png"):
-            continue
-        if not lower.endswith((".png", ".webp", ".jpg", ".jpeg")):
-            continue
-        if not (lower.startswith("res/") or "mipmap" in lower or "drawable" in lower):
-            continue
-
-        bname = os.path.basename(lower)
-        stem = os.path.splitext(bname)[0]
-        if stem in ("ic_launcher", "app_icon", "game_icon"):
-            name_score = 120
-        elif stem in ("ic_launcher_round", "ic_app_icon"):
-            name_score = 110
-        elif "ic_launcher" in stem or "app_icon" in stem:
-            name_score = 90
-        elif "icon" in stem and "bg" not in stem and "background" not in stem and "notification" not in stem:
-            name_score = 60
-        else:
-            continue
-
-        dpi_score = 0
-        for dpi_tag, w in dpi_weights.items():
-            if dpi_tag in lower:
-                dpi_score = w
-                break
-
-        candidates.append((name_score + dpi_score, fsize, entry))
-
-    if not candidates:
-        return ""
-    candidates.sort(key=lambda x: (x[0], x[1]), reverse=True)
-    return candidates[0][2]
-
-
-def is_valid_image_bytes(raw: bytes) -> bool:
-    """校验字节流是否为有效可解码图像"""
-    if not raw:
-        return False
-    try:
-        from PIL import Image
-        with Image.open(io.BytesIO(raw)) as im:
-            im.verify()
-        return True
-    except Exception:
-        return False
-
-
-def _read_apk_entry_bytes(
-    run_adb_fn: Any,
-    adb_exe: str,
-    adb_addr: str,
-    unzip_parts: List[str],
-    apk_path: str,
-    entry: str,
-) -> Optional[bytes]:
-    """优先通过 exec-out 流式读取 APK 内部条目，失败时回退至设备端临时解压 + pull"""
-    import shlex
-    import subprocess
-    import tempfile
-    import uuid
-    from gab.core.win_utils import NO_WINDOW_FLAGS
-
-    try:
-        res = subprocess.run(
-            [adb_exe, "-s", adb_addr, "exec-out", *unzip_parts, "-p", apk_path, entry],
-            capture_output=True,
-            timeout=8.0,
-            creationflags=NO_WINDOW_FLAGS,
-        )
-        if res.returncode == 0 and is_valid_image_bytes(res.stdout):
-            return res.stdout
-    except Exception:
-        pass
-
-    remote_tmp = f"/data/local/tmp/gab_icon_{os.getpid()}_{uuid.uuid4().hex[:6]}.bin"
-    local_tmp = ""
-    try:
-        cmd_str = " ".join(unzip_parts)
-        shell_cmd = f"{cmd_str} -p {shlex.quote(apk_path)} {shlex.quote(entry)} > {shlex.quote(remote_tmp)}"
-        ok_uz, _ = run_adb_fn(adb_exe, ["-s", adb_addr, "shell", shell_cmd], timeout=8.0)
-        if not ok_uz:
-            return None
-        fd, local_tmp = tempfile.mkstemp(prefix="gab_icon_", suffix=".bin")
-        os.close(fd)
-        ok_pull, _ = run_adb_fn(adb_exe, ["-s", adb_addr, "pull", remote_tmp, local_tmp], timeout=8.0)
-        if ok_pull and os.path.isfile(local_tmp):
-            with open(local_tmp, "rb") as f:
-                data = f.read()
-            if is_valid_image_bytes(data):
-                return data
-    except Exception:
-        pass
-    finally:
-        run_adb_fn(adb_exe, ["-s", adb_addr, "shell", "rm", "-f", remote_tmp], timeout=3.0)
-        if local_tmp and os.path.isfile(local_tmp):
-            try:
-                os.remove(local_tmp)
-            except Exception:
-                pass
-    return None
+    return load_cached_package_icon(pkg, size=size)
 
 
 def build_icon_cache_headers(version: str = "", max_age_seconds: int = 120) -> Dict[str, str]:
     """根据版本签名参数生成图标 HTTP 缓存响应头，避免无版本请求命中长期旧缓存"""
     cache_control = f"private, max-age={max(0, max_age_seconds)}" if version.strip() else "no-cache"
     return {"Cache-Control": cache_control}
-
-
-def extract_apk_package_icon_bytes(
-    adb_helper_cls: Any,
-    adb_addr: str,
-    package_name: str,
-    emu_dir: str = "",
-) -> Optional[bytes]:
-    """轻量化从模拟器内目标 APK 提取图标位图字节 (免全量拉取 APK)"""
-    pkg = (package_name or "").strip()
-    adb_exe = adb_helper_cls.resolve_adb_executable(emu_dir)
-    if not pkg or not adb_exe or not adb_helper_cls.ensure_connected(adb_addr, emu_dir):
-        return None
-
-    ok_path, out_path = adb_helper_cls.run_adb(adb_exe, ["-s", adb_addr, "shell", "pm", "path", pkg], timeout=4.0)
-    apk_paths = [
-        line[len("package:"):].strip()
-        for line in (out_path or "").splitlines()
-        if line.strip().startswith("package:")
-    ] if ok_path else []
-    if not apk_paths:
-        return None
-    apk_path = next((p for p in apk_paths if p.endswith("base.apk")), apk_paths[0])
-
-    for unzip_parts in (["unzip"], ["busybox", "unzip"]):
-        ok_ls, out_ls = adb_helper_cls.run_adb(
-            adb_exe, ["-s", adb_addr, "shell", *unzip_parts, "-l", apk_path], timeout=8.0
-        )
-        if ok_ls and out_ls:
-            entry = pick_best_apk_icon_entry(out_ls)
-            if entry:
-                return _read_apk_entry_bytes(adb_helper_cls.run_adb, adb_exe, adb_addr, unzip_parts, apk_path, entry)
-    return None

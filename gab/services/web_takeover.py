@@ -414,54 +414,6 @@ class WebTakeoverService:
             except Exception:
                 pass
 
-    def sniff_and_sync_web_port(self, tool: ToolConfig, pid: int, runner: Any) -> None:
-        """在工具启动后异步探测其实际监听的 Web 端口，按适配器规则自动自愈同步"""
-        from gab.adapters.registry import adapter_registry
-
-        adapter = adapter_registry.get_adapter(tool.adapter_id)
-        candidates = adapter.get_detect_ports()
-        ws_spec = adapter.spec.web_service
-        if not candidates and not tool.web_ui_url and not (ws_spec and ws_spec.enabled):
-            return
-
-        def _worker():
-            time.sleep(2.5)
-            try:
-                ports_found = self.collect_process_tree_listening_ports(pid)
-
-                active_port = next((cand for cand in candidates if cand in ports_found), None)
-                if not active_port and ports_found:
-                    active_port = ports_found[0]
-
-                if active_port and (tool.web_ui_url or (ws_spec and ws_spec.enabled and ws_spec.auto_sync_url)):
-                    if tool.web_ui_url:
-                        m = re.search(r":(\d+)", tool.web_ui_url)
-                        if m:
-                            old_port = int(m.group(1))
-                            if old_port != active_port:
-                                new_url = re.sub(r":\d+", f":{active_port}", tool.web_ui_url)
-                                tool.web_ui_url = new_url
-                                config_manager.patch_tool_fields(tool.id, web_ui_url=new_url)
-                                runner.emit_system_log(
-                                    f"[{tool.name}] 适配器自愈探测到实际 WebUI 端口为 {active_port} (原 {old_port})，已自动同步更新",
-                                    tool.id,
-                                )
-                                runner.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "web_ui_url": new_url})
-                    else:
-                        tmpl = (ws_spec.default_web_url_template if ws_spec else "") or "http://127.0.0.1:{port}"
-                        new_url = tmpl.replace("{port}", str(active_port))
-                        tool.web_ui_url = new_url
-                        config_manager.patch_tool_fields(tool.id, web_ui_url=new_url)
-                        runner.emit_system_log(
-                            f"[{tool.name}] 探测到实际 WebUI 端口 {active_port}，已自动填充 Web 地址: {new_url}",
-                            tool.id,
-                        )
-                        runner.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "web_ui_url": new_url})
-            except Exception:
-                pass
-
-        threading.Thread(target=_worker, daemon=True).start()
-
     @staticmethod
     def _build_url_with_port(base_url: str, port: int, template: str = "") -> str:
         if base_url:

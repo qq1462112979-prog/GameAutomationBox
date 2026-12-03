@@ -221,19 +221,6 @@ class AdbHelper:
                         return m.group(1)
         return ""
 
-    @staticmethod
-    def _pick_best_apk_icon_entry(unzip_list_output: str) -> str:
-        from gab.services.icon_extractor import pick_best_apk_icon_entry
-
-        return pick_best_apk_icon_entry(unzip_list_output)
-
-    @classmethod
-    def extract_package_icon_bytes(cls, adb_addr: str, package_name: str, emu_dir: str = "") -> Optional[bytes]:
-        """轻量化从模拟器内目标 APK 提取图标位图字节 (委托 icon_extractor 实现)"""
-        from gab.services.icon_extractor import extract_apk_package_icon_bytes
-
-        return extract_apk_package_icon_bytes(cls, adb_addr, package_name, emu_dir=emu_dir)
-
 
 class BaseEmulatorDriver(ABC):
     """模拟器多开 CLI 驱动基类"""

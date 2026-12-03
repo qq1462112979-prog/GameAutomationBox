@@ -13,23 +13,12 @@ from gab.core.models import GameEntry, WindowControlConfig
 from gab.services.game_env import GameLaunchError, game_env_manager
 from gab.services.icon_extractor import (
     build_icon_cache_headers,
-    find_local_emulator_cached_icon,
-    get_package_icon_cache_path,
     is_path_within_configured_roots,
     resolve_game_icon_png,
-    save_package_icon_bytes,
 )
 from gab.services.runner import runner_service
 
 router = APIRouter()
-
-
-class ExtractEmulatorIconRequest(BaseModel):
-    emu_dir: str = ""
-    index: int = 0
-    adb_address: str = ""
-    android_package: str = ""
-    force: bool = False
 
 
 class TestPcWindowRequest(BaseModel):
@@ -61,7 +50,7 @@ def remove_game_entry(game_id: str, delete_tools: bool = False):
 
 @router.get("/api/games/icon")
 def get_game_executable_icon(path: str = "", package: str = "", emu_dir: str = "", size: int = 64, v: str = ""):
-    """从游戏路径、已缓存的 Android 包名或模拟器本地缓存目录提取并输出透明 PNG 图标"""
+    """从游戏路径或已缓存的 Android 包名提取并输出透明 PNG 图标"""
     games = config_manager.config.games
     tools = config_manager.config.tools
     if (path and not is_path_within_configured_roots(path, games, tools)) or (
@@ -72,8 +61,6 @@ def get_game_executable_icon(path: str = "", package: str = "", emu_dir: str = "
     png_bytes = resolve_game_icon_png(
         exec_path=path,
         package_name=package,
-        emu_dir=emu_dir,
-        configured_games=games,
         size=size,
     )
     if not png_bytes:
@@ -181,56 +168,6 @@ def test_emulator_window(req: TestEmulatorWindowRequest):
         window_control=req.window_control,
     )
     return test_emulator_window_launch(draft_game, emit_log=runner_service.emit_system_log)
-
-
-@router.post("/api/emulators/extract-icon")
-def extract_emulator_package_icon(req: ExtractEmulatorIconRequest):
-    """按 Android 包名从模拟器 APK 中轻量化提取图标并持久化缓存到 data/icons/"""
-    from gab.services.emulator_driver import AdbHelper, emulator_driver_manager
-
-    pkg = (req.android_package or "").strip()
-    if not pkg:
-        return {"success": False, "error": "Android 包名不能为空"}
-
-    cache_path = get_package_icon_cache_path(pkg)
-    if not req.force and cache_path and os.path.isfile(cache_path):
-        return {
-            "success": True,
-            "cached": True,
-            "package": pkg,
-            "icon_url": f"/api/games/icon?package={pkg}&size=64",
-        }
-
-    emu_dir_clean = (req.emu_dir or "").strip()
-    if emu_dir_clean:
-        local_png = find_local_emulator_cached_icon(emu_dir_clean, pkg, size=128)
-        if local_png:
-            return {
-                "success": True,
-                "cached": False,
-                "source": "emulator_local_cache",
-                "package": pkg,
-                "icon_url": f"/api/games/icon?package={pkg}&size=64",
-            }
-
-    adb_addr = emulator_driver_manager.resolve_adb_address(emu_dir_clean, req.index, req.adb_address)
-    if not adb_addr:
-        return {"success": False, "error": "未找到可用的 ADB 连接地址"}
-
-    raw_bytes = AdbHelper.extract_package_icon_bytes(adb_addr, pkg, emu_dir_clean)
-    if not raw_bytes:
-        return {"success": False, "error": f"未能从 {pkg} 的 APK 中提取到位图图标（模拟器可能未开启或无 unzip）"}
-
-    saved_path = save_package_icon_bytes(pkg, raw_bytes, size=128)
-    if not saved_path:
-        return {"success": False, "error": "图标解码或写入缓存失败"}
-
-    return {
-        "success": True,
-        "cached": False,
-        "package": pkg,
-        "icon_url": f"/api/games/icon?package={pkg}&size=64",
-    }
 
 
 @router.post("/api/games/{game_id}/launch")

@@ -27,13 +27,10 @@ from gab.core.config import config_manager
 from gab.core.models import ToolConfig, UpdateMethod
 from gab.core.win_utils import NO_WINDOW_FLAGS, decode_console_bytes, split_safe_command
 from gab.services.github_release_client import (
-    STALE_RELEASE_MIN_COMMITS,
-    STALE_RELEASE_MIN_DAYS,
     download_github_release_asset,
     extract_commit_sha,
     fetch_latest_github_commit,
     fetch_latest_github_release,
-    fetch_release_staleness,
     get_network_config,
     is_newer_version,
     is_same_commit,
@@ -198,33 +195,6 @@ class UpdaterService:
 
                     if is_newer_version(tool.update.current_version, tag_name):
                         release_info["has_update"] = True
-                    else:
-                        staleness = fetch_release_staleness(
-                            repo=repo,
-                            tag_name=tag_name,
-                            branch=tool.update.branch,
-                            published_at=rel.get("published_at", ""),
-                            net_cfg=net_cfg,
-                        )
-                        commits_since = staleness.get("commits_since")
-                        age_days = staleness.get("age_days")
-                        if (
-                            commits_since is not None
-                            and commits_since >= STALE_RELEASE_MIN_COMMITS
-                            and age_days is not None
-                            and age_days >= STALE_RELEASE_MIN_DAYS
-                        ):
-                            cm = fetch_latest_github_commit(repo, net_cfg)
-                            if cm.get("found"):
-                                sha = cm["sha"]
-                                local_sha = extract_commit_sha(tool.update.current_version)
-                                if not (local_sha and is_same_commit(local_sha, sha)):
-                                    git_ver = f"git@{sha}"
-                                    tool.update.latest_version = git_ver
-                                    release_info["latest_version"] = (
-                                        f"{git_ver} (Release {tag_name} 已滞后 {commits_since} 提交/{int(age_days)} 天)"
-                                    )
-                                    release_info["has_update"] = True
                 elif rel.get("no_releases"):
                     # 仓库确实没有发布过 Release，回退检测最新 Commit
                     prefer_commit = True

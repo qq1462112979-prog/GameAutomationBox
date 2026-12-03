@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """
-安卓端与远程访问服务 (Remote Access, Auth, LAN Discovery & Pure-Python QR SVG)
+安卓端与远程访问服务 (Remote Access, Auth, LAN Discovery & QR SVG)
 负责：
 1. 判断请求来源是本机回环 (127.0.0.1/localhost) 还是局域网/异地远程请求
 2. 基于 HMAC-SHA256 的远程访问口令认证、一次性 5 分钟扫码配对码、防爆破限流
 3. 自动探测本机活跃局域网 / Tailscale / ZeroTier IP 地址
-4. 零外部依赖纯 Python QR Code SVG 生成器 (Byte 模式 UTF-8, ECC Level M, Version 1~10)
+4. 基于 segno 的轻量化配对二维码 SVG 生成器
 5. Windows 防火墙端口检测与管理员权限下一键放行
 """
 
@@ -26,14 +26,14 @@ try:
 except ImportError:
     psutil = None
 
+import segno
+
 from gab.core.config import config_manager
-from gab.core.qr_svg import encode_qr_matrix, generate_qr_svg
 from gab.core.win_utils import NO_WINDOW_FLAGS
 
 __all__ = [
     "RemoteAuthManager",
     "remote_auth_manager",
-    "encode_qr_matrix",
     "generate_qr_svg",
     "get_lan_addresses",
     "get_firewall_status",
@@ -41,6 +41,19 @@ __all__ = [
     "is_local_request",
     "require_local_request",
 ]
+
+
+def generate_qr_svg(text: str, pixel_size: int = 220, border: int = 2) -> str:
+    """使用 segno 生成简洁清晰的配对二维码 SVG 字符串"""
+    qr = segno.make(text or "", error="m")
+    mod_size = qr.symbol_size(scale=1, border=max(0, border))[0]
+    scale = max(1, pixel_size // max(1, mod_size))
+    return qr.svg_inline(
+        scale=scale,
+        border=max(0, border),
+        dark="#0f172a",
+        light="#ffffff",
+    )
 
 
 # -------------------------------------------------------------------------

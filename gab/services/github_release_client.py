@@ -4,23 +4,14 @@ GitHub Releases / Commits 抓取、资产匹配与语义化版本比对客户端
 为 UpdaterService 提供无状态的网络请求（API 优先 + 网页端/Atom 回退）与版本号判定逻辑。
 """
 
-import json
 import os
 import re
-import shutil
-import subprocess
 import urllib.parse
-from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import requests
 
 from gab.core.config import config_manager
-from gab.core.win_utils import NO_WINDOW_FLAGS, decode_console_bytes
-
-# 当最新 Release 相对主分支滞后过多 Commit 且距发布已过较长时间时，补充提示 Commit 更新
-STALE_RELEASE_MIN_COMMITS = 20
-STALE_RELEASE_MIN_DAYS = 14
 
 
 def get_network_config() -> Dict[str, Any]:
@@ -204,92 +195,25 @@ def github_get(
     )
 
 
-def resolve_github_auth_token(allow_gh_cli: bool = False) -> str:
-    """读取可选 GitHub 访问令牌（优先环境变量，按需回退本机已登录 gh CLI 令牌）"""
+def resolve_github_auth_token() -> str:
+    """读取环境变量中的可选 GitHub 访问令牌"""
     for env_key in ("GAB_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"):
         val = os.environ.get(env_key, "").strip()
         if val:
             return val
-
-    if allow_gh_cli:
-        gh_exe = shutil.which("gh")
-        if gh_exe:
-            try:
-                res = subprocess.run(
-                    [gh_exe, "auth", "token"],
-                    capture_output=True,
-                    timeout=5,
-                    creationflags=NO_WINDOW_FLAGS,
-                )
-                if res.returncode == 0:
-                    token = decode_console_bytes(res.stdout or b"").strip()
-                    if token:
-                        return token
-            except Exception:
-                pass
     return ""
-
-
-def _get_github_auth_token() -> str:
-    """读取环境变量中的可选 GitHub 访问令牌"""
-    return resolve_github_auth_token(allow_gh_cli=False)
 
 
 def _build_github_api_headers() -> Dict[str, str]:
     headers = {"Accept": "application/vnd.github.v3+json", "User-Agent": "GameAutomationBox/1.0"}
-    token = _get_github_auth_token()
+    token = resolve_github_auth_token()
     if token:
         headers["Authorization"] = f"Bearer {token}"
     return headers
 
 
-def _fetch_release_via_gh_cli(repo: str, net_cfg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """当 API/网页匿名通道受限或仓库为私有时，尝试通过本机已登录 gh CLI 静默读取最新 Release"""
-    gh_exe = shutil.which("gh")
-    if not gh_exe:
-        return None
-
-    env = os.environ.copy()
-    proxies = net_cfg.get("proxies") or {}
-    http_proxy = str(proxies.get("http") or proxies.get("https") or "").strip()
-    if http_proxy:
-        env.setdefault("HTTP_PROXY", http_proxy)
-        env.setdefault("HTTPS_PROXY", http_proxy)
-
-    try:
-        res = subprocess.run(
-            [gh_exe, "api", f"repos/{repo}/releases/latest"],
-            capture_output=True,
-            timeout=6,
-            env=env,
-            creationflags=NO_WINDOW_FLAGS,
-        )
-        if res.returncode != 0:
-            return None
-        raw = decode_console_bytes(res.stdout or b"").strip()
-        if not raw.startswith("{"):
-            return None
-        data = json.loads(raw)
-        tag_name = str(data.get("tag_name") or data.get("name") or "").strip()
-        if not tag_name:
-            return None
-        return {
-            "found": True,
-            "no_releases": False,
-            "source": "gh",
-            "tag_name": tag_name,
-            "release_url": data.get("html_url", f"https://github.com/{repo}/releases/tag/{tag_name}"),
-            "release_notes": (data.get("body") or "")[:600],
-            "published_at": data.get("published_at") or "",
-            "assets": data.get("assets", []),
-            "error": "",
-        }
-    except Exception:
-        return None
-
-
 def fetch_latest_github_release(repo: str, net_cfg: Dict[str, Any]) -> Dict[str, Any]:
-    """获取 GitHub 仓库最新 Release 信息与资产列表（API 优先，受限自动回退网页/gh CLI）"""
+    """获取 GitHub 仓库最新 Release 信息与资产列表（API 优先，受限自动回退网页）"""
     proxies = net_cfg.get("proxies") or {}
     api_headers = _build_github_api_headers()
     web_headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) GameAutomationBox/1.0"}
@@ -332,14 +256,11 @@ def fetch_latest_github_release(repo: str, net_cfg: Dict[str, Any]) -> Dict[str,
             elif loc.rstrip("/").endswith("/releases"):
                 return {"found": False, "no_releases": True, "error": ""}
         elif w_resp.status_code == 404:
-            gh_res = _fetch_release_via_gh_cli(repo, net_cfg)
-            if gh_res is not None:
-                return gh_res
             if api_status_code in (401, 403):
                 return {
                     "found": False,
                     "no_releases": False,
-                    "error": f"{api_error}，且网页端不可访问 (HTTP 404；若仓库为私有，请设为公开、配置 GITHUB_TOKEN 或登录 gh CLI)",
+                    "error": f"{api_error}，且网页端不可访问 (HTTP 404；若仓库为私有，请设为公开或配置 GITHUB_TOKEN)",
                 }
             return {"found": False, "no_releases": True, "error": ""}
         elif w_resp.status_code == 200:
@@ -350,9 +271,6 @@ def fetch_latest_github_release(repo: str, net_cfg: Dict[str, Any]) -> Dict[str,
                 return {"found": False, "no_releases": True, "error": ""}
 
         if not tag_name:
-            gh_res = _fetch_release_via_gh_cli(repo, net_cfg)
-            if gh_res is not None:
-                return gh_res
             return {
                 "found": False,
                 "no_releases": False,
@@ -393,9 +311,6 @@ def fetch_latest_github_release(repo: str, net_cfg: Dict[str, Any]) -> Dict[str,
             "error": "",
         }
     except Exception as e:
-        gh_res = _fetch_release_via_gh_cli(repo, net_cfg)
-        if gh_res is not None:
-            return gh_res
         err_detail = f"{api_error}; 网页回退失败: {e}" if api_error else str(e)
         return {"found": False, "no_releases": False, "error": err_detail}
 
@@ -432,87 +347,17 @@ def fetch_latest_github_commit(repo: str, net_cfg: Dict[str, Any]) -> Dict[str, 
     return {"found": False, "error": "未能获取仓库 Commit 信息"}
 
 
-def calc_age_days(iso_str: str) -> Optional[float]:
-    """计算 ISO-8601 时间戳距当前 UTC 经过的天数"""
-    raw = (iso_str or "").strip()
-    if not raw:
-        return None
-    try:
-        normalized = raw.replace("Z", "+00:00")
-        dt = datetime.fromisoformat(normalized)
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return max(0.0, (datetime.now(timezone.utc) - dt).total_seconds() / 86400.0)
-    except Exception:
-        return None
-
-
-def fetch_release_staleness(
-    repo: str,
-    tag_name: str,
-    branch: str,
-    published_at: str,
-    net_cfg: Dict[str, Any],
-) -> Dict[str, Any]:
-    """探测最新 Release 相对主分支滞后的 Commit 数与发布距今天数"""
-    age_days = calc_age_days(published_at)
-    if age_days is not None and age_days < STALE_RELEASE_MIN_DAYS:
-        return {"commits_since": None, "age_days": age_days}
-
-    proxies = net_cfg.get("proxies") or {}
-    web_headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) GameAutomationBox/1.0"}
-    encoded_tag = urllib.parse.quote(tag_name, safe="")
-    tag_page_url = f"https://github.com/{repo}/releases/tag/{encoded_tag}"
-    commits_since: Optional[int] = None
-
-    try:
-        resp = github_get(tag_page_url, web_headers, proxies, timeout=8)
-        if resp.status_code == 200:
-            if age_days is None:
-                m_time = re.search(r'<relative-time[^>]+datetime="([^"]+)"', resp.text)
-                if not m_time:
-                    m_time = re.search(r'datetime="(\d{4}-\d{2}-\d{2}T[^"]+)"', resp.text)
-                if m_time:
-                    age_days = calc_age_days(m_time.group(1))
-            m_commits = re.search(
-                r'(\d[\d,]*)\s+commits?\s+</a>\s*to\s+[^\n<]+\s+since\s+this\s+release',
-                resp.text,
-                re.IGNORECASE | re.DOTALL,
-            )
-            if m_commits:
-                commits_since = int(m_commits.group(1).replace(",", ""))
-    except Exception:
-        pass
-
-    if commits_since is None and (age_days is None or age_days >= STALE_RELEASE_MIN_DAYS):
-        api_headers = {"Accept": "application/vnd.github.v3+json", "User-Agent": "GameAutomationBox/1.0"}
-        target_branch = urllib.parse.quote((branch or "main").strip() or "main", safe="")
-        compare_url = f"https://api.github.com/repos/{repo}/compare/{encoded_tag}...{target_branch}"
-        try:
-            c_resp = github_get(compare_url, api_headers, proxies, timeout=8)
-            if c_resp.status_code == 200:
-                commits_since = c_resp.json().get("ahead_by")
-        except Exception:
-            pass
-
-    return {"commits_since": commits_since, "age_days": age_days}
-
-
 def _build_asset_download_attempts(
     browser_download_url: str,
     api_asset_url: str,
     mirror_prefix: str,
-    release_source: str,
 ) -> List[Tuple[str, str]]:
-    """构建 Release 资产下载候选线路（私有/gh 源优先走 API 鉴权通道，公开源优先加速镜像）"""
+    """构建 Release 资产下载候选线路（公开源优先加速镜像，失败回退直连与 API 鉴权通道）"""
     browser_url = (browser_download_url or "").strip()
     api_url = (api_asset_url or "").strip()
     mirror_url = f"{mirror_prefix}{browser_url}" if (mirror_prefix and browser_url) else ""
 
-    if release_source == "gh" and api_url:
-        raw_attempts = [("api", api_url), ("mirror", mirror_url), ("direct", browser_url)]
-    else:
-        raw_attempts = [("mirror", mirror_url), ("direct", browser_url), ("api", api_url)]
+    raw_attempts = [("mirror", mirror_url), ("direct", browser_url), ("api", api_url)]
     return [(mode, url) for mode, url in raw_attempts if url]
 
 
@@ -533,9 +378,9 @@ def _open_asset_download_stream(
             allow_redirects=True,
         )
 
-    token = resolve_github_auth_token(allow_gh_cli=True)
+    token = resolve_github_auth_token()
     if not token:
-        raise RuntimeError("未配置 GITHUB_TOKEN 且未检测到可用的 gh CLI 登录态")
+        raise RuntimeError("未配置 GITHUB_TOKEN")
 
     api_headers = {
         "Accept": "application/octet-stream",
@@ -586,7 +431,6 @@ def download_github_release_asset(
         browser_download_url=browser_download_url,
         api_asset_url=api_asset_url,
         mirror_prefix=mirror_prefix,
-        release_source=release_source,
     )
     if not attempts:
         raise RuntimeError("缺少可用的 Release 资产下载地址")
@@ -620,7 +464,7 @@ def download_github_release_asset(
             # 仅当无更具体的 HTTP/网络错误时记录缺少令牌提示，避免覆盖公网 404 等真实原因
             if mode == "api" and last_err is not None and "未配置 GITHUB_TOKEN" in str(exc):
                 if "404" in str(last_err) or "403" in str(last_err) or "401" in str(last_err):
-                    last_err = RuntimeError(f"{last_err}（若仓库为私有，请配置 GITHUB_TOKEN 或登录 gh CLI）")
+                    last_err = RuntimeError(f"{last_err}（若仓库为私有，请配置 GITHUB_TOKEN）")
             else:
                 last_err = exc
             if os.path.exists(dest_path):

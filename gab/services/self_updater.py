@@ -164,7 +164,7 @@ class SelfUpdaterService:
                     "sha256_api_url": (sha_asset.get("url") or "") if sha_asset else "",
                 }
         elif rel.get("no_releases"):
-            result["error"] = "未获取到公开发布的 Release（若仓库为私有，请设为公开、配置 GITHUB_TOKEN 或登录 gh CLI）"
+            result["error"] = "未获取到公开发布的 Release（若仓库为私有，请设为公开或配置 GITHUB_TOKEN）"
 
         with self._lock:
             self._last_check = dict(result)

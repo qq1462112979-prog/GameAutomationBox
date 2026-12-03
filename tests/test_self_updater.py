@@ -132,44 +132,21 @@ class TestGabSelfUpdater(unittest.TestCase):
         self.assertEqual(r_remote_apply.status_code, 403)
         self.assertEqual(json.loads(r_remote_apply.text)["detail"], "仅允许本机桌面客户端访问该接口")
 
-    def test_github_release_403_plus_web_404_preserves_error_and_uses_gh_fallback(self):
+    def test_github_release_403_plus_web_404_preserves_error(self):
         fake_403 = SimpleNamespace(status_code=403, text="rate limit", headers={})
         fake_404 = SimpleNamespace(status_code=404, text="Not Found", headers={})
 
-        with (
-            patch("gab.services.github_release_client.github_get", side_effect=[fake_403, fake_404]),
-            patch("gab.services.github_release_client._fetch_release_via_gh_cli", return_value=None),
-        ):
+        with patch("gab.services.github_release_client.github_get", side_effect=[fake_403, fake_404]):
             res_err = fetch_latest_github_release("owner/private-repo", {"proxies": {}})
             self.assertFalse(res_err["found"])
             self.assertFalse(res_err["no_releases"])
             self.assertIn("403", res_err["error"])
 
-        gh_payload = {
-            "found": True,
-            "no_releases": False,
-            "source": "gh",
-            "tag_name": "v0.5.3",
-            "release_url": "https://github.com/owner/private-repo/releases/tag/v0.5.3",
-            "release_notes": "notes",
-            "published_at": "2026-11-29T00:00:00Z",
-            "assets": [{"name": "GameAutomationBox_v0.5.3.zip", "browser_download_url": "https://example.com/a.zip", "size": 1024}],
-            "error": "",
-        }
-        with (
-            patch("gab.services.github_release_client.github_get", side_effect=[fake_403, fake_404]),
-            patch("gab.services.github_release_client._fetch_release_via_gh_cli", return_value=gh_payload),
-        ):
-            res_gh = fetch_latest_github_release("owner/private-repo", {"proxies": {}})
-            self.assertTrue(res_gh["found"])
-            self.assertEqual(res_gh["source"], "gh")
-            self.assertEqual(res_gh["tag_name"], "v0.5.3")
-
     def test_check_self_update_preserves_api_url_and_source(self):
         svc = SelfUpdaterService()
         fake_rel = {
             "found": True,
-            "source": "gh",
+            "source": "api",
             "tag_name": "v0.6.1",
             "release_url": "https://github.com/qq1462112979-prog/GameAutomationBox/releases/tag/v0.6.1",
             "release_notes": "notes",
@@ -190,7 +167,7 @@ class TestGabSelfUpdater(unittest.TestCase):
         ):
             res = svc.check_self_update(force=True)
             self.assertTrue(res["has_update"])
-            self.assertEqual(res["source"], "gh")
+            self.assertEqual(res["source"], "api")
             self.assertEqual(
                 res["recommended_asset"]["api_url"],
                 "https://api.github.com/repos/qq1462112979-prog/GameAutomationBox/releases/assets/825921702",
@@ -226,33 +203,10 @@ class TestGabSelfUpdater(unittest.TestCase):
             return _FakeResp(404, {}, [])
 
         with tempfile.TemporaryDirectory() as tmp:
-            dest_gh = Path(tmp) / "gh.zip"
-            progress_events = []
-            with (
-                patch("gab.services.github_release_client.resolve_github_auth_token", return_value="tok_123"),
-                patch("gab.services.github_release_client._request_with_proxy_fallback", side_effect=_fake_req),
-            ):
-                res = download_github_release_asset(
-                    browser_download_url="https://github.com/owner/repo/releases/download/v0.6.1/app.zip",
-                    dest_path=str(dest_gh),
-                    net_cfg={"proxies": {}, "mirror_prefix": "https://ghfast.top/"},
-                    api_asset_url="https://api.github.com/repos/owner/repo/releases/assets/99",
-                    release_source="gh",
-                    on_progress=lambda got, total: progress_events.append((got, total)),
-                )
-            self.assertEqual(res["source_mode"], "api")
-            self.assertEqual(dest_gh.read_bytes(), b"PK\x03\x04ok")
-            self.assertEqual(progress_events[-1], (6, 6))
-            # gh 源应优先直接走 API 鉴权并两段式跟随预签名重定向，避免向签名链接透传 Authorization
-            self.assertIn("api.github.com", seen_calls[0][0])
-            self.assertEqual(seen_calls[0][1].get("Authorization"), "Bearer tok_123")
-            self.assertFalse(seen_calls[0][2])
-            self.assertIn("release-assets.githubusercontent.com", seen_calls[1][0])
-            self.assertNotIn("Authorization", seen_calls[1][1])
-
-            # 若 release_source="api"（如环境变量 GITHUB_TOKEN），镜像与直连 404 后仍能自动回退至 API 资产通道
+            # 镜像与直连 404 后自动回退至 API 资产通道，并两段式跟随预签名重定向（避免向签名链接透传 Authorization）
             seen_calls.clear()
             dest_api = Path(tmp) / "api.zip"
+            progress_events = []
             with (
                 patch("gab.services.github_release_client.resolve_github_auth_token", return_value="tok_456"),
                 patch("gab.services.github_release_client._request_with_proxy_fallback", side_effect=_fake_req),
@@ -263,12 +217,18 @@ class TestGabSelfUpdater(unittest.TestCase):
                     net_cfg={"proxies": {}, "mirror_prefix": "https://ghfast.top/"},
                     api_asset_url="https://api.github.com/repos/owner/repo/releases/assets/99",
                     release_source="api",
+                    on_progress=lambda got, total: progress_events.append((got, total)),
                 )
             self.assertEqual(res2["source_mode"], "api")
             self.assertEqual(dest_api.read_bytes(), b"PK\x03\x04ok")
+            self.assertEqual(progress_events[-1], (6, 6))
             self.assertTrue(seen_calls[0][0].startswith("https://ghfast.top/"))
             self.assertTrue(seen_calls[1][0].startswith("https://github.com/"))
             self.assertIn("api.github.com", seen_calls[2][0])
+            self.assertEqual(seen_calls[2][1].get("Authorization"), "Bearer tok_456")
+            self.assertFalse(seen_calls[2][2])
+            self.assertIn("release-assets.githubusercontent.com", seen_calls[3][0])
+            self.assertNotIn("Authorization", seen_calls[3][1])
 
             # 无令牌时保留原始 404 并附带私有仓库提示
             dest_fail = Path(tmp) / "fail.zip"

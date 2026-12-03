@@ -519,8 +519,6 @@ def execute_single_attempt(
             bufsize=0,
             creationflags=(0 if effective_use_gui else NO_WINDOW_FLAGS),
         )
-        if tool.web_ui_url:
-            web_takeover_service.sniff_and_sync_web_port(tool, proc.pid, runner)
     except Exception as e:
         runner._record_start_failure(
             tool,

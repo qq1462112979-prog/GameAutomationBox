@@ -266,11 +266,11 @@ class TestLauncherAndResidentWatchdog(unittest.TestCase):
         self.assertEqual(terminated, [4242])
 
     def test_adapter_user_overlay_and_qr_svg(self):
-        from gab.core.qr_svg import generate_qr_svg
+        from gab.services.remote_access import generate_qr_svg
 
         svg = generate_qr_svg("http://192.168.1.10:8765/m?pair=123456")
         self.assertTrue(svg.startswith("<svg "))
-        self.assertIn("<rect ", svg)
+        self.assertIn("<path ", svg)
 
         with tempfile.TemporaryDirectory() as tmp:
             builtin_dir = Path(tmp) / "builtin"

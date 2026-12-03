@@ -520,25 +520,15 @@ class TestEmulatorDriverAndAdb(unittest.TestCase):
              patch.object(AdbHelper, "run_adb", side_effect=fake_monkey_aborted):
             self.assertFalse(AdbHelper.launch_package("127.0.0.1:5555", "com.missing.pkg"))
 
-    def test_package_icon_pick_and_cache(self):
+    def test_package_icon_local_cache(self):
         import io
         import tempfile
+        from pathlib import Path
         from unittest.mock import patch
         from PIL import Image
         from fastapi.testclient import TestClient
         from gab.api.server import app
-        from gab.services.emulator_driver import AdbHelper
         from gab.services import icon_extractor
-
-        unzip_out = (
-            "  1234  2026-01-01 00:00   res/drawable-mdpi-v4/ic_launcher.png\n"
-            "  5678  2026-01-01 00:00   res/mipmap-xxxhdpi-v4/ic_launcher.png\n"
-            "  9999  2026-01-01 00:00   res/mipmap-xxxhdpi-v4/ic_launcher_background.png\n"
-        )
-        self.assertEqual(
-            AdbHelper._pick_best_apk_icon_entry(unzip_out),
-            "res/mipmap-xxxhdpi-v4/ic_launcher.png",
-        )
 
         buf = io.BytesIO()
         Image.new("RGBA", (32, 32), (16, 185, 129, 255)).save(buf, format="PNG")
@@ -546,8 +536,9 @@ class TestEmulatorDriverAndAdb(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             with patch.object(icon_extractor, "get_app_base_dir", return_value=tmp):
-                saved = icon_extractor.save_package_icon_bytes("com.test.game", png_bytes, size=64)
-                self.assertIsNotNone(saved)
+                cache_path = Path(icon_extractor.get_package_icon_cache_path("com.test.game"))
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                cache_path.write_bytes(png_bytes)
                 loaded = icon_extractor.load_cached_package_icon("com.test.game", size=48)
                 self.assertIsNotNone(loaded)
 

@@ -34,8 +34,7 @@ function _syncCachesAfterMutation(url, method, body, res) {
         bumpToolIconRevision(res?.tool?.id || body?.id || "");
         return;
     }
-    if ((cleanPath === "/api/games" && upperMethod === "POST")
-        || (cleanPath === "/api/emulators/extract-icon" && upperMethod === "POST" && res?.success)) {
+    if (cleanPath === "/api/games" && upperMethod === "POST") {
         bumpGameIconRevision();
         bumpToolIconRevision();
         return;
