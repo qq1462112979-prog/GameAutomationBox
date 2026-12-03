@@ -31,6 +31,7 @@ from gab.services.github_release_client import (
     STALE_RELEASE_MIN_COMMITS,
     STALE_RELEASE_MIN_DAYS,
     calc_age_days,
+    download_github_release_asset,
     extract_commit_sha,
     fetch_latest_github_commit,
     fetch_latest_github_release,
@@ -487,8 +488,10 @@ class UpdaterService:
                 raise RuntimeError("未在 Release 中找到适用于 Windows 系统的压缩包资产")
 
             asset_name = best_asset.get("name")
-            download_url = best_asset.get("browser_download_url")
-            if not download_url:
+            download_url = str(best_asset.get("browser_download_url") or "").strip()
+            api_asset_url = str(best_asset.get("url") or "").strip()
+            release_source = str(rel.get("source") or "").strip()
+            if not download_url and not api_asset_url:
                 raise RuntimeError("Release 资产缺少有效的下载地址 (browser_download_url)")
             asset_size = best_asset.get("size") or 0
             size_mb = round(asset_size / (1024 * 1024), 2)
@@ -497,12 +500,6 @@ class UpdaterService:
             runner_service.emit_system_log(
                 f"[{tool_name}] 匹配到更新安装包: {asset_name} ({size_label})，版本: {tag_name}", tool_id
             )
-
-            # 步骤 3: 确定下载 URL (优先应用加速镜像)
-            download_targets = []
-            if net_cfg["mirror_prefix"]:
-                download_targets.append(f"{net_cfg['mirror_prefix']}{download_url}")
-            download_targets.append(download_url)
 
             # 准备临时存储文件
             run_nonce = uuid.uuid4().hex[:6]
@@ -521,68 +518,61 @@ class UpdaterService:
                     "error": None
                 }
 
-            # 步骤 4: 执行流式下载
-            download_success = False
-            last_err = None
+            # 步骤 3-4: 执行流式下载（自动兼容加速镜像与私有仓库 API 鉴权通道）
+            progress_state = {
+                "last_log_time": time.time(),
+                "last_log_bytes": 0,
+            }
 
-            for target_url in download_targets:
+            def _on_attempt(_mode: str, target_url: str) -> None:
+                progress_state["last_log_time"] = time.time()
+                progress_state["last_log_bytes"] = 0
                 runner_service.emit_system_log(f"[{tool_name}] 正在连接下载源: {target_url[:60]}...", tool_id)
-                try:
-                    with requests.get(target_url, stream=True, timeout=20, proxies=net_cfg["proxies"]) as r:
-                        if r.status_code not in (200, 206):
-                            raise RuntimeError(f"HTTP 状态码异常: {r.status_code}")
 
-                        total_length = int(r.headers.get("content-length") or asset_size)
-                        downloaded = 0
-                        start_time = time.time()
-                        last_log_time = start_time
-                        last_log_bytes = 0
+            def _on_attempt_error(_mode: str, exc: Exception) -> None:
+                runner_service.emit_system_log(f"[{tool_name}] 下载源连接失败，尝试备用线路: {exc}", tool_id)
 
-                        with open(temp_zip_path, "wb") as f:
-                            for chunk in r.iter_content(chunk_size=128 * 1024):
-                                if chunk:
-                                    f.write(chunk)
-                                    downloaded += len(chunk)
-                                    now = time.time()
-                                    duration = now - last_log_time
-                                    
-                                    # 每 0.8 秒更新一次速度与前端进度
-                                    if duration >= 0.8:
-                                        speed_mb = (downloaded - last_log_bytes) / (1024 * 1024) / duration
-                                        pct = int((downloaded / total_length) * 100) if total_length > 0 else 0
-                                        pct = min(99, max(0, pct))
-                                        speed_str = f"{speed_mb:.1f} MB/s"
-                                        
-                                        with self._lock:
-                                            self._tasks[tool_id]["percent"] = pct
-                                            self._tasks[tool_id]["downloaded_bytes"] = downloaded
-                                            self._tasks[tool_id]["total_bytes"] = total_length
-                                            self._tasks[tool_id]["speed_str"] = speed_str
-                                            self._tasks[tool_id]["message"] = f"下载中 {pct}% ({speed_str})"
+            def _on_progress(downloaded: int, total_length: int) -> None:
+                now = time.time()
+                duration = now - progress_state["last_log_time"]
+                if duration < 0.8:
+                    return
+                speed_mb = (downloaded - progress_state["last_log_bytes"]) / (1024 * 1024) / duration
+                pct = int((downloaded / total_length) * 100) if total_length > 0 else 0
+                pct = min(99, max(0, pct))
+                speed_str = f"{speed_mb:.1f} MB/s"
 
-                                        # 每 20% 在控制台输出一次阶段日志
-                                        if pct % 20 == 0:
-                                            runner_service.emit_system_log(
-                                                f"[{tool_name}] 下载进度: {pct}% ({round(downloaded/(1024*1024), 1)}/{round(total_length/(1024*1024), 1)} MB, {speed_str})",
-                                                tool_id
-                                            )
+                with self._lock:
+                    self._tasks[tool_id]["percent"] = pct
+                    self._tasks[tool_id]["downloaded_bytes"] = downloaded
+                    self._tasks[tool_id]["total_bytes"] = total_length
+                    self._tasks[tool_id]["speed_str"] = speed_str
+                    self._tasks[tool_id]["message"] = f"下载中 {pct}% ({speed_str})"
 
-                                        last_log_time = now
-                                        last_log_bytes = downloaded
+                if pct % 20 == 0:
+                    runner_service.emit_system_log(
+                        f"[{tool_name}] 下载进度: {pct}% ({round(downloaded/(1024*1024), 1)}/{round(total_length/(1024*1024), 1)} MB, {speed_str})",
+                        tool_id
+                    )
 
-                        download_success = True
-                        break
-                except Exception as e:
-                    last_err = e
-                    runner_service.emit_system_log(f"[{tool_name}] 下载源连接失败，尝试备用线路: {e}", tool_id)
-                    if os.path.exists(temp_zip_path):
-                        try:
-                            os.remove(temp_zip_path)
-                        except Exception:
-                            pass
+                progress_state["last_log_time"] = now
+                progress_state["last_log_bytes"] = downloaded
 
-            if not download_success:
-                raise RuntimeError(f"下载失败: {last_err}")
+            try:
+                download_github_release_asset(
+                    browser_download_url=download_url,
+                    dest_path=temp_zip_path,
+                    net_cfg=net_cfg,
+                    api_asset_url=api_asset_url,
+                    release_source=release_source,
+                    expected_size=int(asset_size),
+                    timeout=20,
+                    on_progress=_on_progress,
+                    on_attempt=_on_attempt,
+                    on_attempt_error=_on_attempt_error,
+                )
+            except Exception as e:
+                raise RuntimeError(f"下载失败: {e}") from e
 
             # 步骤 5: 解压缩到临时解压目录
             with self._lock:

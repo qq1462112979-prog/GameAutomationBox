@@ -1,8 +1,11 @@
 # -*- coding: utf-8 -*-
 """GAB 自身版本检测与便携版平滑升级单元测试。"""
 
+import hashlib
 import io
 import json
+import os
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -13,7 +16,10 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from gab.api.server import app
-from gab.services.github_release_client import fetch_latest_github_release
+from gab.services.github_release_client import (
+    download_github_release_asset,
+    fetch_latest_github_release,
+)
 from gab.services.self_updater import APP_SERVER_EXE_NAME, SelfUpdaterService
 
 
@@ -171,6 +177,242 @@ class TestGabSelfUpdater(unittest.TestCase):
             self.assertTrue(res_gh["found"])
             self.assertEqual(res_gh["source"], "gh")
             self.assertEqual(res_gh["tag_name"], "v0.5.3")
+
+    def test_check_self_update_preserves_api_url_and_source(self):
+        svc = SelfUpdaterService()
+        fake_rel = {
+            "found": True,
+            "source": "gh",
+            "tag_name": "v0.6.1",
+            "release_url": "https://github.com/qq1462112979-prog/GameAutomationBox/releases/tag/v0.6.1",
+            "release_notes": "notes",
+            "published_at": "2026-12-03T06:44:22Z",
+            "assets": [
+                {
+                    "name": "GameAutomationBox_v0.6.1.zip",
+                    "url": "https://api.github.com/repos/qq1462112979-prog/GameAutomationBox/releases/assets/825921702",
+                    "browser_download_url": "https://github.com/qq1462112979-prog/GameAutomationBox/releases/download/v0.6.1/GameAutomationBox_v0.6.1.zip",
+                    "size": 2048,
+                }
+            ],
+        }
+        with (
+            patch.object(svc, "get_current_version", return_value="0.6.0"),
+            patch.object(svc, "is_portable_install", return_value=True),
+            patch("gab.services.self_updater.fetch_latest_github_release", return_value=fake_rel),
+        ):
+            res = svc.check_self_update(force=True)
+            self.assertTrue(res["has_update"])
+            self.assertEqual(res["source"], "gh")
+            self.assertEqual(
+                res["recommended_asset"]["api_url"],
+                "https://api.github.com/repos/qq1462112979-prog/GameAutomationBox/releases/assets/825921702",
+            )
+            self.assertEqual(res["recommended_asset"]["size"], 2048)
+
+    def test_download_github_release_asset_handles_private_api_redirect_and_fallback(self):
+        class _FakeResp:
+            def __init__(self, status_code: int, headers: dict, chunks: list[bytes]):
+                self.status_code = status_code
+                self.headers = headers
+                self._chunks = chunks
+                self.closed = False
+
+            def iter_content(self, chunk_size: int = 1024):
+                return iter(self._chunks)
+
+            def close(self):
+                self.closed = True
+
+        seen_calls = []
+
+        def _fake_req(url, headers, proxies, timeout=20, stream=False, allow_redirects=True):
+            seen_calls.append((url, dict(headers), allow_redirects))
+            if "api.github.com" in url:
+                return _FakeResp(
+                    302,
+                    {"location": "https://release-assets.githubusercontent.com/signed-zip?sig=abc"},
+                    [],
+                )
+            if "release-assets.githubusercontent.com" in url:
+                return _FakeResp(200, {"content-length": "6"}, [b"PK\x03", b"\x04ok"])
+            return _FakeResp(404, {}, [])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest_gh = Path(tmp) / "gh.zip"
+            progress_events = []
+            with (
+                patch("gab.services.github_release_client.resolve_github_auth_token", return_value="tok_123"),
+                patch("gab.services.github_release_client._request_with_proxy_fallback", side_effect=_fake_req),
+            ):
+                res = download_github_release_asset(
+                    browser_download_url="https://github.com/owner/repo/releases/download/v0.6.1/app.zip",
+                    dest_path=str(dest_gh),
+                    net_cfg={"proxies": {}, "mirror_prefix": "https://ghfast.top/"},
+                    api_asset_url="https://api.github.com/repos/owner/repo/releases/assets/99",
+                    release_source="gh",
+                    on_progress=lambda got, total: progress_events.append((got, total)),
+                )
+            self.assertEqual(res["source_mode"], "api")
+            self.assertEqual(dest_gh.read_bytes(), b"PK\x03\x04ok")
+            self.assertEqual(progress_events[-1], (6, 6))
+            # gh 源应优先直接走 API 鉴权并两段式跟随预签名重定向，避免向签名链接透传 Authorization
+            self.assertIn("api.github.com", seen_calls[0][0])
+            self.assertEqual(seen_calls[0][1].get("Authorization"), "Bearer tok_123")
+            self.assertFalse(seen_calls[0][2])
+            self.assertIn("release-assets.githubusercontent.com", seen_calls[1][0])
+            self.assertNotIn("Authorization", seen_calls[1][1])
+
+            # 若 release_source="api"（如环境变量 GITHUB_TOKEN），镜像与直连 404 后仍能自动回退至 API 资产通道
+            seen_calls.clear()
+            dest_api = Path(tmp) / "api.zip"
+            with (
+                patch("gab.services.github_release_client.resolve_github_auth_token", return_value="tok_456"),
+                patch("gab.services.github_release_client._request_with_proxy_fallback", side_effect=_fake_req),
+            ):
+                res2 = download_github_release_asset(
+                    browser_download_url="https://github.com/owner/repo/releases/download/v0.6.1/app.zip",
+                    dest_path=str(dest_api),
+                    net_cfg={"proxies": {}, "mirror_prefix": "https://ghfast.top/"},
+                    api_asset_url="https://api.github.com/repos/owner/repo/releases/assets/99",
+                    release_source="api",
+                )
+            self.assertEqual(res2["source_mode"], "api")
+            self.assertEqual(dest_api.read_bytes(), b"PK\x03\x04ok")
+            self.assertTrue(seen_calls[0][0].startswith("https://ghfast.top/"))
+            self.assertTrue(seen_calls[1][0].startswith("https://github.com/"))
+            self.assertIn("api.github.com", seen_calls[2][0])
+
+            # 无令牌时保留原始 404 并附带私有仓库提示
+            dest_fail = Path(tmp) / "fail.zip"
+            with (
+                patch("gab.services.github_release_client.resolve_github_auth_token", return_value=""),
+                patch("gab.services.github_release_client._request_with_proxy_fallback", side_effect=_fake_req),
+            ):
+                with self.assertRaises(RuntimeError) as ctx:
+                    download_github_release_asset(
+                        browser_download_url="https://github.com/owner/repo/releases/download/v0.6.1/app.zip",
+                        dest_path=str(dest_fail),
+                        net_cfg={"proxies": {}, "mirror_prefix": ""},
+                        api_asset_url="https://api.github.com/repos/owner/repo/releases/assets/99",
+                        release_source="api",
+                    )
+                self.assertIn("404", str(ctx.exception))
+                self.assertIn("GITHUB_TOKEN", str(ctx.exception))
+                self.assertFalse(dest_fail.exists())
+
+    def test_verify_zip_sha256_accepts_valid_and_rejects_mismatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            zpath = Path(tmp) / "GameAutomationBox_v0.6.2.zip"
+            zpath.write_bytes(b"sample_zip_bytes")
+            digest = hashlib.sha256(b"sample_zip_bytes").hexdigest()
+
+            SelfUpdaterService.verify_zip_sha256(
+                zpath,
+                f"{digest}  GameAutomationBox_v0.6.2.zip\n",
+                "GameAutomationBox_v0.6.2.zip",
+            )
+            with self.assertRaises(RuntimeError):
+                SelfUpdaterService.verify_zip_sha256(
+                    zpath,
+                    f"{'0' * 64}  GameAutomationBox_v0.6.2.zip\n",
+                    "GameAutomationBox_v0.6.2.zip",
+                )
+
+    def test_resolve_versioned_payload_and_apply_versioned_staging_preserves_data(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "GAB_Portable"
+            old_ver_dir = root / "versions" / "v0.6.1"
+            old_ver_dir.mkdir(parents=True)
+            (old_ver_dir / APP_SERVER_EXE_NAME).write_bytes(b"OLD_SERVER")
+            (root / "GameAutomationBox.exe").write_bytes(b"OLD_LAUNCHER")
+            (root / "current.txt").write_text("v0.6.1\n", encoding="utf-8")
+            data_cfg = root / "data" / "gab_config.json"
+            data_cfg.parent.mkdir(parents=True)
+            data_cfg.write_text('{"keep_me": true}', encoding="utf-8")
+
+            zip_file = Path(tmp) / "GameAutomationBox_v0.6.2.zip"
+            zip_file.write_bytes(
+                _make_zip_bytes(
+                    {
+                        "GameAutomationBox_v0.6.2/GameAutomationBox.exe": b"NEW_LAUNCHER",
+                        "GameAutomationBox_v0.6.2/current.txt": b"v0.6.2\n",
+                        "GameAutomationBox_v0.6.2/data/gab_config.json": b'{"keep_me": false}',
+                        "GameAutomationBox_v0.6.2/versions/v0.6.2/GameAutomationBox_Server.exe": b"NEW_SERVER",
+                        "GameAutomationBox_v0.6.2/versions/v0.6.2/bin/GameAutomationBox.exe": b"NEW_TAURI",
+                    }
+                )
+            )
+            src_dir = Path(SelfUpdaterService.prepare_portable_payload(str(zip_file), str(Path(tmp) / "ext")))
+            payload_dir, new_launcher, is_ver = SelfUpdaterService.resolve_versioned_payload(src_dir)
+            self.assertTrue(is_ver)
+            self.assertIsNotNone(new_launcher)
+
+            target_dir, relaunch_exe = SelfUpdaterService.apply_versioned_staging(
+                payload_dir=payload_dir,
+                new_launcher=new_launcher,
+                target_ver="v0.6.2",
+                base_dir=root,
+                current_runtime_dir=old_ver_dir,
+            )
+            self.assertEqual(target_dir.name, "v0.6.2")
+            self.assertEqual(relaunch_exe, root / "GameAutomationBox.exe")
+            self.assertEqual((target_dir / APP_SERVER_EXE_NAME).read_bytes(), b"NEW_SERVER")
+            self.assertEqual((root / "GameAutomationBox.exe").read_bytes(), b"NEW_LAUNCHER")
+            self.assertEqual((root / "current.txt").read_text(encoding="utf-8").strip(), "v0.6.2")
+            self.assertEqual(data_cfg.read_text(encoding="utf-8"), '{"keep_me": true}')
+
+    def test_cleanup_old_versions_retains_active_and_previous_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            versions = root / "versions"
+            v1 = versions / "v0.6.0"
+            v2 = versions / "v0.6.1"
+            v3 = versions / "v0.6.2"
+            stale_tmp = versions / ".staging_abc"
+            for idx, d in enumerate((v1, v2, v3, stale_tmp), start=1):
+                d.mkdir(parents=True)
+                (d / APP_SERVER_EXE_NAME).write_bytes(b"MZ")
+                os.utime(d, (1700000000 + idx * 100, 1700000000 + idx * 100))
+
+            (root / "GameAutomationBox.exe").write_bytes(b"L")
+            (root / "current.txt").write_text("v0.6.2\n", encoding="utf-8")
+
+            with (
+                patch.object(SelfUpdaterService, "is_versioned_install", return_value=True),
+                patch("gab.services.self_updater.get_app_base_dir", return_value=root),
+                patch("gab.services.self_updater.get_runtime_dir", return_value=v3),
+            ):
+                removed = SelfUpdaterService.cleanup_old_versions(max_keep=2)
+            self.assertGreaterEqual(removed, 2)
+            self.assertFalse(stale_tmp.exists())
+            self.assertFalse(v1.exists())
+            self.assertTrue(v2.exists())
+            self.assertTrue(v3.exists())
+
+    def test_win_utils_versioned_layout_separates_root_and_runtime_dir(self):
+        from gab.core import win_utils
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "GAB_App"
+            ver_dir = root / "versions" / "v0.6.2"
+            ver_dir.mkdir(parents=True)
+            server_exe = ver_dir / APP_SERVER_EXE_NAME
+            launcher_exe = root / "GameAutomationBox.exe"
+            server_exe.write_bytes(b"MZ")
+            launcher_exe.write_bytes(b"MZ")
+
+            with (
+                patch.object(win_utils, "is_frozen_app", return_value=True),
+                patch.object(sys, "executable", str(server_exe)),
+            ):
+                self.assertEqual(win_utils.get_runtime_dir(), ver_dir.resolve())
+                self.assertEqual(win_utils.get_app_base_dir(), root.resolve())
+                cmd_launcher, args_launcher = win_utils.build_self_launch_command(["--tray"], prefer_launcher=True)
+                self.assertEqual(Path(cmd_launcher).resolve(), launcher_exe.resolve())
+                self.assertEqual(args_launcher, ["--tray"])
+                cmd_direct, _ = win_utils.build_self_launch_command(["--elevated-child"], prefer_launcher=False)
+                self.assertEqual(Path(cmd_direct).resolve(), server_exe.resolve())
 
 
 if __name__ == "__main__":

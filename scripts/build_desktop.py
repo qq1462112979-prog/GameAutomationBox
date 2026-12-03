@@ -16,6 +16,7 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 TAURI_DIR = BASE_DIR / "src-tauri"
+LAUNCHER_DIR = BASE_DIR / "src-launcher"
 
 
 def _is_ascii_path(path: Path) -> bool:
@@ -26,18 +27,19 @@ def _is_ascii_path(path: Path) -> bool:
         return False
 
 
-def _resolve_cargo_target_dir() -> Path:
+def _resolve_cargo_target_dir(subdir_name: str = "gab_cargo_target") -> Path:
     """优先使用 CARGO_TARGET_DIR；若仓库含非 ASCII 路径则自动回落至临时 ASCII 目录规避 MinGW windres 限制"""
     env_target = os.environ.get("CARGO_TARGET_DIR", "").strip()
     if env_target:
-        p = Path(env_target)
+        p = Path(env_target) / subdir_name if subdir_name != "gab_cargo_target" else Path(env_target)
         p.mkdir(parents=True, exist_ok=True)
         return p
 
-    if _is_ascii_path(TAURI_DIR):
-        p = TAURI_DIR / "target"
+    base = TAURI_DIR if subdir_name == "gab_cargo_target" else LAUNCHER_DIR
+    if _is_ascii_path(base):
+        p = base / "target"
     else:
-        p = Path(tempfile.gettempdir()) / "gab_cargo_target"
+        p = Path(tempfile.gettempdir()) / subdir_name
     p.mkdir(parents=True, exist_ok=True)
     return p
 
@@ -86,30 +88,65 @@ def find_cargo() -> str:
     return "cargo"
 
 
-def build_tauri(release: bool = True):
-    print("=" * 68)
-    print("  GameAutomationBox - 原生 Tauri 一体化桌面壳构建")
-    print("=" * 68)
-
-    cargo_exe = find_cargo()
-    print(f"[构建] 正在使用 Cargo: {cargo_exe}")
-
-    target_dir = _resolve_cargo_target_dir()
+def _prepare_rust_build_env(target_dir: Path) -> dict[str, str]:
+    """构造 Cargo 构建环境变量并同步暂存 ASCII 图标路径"""
     env = os.environ.copy()
-
-    # 将图标复制到纯 ASCII 缓存目录并通过环境变量传入 build.rs
     src_icon = TAURI_DIR / "icons" / "icon.ico"
     if src_icon.exists():
         ascii_icon = target_dir / "icon.ico"
         shutil.copy2(src_icon, ascii_icon)
         env["GAB_WINDOW_ICON_PATH"] = str(ascii_icon)
 
-    build_cwd = _resolve_build_cwd()
-
     extra_paths = [p for p in (_resolve_mingw_bin(), str(Path.home() / ".cargo" / "bin")) if p]
     if extra_paths:
         env["PATH"] = ";".join(extra_paths) + ";" + env.get("PATH", "")
     env["CARGO_TARGET_DIR"] = str(target_dir)
+    return env
+
+
+def build_launcher(cargo_exe: str, release: bool = True) -> bool:
+    """编译便携版根入口极简 Rust 启动器 -> bin/GameAutomationBox_Launcher.exe"""
+    if not (LAUNCHER_DIR / "Cargo.toml").exists():
+        print(f"[警告] 未找到启动器工程 {LAUNCHER_DIR}，跳过编译。")
+        return False
+
+    target_dir = _resolve_cargo_target_dir("gab_launcher_target")
+    env = _prepare_rust_build_env(target_dir)
+    cmd = [cargo_exe, "build"]
+    if release:
+        cmd.append("--release")
+
+    print(f"[构建] 正在编译根入口轻启动器 (工作区: {LAUNCHER_DIR} -> 缓存: {target_dir})...")
+    res = subprocess.run(cmd, cwd=str(LAUNCHER_DIR), env=env)
+    if res.returncode != 0:
+        print("[错误] 根入口启动器编译失败。")
+        return False
+
+    sub_dir = "release" if release else "debug"
+    out_exe = target_dir / sub_dir / "gab-launcher.exe"
+    if not out_exe.exists():
+        print(f"[错误] 未找到启动器产物: {out_exe}")
+        return False
+
+    bin_dir = BASE_DIR / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    dest_exe = bin_dir / "GameAutomationBox_Launcher.exe"
+    shutil.copy2(out_exe, dest_exe)
+    print(f"[成功] 根入口轻启动器已就绪: {dest_exe}")
+    return True
+
+
+def build_tauri(release: bool = True):
+    print("=" * 68)
+    print("  GameAutomationBox - 原生 Tauri 桌面壳与启动器构建")
+    print("=" * 68)
+
+    cargo_exe = find_cargo()
+    print(f"[构建] 正在使用 Cargo: {cargo_exe}")
+
+    target_dir = _resolve_cargo_target_dir("gab_cargo_target")
+    env = _prepare_rust_build_env(target_dir)
+    build_cwd = _resolve_build_cwd()
 
     cmd = [cargo_exe, "build"]
     if release:
@@ -137,12 +174,14 @@ def build_tauri(release: bool = True):
             if loader_dll.exists():
                 shutil.copy2(loader_dll, bin_dir / "WebView2Loader.dll")
 
+            launcher_ok = build_launcher(cargo_exe, release=release)
             print("=" * 68)
             print(f"[成功] 原生一体化桌面可执行文件已就绪: {target_exe}")
             print(f"[成功] 核心动态库就绪: {bin_dir / 'WebView2Loader.dll'}")
-            print("       后续双击 start_gab.bat 将自动拉起该原生一体化客户端！")
+            if launcher_ok:
+                print(f"[成功] 版本化根启动器已就绪: {bin_dir / 'GameAutomationBox_Launcher.exe'}")
             print("=" * 68)
-            return True
+            return launcher_ok
     print("[错误] 编译失败，请检查上方编译输出。")
     return False
 

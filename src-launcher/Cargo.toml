@@ -1,0 +1,11 @@
+[package]
+name = "gab-launcher"
+version = "0.1.0"
+edition = "2024"
+description = "Thin root launcher for GameAutomationBox versioned portable layout"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

@@ -115,7 +115,7 @@ def elevate_to_admin(silent: bool = True):
     if silent and "--console" not in sys.argv[1:]:
         extra.append("--silent")
     forwarded = _build_forwarded_args(extra)
-    target_exe, cmd_args = build_self_launch_command(forwarded, prefer_windowless=silent)
+    target_exe, cmd_args = build_self_launch_command(forwarded, prefer_windowless=silent, prefer_launcher=False)
     full_params = subprocess.list2cmdline(cmd_args)
     show_cmd = 0 if silent else 1
     print("[GAB] 正在请求 Windows 管理员权限 (用于系统任务计划托管及二游特权客户端)...")

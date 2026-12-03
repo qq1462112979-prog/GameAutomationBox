@@ -8,6 +8,7 @@ GameAutomationBox (GAB) - 绿色便携发布版一键打包工具
 4. 组装完全独立、数据隔离、开箱即用的发布目录 dist/GameAutomationBox_v{version}/
 """
 
+import hashlib
 import json
 import os
 import shutil
@@ -19,6 +20,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DIST_ROOT = BASE_DIR / "dist"
 BUILD_WORK_DIR = BASE_DIR / "build" / "pyinstaller"
 APP_EXE_NAME = "GameAutomationBox_Server"
+ROOT_LAUNCHER_NAME = "GameAutomationBox.exe"
 
 
 def read_project_version() -> str:
@@ -46,17 +48,18 @@ def ensure_pyinstaller_ready():
 
 
 def ensure_tauri_shell_ready():
-    """确保 Tauri 原生桌面壳已就绪；若缺失则自动触发 build_desktop.py 构建"""
+    """确保 Tauri 原生桌面壳与版本化根启动器已就绪；若缺失则自动触发 build_desktop.py 构建"""
     tauri_exe = BASE_DIR / "bin" / "GameAutomationBox.exe"
     loader_dll = BASE_DIR / "bin" / "WebView2Loader.dll"
-    if tauri_exe.exists() and loader_dll.exists():
+    launcher_exe = BASE_DIR / "bin" / "GameAutomationBox_Launcher.exe"
+    if tauri_exe.exists() and loader_dll.exists() and launcher_exe.exists():
         return
 
-    print("[打包] 未检测到完整的原生桌面壳 (bin/GameAutomationBox.exe)，正在尝试自动编译...")
+    print("[打包] 未检测到完整的原生桌面壳或根启动器，正在尝试自动编译...")
     build_script = Path(__file__).resolve().parent / "build_desktop.py"
     res = subprocess.run([sys.executable, str(build_script)], cwd=str(BASE_DIR))
-    if res.returncode != 0 or not tauri_exe.exists() or not loader_dll.exists():
-        print("[错误] 原生桌面壳构建失败，请先单独运行 scripts/build_desktop.py 排查。")
+    if res.returncode != 0 or not tauri_exe.exists() or not loader_dll.exists() or not launcher_exe.exists():
+        print("[错误] 原生桌面壳或根启动器构建失败，请先单独运行 scripts/build_desktop.py 排查。")
         sys.exit(1)
 
 
@@ -153,14 +156,21 @@ def build_release(make_zip: bool = False):
         print(f"[错误] 未找到打包产物目录: {staged_app_dir}")
         sys.exit(1)
 
-    shutil.move(str(staged_app_dir), str(release_dir))
+    version_tag = f"v{version}"
+    version_dir = release_dir / "versions" / version_tag
+    version_dir.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(staged_app_dir), str(version_dir))
     shutil.rmtree(pyinstaller_out_dir, ignore_errors=True)
 
-    # 装配 Tauri 原生桌面壳与 WebView2 运行时动态库
-    release_bin_dir = release_dir / "bin"
+    # 装配 Tauri 原生桌面壳与 WebView2 运行时动态库至当前版本目录
+    release_bin_dir = version_dir / "bin"
     release_bin_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(BASE_DIR / "bin" / "GameAutomationBox.exe", release_bin_dir / "GameAutomationBox.exe")
     shutil.copy2(BASE_DIR / "bin" / "WebView2Loader.dll", release_bin_dir / "WebView2Loader.dll")
+
+    # 装配固定根启动器与当前激活版本指针，彻底隔离程序更新与运行中文件锁
+    shutil.copy2(BASE_DIR / "bin" / "GameAutomationBox_Launcher.exe", release_dir / ROOT_LAUNCHER_NAME)
+    (release_dir / "current.txt").write_text(f"{version_tag}\n", encoding="utf-8")
 
     # 创建干净的外部运行数据目录（与开发仓库配置隔离，不携带私人日志与测试配置）
     (release_dir / "data" / "logs").mkdir(parents=True, exist_ok=True)
@@ -168,14 +178,22 @@ def build_release(make_zip: bool = False):
 
     print("=" * 68)
     print(f"[成功] 发布目录已就绪: {release_dir}")
-    print(f"       启动入口: {release_dir / (APP_EXE_NAME + '.exe')}")
+    print(f"       启动入口: {release_dir / ROOT_LAUNCHER_NAME}")
+    print(f"       当前版本目录: {version_dir}")
     print("       提示：可将整个目录复制到任意位置作为日常正式版使用；")
     print("             如需迁移现有配置，只需将 data/gab_config.json 复制过去即可。")
 
     if make_zip:
         zip_base = DIST_ROOT / release_name
-        archive_path = shutil.make_archive(str(zip_base), "zip", root_dir=str(DIST_ROOT), base_dir=release_name)
+        archive_path = Path(shutil.make_archive(str(zip_base), "zip", root_dir=str(DIST_ROOT), base_dir=release_name))
+        digest = hashlib.sha256()
+        with open(archive_path, "rb") as f:
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                digest.update(chunk)
+        sha_path = Path(f"{archive_path}.sha256")
+        sha_path.write_text(f"{digest.hexdigest()}  {archive_path.name}\n", encoding="utf-8")
         print(f"[成功] 已同步生成便携压缩包: {archive_path}")
+        print(f"[成功] 已同步生成 SHA256 校验文件: {sha_path}")
 
     print("=" * 68)
 

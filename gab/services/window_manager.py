@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Dict, Any, List, Optional, cast
 from urllib.parse import urlparse
 
-from gab.core.win_utils import allow_set_foreground_any, get_app_base_dir
+from gab.core.win_utils import allow_set_foreground_any, get_app_base_dir, get_runtime_dir
 
 win32gui: Any = None
 win32con: Any = None
@@ -47,8 +47,27 @@ class WindowManager:
     def __init__(self):
         self._frontend_proc: Optional[subprocess.Popen] = None
 
+    @staticmethod
+    def _resolve_tauri_exe(base_dir: Optional[Path] = None) -> Path:
+        """定位原生 Tauri 桌面壳 bin/GameAutomationBox.exe（兼容版本化子目录与平铺布局）"""
+        if base_dir is None:
+            cand = get_runtime_dir() / "bin" / "GameAutomationBox.exe"
+            if cand.is_file():
+                return cand
+            return get_app_base_dir() / "bin" / "GameAutomationBox.exe"
+
+        base_path = Path(base_dir)
+        try:
+            if base_path.resolve() == get_app_base_dir().resolve():
+                cand = get_runtime_dir() / "bin" / "GameAutomationBox.exe"
+                if cand.is_file():
+                    return cand
+        except OSError:
+            pass
+        return base_path / "bin" / "GameAutomationBox.exe"
+
     def find_gab_window_hwnd(self, base_dir: Optional[Path] = None) -> Optional[int]:
-        """仅定位由后端拉起的前端进程或 GameAutomationBox.exe 的主窗口，不做全局标题盲扫"""
+        """仅定位由后端拉起的前端进程或 bin/GameAutomationBox.exe 的主窗口，不做全局标题盲扫"""
         if not HAS_WIN32 or os.name != "nt":
             return None
 
@@ -60,13 +79,14 @@ class WindowManager:
         try:
             import psutil
 
-            root_dir = Path(base_dir) if base_dir else get_app_base_dir()
-            expected_exe = os.path.normcase(os.path.normpath(os.path.abspath(str(root_dir / "bin" / "GameAutomationBox.exe"))))
+            expected_exe = os.path.normcase(
+                os.path.normpath(os.path.abspath(str(self._resolve_tauri_exe(base_dir))))
+            )
             for p in psutil.process_iter(["pid", "name", "exe"]):
                 p_name = (p.info.get("name") or "").lower()
                 p_exe = p.info.get("exe") or ""
                 norm_exe = os.path.normcase(os.path.normpath(os.path.abspath(p_exe))) if p_exe else ""
-                if p_name == "gameautomationbox.exe" or (norm_exe and norm_exe == expected_exe):
+                if (norm_exe and norm_exe == expected_exe) or (not norm_exe and p_name == "gameautomationbox.exe"):
                     pid = int(p.info["pid"])
                     if pid not in pids:
                         pids.append(pid)
@@ -226,7 +246,7 @@ class WindowManager:
         parsed_port = urlparse(url).port or 8765
 
         # 1. 优先启动原生一体化无边框桌面壳 (仅当服务运行在 Tauri 约定的 8765 端口时启用)
-        tauri_exe = root_dir / "bin" / "GameAutomationBox.exe"
+        tauri_exe = self._resolve_tauri_exe(root_dir)
         if tauri_exe.exists() and parsed_port == 8765:
             try:
                 print(f"[GAB] 正在启动原生一体化无框桌面客户端: {tauri_exe} ...")

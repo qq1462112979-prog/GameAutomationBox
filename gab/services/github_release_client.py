@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import urllib.parse
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import requests
 
@@ -156,20 +156,22 @@ def is_newer_version(current_ver: str, latest_ver: str) -> bool:
     return lat.lstrip("vV") != cur_base.lstrip("vV")
 
 
-def github_get(
+def _request_with_proxy_fallback(
     url: str,
     headers: Dict[str, str],
     proxies: Dict[str, str],
     timeout: int = 10,
+    stream: bool = False,
     allow_redirects: bool = True,
 ) -> requests.Response:
-    """执行 GitHub GET 请求；若代理连接失败则自动尝试直连一次"""
+    """执行 GET 请求；若代理连接失败则自动尝试直连一次"""
     try:
         return requests.get(
             url,
             headers=headers,
             timeout=timeout,
             proxies=proxies,
+            stream=stream,
             allow_redirects=allow_redirects,
         )
     except requests.exceptions.ProxyError:
@@ -178,18 +180,59 @@ def github_get(
                 url,
                 headers=headers,
                 timeout=timeout,
+                stream=stream,
                 allow_redirects=allow_redirects,
             )
         raise
 
 
-def _get_github_auth_token() -> str:
-    """读取可选 GitHub 访问令牌（提升 API 限额并支持私有仓库 Release 检测）"""
+def github_get(
+    url: str,
+    headers: Dict[str, str],
+    proxies: Dict[str, str],
+    timeout: int = 10,
+    allow_redirects: bool = True,
+) -> requests.Response:
+    """执行 GitHub GET 请求；若代理连接失败则自动尝试直连一次"""
+    return _request_with_proxy_fallback(
+        url=url,
+        headers=headers,
+        proxies=proxies,
+        timeout=timeout,
+        stream=False,
+        allow_redirects=allow_redirects,
+    )
+
+
+def resolve_github_auth_token(allow_gh_cli: bool = False) -> str:
+    """读取可选 GitHub 访问令牌（优先环境变量，按需回退本机已登录 gh CLI 令牌）"""
     for env_key in ("GAB_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"):
         val = os.environ.get(env_key, "").strip()
         if val:
             return val
+
+    if allow_gh_cli:
+        gh_exe = shutil.which("gh")
+        if gh_exe:
+            try:
+                res = subprocess.run(
+                    [gh_exe, "auth", "token"],
+                    capture_output=True,
+                    timeout=5,
+                    creationflags=NO_WINDOW_FLAGS,
+                )
+                if res.returncode == 0:
+                    token = decode_console_bytes(res.stdout or b"").strip()
+                    if token:
+                        return token
+            except Exception:
+                pass
     return ""
+
+
+def _get_github_auth_token() -> str:
+    """读取环境变量中的可选 GitHub 访问令牌"""
+    return resolve_github_auth_token(allow_gh_cli=False)
 
 
 def _build_github_api_headers() -> Dict[str, str]:
@@ -453,4 +496,147 @@ def fetch_release_staleness(
             pass
 
     return {"commits_since": commits_since, "age_days": age_days}
+
+
+def _build_asset_download_attempts(
+    browser_download_url: str,
+    api_asset_url: str,
+    mirror_prefix: str,
+    release_source: str,
+) -> List[Tuple[str, str]]:
+    """构建 Release 资产下载候选线路（私有/gh 源优先走 API 鉴权通道，公开源优先加速镜像）"""
+    browser_url = (browser_download_url or "").strip()
+    api_url = (api_asset_url or "").strip()
+    mirror_url = f"{mirror_prefix}{browser_url}" if (mirror_prefix and browser_url) else ""
+
+    if release_source == "gh" and api_url:
+        raw_attempts = [("api", api_url), ("mirror", mirror_url), ("direct", browser_url)]
+    else:
+        raw_attempts = [("mirror", mirror_url), ("direct", browser_url), ("api", api_url)]
+    return [(mode, url) for mode, url in raw_attempts if url]
+
+
+def _open_asset_download_stream(
+    mode: str,
+    target_url: str,
+    proxies: Dict[str, str],
+    timeout: int,
+) -> requests.Response:
+    """打开资产下载流；API 模式自动附带 Bearer 令牌并两段式跟随预签名重定向"""
+    if mode != "api":
+        return _request_with_proxy_fallback(
+            url=target_url,
+            headers={"User-Agent": "GameAutomationBox/1.0"},
+            proxies=proxies,
+            timeout=timeout,
+            stream=True,
+            allow_redirects=True,
+        )
+
+    token = resolve_github_auth_token(allow_gh_cli=True)
+    if not token:
+        raise RuntimeError("未配置 GITHUB_TOKEN 且未检测到可用的 gh CLI 登录态")
+
+    api_headers = {
+        "Accept": "application/octet-stream",
+        "Authorization": f"Bearer {token}",
+        "User-Agent": "GameAutomationBox/1.0",
+    }
+    resp = _request_with_proxy_fallback(
+        url=target_url,
+        headers=api_headers,
+        proxies=proxies,
+        timeout=timeout,
+        stream=True,
+        allow_redirects=False,
+    )
+    if resp.status_code in (301, 302, 303, 307, 308):
+        redirect_url = (resp.headers.get("location") or "").strip()
+        resp.close()
+        if not redirect_url:
+            raise RuntimeError("GitHub API 资产重定向缺少 Location")
+        # 预签名对象存储链接自带鉴权签名，不再透传 GitHub Bearer 头与第三方加速镜像
+        return _request_with_proxy_fallback(
+            url=redirect_url,
+            headers={"User-Agent": "GameAutomationBox/1.0"},
+            proxies=proxies,
+            timeout=timeout,
+            stream=True,
+            allow_redirects=True,
+        )
+    return resp
+
+
+def download_github_release_asset(
+    browser_download_url: str,
+    dest_path: str,
+    net_cfg: Dict[str, Any],
+    api_asset_url: str = "",
+    release_source: str = "",
+    expected_size: int = 0,
+    timeout: int = 20,
+    on_progress: Optional[Callable[[int, int], None]] = None,
+    on_attempt: Optional[Callable[[str, str], None]] = None,
+    on_attempt_error: Optional[Callable[[str, Exception], None]] = None,
+) -> Dict[str, Any]:
+    """流式下载 GitHub Release 资产（兼容公开镜像加速与私有仓库 API 鉴权下载）"""
+    proxies: Dict[str, str] = dict(net_cfg.get("proxies") or {})
+    mirror_prefix = str(net_cfg.get("mirror_prefix") or "").strip()
+    attempts = _build_asset_download_attempts(
+        browser_download_url=browser_download_url,
+        api_asset_url=api_asset_url,
+        mirror_prefix=mirror_prefix,
+        release_source=release_source,
+    )
+    if not attempts:
+        raise RuntimeError("缺少可用的 Release 资产下载地址")
+
+    last_err: Optional[Exception] = None
+    for mode, target_url in attempts:
+        if on_attempt is not None:
+            on_attempt(mode, target_url)
+        resp: Optional[requests.Response] = None
+        try:
+            resp = _open_asset_download_stream(mode, target_url, proxies, timeout)
+            if resp.status_code not in (200, 206):
+                raise RuntimeError(f"HTTP 状态码异常: {resp.status_code}")
+
+            total_length = int(resp.headers.get("content-length") or expected_size or 0)
+            downloaded = 0
+            with open(dest_path, "wb") as f:
+                for chunk in resp.iter_content(chunk_size=128 * 1024):
+                    if not chunk:
+                        continue
+                    f.write(chunk)
+                    downloaded += len(chunk)
+                    if on_progress is not None:
+                        on_progress(downloaded, total_length)
+            return {
+                "downloaded_bytes": downloaded,
+                "total_bytes": total_length,
+                "source_mode": mode,
+            }
+        except Exception as exc:
+            # 仅当无更具体的 HTTP/网络错误时记录缺少令牌提示，避免覆盖公网 404 等真实原因
+            if mode == "api" and last_err is not None and "未配置 GITHUB_TOKEN" in str(exc):
+                if "404" in str(last_err) or "403" in str(last_err) or "401" in str(last_err):
+                    last_err = RuntimeError(f"{last_err}（若仓库为私有，请配置 GITHUB_TOKEN 或登录 gh CLI）")
+            else:
+                last_err = exc
+            if os.path.exists(dest_path):
+                try:
+                    os.remove(dest_path)
+                except OSError:
+                    pass
+            if on_attempt_error is not None:
+                on_attempt_error(mode, exc)
+        finally:
+            if resp is not None:
+                try:
+                    resp.close()
+                except Exception:
+                    pass
+
+    raise RuntimeError(str(last_err or "未知下载错误"))
+
 

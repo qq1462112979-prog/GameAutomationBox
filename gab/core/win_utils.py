@@ -306,14 +306,28 @@ def is_frozen_app() -> bool:
     return bool(getattr(sys, "frozen", False))
 
 
-def get_app_base_dir() -> Path:
+def get_runtime_dir() -> Path:
     """
-    获取外部可见的应用根目录 (用于存放 data/、bin/ 等外部数据与桌面壳)：
-    - 打包态：主 .exe 所在目录
+    获取当前程序运行目录 (存放 GameAutomationBox_Server.exe、_internal/ 与 bin/ 桌面壳)：
+    - 打包态：主 .exe 所在目录（版本化布局下即 <root>/versions/<ver>/）
     - 开发态：源码仓库根目录
     """
     if is_frozen_app():
         return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent.parent.parent
+
+
+def get_app_base_dir() -> Path:
+    """
+    获取外部可见的应用根目录 (用于存放 data/、current.txt、versions/ 与根启动器)：
+    - 打包态：若运行在 <root>/versions/<ver>/ 下则返回 <root>，否则返回 .exe 所在目录
+    - 开发态：源码仓库根目录
+    """
+    if is_frozen_app():
+        exe_dir = Path(sys.executable).resolve().parent
+        if exe_dir.parent.name.lower() == "versions":
+            return exe_dir.parent.parent
+        return exe_dir
     return Path(__file__).resolve().parent.parent.parent
 
 
@@ -334,14 +348,22 @@ def get_resource_root() -> Path:
 def build_self_launch_command(
     extra_args: Optional[List[str]] = None,
     prefer_windowless: bool = True,
+    prefer_launcher: bool = True,
 ) -> Tuple[str, List[str]]:
     """
     统一构造用于提权重启、后台平滑重启与系统计划任务的自举命令：
-    - 打包态：直接返回 (sys.executable, extra_args)
+    - 打包态（版本化布局且 prefer_launcher=True）：返回根启动器 (<root>/GameAutomationBox.exe, extra_args)
+    - 打包态（平铺布局或 prefer_launcher=False）：返回 (sys.executable, extra_args)
     - 开发态：返回 (pythonw/python, [run_gab.py, *extra_args])
     """
     args = list(extra_args) if extra_args else []
     if is_frozen_app():
+        if prefer_launcher:
+            exe_dir = get_runtime_dir()
+            root_dir = get_app_base_dir()
+            launcher_exe = root_dir / "GameAutomationBox.exe"
+            if exe_dir.parent.name.lower() == "versions" and launcher_exe.is_file():
+                return str(launcher_exe), args
         return sys.executable, args
 
     target_exe = resolve_python_executable(prefer_windowless=prefer_windowless)

@@ -71,3 +71,16 @@ jobs:
 
       - name: Check Tauri Rust crate
         run: cargo check
+
+  launcher-rust-test:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: src-launcher
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Test versioned root launcher crate
+        run: cargo test

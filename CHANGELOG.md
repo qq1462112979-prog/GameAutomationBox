@@ -5,6 +5,18 @@
 
 ---
 
+## [v0.6.2] - 2026-12-03 (版本子目录无锁自更新架构与鉴权下载修复)
+
+### 1. GAB 本体自更新架构升级（方案 1：版本子目录 + 极简根启动器）
+* **极简固定根启动器 (`src-launcher/`)**：新增零外部依赖 Rust 启动器（编译为 `bin/GameAutomationBox_Launcher.exe`，打包入口为 `GameAutomationBox.exe`），读取 `current.txt`（含路径安全校验与 `versions/` 最高语义化版本自动修复兜底）并通过 Win32 `ShellExecuteW` 无黑框透传参数与 UAC 提权。
+* **版本子目录隔离与无锁切换**：`build_release.py` 改为生成 `versions/vX.Y.Z/` 版本子目录布局与 `.zip.sha256` 摘要文件；`SelfUpdaterService` 支持 `.sha256` 完整性校验、`zf.testzip()` CRC 校验与同盘原子重命名切换 `current.txt`，彻底消除旧 `.cmd` + `robocopy` 的终端闪退、文件锁半覆盖与无法回滚缺陷，并在启动后自动清理过期旧版本（默认保留当前与最近 1 个回退版本）。
+* **运行目录与数据根目录解耦**：`gab/core/win_utils.py` 新增 `get_runtime_dir()` 与版本化 `get_app_base_dir()`，使 `data/`（配置、日志、适配器）永恒锚定根级目录，`window_manager.py` 与 `windows_scheduler.py` 自动适配版本化入口。
+
+### 2. GitHub Release 鉴权下载与共享资产下载器
+* **修复私有仓库 / 限流 404 下载失败**：`gab/services/github_release_client.py` 提取共享 `download_github_release_asset()` 与 `resolve_github_auth_token()`，支持环境变量 Token 与 `gh auth token` 回退，采用两段式 `302` 重定向拉取私有 Release 资产且不向预签名对象存储透传 `Authorization` 头或第三方镜像，供 `self_updater.py` 与 `updater.py` 统一复用。
+
+---
+
 ## [v0.6.1] - 2026-12-03 (定时序列触发状态去重与改期重置修复)
 
 ### 1. 定时计划与序列调度修复

@@ -15,6 +15,8 @@ WebView2Loader.dll
 bin/
 build/
 dist/
+src-launcher/target/
+src-tauri/target/
 *.spec
 
 # ===== 归档快照（git 本身就是版本快照，zip 与历史配置备份无需重复入库）=====

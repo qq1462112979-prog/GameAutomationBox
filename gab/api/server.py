@@ -93,6 +93,12 @@ async def _app_lifespan(_app: FastAPI):
     windows_scheduler_service.sync_all_configured_schedules()
     runner_service.emit_system_log("GameAutomationBox (GAB) 核心服务已就绪。")
 
+    if os.environ.get("GAB_DISABLE_STARTUP_TASKS", "").strip().lower() not in ("1", "true", "yes"):
+        try:
+            self_updater_service.cleanup_old_versions()
+        except Exception:
+            pass
+
     startup_cancel = threading.Event()
     if (
         getattr(config_manager.config.settings, "check_updates_on_startup", False)
