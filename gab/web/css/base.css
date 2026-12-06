@@ -531,8 +531,8 @@ body.density-compact .workspace {
     border-top: 1px solid var(--border-subtle);
 }
 
-.collapsible-card.is-collapsed > .collapsible-body,
-.collapsible-sub.is-collapsed > .collapsible-sub-body {
+.collapsible-card.is-collapsed:not(.is-collapsing) > .collapsible-body,
+.collapsible-sub.is-collapsed:not(.is-collapsing) > .collapsible-sub-body {
     display: none !important;
 }
 
