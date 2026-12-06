@@ -484,15 +484,21 @@ const APP_MODALS_HTML = `
     <!-- 弹窗 9：本地 tools/ 目录扫描与批量确认导入 -->
     <div id="toolsDiscoveryModal" class="modal-backdrop">
         <div class="modal-content discovery-modal-content">
-            <div class="modal-header-bar">
+            <div class="discovery-modal-header">
                 <div class="discovery-modal-heading">
                     <div class="modal-title-lg">扫描本地 tools/ 脚本目录</div>
-                    <div id="localDiscoveryPathLabel" class="discovery-modal-path font-mono">tools/</div>
+                    <button type="button" class="discovery-path-link font-mono" onclick="openLocalToolsFolder()" title="点击在资源管理器中打开 tools/ 目录">
+                        <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+                        <span id="localDiscoveryPathLabel">tools/</span>
+                    </button>
                 </div>
                 <div class="flex-row gap-2">
-                    <button type="button" class="btn btn-sm" onclick="openLocalToolsFolder()">打开目录</button>
-                    <button type="button" class="btn btn-sm" onclick="rescanLocalToolsDirectory()">重新扫描</button>
-                    <button type="button" class="btn-icon" onclick="closeModal('toolsDiscoveryModal')">✕</button>
+                    <button type="button" class="btn-icon" onclick="rescanLocalToolsDirectory()" title="重新扫描本地 tools/ 目录">
+                        <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+                    </button>
+                    <button type="button" class="btn-icon" onclick="closeModal('toolsDiscoveryModal')" title="关闭">
+                        <svg class="icon" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                    </button>
                 </div>
             </div>
 
@@ -503,12 +509,13 @@ const APP_MODALS_HTML = `
                         <input id="chkLocalDiscoveryShowManaged" type="checkbox" onchange="toggleLocalDiscoveryShowManaged(this.checked)">
                         <span>显示已纳管目录</span>
                     </label>
-                    <button type="button" class="btn btn-sm" onclick="toggleLocalDiscoverySelectAll(true)">全选</button>
-                    <button type="button" class="btn btn-sm" onclick="toggleLocalDiscoverySelectAll(false)">清空</button>
+                    <span class="discovery-toolbar-sep" aria-hidden="true"></span>
+                    <button type="button" class="discovery-link-btn" onclick="toggleLocalDiscoverySelectAll(true)">全选</button>
+                    <button type="button" class="discovery-link-btn" onclick="toggleLocalDiscoverySelectAll(false)">清空</button>
                 </div>
             </div>
 
-            <div id="localDiscoveryList" class="modal-scroll-pane discovery-list"></div>
+            <div id="localDiscoveryList" class="discovery-list"></div>
 
             <div class="discovery-modal-footer">
                 <span id="localDiscoveryFooterSummary" class="discovery-stats-text">请勾选需要纳入管理的目录</span>

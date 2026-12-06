@@ -143,7 +143,9 @@ function _updateModalFooterState() {
     const summaryEl = document.getElementById("localDiscoveryFooterSummary");
     const importBtn = document.getElementById("btnConfirmImportLocalTools");
     if (summaryEl) {
-        summaryEl.textContent = selectedCount > 0 ? `已勾选 ${selectedCount} 个目录待导入` : "请勾选需要纳入管理的目录";
+        summaryEl.textContent = selectedCount > 0
+            ? `已勾选 ${selectedCount} 项 · 自动以便携相对路径保存`
+            : "请勾选需要纳入管理的目录";
     }
     if (importBtn) {
         importBtn.disabled = st.importing || selectedCount === 0;
@@ -252,7 +254,7 @@ function _renderDiscoveryModalBody() {
             adapterOpts,
             draft.adapter_id,
             (val) => _handleCandidateAdapterChange(item.folder_name, val),
-            "u-w-full"
+            "compact u-w-full"
         );
         const gameSelectHtml = renderGabSelectHtml(
             gameSelectId,
@@ -263,15 +265,15 @@ function _renderDiscoveryModalBody() {
                     st.drafts[item.folder_name].game_id = val;
                 }
             },
-            "u-w-full"
+            "compact u-w-full"
         );
 
         const managedBadge = item.already_managed
-            ? `<span class="discovery-tag discovery-tag-muted">已纳管 (${(item.managed_tools || []).length} 卡)</span>`
+            ? `<span class="discovery-tag discovery-tag-muted">已纳管 · ${(item.managed_tools || []).length} 卡</span>`
             : `<span class="discovery-tag discovery-tag-new">待纳入</span>`;
 
         const verTag = item.current_version && item.current_version !== "未知"
-            ? `<span class="discovery-tag">${escapeHtml(item.current_version)}</span>`
+            ? `<span class="discovery-tag font-mono">${escapeHtml(item.current_version)}</span>`
             : "";
 
         const warnTag = !item.has_detected_entry
@@ -280,33 +282,33 @@ function _renderDiscoveryModalBody() {
 
         return `
         <div class="discovery-item-row ${draft.selected ? "is-selected" : ""}">
-            <label class="discovery-item-check">
-                <input type="checkbox" ${draft.selected ? "checked" : ""} onchange="toggleLocalDiscoveryItem(${idx}, this.checked)">
-            </label>
-            <div class="discovery-item-main">
-                <div class="discovery-item-top">
+            <div class="discovery-item-header">
+                <label class="discovery-item-title-check">
+                    <input type="checkbox" ${draft.selected ? "checked" : ""} onchange="toggleLocalDiscoveryItem(${idx}, this.checked)">
                     <span class="discovery-folder-path font-mono">${escapeHtml(item.portable_root_dir || `tools/${item.folder_name}`)}</span>
+                </label>
+                <div class="discovery-item-tags">
                     ${managedBadge}
                     <span class="discovery-tag">${escapeHtml(modeMeta.shortLabel)}</span>
                     ${verTag}
                     ${warnTag}
                 </div>
-                <div class="discovery-item-fields">
-                    <div class="discovery-field">
-                        <span class="discovery-field-label">卡片名称</span>
-                        <input type="text" class="input input-sm" value="${escapeHtml(draft.name)}" oninput="onLocalDiscoveryNameInput(${idx}, this.value)" placeholder="输入脚本卡片名称">
-                    </div>
-                    <div class="discovery-field">
-                        <span class="discovery-field-label">匹配适配器</span>
-                        ${adapterSelectHtml}
-                    </div>
-                    <div class="discovery-field">
-                        <span class="discovery-field-label">归属游戏</span>
-                        ${gameSelectHtml}
-                    </div>
-                </div>
-                <div class="discovery-item-meta font-mono" title="${escapeHtml(entrySummary)}">${escapeHtml(entrySummary)}</div>
             </div>
+            <div class="discovery-item-fields">
+                <div class="discovery-field">
+                    <span class="discovery-field-label">卡片名称</span>
+                    <input type="text" class="input input-sm" value="${escapeHtml(draft.name)}" oninput="onLocalDiscoveryNameInput(${idx}, this.value)" placeholder="输入脚本卡片名称">
+                </div>
+                <div class="discovery-field">
+                    <span class="discovery-field-label">匹配适配器</span>
+                    ${adapterSelectHtml}
+                </div>
+                <div class="discovery-field">
+                    <span class="discovery-field-label">归属游戏</span>
+                    ${gameSelectHtml}
+                </div>
+            </div>
+            <div class="discovery-item-meta font-mono" title="${escapeHtml(entrySummary)}">${escapeHtml(entrySummary)}</div>
         </div>`;
     }).join("");
 

@@ -74,6 +74,7 @@ class TestGabSelfUpdater(unittest.TestCase):
                         "GameAutomationBox_v0.6.0/GameAutomationBox_Server.exe": b"MZ_NEW",
                         "GameAutomationBox_v0.6.0/data/gab_config.json": b'{"overwrite": true}',
                         "GameAutomationBox_v0.6.0/data/adapters/new.yml": b"x: 1",
+                        "GameAutomationBox_v0.6.0/tools/README.txt": b"readme",
                         "GameAutomationBox_v0.6.0/bin/GameAutomationBox.exe": b"TAURI_NEW",
                     }
                 )
@@ -83,6 +84,7 @@ class TestGabSelfUpdater(unittest.TestCase):
             self.assertTrue((src_dir / APP_SERVER_EXE_NAME).is_file())
             self.assertTrue((src_dir / "bin" / "GameAutomationBox.exe").is_file())
             self.assertFalse((src_dir / "data").exists(), "必须删除更新包内空 data/ 以免覆盖用户配置")
+            self.assertFalse((src_dir / "tools").exists(), "必须删除更新包内 tools/ 以免干扰本地托管脚本")
 
             bad_zip = tmp_dir / "bad.zip"
             bad_zip.write_bytes(_make_zip_bytes({"../../evil.txt": b"bad"}))
@@ -331,11 +333,19 @@ class TestGabSelfUpdater(unittest.TestCase):
                 patch("gab.services.self_updater.get_runtime_dir", return_value=v3),
             ):
                 removed = SelfUpdaterService.cleanup_old_versions(max_keep=2)
-            self.assertGreaterEqual(removed, 2)
-            self.assertFalse(stale_tmp.exists())
-            self.assertFalse(v1.exists())
-            self.assertTrue(v2.exists())
-            self.assertTrue(v3.exists())
+                self.assertGreaterEqual(removed, 2)
+                self.assertFalse(stale_tmp.exists())
+                self.assertFalse(v1.exists())
+                self.assertTrue(v2.exists())
+                self.assertTrue(v3.exists())
+
+                # 默认策略 (max_keep=1) 仅保留当前运行版本，自动清理旧版本目录
+                self.assertTrue(SelfUpdaterService.has_stale_versions())
+                removed_default = SelfUpdaterService.cleanup_old_versions()
+                self.assertEqual(removed_default, 1)
+                self.assertFalse(v2.exists())
+                self.assertTrue(v3.exists())
+                self.assertFalse(SelfUpdaterService.has_stale_versions())
 
     def test_win_utils_versioned_layout_separates_root_and_runtime_dir(self):
         from gab.core import win_utils

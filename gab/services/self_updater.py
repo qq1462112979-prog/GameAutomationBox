@@ -43,7 +43,7 @@ APP_SERVER_EXE_NAME = "GameAutomationBox_Server.exe"
 ROOT_LAUNCHER_EXE_NAME = "GameAutomationBox.exe"
 CURRENT_VERSION_FILE = "current.txt"
 VERSIONS_DIR_NAME = "versions"
-MAX_RETAINED_VERSIONS = 2
+MAX_RETAINED_VERSIONS = 1
 
 
 class SelfUpdaterService:
@@ -217,9 +217,10 @@ class SelfUpdaterService:
         if not any(src_dir.iterdir()):
             raise RuntimeError("解压后的更新包目录为空")
 
-        bundled_data = src_dir / "data"
-        if bundled_data.exists():
-            shutil.rmtree(bundled_data, ignore_errors=True)
+        for protected_dir in ("data", "tools"):
+            bundled = src_dir / protected_dir
+            if bundled.exists():
+                shutil.rmtree(bundled, ignore_errors=True)
 
         return str(src_dir)
 
@@ -304,17 +305,16 @@ class SelfUpdaterService:
         return target_dir, relaunch_exe
 
     @classmethod
-    def cleanup_old_versions(cls, max_keep: int = MAX_RETAINED_VERSIONS) -> int:
-        """启动后后台清理残留暂存目录与过期旧版本目录，保留当前版本及最近一个回退版本"""
+    def _collect_cleanup_targets(cls, max_keep: int = MAX_RETAINED_VERSIONS) -> Tuple[List[Path], List[Path]]:
+        """返回 (临时暂存目录列表, 超出保留上限的过期版本目录列表)"""
         if not cls.is_versioned_install():
-            return 0
+            return [], []
         base_dir = get_app_base_dir()
         runtime_dir = get_runtime_dir()
         versions_root = base_dir / VERSIONS_DIR_NAME
         if not versions_root.is_dir():
-            return 0
+            return [], []
 
-        removed = 0
         protected_names = {runtime_dir.name}
         cur_file = base_dir / CURRENT_VERSION_FILE
         if cur_file.is_file():
@@ -325,14 +325,13 @@ class SelfUpdaterService:
             except Exception:
                 pass
 
+        temp_dirs: List[Path] = []
         valid_others: List[Path] = []
         for entry in list(versions_root.iterdir()):
             if not entry.is_dir():
                 continue
             if entry.name.startswith(".") or entry.name.endswith(".tmp"):
-                shutil.rmtree(entry, ignore_errors=True)
-                if not entry.exists():
-                    removed += 1
+                temp_dirs.append(entry)
                 continue
             if entry.name in protected_names:
                 continue
@@ -340,9 +339,21 @@ class SelfUpdaterService:
 
         valid_others.sort(key=lambda p: p.stat().st_mtime, reverse=True)
         keep_extra = max(0, max_keep - len(protected_names))
-        for stale_dir in valid_others[keep_extra:]:
-            shutil.rmtree(stale_dir, ignore_errors=True)
-            if not stale_dir.exists():
+        return temp_dirs, valid_others[keep_extra:]
+
+    @classmethod
+    def has_stale_versions(cls, max_keep: int = MAX_RETAINED_VERSIONS) -> bool:
+        temp_dirs, stale_dirs = cls._collect_cleanup_targets(max_keep=max_keep)
+        return bool(temp_dirs or stale_dirs)
+
+    @classmethod
+    def cleanup_old_versions(cls, max_keep: int = MAX_RETAINED_VERSIONS) -> int:
+        """启动后清理残留暂存目录与过期旧版本目录（默认仅保留当前激活版本）"""
+        temp_dirs, stale_dirs = cls._collect_cleanup_targets(max_keep=max_keep)
+        removed = 0
+        for target_dir in temp_dirs + stale_dirs:
+            shutil.rmtree(target_dir, ignore_errors=True)
+            if not target_dir.exists():
                 removed += 1
         return removed
 
