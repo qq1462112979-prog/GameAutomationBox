@@ -92,16 +92,21 @@ def list_emulator_packages(emu_dir: str = "", index: int = 0, adb_address: str =
         return {"success": False, "error": "未能推导出 ADB 地址，请手动填写 ADB 地址 (如 127.0.0.1:5555)"}
 
     if not AdbHelper.ensure_connected(adb_addr, emu_dir_clean):
-        return {"success": False, "error": f"无法连接 ADB ({adb_addr})，请确认模拟器已开启 ADB 调试且已完成开机引导"}
+        err_detail = AdbHelper.get_last_error(adb_addr)
+        return {
+            "success": False,
+            "error": err_detail or f"无法连接 ADB ({adb_addr})，请确认模拟器已开启 ADB 调试且已完成开机引导",
+        }
 
-    pkgs = AdbHelper.list_third_party_packages(adb_addr, emu_dir_clean)
-    fg = AdbHelper.get_foreground_package(adb_addr, emu_dir_clean)
+    resolved_adb = AdbHelper.get_last_resolved_address(adb_addr)
+    pkgs = AdbHelper.list_third_party_packages(resolved_adb, emu_dir_clean)
+    fg = AdbHelper.get_foreground_package(resolved_adb, emu_dir_clean)
     if fg and fg in pkgs:
         pkgs = [fg] + [p for p in pkgs if p != fg]
 
     return {
         "success": True,
-        "adb_address": adb_addr,
+        "adb_address": resolved_adb,
         "foreground": fg,
         "packages": pkgs,
     }

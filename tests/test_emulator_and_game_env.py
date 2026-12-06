@@ -304,3 +304,95 @@ class TestEmulatorDriverAndAdb(unittest.TestCase):
         with patch("gab.services.emulator_driver.subprocess.run", side_effect=[fail_res, ok_res]):
             self.assertFalse(LDPlayerDriver("C:/LDPlayer", "C:/LDPlayer/dnconsole.exe").quit(0))
             self.assertTrue(MuMu12Driver("C:/MuMu", "C:/MuMu/MuMuManager.exe").quit(0))
+
+    def test_adb_address_pair_and_emulator_serial_connect(self):
+        from gab.services.adb_helper import AdbHelper
+
+        self.assertEqual(AdbHelper.resolve_address_pair("127.0.0.1:5555"), ("127.0.0.1:5555", "emulator-5554"))
+        self.assertEqual(AdbHelper.resolve_address_pair("emulator-5554"), ("127.0.0.1:5555", "emulator-5554"))
+        self.assertEqual(AdbHelper.resolve_address_pair("emulator-5556"), ("127.0.0.1:5557", "emulator-5556"))
+        self.assertEqual(AdbHelper.resolve_address_pair("127.0.0.1:16384"), ("127.0.0.1:16384", ""))
+
+        calls: list[list[str]] = []
+        connected = {"done": False}
+
+        def fake_run_adb(adb_exe: str, args: list[str], timeout: float = 4.0) -> tuple[bool, str]:
+            calls.append(args)
+            if args == ["connect", "127.0.0.1:5555"]:
+                connected["done"] = True
+                return True, "connected to 127.0.0.1:5555"
+            if args == ["-s", "127.0.0.1:5555", "get-state"] and connected["done"]:
+                return True, "device"
+            return False, "error: device not found"
+
+        with patch.object(AdbHelper, "resolve_adb_executable", return_value="adb.exe"), \
+             patch.object(AdbHelper, "run_adb", side_effect=fake_run_adb):
+            ok, resolved, err = AdbHelper.connect_with_diagnostics("emulator-5554")
+            self.assertTrue(ok)
+            self.assertEqual(resolved, "127.0.0.1:5555")
+            self.assertEqual(err, "")
+            self.assertIn(["connect", "127.0.0.1:5555"], calls)
+            self.assertNotIn(["connect", "emulator-5554"], calls)
+
+        def fake_only_emu_online(adb_exe: str, args: list[str], timeout: float = 4.0) -> tuple[bool, str]:
+            if args == ["-s", "emulator-5554", "get-state"]:
+                return True, "device"
+            return False, "error: device '127.0.0.1:5555' not found"
+
+        with patch.object(AdbHelper, "resolve_adb_executable", return_value="adb.exe"), \
+             patch.object(AdbHelper, "run_adb", side_effect=fake_only_emu_online):
+            ok2, resolved2, err2 = AdbHelper.connect_with_diagnostics("127.0.0.1:5555")
+            self.assertTrue(ok2)
+            self.assertEqual(resolved2, "emulator-5554")
+            self.assertEqual(err2, "")
+
+    def test_adb_host_zombie_recovery_and_api_error_passthrough(self):
+        from fastapi.testclient import TestClient
+        from gab.api.server import app
+        from gab.services.emulator_driver import AdbHelper, emulator_driver_manager
+
+        calls_recover: list[list[str]] = []
+        state_box = {"reset": False}
+
+        def fake_host_then_recover(adb_exe: str, args: list[str], timeout: float = 4.0) -> tuple[bool, str]:
+            calls_recover.append(args)
+            if args == ["kill-server"]:
+                state_box["reset"] = True
+                return True, ""
+            if args == ["connect", "127.0.0.1:5555"]:
+                return True, "connected to 127.0.0.1:5555"
+            if args == ["-s", "emulator-5554", "get-state"] and not state_box["reset"]:
+                return True, "host"
+            if args == ["-s", "127.0.0.1:5555", "get-state"] and state_box["reset"]:
+                return True, "device"
+            return False, "error: device '127.0.0.1:5555' not found"
+
+        with patch.object(AdbHelper, "resolve_adb_executable", return_value="adb.exe"), \
+             patch.object(AdbHelper, "run_adb", side_effect=fake_host_then_recover):
+            ok, resolved, err = AdbHelper.connect_with_diagnostics("127.0.0.1:5555")
+            self.assertTrue(ok)
+            self.assertEqual(resolved, "127.0.0.1:5555")
+            self.assertEqual(err, "")
+            self.assertIn(["kill-server"], calls_recover)
+
+        def fake_host_then_refused(adb_exe: str, args: list[str], timeout: float = 4.0) -> tuple[bool, str]:
+            if args == ["kill-server"]:
+                return True, ""
+            if args == ["connect", "127.0.0.1:5555"]:
+                return True, "cannot connect to 127.0.0.1:5555: 由于目标计算机积极拒绝，无法连接。 (10061)"
+            if args == ["-s", "emulator-5554", "get-state"]:
+                return True, "host"
+            return False, "error: device '127.0.0.1:5555' not found"
+
+        client = TestClient(app)
+        with patch.object(emulator_driver_manager, "is_instance_running", return_value=True), \
+             patch.object(emulator_driver_manager, "resolve_adb_address", return_value="127.0.0.1:5555"), \
+             patch.object(AdbHelper, "resolve_adb_executable", return_value="adb.exe"), \
+             patch.object(AdbHelper, "run_adb", side_effect=fake_host_then_refused):
+            resp = client.get("/api/emulators/packages", params={"emu_dir": r"C:\LDPlayer", "index": 0})
+            self.assertEqual(resp.status_code, 200)
+            body = resp.json()
+            self.assertFalse(body["success"])
+            self.assertIn("host", body["error"])
+            self.assertIn("10061", body["error"])
+            self.assertIn("动态端口", body["error"])
