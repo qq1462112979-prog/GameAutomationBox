@@ -44,7 +44,8 @@ export const uiState = {
     currentQrTargetUrl: "",
     toolIconRevisions: {},
     globalToolIconRevision: 0,
-    gameIconRevision: 0
+    gameIconRevision: 0,
+    localToolsDiscovery: null
 };
 
 export function bumpToolIconRevision(toolId = "") {

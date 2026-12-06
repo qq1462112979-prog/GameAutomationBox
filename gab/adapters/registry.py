@@ -22,7 +22,7 @@ from typing import Any, Dict, List, Optional
 
 import yaml
 
-from gab.core.win_utils import get_app_base_dir, get_resource_root
+from gab.core.win_utils import get_app_base_dir, get_resource_root, resolve_tool_root_dir
 from gab.adapters.base import (
     AdapterSpec,
     BaseAdapter,
@@ -243,15 +243,16 @@ class AdapterRegistry:
             if not ad:
                 return {"success": False, "error": f"未找到适配器: {adapter_id}"}
 
-        if not root_dir or not os.path.exists(root_dir):
+        resolved_root = resolve_tool_root_dir(root_dir)
+        if not resolved_root or not os.path.exists(resolved_root):
             return {"success": False, "error": f"本地路径不存在: {root_dir}"}
 
-        match_res = ad.match_directory(root_dir)
+        match_res = ad.match_directory(resolved_root)
         return {
             "success": True,
             "adapter_id": ad.adapter_id,
             "adapter_name": ad.name,
-            "root_dir": root_dir,
+            "root_dir": resolved_root,
             **match_res,
         }
 

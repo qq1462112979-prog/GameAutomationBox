@@ -24,7 +24,12 @@ import psutil
 from gab.core.config import config_manager
 from gab.core.io_utils import build_no_proxy_opener
 from gab.core.models import ToolConfig
-from gab.core.win_utils import GENERIC_INTERPRETER_EXES, GENERIC_SHELL_EXES
+from gab.core.win_utils import (
+    GENERIC_INTERPRETER_EXES,
+    GENERIC_SHELL_EXES,
+    resolve_tool_executable_path,
+    resolve_tool_root_dir,
+)
 
 
 class WebTakeoverService:
@@ -274,8 +279,9 @@ class WebTakeoverService:
 
         root_dirs: List[str] = []
         entry_exes: Set[str] = set()
-        if getattr(tool, "root_dir", ""):
-            root_dirs.append(_norm_posix(tool.root_dir))
+        resolved_root = resolve_tool_root_dir(getattr(tool, "root_dir", "") or "")
+        if resolved_root:
+            root_dirs.append(_norm_posix(resolved_root))
         for raw_ep in (getattr(tool, "cli_exec_path", ""), getattr(tool, "gui_exec_path", "")):
             ep = (raw_ep or "").strip()
             if not ep:
@@ -283,12 +289,14 @@ class WebTakeoverService:
             ep_base = os.path.basename(ep).lower()
             if ep_base in generic_exes:
                 continue
-            if os.path.isabs(ep) or os.sep in ep or "/" in ep:
-                ep_norm = _norm_posix(ep)
-                entry_exes.add(ep_norm)
-                parent_dir = ep_norm.rsplit("/", 1)[0] if "/" in ep_norm else ""
-                if parent_dir and parent_dir not in root_dirs:
-                    root_dirs.append(parent_dir)
+            if os.path.isabs(ep) or os.sep in ep or "/" in ep or resolved_root:
+                resolved_ep = resolve_tool_executable_path(ep, resolved_root)
+                if os.path.isabs(resolved_ep):
+                    ep_norm = _norm_posix(resolved_ep)
+                    entry_exes.add(ep_norm)
+                    parent_dir = ep_norm.rsplit("/", 1)[0] if "/" in ep_norm else ""
+                    if parent_dir and parent_dir not in root_dirs:
+                        root_dirs.append(parent_dir)
 
         root_prefixes = [d + "/" for d in root_dirs if d]
 

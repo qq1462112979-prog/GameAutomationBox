@@ -9,6 +9,7 @@ import { focusRightSection, switchRightFilter, checkSingleToolUpdate } from "./d
 import { openToolWebUiInGab, stopToolWebServiceFromWebui } from "./webui.js";
 import { refreshProcessStatus } from "./tools_cockpit.js";
 import { resolveToolCardRuntimeState } from "./tool_cards.js";
+import { refreshLocalToolsDiscoverySummary } from "./tool_discovery.js";
 
 export async function launchToolGuiOnly(toolId) {
     try {
@@ -96,7 +97,8 @@ export async function deleteTool(toolId) {
     try {
         await apiCall(`/api/tools/${toolId}`, "DELETE");
         showToast(`已移除 [${toolName}]`, "#10b981");
-        refreshState();
+        await refreshState();
+        refreshLocalToolsDiscoverySummary({ silent: true });
     } catch (e) {
         showToast(e.message, "#ef4444");
     }

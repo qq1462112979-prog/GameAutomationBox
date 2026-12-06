@@ -15,7 +15,12 @@ from typing import Any, Dict, List, Optional, Tuple, cast
 
 from PIL import Image
 
-from gab.core.win_utils import get_app_base_dir, resolve_shortcut_icon_target
+from gab.core.win_utils import (
+    get_app_base_dir,
+    resolve_shortcut_icon_target,
+    resolve_tool_executable_path,
+    resolve_tool_root_dir,
+)
 
 ALLOWED_ICON_EXTS = {
     ".exe", ".dll", ".cpl", ".scr",
@@ -288,7 +293,7 @@ def resolve_tool_icon_target(tool: Any) -> Optional[str]:
     if not tool:
         return None
 
-    root_dir = _clean_path(getattr(tool, "root_dir", "") or "")
+    root_dir = resolve_tool_root_dir(_clean_path(getattr(tool, "root_dir", "") or ""))
     cli_path = _clean_path(getattr(tool, "cli_exec_path", "") or "")
     gui_path = _clean_path(getattr(tool, "gui_exec_path", "") or "")
 
@@ -423,14 +428,18 @@ def is_path_within_configured_roots(raw_path: str, games: Optional[list] = None,
                     allowed_dirs.append(os.path.normcase(os.path.realpath(parent)))
 
     for t in (tools or []):
-        for attr in ("root_dir", "emulator_dir"):
-            d = _clean_path(_get(t, attr))
-            if d:
-                allowed_dirs.append(os.path.normcase(os.path.realpath(d)))
+        t_root = resolve_tool_root_dir(_clean_path(_get(t, "root_dir")))
+        if t_root:
+            allowed_dirs.append(os.path.normcase(os.path.realpath(t_root)))
+        emu_d = _clean_path(_get(t, "emulator_dir"))
+        if emu_d:
+            allowed_dirs.append(os.path.normcase(os.path.realpath(emu_d)))
         for attr in ("cli_exec_path", "gui_exec_path"):
             f = _clean_path(_get(t, attr))
             if f:
-                allowed_files.append(os.path.normcase(os.path.realpath(f)))
+                resolved_f = resolve_tool_executable_path(f, t_root)
+                if resolved_f:
+                    allowed_files.append(os.path.normcase(os.path.realpath(resolved_f)))
 
     if target in allowed_files:
         return True

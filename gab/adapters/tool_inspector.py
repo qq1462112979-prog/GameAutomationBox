@@ -8,6 +8,7 @@ import os
 from typing import Any, Dict, Optional
 
 from gab.adapters.registry import adapter_registry
+from gab.core.win_utils import resolve_tool_root_dir
 
 
 class ToolInspector:
@@ -23,11 +24,11 @@ class ToolInspector:
         if not root_dir:
             return {"valid": False, "error": "目录路径为空"}
 
-        norm_dir = os.path.abspath(root_dir.strip('"').strip("'"))
+        norm_dir = resolve_tool_root_dir(root_dir)
         if os.path.isfile(norm_dir):
             norm_dir = os.path.dirname(norm_dir)
-        if not os.path.exists(norm_dir):
-            return {"valid": False, "error": f"目录不存在: {norm_dir}"}
+        if not norm_dir or not os.path.exists(norm_dir):
+            return {"valid": False, "error": f"目录不存在: {norm_dir or root_dir}"}
 
         adapter = (
             adapter_registry.get_adapter(adapter_id)

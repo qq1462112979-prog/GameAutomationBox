@@ -19,7 +19,13 @@ import yaml
 from gab.adapters.base import BaseAdapter, YamlDeclarativeAdapter
 from gab.adapters.schema import SAFE_ADAPTER_ID_RE as _SAFE_ADAPTER_ID_RE
 from gab.adapters.schema import AdapterSpec
-from gab.core.win_utils import NO_WINDOW_FLAGS, decode_console_bytes, is_gui_executable
+from gab.core.win_utils import (
+    NO_WINDOW_FLAGS,
+    decode_console_bytes,
+    is_gui_executable,
+    resolve_tool_executable_path,
+    resolve_tool_root_dir,
+)
 
 _GITHUB_REPO_RE = re.compile(r"github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$", re.IGNORECASE)
 _GENERIC_PY_ENTRY_NAMES = frozenset({"main.py", "run.py", "app.py", "start.py", "cli.py"})
@@ -277,7 +283,7 @@ def build_adapter_draft(
     raw_dir = (root_dir or "").strip().strip('"').strip("'")
     norm_dir = ""
     if raw_dir:
-        norm_dir = os.path.abspath(raw_dir)
+        norm_dir = resolve_tool_root_dir(raw_dir)
         if os.path.isfile(norm_dir):
             norm_dir = os.path.dirname(norm_dir)
         if not os.path.isdir(norm_dir):
@@ -317,19 +323,19 @@ def build_adapter_draft(
         return {"success": False, "error": inspect_res.get("error", "本地目录探测失败")}
 
     clues = _scan_directory_clues(norm_dir)
-    cli_rel = _to_rel_posix(str(inspect_res.get("cli_exec_path") or ""), norm_dir)
-    gui_rel = _to_rel_posix(str(inspect_res.get("gui_exec_path") or ""), norm_dir)
+    cli_abs = resolve_tool_executable_path(str(inspect_res.get("cli_exec_path") or ""), norm_dir)
+    gui_abs = resolve_tool_executable_path(str(inspect_res.get("gui_exec_path") or ""), norm_dir)
+    cli_rel = _to_rel_posix(cli_abs, norm_dir)
+    gui_rel = _to_rel_posix(gui_abs, norm_dir)
 
     cli_cands: List[str] = []
     gui_cands: List[str] = []
     if cli_rel:
-        cli_abs = str(inspect_res.get("cli_exec_path") or "")
         if cli_abs.lower().endswith(".exe") and os.path.isfile(cli_abs) and is_gui_executable(cli_abs):
             gui_cands.append(cli_rel)
         else:
             cli_cands.append(cli_rel)
     if gui_rel:
-        gui_abs = str(inspect_res.get("gui_exec_path") or "")
         if gui_abs.lower().endswith(".exe") and os.path.isfile(gui_abs) and is_gui_executable(gui_abs):
             if gui_rel not in gui_cands:
                 gui_cands.append(gui_rel)
@@ -351,7 +357,7 @@ def build_adapter_draft(
         sig_files.append(clues["candidate_configs"][0])
 
     exec_mode = str(inspect_res.get("execution_mode") or "cli")
-    primary_abs = str(inspect_res.get("cli_exec_path") or inspect_res.get("gui_exec_path") or "")
+    primary_abs = cli_abs or gui_abs
     primary_is_gui = bool(
         primary_abs and primary_abs.lower().endswith(".exe") and os.path.isfile(primary_abs) and is_gui_executable(primary_abs)
     )

@@ -24,6 +24,7 @@ from gab.core.win_utils import (
     resolve_shortcut_target,
     resolve_tool_executable_path,
     resolve_tool_python,
+    resolve_tool_root_dir,
     taskkill_by_image,
     taskkill_by_pid,
 )
@@ -118,9 +119,10 @@ def _build_adapter_env_and_cwd(
     target_path: str,
 ) -> Tuple[Dict[str, str], str]:
     """构建工具独立运行环境变量并解析默认工作目录"""
-    env = adapter.build_runtime_env(tool.root_dir, os.environ.copy())
+    resolved_root = resolve_tool_root_dir(tool.root_dir)
+    env = adapter.build_runtime_env(resolved_root, os.environ.copy())
     env.pop("__PYVENV_LAUNCHER__", None)
-    cwd = tool.root_dir if (tool.root_dir and os.path.exists(tool.root_dir)) else os.path.dirname(target_path)
+    cwd = resolved_root if (resolved_root and os.path.exists(resolved_root)) else os.path.dirname(target_path)
     return env, cwd
 
 
@@ -486,7 +488,8 @@ def execute_single_attempt(
     if game is None and tool.game_id and (not ctx or ctx.run_kind != "service"):
         game = config_manager.get_game(tool.game_id)
 
-    default_cwd = tool.root_dir if (tool.root_dir and os.path.exists(tool.root_dir)) else os.path.dirname(exec_path)
+    resolved_root = resolve_tool_root_dir(tool.root_dir)
+    default_cwd = resolved_root if (resolved_root and os.path.exists(resolved_root)) else os.path.dirname(exec_path)
     try:
         resolved_exec_path, resolved_args, resolved_cwd = _resolve_shortcut_target_and_cwd(exec_path, args_str, default_cwd)
         full_cmd, proc_env, cwd, cmd_text = build_launch_command(tool, resolved_exec_path, resolved_args, resolved_cwd)

@@ -480,6 +480,45 @@ const APP_MODALS_HTML = `
             </div>
         </div>
     </div>
+
+    <!-- 弹窗 9：本地 tools/ 目录扫描与批量确认导入 -->
+    <div id="toolsDiscoveryModal" class="modal-backdrop">
+        <div class="modal-content discovery-modal-content">
+            <div class="modal-header-bar">
+                <div class="discovery-modal-heading">
+                    <div class="modal-title-lg">扫描本地 tools/ 脚本目录</div>
+                    <div id="localDiscoveryPathLabel" class="discovery-modal-path font-mono">tools/</div>
+                </div>
+                <div class="flex-row gap-2">
+                    <button type="button" class="btn btn-sm" onclick="openLocalToolsFolder()">打开目录</button>
+                    <button type="button" class="btn btn-sm" onclick="rescanLocalToolsDirectory()">重新扫描</button>
+                    <button type="button" class="btn-icon" onclick="closeModal('toolsDiscoveryModal')">✕</button>
+                </div>
+            </div>
+
+            <div class="discovery-toolbar">
+                <span id="localDiscoveryStatsText" class="discovery-stats-text">等待扫描...</span>
+                <div class="discovery-toolbar-actions">
+                    <label class="discovery-toggle-label">
+                        <input id="chkLocalDiscoveryShowManaged" type="checkbox" onchange="toggleLocalDiscoveryShowManaged(this.checked)">
+                        <span>显示已纳管目录</span>
+                    </label>
+                    <button type="button" class="btn btn-sm" onclick="toggleLocalDiscoverySelectAll(true)">全选</button>
+                    <button type="button" class="btn btn-sm" onclick="toggleLocalDiscoverySelectAll(false)">清空</button>
+                </div>
+            </div>
+
+            <div id="localDiscoveryList" class="modal-scroll-pane discovery-list"></div>
+
+            <div class="discovery-modal-footer">
+                <span id="localDiscoveryFooterSummary" class="discovery-stats-text">请勾选需要纳入管理的目录</span>
+                <div class="flex-row gap-2">
+                    <button type="button" class="btn" onclick="closeModal('toolsDiscoveryModal')">取消</button>
+                    <button id="btnConfirmImportLocalTools" type="button" class="btn btn-primary" onclick="confirmImportLocalTools()" disabled>确认导入选中项 (0)</button>
+                </div>
+            </div>
+        </div>
+    </div>
 `;
 
 export function mountAppModalsShell() {

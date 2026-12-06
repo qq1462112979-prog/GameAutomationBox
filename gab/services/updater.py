@@ -25,7 +25,12 @@ import psutil
 from gab.core.config import config_manager
 from gab.core.io_utils import safe_extract_zip
 from gab.core.models import ToolConfig, UpdateMethod
-from gab.core.win_utils import NO_WINDOW_FLAGS, decode_console_bytes, split_safe_command
+from gab.core.win_utils import (
+    NO_WINDOW_FLAGS,
+    decode_console_bytes,
+    resolve_tool_root_dir,
+    split_safe_command,
+)
 from gab.services.github_release_client import (
     download_github_release_asset,
     extract_commit_sha,
@@ -54,6 +59,7 @@ class UpdaterService:
     @staticmethod
     def release_dir_occupations(root_dir: str, tool_name: str) -> None:
         """扫描并尝试终止占用目标根目录的所有运行中子进程，避免文件锁导致覆盖失败"""
+        root_dir = resolve_tool_root_dir(root_dir)
         if not root_dir or not os.path.exists(root_dir):
             return
 
@@ -140,12 +146,13 @@ class UpdaterService:
         tool.update.last_check_time = now_str
 
         # 1. 通过统一适配器探测本地版本号
-        if tool.root_dir and os.path.exists(tool.root_dir):
+        resolved_root = resolve_tool_root_dir(tool.root_dir)
+        if resolved_root and os.path.exists(resolved_root):
             try:
                 from gab.adapters.registry import adapter_registry
                 ad = adapter_registry.get_adapter(tool.adapter_id)
                 detected_ver = ad.probe_version(
-                    root_dir=tool.root_dir,
+                    root_dir=resolved_root,
                     exec_path=tool.cli_exec_path or tool.gui_exec_path,
                 )
                 if detected_ver:
@@ -252,10 +259,12 @@ class UpdaterService:
         if conflict:
             return {"success": False, "error": f"同工具目录的流程卡 [{conflict['tool_name']}] 正在运行中，禁止并发更新"}
 
+        resolved_root = resolve_tool_root_dir(tool.root_dir)
+
         # 1. 优先检查是否有配置内置更新程序
         if tool.update.builtin_updater_cmd:
             cmd = tool.update.builtin_updater_cmd
-            cwd = tool.root_dir if (tool.root_dir and os.path.exists(tool.root_dir)) else None
+            cwd = resolved_root if (resolved_root and os.path.exists(resolved_root)) else None
             try:
                 cmd_parts = split_safe_command(cmd)
                 if not cmd_parts:
@@ -267,7 +276,7 @@ class UpdaterService:
                 return {"success": False, "error": f"调用内置更新程序失败: {e}"}
 
         # 2. 检查是否可以通过 Git Pull 自动更新
-        if tool.root_dir and os.path.exists(os.path.join(tool.root_dir, ".git")):
+        if resolved_root and os.path.exists(os.path.join(resolved_root, ".git")):
             with self._lock:
                 existing = self._tasks.get(tool.id)
                 if existing and existing.get("status") in ("downloading", "extracting", "preparing"):
@@ -330,9 +339,10 @@ class UpdaterService:
             }
         runner_service.emit_system_log(f"[{tool.name}] 正在执行 git pull 同步最新代码...", tool_id)
         try:
+            resolved_root = resolve_tool_root_dir(tool.root_dir)
             out = subprocess.check_output(
                 ["git", "pull"],
-                cwd=tool.root_dir,
+                cwd=resolved_root,
                 stderr=subprocess.STDOUT,
                 timeout=60,
                 creationflags=NO_WINDOW_FLAGS
@@ -507,7 +517,8 @@ class UpdaterService:
                     actual_src_dir = single_sub
 
             # 步骤 6: 保护用户配置，安全合并覆盖到 tool.root_dir
-            self.safe_extract_and_merge(actual_src_dir, tool.root_dir, tool_name)
+            resolved_root = resolve_tool_root_dir(tool.root_dir)
+            self.safe_extract_and_merge(actual_src_dir, resolved_root, tool_name)
 
             # 步骤 7: 刷新探测本地版本并落盘配置
             tool.update.current_version = tag_name
@@ -518,7 +529,7 @@ class UpdaterService:
                 from gab.adapters.registry import adapter_registry
                 ad = adapter_registry.get_adapter(tool.adapter_id)
                 detected = ad.probe_version(
-                    root_dir=tool.root_dir,
+                    root_dir=resolved_root,
                     exec_path=tool.cli_exec_path or tool.gui_exec_path,
                 )
                 if detected:
@@ -574,7 +585,8 @@ class UpdaterService:
 
         for tool in tools:
             repo = (tool.update.github_repo or "").strip()
-            has_git = bool(tool.root_dir and os.path.exists(os.path.join(tool.root_dir, ".git")))
+            resolved_root = resolve_tool_root_dir(tool.root_dir)
+            has_git = bool(resolved_root and os.path.exists(os.path.join(resolved_root, ".git")))
             if not repo and not has_git:
                 continue
             checked += 1

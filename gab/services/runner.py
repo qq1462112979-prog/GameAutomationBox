@@ -24,7 +24,7 @@ from gab.core.models import (
     OnRetryGameAction,
 )
 from gab.core.config import config_manager
-from gab.core.win_utils import GENERIC_SHELL_EXES
+from gab.core.win_utils import GENERIC_SHELL_EXES, resolve_tool_root_dir
 from gab.services.game_env import game_env_manager
 from gab.services.log_watchdog import ActiveProcessContext, build_running_tool_summary
 from gab.services.process_launcher import (
@@ -106,7 +106,8 @@ class RunnerService:
         if not raw:
             return ""
         try:
-            return os.path.normcase(os.path.normpath(os.path.abspath(raw)))
+            resolved = resolve_tool_root_dir(raw)
+            return os.path.normcase(os.path.normpath(os.path.abspath(resolved)))
         except Exception:
             return os.path.normcase(raw)
 

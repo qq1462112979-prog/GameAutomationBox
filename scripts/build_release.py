@@ -167,9 +167,16 @@ def build_release(make_zip: bool = False):
     shutil.copy2(BASE_DIR / "bin" / "GameAutomationBox_Launcher.exe", release_dir / ROOT_LAUNCHER_NAME)
     (release_dir / "current.txt").write_text(f"{version_tag}\n", encoding="utf-8")
 
-    # 创建干净的外部运行数据目录（与开发仓库配置隔离，不携带私人日志与测试配置）
+    # 创建干净的外部运行数据目录与内置托管脚本目录（与开发仓库配置隔离，不携带私人日志与测试配置）
     (release_dir / "data" / "logs").mkdir(parents=True, exist_ok=True)
     (release_dir / "data" / "reports").mkdir(parents=True, exist_ok=True)
+    release_tools_dir = release_dir / "tools"
+    release_tools_dir.mkdir(parents=True, exist_ok=True)
+    (release_tools_dir / "README.txt").write_text(
+        "将第三方脚本项目作为独立子目录放入此文件夹（例如 tools\\MaaFgo\\、tools\\BGI\\），\n"
+        "即可在 GAB「脚本库」中一键扫描并纳入管理，且自动保存为便携相对路径，移动整个 GAB 目录不失效。\n",
+        encoding="utf-8",
+    )
 
     print("=" * 68)
     print(f"[成功] 发布目录已就绪: {release_dir}")

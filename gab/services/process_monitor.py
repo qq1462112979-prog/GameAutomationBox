@@ -14,6 +14,7 @@ import psutil
 
 from gab.core.win_utils import (
     GENERIC_SHELL_EXES,
+    resolve_tool_root_dir,
     taskkill_by_image,
     taskkill_by_pid,
 )
@@ -565,7 +566,8 @@ class ProcessMonitorService:
         is_script = exec_path.lower().endswith((".py", ".bat", ".cmd", ".ahk"))
         curr_gab_pid = os.getpid()
 
-        root_norm = os.path.normcase(os.path.abspath(tool.root_dir)) if (tool and getattr(tool, "root_dir", "")) else ""
+        resolved_tool_root = resolve_tool_root_dir(tool.root_dir) if (tool and getattr(tool, "root_dir", "")) else ""
+        root_norm = os.path.normcase(os.path.abspath(resolved_tool_root)) if resolved_tool_root else ""
         hints = set()
         if tool:
             from gab.adapters.registry import adapter_registry
@@ -613,7 +615,7 @@ class ProcessMonitorService:
                                 try:
                                     proc_cwd = p.cwd()
                                 except Exception:
-                                    proc_cwd = tool.root_dir if (tool and getattr(tool, "root_dir", "")) else ""
+                                    proc_cwd = resolved_tool_root
                             cand_norm = os.path.normcase(os.path.abspath(os.path.join(proc_cwd, clean_arg) if proc_cwd else clean_arg))
                         if cand_norm == target_norm:
                             return pid

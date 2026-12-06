@@ -28,6 +28,7 @@ from gab.adapters.config_engine import (
     write_bytes_atomic,
 )
 from gab.core.config import DATA_DIR
+from gab.core.win_utils import resolve_tool_root_dir
 
 SNAPSHOT_DIR = DATA_DIR / "config_snapshots"
 MAX_MANUAL_BACKUPS_PER_TOOL = 10
@@ -57,6 +58,7 @@ class ConfigSnapshotService:
         note: str = "",
     ) -> Dict[str, Any]:
         """按原始字节捕获目标配置文件快照并持久化清单"""
+        root_dir = resolve_tool_root_dir(root_dir)
         if not root_dir or not os.path.isdir(root_dir):
             return {"success": False, "error": "工具根目录不存在，无法创建配置快照"}
 
@@ -189,6 +191,7 @@ class ConfigSnapshotService:
         rel_paths: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """捕获工具当前磁盘配置文件为卡片黑盒模板（只读磁盘，不改工具文件）"""
+        root_dir = resolve_tool_root_dir(root_dir)
         if not root_dir or not os.path.isdir(root_dir):
             return {"success": False, "error": "工具根目录不存在，无法捕获黑盒配置模板"}
 
@@ -229,6 +232,7 @@ class ConfigSnapshotService:
         profile_files: Optional[List[Dict[str, Any]]],
     ) -> List[Dict[str, Any]]:
         """只读比对卡片黑盒模板与当前磁盘文件 sha256 差异状态"""
+        root_dir = resolve_tool_root_dir(root_dir)
         items: List[Dict[str, Any]] = []
         has_root = bool(root_dir and os.path.isdir(root_dir))
         for rec in (profile_files or []):
@@ -295,7 +299,7 @@ class ConfigSnapshotService:
     ) -> Dict[str, Any]:
         """创建运行前快照并写入临时配置覆写（结构化序列或黑盒模板），失败时自动回滚"""
         tool_id = getattr(tool, "id", "") or ""
-        root_dir = getattr(tool, "root_dir", "") or ""
+        root_dir = resolve_tool_root_dir(getattr(tool, "root_dir", "") or "")
         if not root_dir or not os.path.isdir(root_dir):
             return {"success": False, "error": "工具根目录不存在，无法执行临时配置覆写"}
 

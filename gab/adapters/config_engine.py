@@ -31,6 +31,7 @@ from gab.adapters.config_io import (
     write_dotted_value,
     write_structured_file_atomic,
 )
+from gab.core.win_utils import resolve_tool_root_dir
 
 __all__ = [
     "normalize_format",
@@ -344,6 +345,7 @@ def probe_task_sequence(
     sequence_key: str = "",
 ) -> Dict[str, Any]:
     """探测并返回工具的标准化任务序列视图"""
+    root_dir = resolve_tool_root_dir(root_dir)
     if not root_dir or not os.path.isdir(root_dir):
         return {
             "supported": bool(getattr(spec.config_schema, "task_sequences", [])),
@@ -520,6 +522,7 @@ def apply_task_sequence_update(
     set_active: bool = False,
 ) -> Dict[str, Any]:
     """将更新后的任务启用状态与排序外科手术式写回目标工具配置文件"""
+    root_dir = resolve_tool_root_dir(root_dir)
     if not root_dir or not os.path.isdir(root_dir):
         return {"success": False, "error": "工具根目录不存在，无法写回配置"}
 
@@ -641,6 +644,7 @@ def apply_task_sequence_update(
 
 def probe_config_files(spec: Any, root_dir: str) -> List[Dict[str, Any]]:
     """巡检适配器声明的所有 config_files 槽位（存在性、格式合法性、大小）"""
+    root_dir = resolve_tool_root_dir(root_dir)
     results: List[Dict[str, Any]] = []
     for cf in getattr(spec.config_schema, "config_files", []) or []:
         entry: Dict[str, Any] = {
@@ -677,6 +681,7 @@ def read_config_file_slot(spec: Any, root_dir: str, key: str) -> Dict[str, Any]:
     cf = next((c for c in (spec.config_schema.config_files or []) if c.key == key), None)
     if not cf:
         return {"success": False, "error": f"未声明配置文件槽位: {key}"}
+    root_dir = resolve_tool_root_dir(root_dir)
     if not root_dir or not os.path.isdir(root_dir):
         return {"success": False, "error": "工具根目录未绑定或不存在"}
     try:
@@ -710,6 +715,7 @@ def write_config_file_slot(
     cf = next((c for c in (spec.config_schema.config_files or []) if c.key == key), None)
     if not cf:
         return {"success": False, "error": f"未声明配置文件槽位: {key}"}
+    root_dir = resolve_tool_root_dir(root_dir)
     if not root_dir or not os.path.isdir(root_dir):
         return {"success": False, "error": "工具根目录未绑定或不存在"}
     try:

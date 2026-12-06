@@ -25,8 +25,9 @@ from gab.adapters.schema import AdapterSpec
 from gab.adapters.version_probe import probe_cli_version, probe_tool_version
 from gab.core.win_utils import (
     GENERIC_SHELL_EXES, NO_WINDOW_FLAGS, decode_console_bytes,
-    is_gui_executable, resolve_tool_executable_path, resolve_tool_python,
-    run_safe_cli_probe,
+    is_gui_executable, is_path_inside_local_tools,
+    resolve_tool_executable_path, resolve_tool_python, resolve_tool_root_dir,
+    run_safe_cli_probe, to_portable_tool_root_dir, to_portable_tool_subpath,
 )
 
 
@@ -245,7 +246,8 @@ class BaseAdapter(ABC):
     # --- 目标 1：目录识别与绑定 ---
     def match_directory(self, root_dir: str) -> Dict[str, Any]:
         """检验本地目录是否符合本适配器特征并返回可解释的诊断结果"""
-        if not root_dir or not os.path.exists(root_dir):
+        resolved_root = resolve_tool_root_dir(root_dir)
+        if not resolved_root or not os.path.exists(resolved_root):
             return {
                 "matched": False,
                 "score": 0,
@@ -254,6 +256,7 @@ class BaseAdapter(ABC):
                 "found_gui_executables": [],
                 "diagnostics": f"目录不存在: {root_dir}",
             }
+        root_dir = resolved_root
 
         det = self.spec.detection
         matched_sigs = [sig for sig in det.signature_files if os.path.exists(os.path.join(root_dir, sig))]
@@ -299,11 +302,11 @@ class BaseAdapter(ABC):
 
     def inspect_directory(self, root_dir: str) -> Dict[str, Any]:
         """探测给定目录并返回标准化工具配置建议"""
-        norm_dir = os.path.abspath(root_dir.strip('"').strip("'"))
+        norm_dir = resolve_tool_root_dir(root_dir)
         if os.path.isfile(norm_dir):
             norm_dir = os.path.dirname(norm_dir)
-        if not os.path.exists(norm_dir):
-            return {"valid": False, "error": f"目录不存在: {norm_dir}"}
+        if not norm_dir or not os.path.exists(norm_dir):
+            return {"valid": False, "error": f"目录不存在: {norm_dir or root_dir}"}
 
         match_res = self.match_directory(norm_dir)
         cli_exec = match_res["found_cli_executables"][0] if match_res["found_cli_executables"] else ""
@@ -342,16 +345,24 @@ class BaseAdapter(ABC):
         elif self.spec.web_service and self.spec.web_service.enabled:
             features.append("Web 服务 (配置中未启用)")
 
+        is_portable = is_path_inside_local_tools(norm_dir)
+        out_root_dir = to_portable_tool_root_dir(norm_dir) if is_portable else norm_dir
+        out_cli_exec = to_portable_tool_subpath(cli_exec, norm_dir) if (is_portable and cli_exec) else cli_exec
+        out_gui_exec = to_portable_tool_subpath(gui_exec, norm_dir) if (is_portable and gui_exec) else gui_exec
+        out_ext_log = to_portable_tool_subpath(ext_log, norm_dir) if (is_portable and ext_log) else ext_log
+
         return {
             "valid": True,
             "adapter_id": self.adapter_id,
             "adapter_name": self.name,
             "execution_mode": exec_mode,
-            "root_dir": norm_dir,
+            "root_dir": out_root_dir,
+            "resolved_root_dir": norm_dir,
+            "is_portable": is_portable,
             "name": os.path.basename(norm_dir),
-            "cli_exec_path": cli_exec,
+            "cli_exec_path": out_cli_exec,
             "cli_args": self.spec.cli_parameters.default_args,
-            "gui_exec_path": gui_exec,
+            "gui_exec_path": out_gui_exec,
             "gui_args": self.spec.cli_parameters.gui_default_args,
             "web_ui_url": web_url,
             "takeover_mode": self.get_takeover_mode({
@@ -359,7 +370,7 @@ class BaseAdapter(ABC):
                 "gui_exec_path": gui_exec,
                 "cli_exec_path": cli_exec,
             }),
-            "external_log_path": ext_log,
+            "external_log_path": out_ext_log,
             "github_repo": self.spec.versioning.github_repo,
             "update_method": self.spec.versioning.update_method,
             "current_version": ver or "未知",
@@ -428,7 +439,7 @@ class BaseAdapter(ABC):
     ) -> Dict[str, Any]:
         """合并适配器声明参数与真实程序 --help 实时探测参数（仅在 run_probe 为 True 时启动命令行探测进程）"""
         exec_path = (exec_path or "").strip().strip('"').strip("'")
-        root_dir = (root_dir or "").strip().strip('"').strip("'")
+        root_dir = resolve_tool_root_dir(root_dir)
 
         if not exec_path and root_dir and os.path.exists(root_dir):
             for cand in self.spec.detection.cli_candidates:
@@ -528,10 +539,11 @@ class BaseAdapter(ABC):
         if ext in (".bat", ".cmd", ".ahk", ".lnk"):
             return ""
 
-        cwd = root_dir if (root_dir and os.path.exists(root_dir)) else os.path.dirname(resolved_exec)
+        resolved_root = resolve_tool_root_dir(root_dir)
+        cwd = resolved_root if (resolved_root and os.path.exists(resolved_root)) else os.path.dirname(resolved_exec)
         for hflag in self.spec.cli_parameters.help_flags:
             cmd = (
-                [resolve_tool_python(root_dir, prefer_windowless=False), resolved_exec, hflag]
+                [resolve_tool_python(resolved_root, prefer_windowless=False), resolved_exec, hflag]
                 if ext == ".py"
                 else [resolved_exec, hflag]
             )
@@ -550,7 +562,7 @@ class BaseAdapter(ABC):
     # --- 目标 3：状态感知与外部日志定位 ---
     def resolve_log_targets(self, tool: Any) -> List[str]:
         """解析需要增量追踪的外部日志文件路径；未配置时返回空列表走控制台管道"""
-        root_dir = self._tool_field(tool, "root_dir", "") or ""
+        root_dir = resolve_tool_root_dir(str(self._tool_field(tool, "root_dir", "") or ""))
         configured = str(self._tool_field(tool, "external_log_path", "") or "").strip()
         targets: List[str] = []
 
@@ -589,7 +601,7 @@ class BaseAdapter(ABC):
     def build_runtime_env(self, root_dir: str = "", base_env: Optional[Dict[str, str]] = None) -> Dict[str, str]:
         """构造适配器声明的运行时环境变量（支持 {root_dir} 占位符与 Python 源码路径自动挂载）"""
         env = dict(base_env) if base_env is not None else os.environ.copy()
-        norm_root = os.path.normpath(root_dir) if root_dir else ""
+        norm_root = resolve_tool_root_dir(root_dir) if root_dir else ""
         for k, v in (self.spec.runtime.env or {}).items():
             if not k:
                 continue
@@ -635,7 +647,7 @@ class BaseAdapter(ABC):
         t_id = str(self._tool_field(tool, "id", "") or "")
         t_name = str(self._tool_field(tool, "name", "脚本") or "脚本")
         adapter_id = str(self._tool_field(tool, "adapter_id", "generic") or "generic")
-        root_dir = str(self._tool_field(tool, "root_dir", "") or "")
+        root_dir = resolve_tool_root_dir(str(self._tool_field(tool, "root_dir", "") or ""))
         root_norm = os.path.normcase(os.path.abspath(root_dir)) if root_dir else ""
         root_posix = root_norm.replace("\\", "/") if root_norm else ""
 

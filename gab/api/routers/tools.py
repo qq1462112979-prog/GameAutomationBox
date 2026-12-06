@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """第三方脚本工具库管理、图标提取、运行控制、WebUI 接管与更新路由"""
 
+import os
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from gab.adapters.config_engine import read_config_file_slot
@@ -11,10 +12,18 @@ from gab.adapters.registry import adapter_registry
 from gab.adapters.tool_inspector import ToolInspector
 from gab.core.config import config_manager
 from gab.core.models import OnStuckPolicy, ToolConfig, WatchdogConfig
+from gab.core.win_utils import get_local_tools_dir, normalize_tool_portable_paths
 from gab.services.config_snapshot import config_snapshot_service
 from gab.services.icon_extractor import build_icon_cache_headers, extract_tool_icon_png, load_cached_package_icon
 from gab.services.process_monitor import process_monitor_service
+from gab.services.remote_access import require_local_request
 from gab.services.runner import runner_service
+from gab.services.tool_discovery import (
+    get_local_tools_discovery_summary,
+    import_local_tools,
+    inspect_local_tool_candidate,
+    scan_local_tools_directory,
+)
 from gab.services.updater import updater_service
 
 router = APIRouter()
@@ -55,6 +64,59 @@ class BlackboxProfileCaptureRequest(BaseModel):
 
 class StdinRequest(BaseModel):
     text: str
+
+
+class LocalDiscoveryInspectCandidateRequest(BaseModel):
+    folder_name: str
+    adapter_id: Optional[str] = None
+
+
+class LocalDiscoveryImportItem(BaseModel):
+    folder_name: str
+    name: str = ""
+    game_id: str = ""
+    adapter_id: str = ""
+
+
+class LocalDiscoveryImportRequest(BaseModel):
+    items: List[LocalDiscoveryImportItem] = Field(default_factory=list)
+
+
+@router.get("/api/tools/local-discovery/summary")
+def get_local_tools_summary():
+    return get_local_tools_discovery_summary()
+
+
+@router.get("/api/tools/local-discovery/scan")
+def scan_local_tools():
+    return scan_local_tools_directory()
+
+
+@router.post("/api/tools/local-discovery/inspect-candidate")
+def inspect_local_candidate(req: LocalDiscoveryInspectCandidateRequest):
+    try:
+        return inspect_local_tool_candidate(req.folder_name, adapter_id=req.adapter_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/api/tools/local-discovery/import")
+def import_local_discovered_tools(req: LocalDiscoveryImportRequest):
+    if not req.items:
+        raise HTTPException(status_code=400, detail="请至少选择一个要导入的本地脚本目录")
+    return import_local_tools([item.model_dump() for item in req.items])
+
+
+@router.post("/api/tools/local-discovery/open-dir", dependencies=[Depends(require_local_request)])
+def open_local_tools_directory():
+    tools_dir = get_local_tools_dir()
+    tools_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        if hasattr(os, "startfile"):
+            os.startfile(str(tools_dir))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"无法打开本地 tools 目录: {exc}")
+    return {"success": True, "tools_dir": str(tools_dir)}
 
 
 @router.post("/api/tools/inspect")
@@ -114,6 +176,7 @@ def save_tool_config(tool: ToolConfig):
                     "max_retries": dw.max_retries,
                 }
             )
+    normalize_tool_portable_paths(tool)
     config_manager.upsert_tool(tool)
     tool_dump = tool.model_dump()
     tool_dump["effective_execution_mode"] = adapter_registry.resolve_tool_execution_mode(tool)

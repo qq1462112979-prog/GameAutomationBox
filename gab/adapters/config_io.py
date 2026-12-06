@@ -14,6 +14,7 @@ from typing import Any, Dict, Tuple
 
 import yaml
 from gab.core.io_utils import write_bytes_atomic
+from gab.core.win_utils import resolve_tool_root_dir
 
 
 def normalize_format(fmt: str, path: str = "") -> str:
@@ -36,7 +37,10 @@ def resolve_safe_tool_path(root_dir: str, rel_path: str) -> str:
     """将工具相对路径解析为受限于 root_dir 内部的真实绝对路径，阻止目录穿越及符号链接/联接逃逸"""
     if not root_dir or not rel_path:
         raise ValueError("工具根目录或目标配置路径为空")
-    norm_root = os.path.realpath(root_dir.strip('"').strip("'"))
+    resolved_root = resolve_tool_root_dir(root_dir)
+    if not resolved_root:
+        raise ValueError("工具根目录为空")
+    norm_root = os.path.realpath(resolved_root)
     if os.path.isabs(rel_path):
         raise ValueError(f"配置文件路径必须为相对路径: {rel_path}")
     target = os.path.realpath(os.path.join(norm_root, rel_path))

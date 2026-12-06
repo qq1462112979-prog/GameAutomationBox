@@ -76,8 +76,11 @@ export function renderToolsGrid() {
         toolsContainer.innerHTML = `
         <div class="empty-card-lg">
             <div class="ws-hero-title">暂无纳管的游戏与脚本</div>
-            <div class="ws-hero-desc">点击右上角【新建游戏】添加游戏后即可挂载脚本。</div>
-            <button class="btn btn-primary" onclick="openCreateGameModal()">${ICONS.play} <span>立即新建游戏</span></button>
+            <div class="ws-hero-desc">点击右上角【新建游戏】添加游戏，或直接将脚本子目录放入 GAB 根目录的 tools/ 文件夹后扫描导入。</div>
+            <div class="discovery-empty-actions">
+                <button class="btn btn-primary" onclick="openCreateGameModal()">${ICONS.play} <span>立即新建游戏</span></button>
+                <button class="btn" onclick="openLocalToolsDiscoveryModal()"><span>扫描本地 tools/ 导入</span></button>
+            </div>
         </div>`;
         return;
     }

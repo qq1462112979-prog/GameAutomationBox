@@ -17,19 +17,22 @@ from gab.core.win_utils import (
     NO_WINDOW_FLAGS,
     decode_console_bytes,
     is_gui_executable,
+    resolve_tool_executable_path,
     resolve_tool_python,
+    resolve_tool_root_dir,
     run_safe_cli_probe,
 )
 
 
 def probe_git_tag(root_dir: str) -> str:
     """探测本地 Git 仓库最近的 Tag（如 v2.6.1 或 v2.6.1-9-gc2e3865b）"""
-    if not os.path.exists(os.path.join(root_dir, ".git")):
+    resolved_root = resolve_tool_root_dir(root_dir)
+    if not resolved_root or not os.path.exists(os.path.join(resolved_root, ".git")):
         return ""
     try:
         out = subprocess.check_output(
             ["git", "describe", "--tags"],
-            cwd=root_dir,
+            cwd=resolved_root,
             stderr=subprocess.DEVNULL,
             timeout=3,
             creationflags=NO_WINDOW_FLAGS,
@@ -41,12 +44,13 @@ def probe_git_tag(root_dir: str) -> str:
 
 def probe_git_head(root_dir: str) -> str:
     """探测本地 Git 仓库当前 HEAD 短提交号"""
-    if not os.path.exists(os.path.join(root_dir, ".git")):
+    resolved_root = resolve_tool_root_dir(root_dir)
+    if not resolved_root or not os.path.exists(os.path.join(resolved_root, ".git")):
         return ""
     try:
         out = subprocess.check_output(
             ["git", "rev-parse", "--short", "HEAD"],
-            cwd=root_dir,
+            cwd=resolved_root,
             stderr=subprocess.STDOUT,
             timeout=3,
             creationflags=NO_WINDOW_FLAGS,
@@ -149,23 +153,25 @@ def probe_cli_version(
     is_gui_fn: Callable[[str], bool] = is_gui_executable,
 ) -> str:
     """在 PE 头非纯 GUI 时执行 CLI 版本参数探测"""
-    if not exec_path or not os.path.isfile(exec_path):
+    resolved_root = resolve_tool_root_dir(root_dir)
+    resolved_exec = resolve_tool_executable_path(exec_path, resolved_root) if exec_path else ""
+    if not resolved_exec or not os.path.isfile(resolved_exec):
         return ""
 
-    ext = os.path.splitext(exec_path)[1].lower()
+    ext = os.path.splitext(resolved_exec)[1].lower()
     if ext in (".bat", ".cmd", ".ahk", ".lnk"):
         return ""
-    cwd = root_dir if (root_dir and os.path.exists(root_dir)) else os.path.dirname(exec_path)
+    cwd = resolved_root if (resolved_root and os.path.exists(resolved_root)) else os.path.dirname(resolved_exec)
     cmd = (
-        [resolve_tool_python(root_dir, prefer_windowless=False), exec_path, flag]
+        [resolve_tool_python(resolved_root, prefer_windowless=False), resolved_exec, flag]
         if ext == ".py"
-        else [exec_path, flag]
+        else [resolved_exec, flag]
     )
     _, out = run_safe_cli_probe(
         cmd,
         cwd=cwd,
         timeout=4,
-        check_target=exec_path,
+        check_target=resolved_exec,
         run_fn=run_fn,
         is_gui_fn=is_gui_fn,
     )
@@ -183,26 +189,27 @@ def probe_tool_version(
     cli_probe_fn: Optional[Callable[[str, str, str], str]] = None,
 ) -> str:
     """按 probe_order 依次尝试：Git Tag -> 版本文件字段 -> CLI --version -> Git Commit"""
+    resolved_root = resolve_tool_root_dir(root_dir)
     has_explicit_git_tag = "git_tag" in ver_spec.probe_order
     for strategy in ver_spec.probe_order:
-        if strategy == "git_tag" and root_dir:
-            v = probe_git_tag(root_dir)
+        if strategy == "git_tag" and resolved_root:
+            v = probe_git_tag(resolved_root)
             if v:
                 return v
-        elif strategy == "git_head" and root_dir:
+        elif strategy == "git_head" and resolved_root:
             if not has_explicit_git_tag and ver_spec.update_method != "git_pull":
-                v = probe_git_tag(root_dir)
+                v = probe_git_tag(resolved_root)
                 if v:
                     return v
-            v = probe_git_head(root_dir)
+            v = probe_git_head(resolved_root)
             if v:
                 return v
-        elif strategy == "file_field" and root_dir:
-            v = probe_version_files(root_dir, ver_spec.version_files, ver_spec.version_field)
+        elif strategy == "file_field" and resolved_root:
+            v = probe_version_files(resolved_root, ver_spec.version_files, ver_spec.version_field)
             if v:
                 return v
         elif strategy == "cli_version" and exec_path:
-            v = (cli_probe_fn or probe_cli_version)(exec_path, ver_spec.cli_version_flag, root_dir)
+            v = (cli_probe_fn or probe_cli_version)(exec_path, ver_spec.cli_version_flag, resolved_root)
             if v:
                 return v
     return ""

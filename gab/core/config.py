@@ -12,7 +12,7 @@ from typing import Any, List, Optional
 import threading
 
 from gab.core.io_utils import write_text_atomic
-from gab.core.win_utils import get_app_base_dir
+from gab.core.win_utils import get_app_base_dir, get_local_tools_dir
 from gab.core.models import (
     GABSystemConfig,
     GameEntry,
@@ -27,6 +27,7 @@ from gab.core.models import (
 
 BASE_DIR = get_app_base_dir()
 DATA_DIR = BASE_DIR / "data"
+TOOLS_DIR = get_local_tools_dir()
 LOGS_DIR = DATA_DIR / "logs"
 REPORTS_DIR = DATA_DIR / "reports"
 CONFIG_FILE = DATA_DIR / "gab_config.json"
@@ -40,6 +41,7 @@ class ConfigManager:
     def __init__(self):
         self._lock = threading.RLock()
         DATA_DIR.mkdir(parents=True, exist_ok=True)
+        get_local_tools_dir().mkdir(parents=True, exist_ok=True)
         LOGS_DIR.mkdir(parents=True, exist_ok=True)
         REPORTS_DIR.mkdir(parents=True, exist_ok=True)
         self.config: GABSystemConfig = self._load_or_create_default()
