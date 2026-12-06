@@ -5,6 +5,19 @@
 
 ---
 
+## [v0.7.1] - 2026-12-06 (内置 tools/ 本地脚本发现导入、便携相对路径与雷电 ADB 连接修复)
+
+### 1. 内置 `tools/` 目录托管、发现提示与批量确认导入
+* **标准托管目录与打包隔离**：运行启动与便携发布包自动创建 `<GAB_ROOT>/tools/` 目录（发布包附使用说明 `README.txt`，开发仓库 `.gitignore` 自动忽略）。
+* **轻量发现 + 扫描确认导入**：新增 `gab/services/tool_discovery.py`、`gab/web/js/views/tool_discovery.js` 及 `/api/tools/local-discovery/{summary,scan,inspect-candidate,import,open-dir}` 接口；启动与刷新时毫秒级检测一级未纳管子目录并在脚本库展示提示徽标与横幅，弹窗内支持按适配器实时复检、编辑卡片名称、选择归属游戏及一键批量导入（含防目录穿越校验与同目录多卡派生）。
+* **全链路便携相对路径支持**：`gab/core/win_utils.py` 新增 `get_local_tools_dir()`、`resolve_tool_root_dir()`、`to_portable_tool_root_dir()`、`to_portable_tool_subpath()` 与 `normalize_tool_portable_paths()`，统一同步适配层与服务层全部路径消费点；`tools/` 下导入或保存的脚本自动以相对 GAB 根目录路径落盘（如 `tools/MaaFgo`），整包换盘迁移不失效，外部绝对路径与同目录并发互斥锁完全兼容。
+
+### 2. 雷电模拟器 ADB 连接韧性与错误透传增强
+* **设备序列号双向别名映射**：`gab/services/adb_helper.py` 新增 `resolve_address_pair()`，支持 `emulator-<偶数>` 与 `127.0.0.1:<奇数>` 自动双向探测，避免对 `emulator-*` 误执行无效 `adb connect`。
+* **僵尸状态自愈与底层错误透传**：`connect_with_diagnostics()` 自动识别并单次重置 `host` 自连僵尸态、清理 `offline` 残留，并输出可执行的中文诊断提示；`/api/emulators/packages` 接口透传底层连接诊断信息并在成功后返回实际解析的设备地址。
+
+---
+
 ## [v0.7.0] - 2026-12-03 (全仓架构瘦身、高内聚模块化重构与静态类型零告警治理)
 
 ### 1. 后端核心、服务与接口高内聚拆分 (Close #36, #38, #40, #41, #43)
