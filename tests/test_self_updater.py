@@ -101,6 +101,7 @@ class TestGabSelfUpdater(unittest.TestCase):
         with (
             patch.object(svc, "_has_active_tasks", return_value=False),
             patch.object(svc, "is_portable_install", return_value=False),
+            patch.object(svc, "is_git_source_install", return_value=False),
         ):
             res_src = svc.start_self_upgrade()
             self.assertFalse(res_src["success"])
@@ -370,6 +371,101 @@ class TestGabSelfUpdater(unittest.TestCase):
                 self.assertEqual(args_launcher, ["--tray"])
                 cmd_direct, _ = win_utils.build_self_launch_command(["--elevated-child"], prefer_launcher=False)
                 self.assertEqual(Path(cmd_direct).resolve(), server_exe.resolve())
+
+    def test_git_source_update_check_pull_and_worker_sync_deps(self):
+        import shutil
+        import subprocess
+        from gab.services.git_source_updater import apply_git_source_pull, check_git_source_update
+
+        if not shutil.which("git"):
+            self.skipTest("系统未安装 git，跳过 Git 源码更新集成测试")
+
+        def _git(cwd: Path, *args: str) -> str:
+            res = subprocess.run(
+                ["git", *args],
+                cwd=str(cwd),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=True,
+            )
+            return res.stdout.strip()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            remote_bare = tmp_dir / "remote.git"
+            seed = tmp_dir / "seed"
+            local = tmp_dir / "local"
+
+            _git(tmp_dir, "init", "--bare", str(remote_bare))
+            _git(tmp_dir, "clone", str(remote_bare), str(seed))
+            _git(seed, "config", "user.email", "test@example.com")
+            _git(seed, "config", "user.name", "GAB Test")
+            _git(seed, "checkout", "-b", "main")
+            (seed / "run_gab.py").write_text("print('v1')\n", encoding="utf-8")
+            (seed / "requirements.txt").write_text("fastapi>=0.115.0,<1.0\n", encoding="utf-8")
+            (seed / "package.json").write_text('{"version": "0.7.2"}\n', encoding="utf-8")
+            _git(seed, "add", ".")
+            _git(seed, "commit", "-m", "init gab")
+            _git(seed, "push", "-u", "origin", "main")
+            _git(remote_bare, "symbolic-ref", "HEAD", "refs/heads/main")
+
+            _git(tmp_dir, "clone", str(remote_bare), str(local))
+            _git(local, "config", "user.email", "test@example.com")
+            _git(local, "config", "user.name", "GAB Test")
+
+            # 远端推送新提交（含 requirements.txt 与 src-tauri/ 变更）
+            (seed / "requirements.txt").write_text("fastapi>=0.115.0,<1.0\nhttpx>=0.27.0,<1.0\n", encoding="utf-8")
+            (seed / "src-tauri").mkdir()
+            (seed / "src-tauri" / "lib.rs").write_text("// updated\n", encoding="utf-8")
+            _git(seed, "add", ".")
+            _git(seed, "commit", "-m", "feat: bump deps and desktop")
+            _git(seed, "push", "origin", "main")
+
+            chk = check_git_source_update(local, "0.7.2", {"proxies": {}}, "qq1462112979-prog/GameAutomationBox")
+            self.assertTrue(chk["success"])
+            self.assertTrue(chk["has_update"])
+            self.assertTrue(chk["is_git_source"])
+            self.assertEqual(chk["git_info"]["behind"], 1)
+            self.assertTrue(chk["git_info"]["requirements_changed"])
+            self.assertTrue(chk["git_info"]["desktop_changed"])
+
+            # 本地有脏改动时必须拒绝拉取
+            (local / "run_gab.py").write_text("print('dirty')\n", encoding="utf-8")
+            with self.assertRaises(RuntimeError):
+                apply_git_source_pull(local, {"proxies": {}})
+
+            # 还原脏改动后测试完整 SelfUpdaterService Git 升级闭环
+            _git(local, "checkout", "--", "run_gab.py")
+            svc = SelfUpdaterService()
+            launched = []
+            shutdowns = []
+            fake_wm = SimpleNamespace(close=lambda: None, _frontend_proc=None)
+            fake_tray = SimpleNamespace(stop=lambda: None)
+
+            with (
+                patch("gab.services.self_updater.get_app_base_dir", return_value=local),
+                patch("gab.services.git_source_updater.is_git_source_repo", return_value=True),
+                patch("gab.services.self_updater.is_git_source_repo", return_value=True),
+                patch.object(svc, "is_portable_install", return_value=False),
+                patch.object(svc, "_has_active_tasks", return_value=False),
+                patch.object(svc, "get_current_version", return_value="0.7.2"),
+                patch("gab.services.self_updater.build_self_launch_command", return_value=("pythonw.exe", ["run_gab.py", "--sync-deps"])),
+                patch("gab.services.runner.runner_service", SimpleNamespace(emit_system_log=lambda *a, **kw: None)),
+                patch("gab.services.tray_service.tray_service", fake_tray),
+                patch("gab.services.window_manager.window_manager", fake_wm),
+            ):
+                svc._git_source_upgrade_worker(
+                    target_ver=chk["latest_version"],
+                    popen_fn=lambda cmd, **kw: launched.append((cmd, kw)),
+                    shutdown_fn=lambda **kw: shutdowns.append(kw),
+                )
+
+            self.assertEqual(len(launched), 1)
+            self.assertEqual(len(shutdowns), 1)
+            self.assertIn("--sync-deps", launched[0][0])
+            self.assertIn("httpx", (local / "requirements.txt").read_text(encoding="utf-8"))
+            self.assertEqual(svc.get_status()["task"]["status"], "applying")
 
 
 if __name__ == "__main__":

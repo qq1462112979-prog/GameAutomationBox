@@ -31,6 +31,7 @@ from gab.core.instance_guard import (
 )
 from gab.core.win_utils import (
     DETACHED_FLAGS,
+    NO_WINDOW_FLAGS,
     build_self_launch_command,
     get_app_base_dir,
     is_frozen_app,
@@ -102,6 +103,35 @@ def _build_forwarded_args(extra_flags=None) -> list:
             if flag not in args:
                 args.append(flag)
     return args
+
+
+def _sync_source_requirements(base_dir: Path) -> None:
+    """源码自更新发现 requirements.txt 变更时，在旧进程退出且三方库尚未导入前同步依赖。"""
+    if is_frozen_app():
+        return
+    req_file = base_dir / "requirements.txt"
+    if not req_file.is_file():
+        return
+    py_exe = resolve_python_executable(prefer_windowless=False)
+    print("[GAB] 检测到依赖清单变更，正在同步 Python 依赖...")
+    try:
+        res = subprocess.run(
+            [py_exe, "-m", "pip", "install", "-r", str(req_file)],
+            cwd=str(base_dir),
+            creationflags=NO_WINDOW_FLAGS if os.name == "nt" else 0,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=300,
+        )
+        if res.returncode == 0:
+            print("[GAB] Python 依赖同步完成。")
+        else:
+            detail = (res.stderr or res.stdout or "").strip()[-400:]
+            print(f"[GAB] 警告：Python 依赖同步失败 (code={res.returncode}): {detail}")
+    except Exception as exc:
+        print(f"[GAB] 警告：同步 Python 依赖异常: {exc}")
 
 
 def elevate_to_admin(silent: bool = True):
@@ -219,6 +249,7 @@ def main():
     parser.add_argument("--relaunched-silent", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--delay-start", type=float, default=0.0, help="延迟绑定端口秒数 (用于平滑重启)")
     parser.add_argument("--wait-pid", type=int, default=0, help=argparse.SUPPRESS)
+    parser.add_argument("--sync-deps", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--trigger-schedule", type=str, default="", help="启动 GAB 并自动触发指定的定时计划 ID")
     args = parser.parse_args()
 
@@ -238,6 +269,9 @@ def main():
 
     # 2. 平滑重启交接：必须先等旧后端进程退出释放互斥锁与端口，再进行单实例互斥检查
     _wait_for_restarting_parent(args.wait_pid, args.delay_start)
+
+    if args.sync_deps:
+        _sync_source_requirements(BASE_DIR)
 
     mutex_acquired = try_acquire_instance_mutex()
     if not mutex_acquired and (args.wait_pid > 0 or args.delay_start > 0):

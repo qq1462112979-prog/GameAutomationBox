@@ -133,6 +133,10 @@ def build_launcher(cargo_exe: str, release: bool = True) -> bool:
     dest_exe = bin_dir / "GameAutomationBox_Launcher.exe"
     shutil.copy2(out_exe, dest_exe)
     print(f"[成功] 根入口轻启动器已就绪: {dest_exe}")
+    if (BASE_DIR / "run_gab.py").is_file():
+        root_launcher = BASE_DIR / "GameAutomationBox.exe"
+        shutil.copy2(out_exe, root_launcher)
+        print(f"[成功] 源码根入口启动器已同步: {root_launcher}")
     return True
 
 

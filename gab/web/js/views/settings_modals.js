@@ -134,7 +134,7 @@ const SETTINGS_GROUPS_SCHEMA = [
                 sub: "支持比对 GitHub Release 新版本并在便携版下保留 data/ 配置平滑升级",
                 controlHtml: `<button id="btnCheckGabSelfUpdate" type="button" class="btn btn-sm" onclick="checkGabSelfUpdateFromUI(true)">检查新版本</button>
                     <button id="btnApplyGabSelfUpdate" type="button" class="btn btn-sm btn-primary u-hidden" onclick="applyGabSelfUpdateFromUI()">下载并升级</button>
-                    <button type="button" class="btn btn-sm" onclick="openGabReleasePageFromUI()">查看 Release</button>`,
+                    <button id="btnOpenGabReleasePage" type="button" class="btn btn-sm" onclick="openGabReleasePageFromUI()">查看 Release</button>`,
             },
         ],
         footerHtml: `<div id="gabSelfUpdateNotesWrap" class="self-update-notes-wrap u-hidden">
@@ -196,11 +196,13 @@ function _renderGabSelfUpdateUI(statusData, checkData) {
     const statusTag = document.getElementById("gabSelfUpdateStatusTag");
     const summaryEl = document.getElementById("gabSelfUpdateSummary");
     const applyBtn = document.getElementById("btnApplyGabSelfUpdate");
+    const openPageBtn = document.getElementById("btnOpenGabReleasePage");
     const notesWrap = document.getElementById("gabSelfUpdateNotesWrap");
     const notesEl = document.getElementById("gabSelfUpdateNotes");
 
     const curVer = checkData?.current_version || statusData?.current_version || "";
     const isPortable = Boolean(checkData?.is_portable ?? statusData?.is_portable);
+    const isGitSource = Boolean(checkData?.is_git_source ?? statusData?.is_git_source);
     const task = statusData?.task || {};
     const taskActive = ["downloading", "extracting", "applying"].includes(task.status);
 
@@ -210,9 +212,10 @@ function _renderGabSelfUpdateUI(statusData, checkData) {
         _selfUpdateLatestData = statusData.last_check;
     }
 
-    const activeCheck = _selfUpdateLatestData;
-    const hasUpdate = Boolean(activeCheck?.has_update);
-    const latestVer = activeCheck?.latest_version || "";
+    const finalCheck = _selfUpdateLatestData;
+    const finalGitInfo = finalCheck?.git_info || null;
+    const hasUpdate = Boolean(finalCheck?.has_update);
+    const latestVer = finalCheck?.latest_version || "";
 
     if (badgeBtn) {
         if (hasUpdate && latestVer) {
@@ -229,8 +232,8 @@ function _renderGabSelfUpdateUI(statusData, checkData) {
             statusTag.textContent = `${task.percent || 0}%`;
         } else if (hasUpdate && latestVer) {
             statusTag.className = "tag tag-primary";
-            statusTag.textContent = `可更新至 ${latestVer}`;
-        } else if (activeCheck && activeCheck.success) {
+            statusTag.textContent = isGitSource ? `有新提交 ${latestVer}` : `可更新至 ${latestVer}`;
+        } else if (finalCheck && finalCheck.success) {
             statusTag.className = "tag tag-active";
             statusTag.textContent = "已是最新";
         } else {
@@ -243,27 +246,47 @@ function _renderGabSelfUpdateUI(statusData, checkData) {
         if (taskActive || task.status === "failed") {
             summaryEl.textContent = task.message || task.error || "正在处理 GAB 更新...";
         } else if (hasUpdate && latestVer) {
-            const sizeTxt = activeCheck?.recommended_asset?.size_mb ? ` (${activeCheck.recommended_asset.size_mb} MB)` : "";
-            summaryEl.textContent = isPortable
-                ? `当前 v${curVer}，发现新版本 ${latestVer}${sizeTxt}；升级时将自动保留 data/ 用户配置。`
-                : `当前 v${curVer}（源码开发态），发现新版本 ${latestVer}；请使用 git pull 或点击「查看 Release」下载便携包。`;
-        } else if (activeCheck?.error) {
-            summaryEl.textContent = `最近检测失败：${activeCheck.error}`;
-        } else if (activeCheck?.last_check_time) {
-            summaryEl.textContent = `当前版本 v${curVer} 已是最新（检测时间：${activeCheck.last_check_time}）。`;
+            if (isPortable) {
+                const sizeTxt = finalCheck?.recommended_asset?.size_mb ? ` (${finalCheck.recommended_asset.size_mb} MB)` : "";
+                summaryEl.textContent = `当前 v${curVer}，发现新版本 ${latestVer}${sizeTxt}；升级时将自动保留 data/ 用户配置。`;
+            } else if (isGitSource) {
+                const behind = finalGitInfo?.behind || 0;
+                const upstream = finalGitInfo?.upstream || "origin";
+                const dirtyWarn = finalGitInfo?.dirty ? "（检测到未提交修改，更新前需先提交或清理）" : "";
+                summaryEl.textContent = `当前 v${curVer}（Git 源码），${upstream} 有 ${behind} 个新提交 (${latestVer})；点击「拉取并重启」可同步最新代码并保留 data/${dirtyWarn}。`;
+            } else {
+                summaryEl.textContent = `当前 v${curVer}（源码开发态），发现新版本 ${latestVer}；请使用 git pull 或点击「查看 Release」下载便携包。`;
+            }
+        } else if (finalCheck?.error) {
+            summaryEl.textContent = `最近检测失败：${finalCheck.error}`;
+        } else if (finalCheck?.last_check_time) {
+            const gitTag = isGitSource && finalGitInfo?.local_commit ? ` (${finalGitInfo.branch || "git"}@${finalGitInfo.local_commit})` : "";
+            summaryEl.textContent = `当前版本 v${curVer}${gitTag} 已是最新（检测时间：${finalCheck.last_check_time}）。`;
         } else {
-            summaryEl.textContent = `当前版本 v${curVer || "-"}（${isPortable ? "便携版 · 支持在线保留 data/ 升级" : "源码运行模式"}）。`;
+            const modeDesc = isPortable
+                ? "便携版 · 支持在线保留 data/ 升级"
+                : (isGitSource ? "Git 源码模式 · 支持拉取最新提交并平滑重启" : "源码运行模式");
+            summaryEl.textContent = `当前版本 v${curVer || "-"}（${modeDesc}）。`;
         }
     }
 
     if (applyBtn) {
-        const canApply = hasUpdate && isPortable && Boolean(activeCheck?.recommended_asset?.url) && !taskActive;
-        applyBtn.classList.toggle("u-hidden", !(hasUpdate && isPortable));
+        const canShow = hasUpdate && (isPortable || isGitSource);
+        const canApply = !taskActive && (
+            (isPortable && Boolean(finalCheck?.recommended_asset?.url))
+            || (isGitSource && !finalGitInfo?.dirty)
+        );
+        applyBtn.textContent = isGitSource ? "拉取并重启" : "下载并升级";
+        applyBtn.classList.toggle("u-hidden", !canShow);
         applyBtn.disabled = !canApply;
     }
 
+    if (openPageBtn) {
+        openPageBtn.textContent = isGitSource ? "查看提交记录" : "查看 Release";
+    }
+
     if (notesWrap && notesEl) {
-        const notes = (activeCheck?.release_notes || "").trim();
+        const notes = (finalCheck?.release_notes || "").trim();
         if (notes && hasUpdate) {
             notesEl.textContent = notes;
             notesWrap.classList.remove("u-hidden");
@@ -323,11 +346,31 @@ function _startSelfUpdateProgressPoll() {
 
 export async function applyGabSelfUpdateFromUI() {
     const targetVer = _selfUpdateLatestData?.latest_version || "最新版本";
+    const isGitSource = Boolean(_selfUpdateLatestData?.is_git_source);
+    const gitInfo = _selfUpdateLatestData?.git_info || {};
+
+    let confirmTitle = `升级 GAB 至 ${targetVer}`;
+    let confirmMsg = "将后台下载便携更新包，随后自动关闭窗口并在退出后覆盖安装（严格保留您的 data/ 配置与适配器），升级完成会自动重启 GAB。确定继续吗？";
+    let confirmBtn = "下载并升级";
+
+    if (isGitSource) {
+        confirmTitle = `更新 GAB 源码至 ${targetVer}`;
+        const extras = [];
+        if (gitInfo.requirements_changed) {
+            extras.push("检测到 requirements.txt 有变更，重启时将自动同步 Python 依赖。");
+        }
+        if (gitInfo.desktop_changed) {
+            extras.push("检测到桌面壳/启动器源码有变更，如需更新原生 exe 请在重启后运行 py scripts/build_desktop.py。");
+        }
+        confirmMsg = `将执行 git pull --ff-only 拉取远端最新代码（严格保留 data/ 与 tools/），随后自动平滑重启 GAB。${extras.length ? "\n\n" + extras.join("\n") : ""}确定继续吗？`;
+        confirmBtn = "拉取并重启";
+    }
+
     const ok = await showConfirmDialog({
-        title: `升级 GAB 至 ${targetVer}`,
-        message: "将后台下载便携更新包，随后自动关闭窗口并在退出后覆盖安装（严格保留您的 data/ 配置与适配器），升级完成会自动重启 GAB。确定继续吗？",
+        title: confirmTitle,
+        message: confirmMsg,
         cancelText: "取消",
-        confirmText: "下载并升级",
+        confirmText: confirmBtn,
         isDanger: false,
     });
     if (!ok) return;
@@ -338,7 +381,7 @@ export async function applyGabSelfUpdateFromUI() {
             showToast(res?.error || "无法启动 GAB 升级", "#f59e0b");
             return;
         }
-        showToast(res.message || "已开始下载 GAB 更新包...", "#3b82f6");
+        showToast(res.message || (isGitSource ? "已开始拉取源码更新..." : "已开始下载 GAB 更新包..."), "#3b82f6");
         await syncGabSelfUpdateStatus();
         _startSelfUpdateProgressPoll();
     } catch (e) {

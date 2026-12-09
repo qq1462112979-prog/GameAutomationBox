@@ -24,11 +24,18 @@ from gab.core.io_utils import read_app_package_version, safe_extract_zip, write_
 from gab.core.win_utils import (
     DETACHED_FLAGS,
     NO_WINDOW_FLAGS,
+    build_self_launch_command,
     get_app_base_dir,
     get_resource_root,
     get_runtime_dir,
     is_frozen_app,
     request_graceful_shutdown,
+)
+from gab.services.git_source_updater import (
+    apply_git_source_pull,
+    check_git_source_update,
+    is_git_source_repo,
+    is_git_working_tree_dirty,
 )
 from gab.services.github_release_client import (
     download_github_release_asset,
@@ -86,6 +93,22 @@ class SelfUpdaterService:
             and (base_dir / ROOT_LAUNCHER_EXE_NAME).is_file()
         )
 
+    @classmethod
+    def is_git_source_install(cls) -> bool:
+        """判断当前是否运行在可直接通过 Git 拉取更新的源码仓库模式"""
+        if cls.is_portable_install():
+            return False
+        return is_git_source_repo(get_app_base_dir())
+
+    @classmethod
+    def get_install_mode(cls) -> str:
+        """返回安装形态标识: portable | git_source | source"""
+        if cls.is_portable_install():
+            return "portable"
+        if cls.is_git_source_install():
+            return "git_source"
+        return "source"
+
     def get_cached_check(self) -> Optional[Dict[str, Any]]:
         with self._lock:
             return dict(self._last_check) if self._last_check else None
@@ -94,16 +117,22 @@ class SelfUpdaterService:
         with self._lock:
             task_copy = dict(self._task)
             check_copy = dict(self._last_check) if self._last_check else None
+        is_portable = self.is_portable_install()
+        is_git_source = (not is_portable) and self.is_git_source_install()
+        install_mode = "portable" if is_portable else ("git_source" if is_git_source else "source")
         return {
             "success": True,
             "current_version": self.get_current_version(),
-            "is_portable": self.is_portable_install(),
+            "is_portable": is_portable,
+            "is_git_source": is_git_source,
+            "install_mode": install_mode,
+            "can_self_update": is_portable or is_git_source,
             "last_check": check_copy,
             "task": task_copy,
         }
 
     def check_self_update(self, force: bool = True) -> Dict[str, Any]:
-        """检查 GAB 自身在 GitHub Releases 上的最新版本"""
+        """检查 GAB 最新版本（便携版查 GitHub Release，Git 源码模式查远端分支提交）"""
         if not force:
             cached = self.get_cached_check()
             if cached is not None:
@@ -111,9 +140,15 @@ class SelfUpdaterService:
 
         current_ver = self.get_current_version()
         is_portable = self.is_portable_install()
-        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         net_cfg = get_network_config()
 
+        if not is_portable and self.is_git_source_install():
+            result = check_git_source_update(get_app_base_dir(), current_ver, net_cfg, GAB_GITHUB_REPO)
+            with self._lock:
+                self._last_check = dict(result)
+            return result
+
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         rel = fetch_latest_github_release(GAB_GITHUB_REPO, net_cfg)
         result: Dict[str, Any] = {
             "success": bool(rel.get("found") or rel.get("no_releases")),
@@ -121,6 +156,9 @@ class SelfUpdaterService:
             "latest_version": "",
             "has_update": False,
             "is_portable": is_portable,
+            "is_git_source": False,
+            "install_mode": "portable" if is_portable else "source",
+            "can_self_update": is_portable,
             "release_url": f"https://github.com/{GAB_GITHUB_REPO}/releases",
             "release_notes": "",
             "published_at": "",
@@ -371,11 +409,14 @@ class SelfUpdaterService:
         popen_fn: Callable[..., Any] = subprocess.Popen,
         shutdown_fn: Callable[..., None] = request_graceful_shutdown,
     ) -> Dict[str, Any]:
-        """校验环境并启动后台线程下载、校验并应用 GAB 便携版升级"""
+        """校验环境并启动后台线程执行 GAB 升级（支持便携版与 Git 源码模式）"""
         if self._has_active_tasks():
             return {"success": False, "error": "当前仍有自动化任务或队列正在运行，请先停止任务后再升级 GAB。"}
 
-        if not self.is_portable_install():
+        is_portable = self.is_portable_install()
+        if not is_portable:
+            if self.is_git_source_install():
+                return self._start_git_source_upgrade(popen_fn=popen_fn, shutdown_fn=shutdown_fn)
             return {
                 "success": False,
                 "portable_required": True,
@@ -564,6 +605,121 @@ class SelfUpdaterService:
             shutil.rmtree(work_root, ignore_errors=True)
             err_msg = str(exc)
             runner_service.emit_system_log(f"[GAB 自更新] 升级失败: {err_msg}")
+            with self._lock:
+                self._task = {
+                    "status": "failed",
+                    "percent": 0,
+                    "message": f"升级失败: {err_msg}",
+                    "error": err_msg,
+                    "target_version": target_ver,
+                }
+
+    def _start_git_source_upgrade(
+        self,
+        popen_fn: Callable[..., Any] = subprocess.Popen,
+        shutdown_fn: Callable[..., None] = request_graceful_shutdown,
+    ) -> Dict[str, Any]:
+        """校验 Git 源码仓库状态并在后台拉取最新提交后平滑重启。"""
+        base_dir = get_app_base_dir()
+        if is_git_working_tree_dirty(base_dir):
+            return {
+                "success": False,
+                "error": "当前 Git 工作区存在未提交改动，请先提交或暂存后再执行源码自动更新。",
+            }
+
+        with self._lock:
+            if self._task.get("status") in ("downloading", "extracting", "applying"):
+                return {"success": False, "error": "GAB 自身升级任务已在后台进行中，请勿重复触发。"}
+
+        check_res = self.get_cached_check() or self.check_self_update(force=True)
+        if not check_res.get("has_update"):
+            return {"success": False, "error": check_res.get("error") or "当前源码已是最新提交，无需更新。"}
+
+        target_ver = str(check_res.get("latest_version") or "latest")
+        with self._lock:
+            self._task = {
+                "status": "downloading",
+                "percent": 20,
+                "message": f"正在从远端拉取最新源码 ({target_ver})...",
+                "error": "",
+                "target_version": target_ver,
+            }
+
+        threading.Thread(
+            target=self._git_source_upgrade_worker,
+            args=(target_ver, popen_fn, shutdown_fn),
+            daemon=True,
+            name="GAB-GitSelfUpgrade",
+        ).start()
+        return {"success": True, "message": f"已启动 GAB Git 源码更新 ({target_ver})", "target_version": target_ver}
+
+    def _git_source_upgrade_worker(
+        self,
+        target_ver: str,
+        popen_fn: Callable[..., Any],
+        shutdown_fn: Callable[..., None],
+    ) -> None:
+        import sys
+        from gab.services.runner import runner_service
+        from gab.services.tray_service import tray_service
+        from gab.services.window_manager import window_manager
+
+        base_dir = get_app_base_dir()
+        net_cfg = get_network_config()
+
+        try:
+            with self._lock:
+                self._task["status"] = "extracting"
+                self._task["percent"] = 60
+                self._task["message"] = "正在执行 git pull --ff-only 同步源码..."
+
+            pull_info = apply_git_source_pull(base_dir, net_cfg)
+            req_changed = bool(pull_info.get("requirements_changed"))
+            desktop_changed = bool(pull_info.get("desktop_changed"))
+            new_commit = str(pull_info.get("new_commit") or target_ver)
+
+            relaunch_args = ["--wait-pid", str(os.getpid()), "--delay-start", "0.3"]
+            if "--console" in sys.argv[1:]:
+                relaunch_args.append("--console")
+            else:
+                relaunch_args.append("--silent")
+            if req_changed:
+                relaunch_args.append("--sync-deps")
+
+            relaunch_exe, cmd_args = build_self_launch_command(
+                relaunch_args,
+                prefer_windowless=("--console" not in sys.argv[1:]),
+                prefer_launcher=False,
+            )
+
+            hints: List[str] = []
+            if req_changed:
+                hints.append("依赖清单有变更，重启时将自动同步 requirements.txt")
+            if desktop_changed:
+                hints.append("桌面壳源码有变更，可按需运行 py scripts/build_desktop.py")
+            hint_suffix = f"（{'；'.join(hints)}）" if hints else ""
+
+            with self._lock:
+                self._task["status"] = "applying"
+                self._task["percent"] = 100
+                self._task["message"] = f"源码已同步至 {new_commit}，正在平滑重启{hint_suffix}..."
+
+            runner_service.emit_system_log(
+                f"[GAB 自更新] Git 源码已更新至 {new_commit}，正在平滑重启{hint_suffix}（已保留 data/ 与 tools/）。"
+            )
+            popen_fn(
+                [relaunch_exe, *cmd_args],
+                cwd=str(base_dir),
+                creationflags=DETACHED_FLAGS if os.name == "nt" else 0,
+                close_fds=True,
+            )
+
+            self._close_frontend_gracefully(window_manager)
+            tray_service.stop()
+            shutdown_fn(delay_sec=0.3, force_fallback_sec=2.5)
+        except Exception as exc:
+            err_msg = str(exc)
+            runner_service.emit_system_log(f"[GAB 自更新] Git 源码更新失败: {err_msg}")
             with self._lock:
                 self._task = {
                     "status": "failed",
