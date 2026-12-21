@@ -588,6 +588,20 @@ class WebTakeoverService:
         _, port = self.extract_host_port(url)
         pid = self.find_listening_pid_on_port(port) if port else None
         if pid:
+            from gab.adapters.registry import adapter_registry
+
+            adapter = adapter_registry.get_adapter(tool.adapter_id)
+            owned_pids = self._collect_tool_owned_pids(tool, runner)
+            is_owner, proc_name = self._is_pid_owned_by_tool(pid, tool, adapter, owned_pids)
+            if not is_owner:
+                runner.emit_system_log(
+                    f"[{tool.name}] 监听端口 {port} 的进程 (PID={pid}, {proc_name or '未知'}) 不属于该工具，已跳过终止以防误杀",
+                    tool.id,
+                )
+                return {
+                    "success": False,
+                    "error": f"监听端口 {port} 的进程不属于 {tool.name}，已跳过停止以防误杀无关服务",
+                }
             runner.terminate_process_tree(pid)
             runner.emit_system_log(f"已从 WebUI 面板停止 [{tool.name}] 监听端口 {port} 的服务进程 (PID={pid})", tool.id)
             runner.broadcast_event("process_refresh", {"tool_id": tool.id})

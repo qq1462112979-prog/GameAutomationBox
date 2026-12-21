@@ -3,6 +3,8 @@
 任务集中执行队列与定时周期计划路由
 """
 
+import re
+
 from fastapi import APIRouter, HTTPException
 
 from gab.core.config import config_manager
@@ -52,11 +54,19 @@ def save_schedule_item(item: ScheduleItem):
 
 @router.delete("/api/schedules/{sched_id}")
 def delete_schedule_item(sched_id: str):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", sched_id or ""):
+        raise HTTPException(status_code=400, detail="定时计划 ID 非法，仅允许字母、数字、下划线与连字符")
+    if config_manager.get_schedule(sched_id) is None:
+        raise HTTPException(status_code=404, detail="未找到指定定时计划")
     if sched_id in scheduler_service.get_schedule_states():
         scheduler_service.stop_schedule(sched_id)
     config_manager.delete_schedule(sched_id)
-    windows_scheduler_service.unregister_schedule(sched_id)
-    return {"success": True}
+    win_res = windows_scheduler_service.unregister_schedule(sched_id)
+    if not win_res.get("success"):
+        runner_service.emit_system_log(
+            f"从 Windows 任务计划移除定时计划失败: {win_res.get('error', win_res.get('message', '未知错误'))}"
+        )
+    return {"success": True, "windows_sync": win_res}
 
 
 @router.post("/api/schedules/{sched_id}/trigger")

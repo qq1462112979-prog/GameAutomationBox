@@ -11,12 +11,16 @@ export function createRealtimeSync(config) {
     let wsFailCount = 0;
     let wsReconnectTimer = null;
     let pollTimer = null;
+    let pollEpoch = 0;
+    let pollInFlight = false;
 
     function stopPoll() {
         if (pollTimer) {
             clearInterval(pollTimer);
             pollTimer = null;
         }
+        pollEpoch += 1;
+        pollInFlight = false;
     }
 
     function startPollFallback() {
@@ -24,16 +28,27 @@ export function createRealtimeSync(config) {
         if (typeof config.onFallbackStart === "function") {
             config.onFallbackStart();
         }
+        pollEpoch += 1;
+        const epoch = pollEpoch;
+        pollInFlight = false;
         const pollMs = Number(config.pollMs || 3000);
         pollTimer = setInterval(async () => {
+            if (pollInFlight) return;
+            pollInFlight = true;
             try {
                 const data = await config.fetchPollData();
+                if (epoch !== pollEpoch || !pollTimer) return;
                 if (typeof config.onPollData === "function") {
                     config.onPollData(data);
                 }
             } catch (e) {
+                if (epoch !== pollEpoch || !pollTimer) return;
                 if (typeof config.onPollError === "function") {
                     config.onPollError(e);
+                }
+            } finally {
+                if (epoch === pollEpoch) {
+                    pollInFlight = false;
                 }
             }
         }, pollMs);

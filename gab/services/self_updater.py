@@ -306,6 +306,28 @@ class SelfUpdaterService:
             # 根启动器通常保持向后兼容，偶发占用时不影响版本目录切换
             pass
 
+    @staticmethod
+    def _read_current_version_file(base_dir: Path) -> Optional[str]:
+        cur_file = base_dir / CURRENT_VERSION_FILE
+        if not cur_file.is_file():
+            return None
+        try:
+            return cur_file.read_text(encoding="utf-8")
+        except Exception:
+            return None
+
+    @classmethod
+    def restore_current_version_file(cls, base_dir: Path, previous_text: Optional[str]) -> None:
+        """回滚 current.txt 到切换前的内容（原文件不存在时删除它）"""
+        cur_file = base_dir / CURRENT_VERSION_FILE
+        if previous_text is None:
+            try:
+                cur_file.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return
+        write_text_atomic(cur_file, previous_text)
+
     @classmethod
     def apply_versioned_staging(
         cls,
@@ -318,6 +340,8 @@ class SelfUpdaterService:
         """将校验通过的新版本载荷原子落盘至 versions/<ver>/ 并切换 current.txt"""
         versions_root = base_dir / VERSIONS_DIR_NAME
         versions_root.mkdir(parents=True, exist_ok=True)
+        current_file = base_dir / CURRENT_VERSION_FILE
+        previous_current = cls._read_current_version_file(base_dir)
 
         folder_name = cls._sanitize_version_folder_name(target_ver)
         target_dir = versions_root / folder_name
@@ -334,8 +358,12 @@ class SelfUpdaterService:
                 target_dir = versions_root / f"{folder_name}_{uuid.uuid4().hex[:4]}"
 
         shutil.move(str(payload_dir), str(target_dir))
-        cls._sync_root_launcher(new_launcher, base_dir)
-        write_text_atomic(base_dir / CURRENT_VERSION_FILE, f"{target_dir.name}\n")
+        try:
+            cls._sync_root_launcher(new_launcher, base_dir)
+            write_text_atomic(current_file, f"{target_dir.name}\n")
+        except Exception:
+            cls.restore_current_version_file(base_dir, previous_current)
+            raise
 
         relaunch_exe = base_dir / ROOT_LAUNCHER_EXE_NAME
         if not relaunch_exe.is_file():
@@ -404,6 +432,26 @@ class SelfUpdaterService:
             or bool(scheduler_service.get_queue_state().get("running"))
         )
 
+    def _begin_checking_task(self, checking_message: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            if self._task.get("status") in ("checking", "downloading", "extracting", "applying"):
+                return {"success": False, "error": "GAB 自身升级任务已在后台进行中，请勿重复触发。"}
+            self._task = {
+                "status": "checking", "percent": 0, "message": checking_message,
+                "error": "", "target_version": "",
+            }
+
+    def _abort_pre_download(self, error_msg: str) -> Dict[str, Any]:
+        with self._lock:
+            self._task = {
+                "status": "idle",
+                "percent": 0,
+                "message": "",
+                "error": error_msg,
+                "target_version": "",
+            }
+        return {"success": False, "error": error_msg}
+
     def start_self_upgrade(
         self,
         popen_fn: Callable[..., Any] = subprocess.Popen,
@@ -423,13 +471,16 @@ class SelfUpdaterService:
                 "error": "当前为源码开发运行模式，请使用 git pull 更新代码，或前往 GitHub Releases 下载便携包。",
             }
 
-        with self._lock:
-            if self._task.get("status") in ("downloading", "extracting", "applying"):
-                return {"success": False, "error": "GAB 自身升级任务已在后台进行中，请勿重复触发。"}
+        busy_error = self._begin_checking_task("正在检查 GAB 最新版本...")
+        if busy_error:
+            return busy_error
 
-        check_res = self.get_cached_check() or self.check_self_update(force=True)
+        try:
+            check_res = self.get_cached_check() or self.check_self_update(force=True)
+        except Exception as exc:
+            return self._abort_pre_download(f"检查更新失败: {exc}")
         if not check_res.get("has_update"):
-            return {"success": False, "error": check_res.get("error") or "当前已是最新版本，无需升级。"}
+            return self._abort_pre_download(str(check_res.get("error") or "当前已是最新版本，无需升级。"))
 
         asset = check_res.get("recommended_asset") or {}
         download_url = str(asset.get("url") or "").strip()
@@ -440,7 +491,7 @@ class SelfUpdaterService:
         expected_size = int(asset.get("size") or 0)
         asset_name = str(asset.get("name") or "").strip()
         if not download_url and not api_asset_url:
-            return {"success": False, "error": "最新版本未提供可用的 Windows 便携压缩包资产，请前往 Release 页面手动下载。"}
+            return self._abort_pre_download("最新版本未提供可用的 Windows 便携压缩包资产，请前往 Release 页面手动下载。")
 
         target_ver = str(check_res.get("latest_version") or "")
         with self._lock:
@@ -508,6 +559,8 @@ class SelfUpdaterService:
         net_cfg = get_network_config()
         base_dir = get_app_base_dir()
         runtime_dir = get_runtime_dir()
+        previous_current_text: Optional[str] = None
+        staging_applied = False
 
         # 版本化安装或存在 versions 目录时优先把暂存解压放到同盘 versions/.staging_*，确保跨目录原子重命名
         if self.is_versioned_install() or (base_dir / VERSIONS_DIR_NAME).is_dir():
@@ -574,6 +627,7 @@ class SelfUpdaterService:
                 raise RuntimeError("当前仅支持版本化便携包 (versions/<ver>/) 平滑切换，请重新下载完整便携发行包")
 
             # 无锁版本子目录切换，零 .cmd / 零 robocopy / 零闪黑框
+            previous_current_text = self._read_current_version_file(base_dir)
             target_dir, relaunch_exe = self.apply_versioned_staging(
                 payload_dir=payload_dir,
                 new_launcher=new_launcher,
@@ -581,6 +635,7 @@ class SelfUpdaterService:
                 base_dir=base_dir,
                 current_runtime_dir=runtime_dir,
             )
+            staging_applied = True
             shutil.rmtree(work_root, ignore_errors=True)
 
             with self._lock:
@@ -602,6 +657,11 @@ class SelfUpdaterService:
             tray_service.stop()
             shutdown_fn(delay_sec=0.3, force_fallback_sec=2.5)
         except Exception as exc:
+            if staging_applied:
+                try:
+                    self.restore_current_version_file(base_dir, previous_current_text)
+                except Exception:
+                    pass
             shutil.rmtree(work_root, ignore_errors=True)
             err_msg = str(exc)
             runner_service.emit_system_log(f"[GAB 自更新] 升级失败: {err_msg}")
@@ -627,13 +687,16 @@ class SelfUpdaterService:
                 "error": "当前 Git 工作区存在未提交改动，请先提交或暂存后再执行源码自动更新。",
             }
 
-        with self._lock:
-            if self._task.get("status") in ("downloading", "extracting", "applying"):
-                return {"success": False, "error": "GAB 自身升级任务已在后台进行中，请勿重复触发。"}
+        busy_error = self._begin_checking_task("正在检查 GAB 最新源码版本...")
+        if busy_error:
+            return busy_error
 
-        check_res = self.get_cached_check() or self.check_self_update(force=True)
+        try:
+            check_res = self.get_cached_check() or self.check_self_update(force=True)
+        except Exception as exc:
+            return self._abort_pre_download(f"检查更新失败: {exc}")
         if not check_res.get("has_update"):
-            return {"success": False, "error": check_res.get("error") or "当前源码已是最新提交，无需更新。"}
+            return self._abort_pre_download(str(check_res.get("error") or "当前源码已是最新提交，无需更新。"))
 
         target_ver = str(check_res.get("latest_version") or "latest")
         with self._lock:

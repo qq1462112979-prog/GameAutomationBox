@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 use std::env;
 use std::ffi::OsStr;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
 const SERVER_EXE_NAME: &str = "GameAutomationBox_Server.exe";
@@ -71,15 +71,18 @@ mod win32 {
 fn sanitize_version_name(raw: &str) -> Option<String> {
     let trimmed = raw.trim().trim_start_matches('\u{feff}');
     if trimmed.is_empty()
-        || trimmed == "."
-        || trimmed == ".."
         || trimmed.contains('/')
         || trimmed.contains('\\')
+        || trimmed.contains(':')
         || trimmed.contains('\0')
     {
         return None;
     }
-    Some(trimmed.to_string())
+    let mut components = Path::new(trimmed).components();
+    match (components.next(), components.next()) {
+        (Some(Component::Normal(_)), None) => Some(trimmed.to_string()),
+        _ => None,
+    }
 }
 
 fn parse_semver_key(name: &str) -> (Vec<u64>, bool, String) {
@@ -381,6 +384,14 @@ mod tests {
         let dir = env::temp_dir().join(format!("gab_launcher_test_{label}_{nanos}"));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn test_sanitize_version_name_rejects_drive_prefix_and_ads() {
+        assert_eq!(sanitize_version_name("C:evil"), None);
+        assert_eq!(sanitize_version_name("foo:bar"), None);
+        assert_eq!(sanitize_version_name("../x"), None);
+        assert_eq!(sanitize_version_name("v0.7.2"), Some("v0.7.2".to_string()));
     }
 
     #[test]

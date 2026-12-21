@@ -1,10 +1,10 @@
 [package]
 name = "app"
-version = "0.7.2"
-description = "A Tauri App"
-authors = ["you"]
-license = ""
-repository = ""
+version = "0.7.3"
+description = "GameAutomationBox Desktop Application Shell"
+authors = ["GameAutomationBox Contributors"]
+license = "MIT"
+repository = "https://github.com/qq1462112979-prog/GameAutomationBox"
 edition = "2024"
 rust-version = "1.90"
 

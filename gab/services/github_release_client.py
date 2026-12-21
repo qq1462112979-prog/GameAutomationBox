@@ -445,7 +445,14 @@ def download_github_release_asset(
             if resp.status_code not in (200, 206):
                 raise RuntimeError(f"HTTP 状态码异常: {resp.status_code}")
 
-            total_length = int(resp.headers.get("content-length") or expected_size or 0)
+            content_length = 0
+            raw_content_length = resp.headers.get("content-length")
+            if raw_content_length:
+                try:
+                    content_length = int(raw_content_length)
+                except (TypeError, ValueError):
+                    content_length = 0
+            total_length = content_length or expected_size or 0
             downloaded = 0
             with open(dest_path, "wb") as f:
                 for chunk in resp.iter_content(chunk_size=128 * 1024):
@@ -455,6 +462,14 @@ def download_github_release_asset(
                     downloaded += len(chunk)
                     if on_progress is not None:
                         on_progress(downloaded, total_length)
+
+            expected_known = expected_size if expected_size > 0 else content_length
+            if (content_length > 0 and downloaded != content_length) or (
+                expected_size > 0 and downloaded != expected_size
+            ):
+                raise RuntimeError(
+                    f"下载内容不完整或被截断: 期望 {expected_known} 字节，实际 {downloaded} 字节"
+                )
             return {
                 "downloaded_bytes": downloaded,
                 "total_bytes": total_length,

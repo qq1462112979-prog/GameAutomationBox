@@ -6,6 +6,7 @@
 import json
 import hashlib
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any, List, Optional
@@ -368,7 +369,12 @@ class ConfigManager:
                 ANOMALIES_FILE,
                 json.dumps(items[:200], ensure_ascii=False, indent=2),
             )
-            md_path = REPORTS_DIR / f"anomaly_{report.id}_{report.tool_id}.md"
+            safe_id = re.sub(r"[^A-Za-z0-9_-]", "_", (report.id or "").strip()) or "unknown"
+            safe_tool_id = re.sub(r"[^A-Za-z0-9_-]", "_", (report.tool_id or "").strip()) or "unknown"
+            anomalies_dir = REPORTS_DIR.resolve()
+            md_path = (anomalies_dir / f"anomaly_{safe_id}_{safe_tool_id}.md").resolve()
+            if md_path.parent != anomalies_dir:
+                raise ValueError("异常报告目标路径越界")
             tail_text = "\n".join(report.tail_logs[-40:])
             md_content = (
                 f"# 异常诊断报告 ({report.tool_name})\n\n"
@@ -383,7 +389,7 @@ class ConfigManager:
                 f"```text\n{tail_text}\n```\n"
             )
             try:
-                md_path.write_text(md_content, encoding="utf-8")
+                write_text_atomic(md_path, md_content)
             except Exception:
                 pass
 

@@ -5,12 +5,13 @@ import os
 
 from typing import List
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from gab.core.config import config_manager
 from gab.core.models import GameEntry, WindowControlConfig
 from gab.services.game_env import GameLaunchError, game_env_manager
+from gab.services.remote_access import require_local_request
 from gab.services.icon_extractor import (
     build_icon_cache_headers,
     is_path_within_configured_roots,
@@ -134,7 +135,7 @@ def probe_pc_launch(exec_path: str = "", process_names: str = ""):
     return probe_pc_launch_profile(exec_path=exec_path, process_names=procs)
 
 
-@router.post("/api/games/test-pc-window")
+@router.post("/api/games/test-pc-window", dependencies=[Depends(require_local_request)])
 def test_pc_window(req: TestPcWindowRequest):
     """使用当前 PC 自启动与窗口预设测试拉起游戏，并返回真实 HWND 客户区尺寸"""
     draft_game = GameEntry(

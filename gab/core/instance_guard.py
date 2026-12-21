@@ -54,8 +54,47 @@ def find_available_port(host: str, start_port: int, max_tries: int = 10) -> int:
     return start_port
 
 
+def _normalize_script_arg(raw_arg: str) -> str:
+    return (raw_arg or "").strip().strip("\"'")
+
+
+def _safe_proc_cwd(proc) -> str:
+    try:
+        cwd = proc.cwd()
+        return cwd if isinstance(cwd, str) else ""
+    except Exception:
+        return ""
+
+
+def _is_gab_run_script_path(script_path: str, cwd: str = "") -> bool:
+    """判断脚本路径是否属于 GAB 根目录（同目录存在 gab 包），并安全兼容不存在路径的 mock 场景"""
+    raw = _normalize_script_arg(script_path)
+    if not raw:
+        return False
+    candidate = raw
+    if not os.path.isabs(candidate) and cwd:
+        candidate = os.path.join(cwd, candidate)
+    try:
+        script_file = Path(candidate)
+        parent = script_file.parent
+        if parent.is_dir():
+            return (parent / "gab").is_dir() or (parent / "gab" / "__init__.py").is_file()
+        # 路径在测试 mock 或已卸载目录中不可直接检查时，仅接受明确的 GAB 目录特征
+        normalized = candidate.replace("\\", "/").lower()
+        parts = [part for part in normalized.split("/") if part]
+        if not parts:
+            return False
+        dir_parts = parts[:-1]
+        return any(
+            part == "gab" or "gameautomationbox" in part or part in ("_worktrees", "worktrees")
+            for part in dir_parts
+        )
+    except OSError:
+        return False
+
+
 def is_gab_backend_process(proc) -> bool:
-    """精确匹配 run_gab.py 与 GameAutomationBox_Server.exe，避免误伤其他 Python 工具"""
+    """精确匹配 GAB 根目录下的 run_gab.py 与 GameAutomationBox_Server.exe，避免误伤其他 Python 工具"""
     try:
         name = (proc.name() or "").lower()
     except Exception:
@@ -67,7 +106,11 @@ def is_gab_backend_process(proc) -> bool:
             cmdline = proc.cmdline() or []
         except Exception:
             return False
-        return any(os.path.basename(str(a).strip().strip("\"'")).lower() == "run_gab.py" for a in cmdline[1:])
+        cwd = _safe_proc_cwd(proc)
+        for arg in cmdline[1:]:
+            script_arg = _normalize_script_arg(str(arg))
+            if os.path.basename(script_arg).lower() == "run_gab.py" and _is_gab_run_script_path(script_arg, cwd):
+                return True
     return False
 
 

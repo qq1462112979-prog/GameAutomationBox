@@ -45,6 +45,29 @@ const RES_PRESET_OPTIONS = [
     { value: "custom", label: "自定义尺寸" },
 ];
 
+const pcProbeBoundBoxes = new WeakSet();
+
+function bindPcProbeDelegation(probeBox) {
+    if (!probeBox || pcProbeBoundBoxes.has(probeBox)) return;
+    pcProbeBoundBoxes.add(probeBox);
+    probeBox.addEventListener("click", (e) => {
+        const btn = e.target && typeof e.target.closest === "function"
+            ? e.target.closest("button[data-pc-preset-action]")
+            : null;
+        if (!btn || !probeBox.contains(btn)) return;
+        const mode = btn.dataset.mode || "";
+        const width = Number(btn.dataset.width || "0") || 0;
+        const height = Number(btn.dataset.height || "0") || 0;
+        applySuggestedPcPresetForGame(
+            btn.dataset.gameId || "",
+            mode,
+            width,
+            height,
+            btn.dataset.extraArgs || ""
+        );
+    });
+}
+
 function resolveResPresetValue(w, h) {
     const nw = Number(w || 0) || 0;
     const nh = Number(h || 0) || 0;
@@ -238,6 +261,7 @@ export async function probePcLaunchForGame(gameId) {
 
             const probeBox = document.getElementById(`winCtrlProbeBox_${gameId}`);
             if (!probeBox) return;
+            bindPcProbeDelegation(probeBox);
 
             const parts = [];
             const ev = (fp.evidence || []).length ? `依据: ${escapeHtml(fp.evidence.join(", "))}` : "未命中引擎目录特征";
@@ -253,7 +277,7 @@ export async function probePcLaunchForGame(gameId) {
                 parts.push(`
                     <div class="pc-win-probe-actions">
                         <span>检测到运行中进程 <code>${escapeHtml(safeLive.name)}</code> 存在可复用的安全窗口参数（已跳过运行时业务与凭据参数）</span>
-                        <button type="button" class="btn btn-sm" onclick="applySuggestedPcPresetForGame('${escapeHtml(gameId)}', '', 0, 0, '${encodeURIComponent(safeStr)}')">填入安全窗口参数</button>
+                        <button type="button" class="btn btn-sm" data-pc-preset-action="apply" data-game-id="${escapeHtml(gameId)}" data-mode="" data-width="0" data-height="0" data-extra-args="${escapeHtml(encodeURIComponent(safeStr))}">填入安全窗口参数</button>
                     </div>
                 `);
             } else if (liveList.length > 0) {
@@ -263,8 +287,8 @@ export async function probePcLaunchForGame(gameId) {
             if (fp.engine === "unity" || fp.engine === "unreal") {
                 parts.push(`
                     <div class="pc-win-probe-actions">
-                        <button type="button" class="btn btn-sm" onclick="applySuggestedPcPresetForGame('${escapeHtml(gameId)}', 'borderless', 1280, 720)">套用 1280×720 无边框</button>
-                        <button type="button" class="btn btn-sm" onclick="applySuggestedPcPresetForGame('${escapeHtml(gameId)}', 'borderless', 1920, 1080)">套用 1920×1080 无边框</button>
+                        <button type="button" class="btn btn-sm" data-pc-preset-action="apply" data-game-id="${escapeHtml(gameId)}" data-mode="borderless" data-width="1280" data-height="720">套用 1280×720 无边框</button>
+                        <button type="button" class="btn btn-sm" data-pc-preset-action="apply" data-game-id="${escapeHtml(gameId)}" data-mode="borderless" data-width="1920" data-height="1080">套用 1920×1080 无边框</button>
                     </div>
                 `);
             }

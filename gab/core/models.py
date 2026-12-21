@@ -477,6 +477,12 @@ class AnomalyReport(BaseModel):
     tail_logs: List[str] = Field(default_factory=list)
     resolved: bool = False
 
+    @field_validator("id", "tool_id", mode="before")
+    @classmethod
+    def _sanitize_filename_component(cls, v: Any) -> str:
+        cleaned = re.sub(r"[^A-Za-z0-9_-]", "_", str(v or "").strip())
+        return cleaned or "unknown"
+
 
 class TaskRunRecord(BaseModel):
     """单次任务运行历史记录"""

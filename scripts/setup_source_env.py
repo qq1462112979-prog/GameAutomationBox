@@ -142,11 +142,11 @@ def _fetch_desktop_binaries_from_release(base_dir: Path) -> bool:
         return copied and _has_all_desktop_binaries(base_dir)
 
 
-def _setup_desktop_binaries(base_dir: Path, fetch_bin: Optional[bool]) -> None:
+def _setup_desktop_binaries(base_dir: Path, fetch_bin: Optional[bool]) -> bool:
     _sync_root_launcher(base_dir)
     if _has_all_desktop_binaries(base_dir):
         print("[桌面壳] 桌面壳与启动器已就绪。")
-        return
+        return True
 
     cargo_exe = shutil.which("cargo") or str(Path.home() / ".cargo" / "bin" / "cargo.exe")
     has_cargo = bool(cargo_exe and os.path.isfile(cargo_exe))
@@ -156,7 +156,12 @@ def _setup_desktop_binaries(base_dir: Path, fetch_bin: Optional[bool]) -> None:
         res = subprocess.run([sys.executable, str(build_script)], cwd=str(base_dir))
         if res.returncode == 0:
             _sync_root_launcher(base_dir)
-            return
+            if _has_all_desktop_binaries(base_dir):
+                print("[桌面壳] 本地编译完成，桌面壳与启动器已就绪。")
+                return True
+            print("[桌面壳] 编译命令返回成功，但未检测到完整的桌面壳二进制文件 (bin/GameAutomationBox.exe、WebView2Loader.dll、GameAutomationBox_Launcher.exe 与根启动器)。")
+        else:
+            print(f"[桌面壳] 本地编译桌面壳失败 (退出码 {res.returncode})。")
 
     should_fetch = fetch_bin
     if should_fetch is None:
@@ -170,11 +175,13 @@ def _setup_desktop_binaries(base_dir: Path, fetch_bin: Optional[bool]) -> None:
         try:
             if _fetch_desktop_binaries_from_release(base_dir):
                 print("[桌面壳] 已成功从 Release 提取桌面壳与启动器。")
-                return
+                return True
+            print("[桌面壳] 从 Release 提取桌面壳失败。")
         except Exception as exc:
             print(f"[桌面壳] 提取桌面二进制失败: {exc}")
 
     print("[提示] 未准备原生桌面壳 (bin/GameAutomationBox.exe)，后续启动将自动回退至系统浏览器；如需原生壳可运行 py scripts/build_desktop.py。")
+    return False
 
 
 def main() -> int:
@@ -197,8 +204,8 @@ def main() -> int:
         return res.returncode
 
     fetch_mode: Optional[bool] = True if args.fetch_bin else (False if args.no_fetch_bin else None)
-    _setup_desktop_binaries(BASE_DIR, fetch_mode)
-    return 0
+    ok = _setup_desktop_binaries(BASE_DIR, fetch_mode)
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

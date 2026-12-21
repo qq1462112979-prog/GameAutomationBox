@@ -1,0 +1,76 @@
+# GAB HTTP / 实时接口契约 (API_SPEC)
+
+> 源码事实源：应用装配与中间件见 [`gab/api/server.py`](../gab/api/server.py)，业务路由位于 [`gab/api/routers/`](../gab/api/routers/)（`system.py`、`system_diagnostics.py`、`games.py`、`tools.py`、`queues_schedules.py`、`adapters.py`、`remote.py`）。接口变更须以路由实现与测试为准并反向同步本文档。
+
+## 1. 传输与服务约定
+
+* 默认监听本地 `8765` 端口（端口占用时自动切换可用端口；启用远程访问时绑定 `0.0.0.0`，否则仅 `127.0.0.1`）。
+* 请求/响应主体为 JSON（UTF-8）；图标接口返回 `image/png`，配对二维码返回内联 SVG 字符串，静态页面与 PWA 清单返回对应文件。
+* 页面入口：`GET /`（PC 控制台）、`GET /m` / `/m/` / `/mobile`（移动端 PWA）、`GET /manifest.webmanifest`、`GET /sw.js`、`/static/*`。上述入口响应统一带 `Cache-Control: no-store` 系列防缓存头。
+
+## 2. 鉴权与请求安全模型
+
+* **公共路径**：`/api/remote/auth-status`、`/api/remote/auth`、`/api/remote/pair`、`/api/remote/logout` 免令牌；其余 `/api/*` 请求由 `remote_auth_and_cache_middleware` 校验。
+* **回环判定**：仅真实来源 IP 为 `127.0.0.1` / `::1` / `localhost`、`Host` 为回环且不存在外部 `X-Forwarded-For` / `X-Real-IP` / `Forwarded` 等代理头时视为本机请求；本机请求免远程口令。
+* **远程鉴权**：仅当 `remote.enabled` 场景下 `remote.require_pin` 为真且已设置 `pin_code` 时，非本机请求必须携带有效签名令牌；令牌可通过 `X-GAB-Token`、`Authorization: Bearer <token>`、`gab_remote_token` Cookie 或 `token` 查询参数提交（HMAC-SHA256 签名、带过期时间，默认有效期由 `token_ttl_hours` 控制，最长 8760 小时）。
+* **登录与防爆破**：`POST /api/remote/auth` 校验口令并按真实来源 IP 限流（连续失败 8 次后锁定 300 秒），成功后下发 `HttpOnly`、`SameSite=Lax` 的 `gab_remote_token` Cookie；`POST /api/remote/pair` 消费一次性 5 分钟配对码后同样下发 Cookie。
+* **本机独占写操作**：通过 `Depends(require_local_request)` 限制为回环桌面客户端（非本机返回 `403`），包括但不限于：`POST /api/settings`、`POST /api/system/open-url`、`POST /api/system/exit`、`POST /api/system/tray-notify`、`POST /api/system/self-update/apply`、`POST /api/dialog/pick`、`POST /api/tools/local-discovery/open-dir`、适配器 YAML 新增/保存/删除/草稿/测试、远程配置与重启/防火墙接口、历史日志打开文件等。远程端只读查询与队列/脚本运行控制走常规鉴权。
+* **WebSocket 防跨站劫持**：`GET /ws` 握手校验 `Origin` 与 `Host` 同源（允许回环与 `tauri.localhost` 本机壳），非法 Origin 以 `4403` 关闭；需要远程鉴权且令牌无效时以 `4401` 关闭。
+
+## 3. 错误响应格式
+
+* 业务路由通过 `HTTPException` 返回 FastAPI 标准错误体：`{"detail": "<中文错误说明或结构化详情>"}`，常见状态码 `400`（参数/校验失败）、`401`（令牌或口令无效）、`403`（非本机访问或跨域拒绝）、`404`（资源不存在）、`429`（口令尝试过多）、`500`（服务端执行失败）。
+* 远程鉴权中间件拦截时返回 `401`：`{"detail": "需要访问口令认证", "auth_required": true}`。
+* 请求体模型校验失败由 FastAPI 返回 `422` 及字段级错误列表。
+* 多数业务接口采用 `{"success": true|false, ...}` 包装；失败时可能附带 `error` 或 `message` 字段，调用方需同时兼容 `HTTPException.detail` 与业务错误字段。
+
+## 4. 路由分组总览
+
+### 系统与诊断（`system.py`、`system_diagnostics.py`）
+
+* `GET /api/state` 全局配置、适配器、运行态、队列、定时状态、历史与异常聚合。
+* `GET /api/system/instance-info`、`GET /api/system/tray-status`、`POST /api/system/tray-notify`、`POST /api/system/cancel-shutdown`、`POST /api/system/exit`、`POST /api/system/open-url`。
+* `GET /api/system/self-update/check`、`GET /api/system/self-update/status`、`POST /api/system/self-update/apply`。
+* `POST /api/settings`、`GET /api/window/monitors`。
+* `GET /api/system/game-processes`、`POST /api/system/kill-process`、`POST /api/system/kill-all-games`。
+* `POST /api/logs/clear`、`POST /api/anomalies/clear`、`GET /api/history/{run_id}/log`、`POST /api/history/{run_id}/open-file`、`POST /api/dialog/pick`。
+
+### 游戏与模拟器（`games.py`）
+
+* `POST /api/games`、`DELETE /api/games/{game_id}`、`POST /api/games/{game_id}/launch`、`GET /api/games/icon`。
+* `GET /api/games/probe-processes`、`GET /api/games/probe-pc-launch`、`POST /api/games/test-pc-window`。
+* `GET /api/games/probe-emulator-window`、`POST /api/games/test-emulator-window`、`GET /api/emulators/packages`。
+
+### 脚本卡片与工具库（`tools.py`）
+
+* 本地 `tools/` 发现：`GET /api/tools/local-discovery/summary`、`GET /api/tools/local-discovery/scan`、`POST /api/tools/local-discovery/inspect-candidate`、`POST /api/tools/local-discovery/import`、`POST /api/tools/local-discovery/open-dir`。
+* 工具 CRUD 与探测：`POST /api/tools`、`DELETE /api/tools/{tool_id}`、`POST /api/tools/inspect`、`POST /api/tools/inspect-cli`、`GET /api/tools/{tool_id}/icon`。
+* 配置沙盒与预设：`GET /api/tools/{tool_id}/config-schema`、`POST /api/tools/{tool_id}/preset-sequence`、`POST/DELETE /api/tools/{tool_id}/blackbox-profile`、`GET /api/tools/{tool_id}/config-file`、`GET /api/tools/{tool_id}/config-snapshots`、`POST /api/tools/{tool_id}/config-snapshots/{snapshot_id}/restore`。
+* 运行与接管：`POST /api/tools/{tool_id}/run`、`POST /api/tools/{tool_id}/launch-gui`、`POST /api/tools/{tool_id}/stop`、`POST /api/tools/{tool_id}/stdin`、`POST /api/tools/{tool_id}/web-takeover`、`POST /api/tools/{tool_id}/stop-web-service`、`POST /api/tools/{tool_id}/window-takeover`。
+* 更新检测：`POST /api/tools/{tool_id}/check-update`、`POST /api/tools/{tool_id}/execute-update`、`GET /api/tools/{tool_id}/update-progress`。
+
+### 队列与定时计划（`queues_schedules.py`）
+
+* `POST /api/queues`、`POST /api/queues/{queue_id}/start`、`POST /api/queues/stop`。
+* `POST /api/schedules`、`DELETE /api/schedules/{sched_id}`、`POST /api/schedules/{sched_id}/trigger`、`POST /api/schedules/{sched_id}/stop`。
+
+### 适配器中心（`adapters.py`）
+
+* `GET /api/adapters`、`GET /api/adapters/{adapter_id}`、`POST /api/adapters/{adapter_id}`、`DELETE /api/adapters/{adapter_id}`。
+* `POST /api/adapters/draft`、`POST /api/adapters/{adapter_id}/test`。
+
+### 远程访问与配对（`remote.py`）
+
+* `GET /api/remote/auth-status`、`POST /api/remote/auth`、`POST /api/remote/pair`、`POST /api/remote/logout`。
+* `GET /api/remote/info`、`POST /api/remote/config`、`POST /api/remote/generate-pin`、`POST /api/remote/pairing-qr`、`POST /api/remote/firewall-allow`、`POST /api/remote/restart-server`。
+
+## 5. 实时推送与轮询降级契约
+
+* **WebSocket `GET /ws`**：连接建立后立即推送首帧 `{"type": "init_logs", "data": {...}}`，包含 `logs`（最近 300 条）、`running_tools`、`queue_state`、`schedule_states`、`shutdown_remaining_seconds`。
+* **增量广播事件**：`log`、`logs_cleared`、`monitor_tick`、`status_change`、`queue_update`、`schedule_update`、`anomaly`、`process_refresh`、`shutdown_countdown`（前端 `gab/web/js/core/api.js` 统一分发并驱动状态原地更新）。
+* **HTTP 轮询降级**：`GET /api/events/poll` 返回 `logs`（最近 200 条）、`running_tools`、`queue_state`、`schedule_states`、`shutdown_remaining_seconds`；当 WebSocket 不可用或断线时前端自动切换轮询（远程鉴权规则与普通 `/api/*` 一致，如需可附带令牌）。
+
+## 6. 变更纪律
+
+* 新增或修改路由时同步更新本文件路由分组与鉴权说明、补充对应后端/前端契约测试，并确保 `audit_repo.py --scope global` 与 Pyrefly 零告警。
+* 严禁在路由层按具体工具 ID 或硬编码端口编写特化分支；工具能力差异一律通过适配器 YAML 契约表达。

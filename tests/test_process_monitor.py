@@ -350,6 +350,23 @@ class TestProcessMonitorAdbCache(unittest.TestCase):
             ProcessMonitorService._append_adb_game_processes(results_3, [game])
             self.assertEqual(mock_pid.call_count, 2)
 
+    def test_kill_process_terminates_full_process_tree(self):
+        from unittest.mock import MagicMock
+
+        parent = MagicMock()
+        child = MagicMock()
+        parent.children.return_value = [child]
+        with (
+            patch("psutil.Process", return_value=parent),
+            patch("gab.services.process_monitor.taskkill_by_pid", return_value=True) as mock_taskkill,
+        ):
+            res = ProcessMonitorService.kill_process(pid=4321)
+        self.assertTrue(res["success"])
+        parent.children.assert_called_once_with(recursive=True)
+        child.kill.assert_called_once()
+        parent.kill.assert_called_once()
+        mock_taskkill.assert_called_once_with(4321, tree=True)
+
 
 class TestProcessMonitorClassification(unittest.TestCase):
     def test_emulator_and_game_names_not_overwritten_by_tool_or_adapter(self):

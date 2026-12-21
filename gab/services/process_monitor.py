@@ -536,8 +536,15 @@ class ProcessMonitorService:
             if pid and pid > 0:
                 try:
                     p = psutil.Process(pid)
+                    children = p.children(recursive=True)
+                    for child in children:
+                        try:
+                            child.kill()
+                        except Exception:
+                            pass
                     p.kill()
-                    return {"success": True, "message": f"已终止进程 PID={pid}"}
+                    taskkill_by_pid(pid, tree=True)
+                    return {"success": True, "message": f"已终止进程树 PID={pid}"}
                 except psutil.NoSuchProcess:
                     return {"success": True, "message": f"进程 PID={pid} 已不存在"}
 

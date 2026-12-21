@@ -33,6 +33,15 @@ FORBIDDEN_LEGACY_PATHS = (
     "scripts/build_css.bat",
 )
 
+ROOT_MD_WHITELIST: Set[str] = {"README.md", "AGENTS.md", "CHANGELOG.md"}
+
+PERSONAL_PATH_PATTERNS: Tuple[re.Pattern[str], ...] = (
+    re.compile(r"(?i)\b[fF]:[\\/]python[\\/]?"),
+    re.compile(r"(?i)\b[jJ]:[\\/]GameAutomationBox(?:\b|[\\/])"),
+    re.compile(r"(?i)\b[jJ]:[\\/]_worktrees(?:\b|[\\/])"),
+    re.compile(r"(?i)\b[dD]:[\\/]GameAutomationBox(?:\b|[\\/])"),
+)
+
 # 已知映射到 PyPI 包名的 Python 导入模块名
 IMPORT_TO_PYPI = {
     "PIL": "pillow",
@@ -149,7 +158,7 @@ def check_agents_links(errors: List[str]) -> None:
 
 
 def check_docs_consistency(errors: List[str], root_dir: Path = ROOT_DIR) -> None:
-    """校验 README.md / WORKFLOW_GUIDE.md 与仓库规范及脚本的一致性，防止硬编码数字与适配器清单漂移。"""
+    """校验 README.md / docs/WORKFLOW_GUIDE.md 与仓库规范及脚本的一致性，防止硬编码数字与适配器清单漂移。"""
     readme_path = root_dir / "README.md"
     specs_dir = root_dir / "gab" / "adapters" / "specs"
     if readme_path.exists():
@@ -169,11 +178,63 @@ def check_docs_consistency(errors: List[str], root_dir: Path = ROOT_DIR) -> None
         if re.search(r"bump_version\.py\s+v?\d+\.\d+\.\d+", readme_text):
             errors.append("[DOCS DRIFT] README.md 的 bump_version.py 示例存在硬编码版本号，请改用占位符 X.Y.Z")
 
-    workflow_path = root_dir / "WORKFLOW_GUIDE.md"
+    workflow_path = root_dir / "docs" / "WORKFLOW_GUIDE.md"
     if workflow_path.exists():
         workflow_text = workflow_path.read_text(encoding="utf-8")
         if re.search(r"4\s*(?:个文件中的版本号|个版本号|处版本号)", workflow_text):
-            errors.append("[DOCS DRIFT] WORKFLOW_GUIDE.md 存在过时的“4 处/4 个版本号”表述，请与 5 处版本号清单保持一致")
+            errors.append("[DOCS DRIFT] docs/WORKFLOW_GUIDE.md 存在过时的“4 处/4 个版本号”表述，请与 5 处版本号清单保持一致")
+
+
+def _iter_tracked_markdown_files(root_dir: Path) -> List[Path]:
+    """优先列出 Git 已跟踪的 Markdown 文件；非 Git 目录回退为目录扫描。"""
+    try:
+        proc = subprocess.run(
+            ["git", "ls-files", "-z", "--", "*.md"],
+            cwd=str(root_dir),
+            capture_output=True,
+        )
+    except OSError:
+        proc = None
+
+    files: List[Path] = []
+    if proc is not None and proc.returncode == 0:
+        for rel in proc.stdout.decode("utf-8", errors="replace").split("\0"):
+            rel = rel.strip()
+            if not rel:
+                continue
+            candidate = root_dir / rel
+            if candidate.is_file():
+                files.append(candidate)
+    if files:
+        return files
+
+    skipped_parts = {".git", "node_modules", ".venv", "build", "dist"}
+    return sorted(
+        p
+        for p in root_dir.rglob("*.md")
+        if p.is_file()
+        and not any(part in skipped_parts for part in p.relative_to(root_dir).parts)
+    )
+
+
+def check_repo_hygiene(errors: List[str], root_dir: Path = ROOT_DIR) -> None:
+    """校验开源仓库卫生：根 LICENSE、根 Markdown 白名单与文档个人机器路径禁令。"""
+    if not (root_dir / "LICENSE").is_file():
+        errors.append("[HYGIENE] 根目录缺少 LICENSE 文件")
+
+    if root_dir.is_dir():
+        for entry in sorted(root_dir.iterdir()):
+            if entry.is_file() and entry.suffix.lower() == ".md" and entry.name not in ROOT_MD_WHITELIST:
+                errors.append(f"[HYGIENE] 根目录存在白名单外的 Markdown 文档: {entry.name}（应仅保留 README.md / AGENTS.md / CHANGELOG.md）")
+
+    for md_path in _iter_tracked_markdown_files(root_dir):
+        rel = md_path.relative_to(root_dir).as_posix()
+        if rel.startswith("docs/archive/"):
+            continue
+        text = md_path.read_text(encoding="utf-8", errors="replace")
+        for line_no, line in enumerate(text.splitlines(), start=1):
+            if any(pat.search(line) for pat in PERSONAL_PATH_PATTERNS):
+                errors.append(f"[HYGIENE] {rel}:{line_no} 包含硬编码个人机器路径，请改用相对路径或通用命令")
 
 
 def _norm_pkg_name(spec: str) -> str:
@@ -407,6 +468,7 @@ def main() -> int:
     check_version_parity(errors)
     check_agents_links(errors)
     check_docs_consistency(errors)
+    check_repo_hygiene(errors)
     check_python_dependencies(errors, warnings)
     check_dependency_upper_bounds(warnings)
 

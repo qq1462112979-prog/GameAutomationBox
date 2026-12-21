@@ -645,8 +645,23 @@ class QueueSchedulerService:
                 runner_service.emit_system_log(f"[定时执行异常] {err_msg}，终止动作已取消。")
                 return {"success": False, "error": err_msg}
 
+            stop_dispatched = {"done": False}
+
+            def _stop_tool_once() -> None:
+                if _is_sched_stop_requested() and not stop_dispatched["done"]:
+                    stop_dispatched["done"] = True
+                    runner_service.stop_tool(
+                        tool.id,
+                        reason=f"用户中止定时计划【{sched.name}】",
+                        kill_game=True,
+                    )
+
             def _on_tool_reserved() -> None:
                 _persist_trigger_mark()
+                with self._lock:
+                    prev_state = self.active_schedule_states.get(sched.id) or {}
+                    preserved_stop = bool(prev_state.get("stop_requested"))
+                    preserved_started = str(prev_state.get("started_at") or started_at)
                 self._set_schedule_state(sched.id, {
                     "schedule_id": sched.id,
                     "schedule_name": sched.name,
@@ -656,18 +671,23 @@ class QueueSchedulerService:
                     "phase_label": "执行脚本中",
                     "current_tool_id": tool.id,
                     "current_tool_name": tool.name,
-                    "started_at": started_at,
-                    "stop_requested": False,
+                    "started_at": preserved_started,
+                    "stop_requested": preserved_stop,
                 })
                 runner_service.emit_system_log(
                     f"⏰ [定时触发] 执行计划 【{sched.name}】 -> 目标脚本 [{tool.name}]，预设终止动作: [{action_name}] (条件: {cond_name})",
                     tool.id,
                 )
+                _stop_tool_once()
 
             def _on_tool_complete(record: Optional[Any]) -> None:
                 was_stopped = (record is None) or (record.status == "terminated") or _is_sched_stop_requested()
                 success = bool(record and record.status == "completed")
                 _finish_schedule(success=success, was_stopped=was_stopped)
+
+            if _is_sched_stop_requested():
+                self._clear_schedule_state(sched.id)
+                return {"success": True, "message": f"定时计划 【{sched.name}】已停止，未启动脚本"}
 
             res = runner_service.start_tool_async(
                 tool,
@@ -685,6 +705,7 @@ class QueueSchedulerService:
                     f"[定时跳过] {res.get('error')}，跳过本次重复触发，终止动作已取消。", tool.id
                 )
                 return res
+            _stop_tool_once()
             return {"success": True, "message": f"已启动定时计划 【{sched.name}】"}
 
         self._clear_schedule_state(sched.id)

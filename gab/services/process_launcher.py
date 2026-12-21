@@ -485,6 +485,17 @@ def execute_single_attempt(
     config_manager.patch_tool_fields(tool.id, last_run_time=record.start_time, last_status="running")
     runner.broadcast_event("status_change", {"tool_id": tool.id, "status": "running", "record": record.model_dump()})
 
+    def _mark_launch_aborted() -> Tuple[TaskRunRecord, Dict[str, Any]]:
+        record.end_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        record.status = "terminated"
+        tool.last_status = "idle"
+        config_manager.add_history_record(record)
+        config_manager.patch_tool_fields(tool.id, last_status="idle")
+        runner.emit_system_log(f"[{tool.name}] 在启动进程阶段已收到停止指令，已取消本次启动。", tool.id)
+        runner.broadcast_event("status_change", {"tool_id": tool.id, "status": "idle", "record": record.model_dump()})
+        runner.broadcast_event("process_refresh", {"tool_id": tool.id, "status": "idle"})
+        return record, {"game_crashed": False}
+
     if game is None and tool.game_id and (not ctx or ctx.run_kind != "service"):
         game = config_manager.get_game(tool.game_id)
 
@@ -503,6 +514,8 @@ def execute_single_attempt(
             time.sleep(0.5)
 
         web_takeover_service.reclaim_tool_web_ports(tool, runner)
+        if ctx is not None and ctx.stop_requested:
+            return _mark_launch_aborted()
         proc = subprocess.Popen(
             full_cmd,
             cwd=cwd,
@@ -540,6 +553,22 @@ def execute_single_attempt(
             runner.active_contexts[tool.id] = ctx
     else:
         runner._reset_context_for_attempt(ctx, record, proc, effective_use_gui, attempt, max_attempts, exec_mode=exec_mode)
+
+    if ctx.stop_requested:
+        # 停止指令在 Popen 竞态窗口内到达：立即回收刚拉起的进程树，杜绝孤儿进程泄漏
+        try:
+            runner.terminate_process_tree(proc.pid, tool_id=tool.id)
+        except Exception:
+            pass
+        ctx.phase = "finishing"
+        ctx.mode_label = "正在停止..."
+        for stream in (proc.stdin, proc.stdout):
+            if stream:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+        return _mark_launch_aborted()
 
     attempt_prefix = f" [重试 {attempt - 1}/{max_attempts - 1}]" if attempt > 1 else ""
     init_line = ctx.append_log(f"已启动任务{attempt_prefix} (PID={proc.pid}, 模式={exec_mode})，命令: {cmd_text}")

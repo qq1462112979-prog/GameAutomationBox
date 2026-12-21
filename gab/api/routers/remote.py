@@ -113,13 +113,15 @@ def _build_remote_info(request: Request) -> Dict[str, Any]:
 def get_remote_auth_status(request: Request):
     client_host = request.client.host if request.client else None
     local_req = is_local_request(request.headers, client_host)
-    auth_req = remote_auth_manager.is_auth_required_for_request(request.headers, client_host)
+    rc = config_manager.config.remote
+    fail_closed = (not local_req) and rc.require_pin and not (rc.pin_code or "").strip()
+    auth_req = fail_closed or remote_auth_manager.is_auth_required_for_request(request.headers, client_host)
     authenticated = True
     if auth_req:
         token = remote_auth_manager.extract_token_from_request(
             request.headers, request.cookies, request.query_params
         )
-        authenticated = remote_auth_manager.verify_token(token)
+        authenticated = (not fail_closed) and remote_auth_manager.verify_token(token)
     return {
         "is_local": local_req,
         "auth_required": auth_req,
@@ -182,34 +184,43 @@ def get_remote_access_info(request: Request):
 
 @router.post("/api/remote/config", dependencies=[Depends(require_local_request)])
 def save_remote_access_config(req: RemoteConfigRequest, request: Request):
-    rc = config_manager.config.remote
-    rc.enabled = req.enabled
-    rc.require_pin = req.require_pin
-    rc.custom_remote_url = (req.custom_remote_url or "").strip()
-    rc.token_ttl_hours = max(1, min(8760, req.token_ttl_hours or 168))
+    enabled = req.enabled
+    require_pin = req.require_pin
+    custom_remote_url = (req.custom_remote_url or "").strip()
+    token_ttl_hours = max(1, min(8760, req.token_ttl_hours or 168))
 
+    cleaned_pin: Optional[str] = None
     if req.pin_code is not None:
         cleaned_pin = req.pin_code.strip()
-        if rc.require_pin and cleaned_pin and len(cleaned_pin) < 4:
-            raise HTTPException(status_code=400, detail="为保证安全，访问口令至少需要 4 位字符")
-        rc.pin_code = cleaned_pin
+        if require_pin and cleaned_pin and (len(cleaned_pin) < 4 or len(cleaned_pin) > 16):
+            raise HTTPException(status_code=400, detail="为保证安全，访问口令长度需为 4~16 位字符")
 
-    if rc.enabled and rc.require_pin and not (rc.pin_code or "").strip():
-        remote_auth_manager.ensure_pin_initialized()
-    else:
-        config_manager.save()
+    with config_manager._lock:
+        rc = config_manager.config.remote
+        rc.enabled = enabled
+        rc.require_pin = require_pin
+        rc.custom_remote_url = custom_remote_url
+        rc.token_ttl_hours = token_ttl_hours
+        if cleaned_pin is not None:
+            rc.pin_code = cleaned_pin
+
+        if rc.enabled and rc.require_pin and not (rc.pin_code or "").strip():
+            remote_auth_manager.ensure_pin_initialized()
+        else:
+            config_manager.save()
 
     runner_service.emit_system_log(
-        f"[安卓远程入口] 配置已更新: 远程监听={'开启(0.0.0.0)' if rc.enabled else '关闭(仅本机)'}, 口令保护={'开启' if rc.require_pin else '关闭'}"
+        f"[安卓远程入口] 配置已更新: 远程监听={'开启(0.0.0.0)' if enabled else '关闭(仅本机)'}, 口令保护={'开启' if require_pin else '关闭'}"
     )
     return _build_remote_info(request)
 
 
 @router.post("/api/remote/generate-pin", dependencies=[Depends(require_local_request)])
 def regenerate_remote_pin(request: Request):
-    new_pin = remote_auth_manager.generate_pin(6)
-    config_manager.config.remote.pin_code = new_pin
-    config_manager.save()
+    with config_manager._lock:
+        new_pin = remote_auth_manager.generate_pin(6)
+        config_manager.config.remote.pin_code = new_pin
+        config_manager.save()
     return _build_remote_info(request)
 
 

@@ -4,6 +4,7 @@ GAB 单实例互斥、残留后端清理与 /api/system/instance-info 单元测�
 """
 
 import socket
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -64,6 +65,39 @@ class TestInstanceGuard(unittest.TestCase):
             proc.name.return_value = name
             proc.cmdline.return_value = cmd
             self.assertEqual(instance_guard.is_gab_backend_process(proc), expected)
+
+    def test_is_gab_backend_process_requires_gab_directory_for_real_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            unrelated_root = tmp_path / "unrelated"
+            unrelated_root.mkdir()
+            unrelated_script = unrelated_root / "run_gab.py"
+            unrelated_script.write_text("print('not gab')\n", encoding="utf-8")
+
+            fake_gab_root = tmp_path / "fake_gab"
+            (fake_gab_root / "gab").mkdir(parents=True)
+            (fake_gab_root / "gab" / "__init__.py").write_text("", encoding="utf-8")
+            fake_script = fake_gab_root / "run_gab.py"
+            fake_script.write_text("print('gab')\n", encoding="utf-8")
+
+            proc_unrelated = MagicMock()
+            proc_unrelated.name.return_value = "python.exe"
+            proc_unrelated.cmdline.return_value = ["python.exe", str(unrelated_script)]
+            proc_unrelated.cwd.return_value = ""
+            self.assertFalse(instance_guard.is_gab_backend_process(proc_unrelated))
+
+            proc_gab = MagicMock()
+            proc_gab.name.return_value = "pythonw.exe"
+            proc_gab.cmdline.return_value = ["pythonw.exe", str(fake_script), "--silent"]
+            proc_gab.cwd.return_value = ""
+            self.assertTrue(instance_guard.is_gab_backend_process(proc_gab))
+
+            repo_root = Path(instance_guard.__file__).resolve().parents[2]
+            proc_repo = MagicMock()
+            proc_repo.name.return_value = "python.exe"
+            proc_repo.cmdline.return_value = ["python.exe", str(repo_root / "run_gab.py")]
+            proc_repo.cwd.return_value = ""
+            self.assertTrue(instance_guard.is_gab_backend_process(proc_repo))
 
     def test_find_available_port_detects_wildcard_listen_via_loopback(self):
         srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

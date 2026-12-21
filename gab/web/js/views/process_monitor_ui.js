@@ -10,6 +10,36 @@ import { takeoverToolNativeWindow } from "./tool_actions.js";
 export let processPollingTimer = null;
 export let isProcessPollingBusy = false;
 
+const processListBoundContainers = new WeakSet();
+
+function bindProcessListDelegation(container) {
+    if (!container || processListBoundContainers.has(container)) return;
+    processListBoundContainers.add(container);
+    container.addEventListener("click", (e) => {
+        const btn = e.target && typeof e.target.closest === "function"
+            ? e.target.closest("button[data-proc-action]")
+            : null;
+        if (!btn || !container.contains(btn)) return;
+        const action = btn.dataset.procAction;
+        if (action === "kill") {
+            const pid = Number(btn.dataset.pid);
+            killProcess(
+                pid,
+                btn.dataset.name || "",
+                btn.dataset.adbAddr || "",
+                btn.dataset.androidPkg || "",
+                btn.dataset.emuDir || ""
+            );
+        } else if (action === "webui") {
+            openToolWebUiInGab(btn.dataset.toolId || "", false);
+        } else if (action === "focus") {
+            takeoverToolNativeWindow(btn.dataset.toolId || "", "focus", false);
+        } else if (action === "minimize") {
+            takeoverToolNativeWindow(btn.dataset.toolId || "", "minimize", false);
+        }
+    });
+}
+
 export function startProcessMonitorAutoPolling() {
     if (processPollingTimer) clearInterval(processPollingTimer);
     refreshProcessStatus();
@@ -28,6 +58,7 @@ export async function refreshProcessStatus() {
     const container = document.getElementById("processListContainer");
     const summaryTag = document.getElementById("procSummaryTag");
     const badgeProcCount = document.getElementById("badgeProcCount");
+    bindProcessListDelegation(container);
 
     try {
         const res = await apiCall("/api/system/game-processes");
@@ -108,17 +139,19 @@ export async function refreshProcessStatus() {
                         : (p.role === "web_service" ? "webui" : (p.role === "gui" ? "native_window" : "none"));
                     const safeTid = escapeHtml(p.tool_id);
                     if (mode === "webui" && (p.role === "web_service" || (Array.isArray(p.ports) && p.ports.length > 0))) {
-                        takeoverBtnsHtml = `<button class="btn btn-sm proc-takeover-btn" onclick="openToolWebUiInGab('${safeTid}', false)" title="在 GAB WebUI 面板中接管该服务">接管</button>`;
+                        takeoverBtnsHtml = `<button class="btn btn-sm proc-takeover-btn" data-proc-action="webui" data-tool-id="${safeTid}" title="在 GAB WebUI 面板中接管该服务">接管</button>`;
                     } else if (mode === "native_window" || (mode !== "none" && p.role === "gui")) {
                         takeoverBtnsHtml = `
-                                    <button class="btn btn-sm proc-takeover-btn" onclick="takeoverToolNativeWindow('${safeTid}', 'focus', false)" title="恢复并前置唤起该客户端窗口">唤起</button>
-                                    <button class="btn btn-sm proc-takeover-btn" onclick="takeoverToolNativeWindow('${safeTid}', 'minimize', false)" title="最小化该客户端窗口">最小化</button>
+                                    <button class="btn btn-sm proc-takeover-btn" data-proc-action="focus" data-tool-id="${safeTid}" title="恢复并前置唤起该客户端窗口">唤起</button>
+                                    <button class="btn btn-sm proc-takeover-btn" data-proc-action="minimize" data-tool-id="${safeTid}" title="最小化该客户端窗口">最小化</button>
                                 `;
                     }
                 }
-                const killCall = p.is_adb
-                    ? `killProcess(${p.pid}, '${encodeURIComponent(p.name || '')}', '${encodeURIComponent(p.adb_address || '')}', '${encodeURIComponent(p.android_package || '')}', '${encodeURIComponent(p.emu_dir || '')}')`
-                    : `killProcess(${p.pid}, '${encodeURIComponent(p.name || '')}')`;
+                const safePid = escapeHtml(String(p.pid));
+                const safeName = escapeHtml(encodeURIComponent(p.name || ''));
+                const killDataAttrs = p.is_adb
+                    ? `data-proc-action="kill" data-pid="${safePid}" data-name="${safeName}" data-adb-addr="${escapeHtml(encodeURIComponent(p.adb_address || ''))}" data-android-pkg="${escapeHtml(encodeURIComponent(p.android_package || ''))}" data-emu-dir="${escapeHtml(encodeURIComponent(p.emu_dir || ''))}"`
+                    : `data-proc-action="kill" data-pid="${safePid}" data-name="${safeName}"`;
                 return `
                     <div class="proc-row">
                         <div class="proc-left">
@@ -131,7 +164,7 @@ export async function refreshProcessStatus() {
                         <div class="proc-right">
                             <span class="proc-mem-badge">${memLabel}</span>
                             ${takeoverBtnsHtml}
-                            <button class="btn btn-sm btn-danger proc-kill-btn" onclick="${killCall}" title="${p.is_adb ? '通过 ADB 仅关闭模拟器内游戏' : '强制终止此进程'}">终止</button>
+                            <button class="btn btn-sm btn-danger proc-kill-btn" ${killDataAttrs} title="${p.is_adb ? '通过 ADB 仅关闭模拟器内游戏' : '强制终止此进程'}">终止</button>
                         </div>
                     </div>`;
             }).join("")}

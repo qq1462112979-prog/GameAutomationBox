@@ -579,6 +579,142 @@ class TestBattleEditorAdapterAndCleanup(unittest.TestCase):
             self.assertEqual(observed_running_during_retry, [True, True])
             self.assertFalse(runner_service.is_tool_running(tool.id))
 
+    def test_root_dir_conflict_blocks_until_active_context_removed(self):
+        from unittest.mock import MagicMock
+        from gab.core.models import TaskRunRecord
+        from gab.services.log_watchdog import ActiveProcessContext
+        from gab.services.runner import RunnerService
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            t1 = ToolConfig(id="t_conf_1", name="T1", root_dir=tmpdir)
+            t2 = ToolConfig(id="t_conf_2", name="T2", root_dir=tmpdir)
+            runner = RunnerService()
+            ctx = ActiveProcessContext(
+                t1,
+                TaskRunRecord(tool_id=t1.id, tool_name=t1.name, start_time="2026-01-01 00:00:00"),
+                process=None,
+            )
+            fake_proc = MagicMock()
+            fake_proc.poll.return_value = 0
+            ctx.process = fake_proc
+            ctx.phase = "finishing"
+            ctx.is_active = True
+            runner.active_contexts[t1.id] = ctx
+            try:
+                conflict = runner.find_root_conflict(t2)
+                self.assertIsNotNone(conflict)
+                assert conflict is not None
+                self.assertEqual(conflict["tool_id"], t1.id)
+                self.assertIsNone(runner.try_reserve_tool(t2))
+                # 即使已请求停止，只要仍在 finishing/快照还原中未从 active_contexts 摘除，就必须拦截同目录启动
+                ctx.stop_requested = True
+                self.assertIsNotNone(runner.find_root_conflict(t2))
+                ctx.is_active = False
+                self.assertIsNone(runner.find_root_conflict(t2))
+            finally:
+                runner.active_contexts.pop(t1.id, None)
+
+    def test_stop_during_preparing_prevents_orphan_process_launch(self):
+        from unittest.mock import MagicMock
+        from gab.core.models import TaskRunRecord
+        from gab.services.log_watchdog import ActiveProcessContext
+        from gab.services.process_launcher import execute_single_attempt
+        from gab.services.runner import RunnerService
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            bat = os.path.join(tmpdir, "dummy.bat")
+            with open(bat, "w", encoding="utf-8") as f:
+                f.write("@echo off\n")
+            tool = ToolConfig(
+                id="tool_stop_race_1",
+                name="StopRaceTool",
+                adapter_id="generic",
+                root_dir=tmpdir,
+                cli_exec_path=bat,
+            )
+            runner = RunnerService()
+            ctx_before = ActiveProcessContext(
+                tool,
+                TaskRunRecord(tool_id=tool.id, tool_name=tool.name, start_time="2026-01-01 00:00:00"),
+                process=None,
+            )
+            ctx_before.stop_requested = True
+            with (
+                patch("gab.services.process_launcher.config_manager.add_history_record"),
+                patch("gab.services.process_launcher.config_manager.patch_tool_fields"),
+                patch("gab.services.process_launcher.process_monitor_service.find_existing_instance_pid", return_value=None),
+                patch("gab.services.process_launcher.web_takeover_service.reclaim_tool_web_ports"),
+                patch.object(runner, "broadcast_event"),
+                patch.object(runner, "emit_system_log"),
+                patch("gab.services.process_launcher.subprocess.Popen") as mock_popen,
+            ):
+                rec_before, _ = execute_single_attempt(runner, tool, "", False, ctx=ctx_before)
+            self.assertEqual(rec_before.status, "terminated")
+            mock_popen.assert_not_called()
+
+            ctx_race = ActiveProcessContext(
+                tool,
+                TaskRunRecord(tool_id=tool.id, tool_name=tool.name, start_time="2026-01-01 00:00:00"),
+                process=None,
+            )
+            fake_proc = MagicMock()
+            fake_proc.pid = 4321
+            fake_proc.poll.return_value = None
+            fake_proc.stdin = None
+            fake_proc.stdout = None
+
+            def fake_popen(*args, **kwargs):
+                # 模拟停止指令在 Popen 返回前竞态到达
+                ctx_race.stop_requested = True
+                return fake_proc
+
+            with (
+                patch("gab.services.process_launcher.config_manager.add_history_record"),
+                patch("gab.services.process_launcher.config_manager.patch_tool_fields"),
+                patch("gab.services.process_launcher.process_monitor_service.find_existing_instance_pid", return_value=None),
+                patch("gab.services.process_launcher.web_takeover_service.reclaim_tool_web_ports"),
+                patch.object(runner, "broadcast_event"),
+                patch.object(runner, "emit_system_log"),
+                patch.object(runner, "terminate_process_tree") as mock_term,
+                patch("gab.services.process_launcher.subprocess.Popen", side_effect=fake_popen),
+            ):
+                rec_race, _ = execute_single_attempt(runner, tool, "", False, ctx=ctx_race)
+            self.assertEqual(rec_race.status, "terminated")
+            mock_term.assert_called_once_with(4321, tool_id=tool.id)
+
+    def test_web_takeover_stop_fallback_requires_pid_ownership(self):
+        from unittest.mock import MagicMock
+        from gab.services.web_takeover import WebTakeoverService
+
+        svc = WebTakeoverService()
+        tool = ToolConfig(
+            id="t_web_own",
+            name="WebOwn",
+            adapter_id="generic",
+            web_ui_url="http://127.0.0.1:18765",
+        )
+        runner = MagicMock()
+        runner.is_tool_running.return_value = False
+        with (
+            patch.object(svc, "_resolve_active_tool_endpoint", return_value=(None, [])),
+            patch.object(svc, "find_listening_pid_on_port", return_value=4321),
+            patch.object(svc, "_collect_tool_owned_pids", return_value=set()),
+            patch.object(svc, "_is_pid_owned_by_tool", return_value=(False, "other.exe")),
+        ):
+            res = svc.stop_web_service(tool, runner)
+        self.assertFalse(res["success"])
+        runner.terminate_process_tree.assert_not_called()
+
+        with (
+            patch.object(svc, "_resolve_active_tool_endpoint", return_value=(None, [])),
+            patch.object(svc, "find_listening_pid_on_port", return_value=4321),
+            patch.object(svc, "_collect_tool_owned_pids", return_value={4321}),
+            patch.object(svc, "_is_pid_owned_by_tool", return_value=(True, "tool.exe")),
+        ):
+            res_ok = svc.stop_web_service(tool, runner)
+        self.assertTrue(res_ok["success"])
+        runner.terminate_process_tree.assert_called_once_with(4321)
+
 
 class TestRunnerRuntimeContract(unittest.TestCase):
     def test_runner_summary_target_label_and_ws_contract(self):

@@ -107,6 +107,95 @@ class TestGabSelfUpdater(unittest.TestCase):
             self.assertFalse(res_src["success"])
             self.assertTrue(res_src.get("portable_required"))
 
+    def test_start_self_upgrade_sets_checking_status_and_allows_retry(self):
+        import threading
+
+        svc = SelfUpdaterService()
+        with (
+            patch.object(svc, "_has_active_tasks", return_value=False),
+            patch.object(svc, "is_portable_install", return_value=True),
+            patch.object(svc, "get_cached_check", return_value=None),
+        ):
+            with patch.object(
+                svc,
+                "check_self_update",
+                return_value={"has_update": False, "error": "已是最新版本"},
+            ) as mock_check:
+                res = svc.start_self_upgrade()
+                self.assertFalse(res["success"])
+                self.assertEqual(svc.get_status()["task"]["status"], "idle")
+                self.assertEqual(mock_check.call_count, 1)
+
+            entered = threading.Event()
+            release = threading.Event()
+
+            def slow_check(force=True):
+                entered.set()
+                release.wait(timeout=2.0)
+                return {"has_update": False, "error": "已是最新版本"}
+
+            with patch.object(svc, "check_self_update", side_effect=slow_check) as mock_slow:
+                results = {}
+
+                def run_first():
+                    results["first"] = svc.start_self_upgrade()
+
+                t = threading.Thread(target=run_first)
+                t.start()
+                self.assertTrue(entered.wait(timeout=2.0))
+                res_dup = svc.start_self_upgrade()
+                self.assertFalse(res_dup["success"])
+                self.assertIn("已在后台进行中", res_dup["error"])
+                release.set()
+                t.join(timeout=3.0)
+                self.assertEqual(mock_slow.call_count, 1)
+            self.assertEqual(svc.get_status()["task"]["status"], "idle")
+
+    def test_download_worker_restores_current_txt_on_relaunch_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "GAB_Portable"
+            old_ver_dir = root / "versions" / "v0.6.1"
+            old_ver_dir.mkdir(parents=True)
+            (old_ver_dir / APP_SERVER_EXE_NAME).write_bytes(b"OLD_SERVER")
+            (root / "GameAutomationBox.exe").write_bytes(b"OLD_LAUNCHER")
+            (root / "current.txt").write_text("v0.6.1\n", encoding="utf-8")
+
+            zip_bytes = _make_zip_bytes(
+                {
+                    "GameAutomationBox_v0.6.2/GameAutomationBox.exe": b"NEW_LAUNCHER",
+                    "GameAutomationBox_v0.6.2/versions/v0.6.2/GameAutomationBox_Server.exe": b"NEW_SERVER",
+                }
+            )
+
+            def fake_download(**kwargs):
+                Path(kwargs["dest_path"]).write_bytes(zip_bytes)
+                return {"downloaded_bytes": len(zip_bytes), "total_bytes": len(zip_bytes), "source_mode": "direct"}
+
+            def fail_popen(*args, **kwargs):
+                raise OSError("relaunch failed")
+
+            svc = SelfUpdaterService()
+            fake_runner = SimpleNamespace(
+                emit_system_log=lambda *a, **kw: None,
+            )
+            with (
+                patch("gab.services.self_updater.get_app_base_dir", return_value=root),
+                patch("gab.services.self_updater.get_runtime_dir", return_value=old_ver_dir),
+                patch("gab.services.self_updater.get_network_config", return_value={"proxies": {}, "mirror_prefix": ""}),
+                patch.object(svc, "is_versioned_install", return_value=True),
+                patch("gab.services.self_updater.download_github_release_asset", side_effect=fake_download),
+                patch("gab.services.runner.runner_service", fake_runner),
+            ):
+                svc._download_and_apply_worker(
+                    download_url="https://example.com/gab.zip",
+                    asset_name="GameAutomationBox_v0.6.2.zip",
+                    target_ver="v0.6.2",
+                    popen_fn=fail_popen,
+                    shutdown_fn=lambda **kw: None,
+                )
+            self.assertEqual((root / "current.txt").read_text(encoding="utf-8"), "v0.6.1\n")
+            self.assertEqual(svc.get_status()["task"]["status"], "failed")
+
     def test_self_update_api_routes_and_local_guard(self):
         local_client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 51000))
         r_status = local_client.get("/api/system/self-update/status")
@@ -130,8 +219,10 @@ class TestGabSelfUpdater(unittest.TestCase):
             self.assertEqual(r_apply.status_code, 200)
             self.assertTrue(r_apply.json()["success"])
 
+        from gab.core.config import config_manager
         remote_client = TestClient(app, base_url="http://192.168.1.50", client=("192.168.1.50", 51000))
-        r_remote_apply = remote_client.post("/api/system/self-update/apply")
+        with patch.object(config_manager.config.remote, "require_pin", False):
+            r_remote_apply = remote_client.post("/api/system/self-update/apply")
         self.assertEqual(r_remote_apply.status_code, 403)
         self.assertEqual(json.loads(r_remote_apply.text)["detail"], "仅允许本机桌面客户端访问该接口")
 
@@ -250,6 +341,45 @@ class TestGabSelfUpdater(unittest.TestCase):
                 self.assertIn("404", str(ctx.exception))
                 self.assertIn("GITHUB_TOKEN", str(ctx.exception))
                 self.assertFalse(dest_fail.exists())
+
+    def test_download_github_release_asset_rejects_truncated_stream(self):
+        class _FakeResp:
+            def __init__(self, status_code: int, headers: dict, chunks: list[bytes]):
+                self.status_code = status_code
+                self.headers = headers
+                self._chunks = chunks
+                self.closed = False
+
+            def iter_content(self, chunk_size: int = 1024):
+                return iter(self._chunks)
+
+            def close(self):
+                self.closed = True
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest_header = Path(tmp) / "trunc_header.zip"
+            resp_header = _FakeResp(200, {"content-length": "10"}, [b"1234"])
+            with patch("gab.services.github_release_client._request_with_proxy_fallback", return_value=resp_header):
+                with self.assertRaises(RuntimeError) as ctx_header:
+                    download_github_release_asset(
+                        browser_download_url="https://example.com/a.zip",
+                        dest_path=str(dest_header),
+                        net_cfg={"proxies": {}, "mirror_prefix": ""},
+                    )
+            self.assertIn("不完整", str(ctx_header.exception))
+            self.assertFalse(dest_header.exists())
+
+            dest_size = Path(tmp) / "trunc_size.zip"
+            resp_size = _FakeResp(200, {}, [b"1234"])
+            with patch("gab.services.github_release_client._request_with_proxy_fallback", return_value=resp_size):
+                with self.assertRaises(RuntimeError):
+                    download_github_release_asset(
+                        browser_download_url="https://example.com/b.zip",
+                        dest_path=str(dest_size),
+                        net_cfg={"proxies": {}, "mirror_prefix": ""},
+                        expected_size=10,
+                    )
+            self.assertFalse(dest_size.exists())
 
     def test_verify_zip_sha256_accepts_valid_and_rejects_mismatch(self):
         with tempfile.TemporaryDirectory() as tmp:

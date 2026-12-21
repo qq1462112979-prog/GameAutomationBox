@@ -119,12 +119,12 @@ def open_local_tools_directory():
     return {"success": True, "tools_dir": str(tools_dir)}
 
 
-@router.post("/api/tools/inspect")
+@router.post("/api/tools/inspect", dependencies=[Depends(require_local_request)])
 def inspect_tool_directory(req: InspectDirRequest):
     return ToolInspector.inspect_directory(req.path, adapter_id=req.adapter_id)
 
 
-@router.post("/api/tools/inspect-cli")
+@router.post("/api/tools/inspect-cli", dependencies=[Depends(require_local_request)])
 def inspect_tool_cli_options(req: InspectCliRequest):
     return ToolInspector.inspect_cli_options(
         exec_path=req.exec_path,

@@ -13,10 +13,15 @@ import time
 import traceback
 from datetime import datetime
 import ctypes
+import secrets
 import threading
 import subprocess
 import argparse
 from pathlib import Path
+from typing import TYPE_CHECKING, Optional
+
+if TYPE_CHECKING:
+    from gab.core.config import ConfigManager
 
 _SCRIPT_DIR = Path(__file__).resolve().parent
 if not getattr(sys, "frozen", False) and str(_SCRIPT_DIR) not in sys.path:
@@ -235,6 +240,28 @@ def _wait_for_restarting_parent(wait_pid: int, delay_start: float = 0.0) -> None
         time.sleep(min(delay_start, 5.0))
 
 
+def _is_loopback_listen_host(host: str) -> bool:
+    cleaned = (host or "").strip().strip("[]").lower()
+    return cleaned in ("127.0.0.1", "localhost", "::1")
+
+
+def ensure_non_loopback_remote_pin(config_manager: "ConfigManager", listen_host: str) -> Optional[str]:
+    """非本机回环监听且启用了口令保护但口令为空时，自动生成并持久化 6 位随机口令"""
+    if _is_loopback_listen_host(listen_host):
+        return None
+    rc = config_manager.config.remote
+    if not rc.require_pin or (rc.pin_code or "").strip():
+        return None
+    generated_pin = "".join(str(secrets.randbelow(10)) for _ in range(6))
+    rc.pin_code = generated_pin
+    config_manager.save()
+    print(
+        f"[GAB] 安全提示：检测到非本机监听 ({listen_host}) 且未配置远程访问口令，"
+        f"已自动生成 6 位访问口令: {generated_pin}（请妥善保存）"
+    )
+    return generated_pin
+
+
 def main():
     parser = argparse.ArgumentParser(description="GameAutomationBox (GAB) 启动器")
     parser.add_argument("--host", default=None, help="监听地址 (默认按远程访问配置决定 127.0.0.1 或 0.0.0.0)")
@@ -320,6 +347,8 @@ def main():
             listen_host = args.host
         else:
             listen_host = "0.0.0.0" if config_manager.config.remote.enabled else "127.0.0.1"
+
+        ensure_non_loopback_remote_pin(config_manager, listen_host)
 
         # 智能端口自愈：若 8765 仍被非 GAB 进程不可抗力占用，自动切换可用端口，杜绝崩溃
         actual_port = find_available_port(listen_host, args.port)

@@ -8,7 +8,7 @@ description: >-
 
 # GameAutomationBox (GAB) 开发与发版全流程 SOP
 
-执行 GAB 项目的迭代开发、版本定版、打包或发布时，严格按以下步骤推进，确保开发环境与日常生产环境完全隔离。
+执行 GAB 项目的迭代开发、版本定版、打包或发布时，严格按以下步骤推进，确保开发环境与日常生产环境完全隔离。配套速查手册见 [`docs/WORKFLOW_GUIDE.md`](../../../docs/WORKFLOW_GUIDE.md)。
 
 ## 1. 迭代与 Issue 闭环
 
@@ -35,7 +35,7 @@ description: >-
 3. 运行后端编译、单元测试与全局架构审计套件：
    `py -m compileall -q gab run_gab.py tests && py -m unittest discover -s tests -v && py .agents/skills/gab-architecture-audit/scripts/audit_repo.py --scope global`
 4. 运行前端全量 ES Module 语法与样式规范检查：
-   `py .agents/skills/gab-frontend-guard/scripts/check_frontend.py --all-js`
+   `py .agents/skills/gab-frontend-guard/scripts/check_frontend.py --strict`
 5. 若改动了 `src-tauri/` Rust 源码，须通过 `py scripts/build_desktop.py` 重编桌面壳（内置 MinGW/ASCII 路径探测，勿直接裸跑无探测的 `cargo` 命令）。
 
 ## 4. Commit、Tag、打包与 GitHub Release 发布
@@ -52,10 +52,10 @@ description: >-
    git push origin vX.Y.Z
    ```
 3. **核验远端 GitHub Actions CI 全绿**：
-   推送后运行 `gh run list --limit 3`（或 `gh run watch <run_id>`），确认 `python-and-frontend-checks`（含 Ruff、Pyrefly、单测、E2E）与 `tauri-rust-check` 均已 `success`。
+   推送后运行 `gh run list --limit 3`（或 `gh run watch <run_id>`），确认 `python-and-frontend-checks`（含 Ruff、Pyrefly、单测、E2E）、`tauri-rust-check` 与 `launcher-rust-test` 均已 `success`。
 4. **构建绿色便携封装版（默认 `--onedir --noconsole --uac-admin`）**：
    ```bash
-   F:\python\python.exe scripts/build_release.py --zip
+   py scripts/build_release.py --zip
    ```
    产物输出至 `dist/GameAutomationBox_vX.Y.Z/` 与 `dist/GameAutomationBox_vX.Y.Z.zip`。
 5. **上架 GitHub Release**：

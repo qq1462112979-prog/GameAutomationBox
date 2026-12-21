@@ -21,6 +21,7 @@ from gab.core.models import OnStuckPolicy, ScheduleItem, TaskQueueConfig, TaskRu
 from gab.services.log_watchdog import ActiveProcessContext, finish_resident_process
 from gab.services.process_launcher import build_launch_command
 from gab.services.remote_access import remote_auth_manager
+from gab.services.runner import runner_service
 from gab.services.scheduler import scheduler_service
 
 
@@ -91,6 +92,75 @@ class TestRemoteAuthMiddlewareAndWebSocket(unittest.TestCase):
             hello = ws.receive_json()
             self.assertEqual(hello["type"], "init_logs")
             self.assertIn("running_tools", hello["data"])
+
+    def test_csrf_origin_and_referer_checks_for_state_changing_api(self):
+        local_client = TestClient(app, base_url="http://127.0.0.1:8765", client=("127.0.0.1", 50000))
+
+        bad_headers_cases = [
+            {"Sec-Fetch-Site": "cross-site"},
+            {"Origin": "null"},
+            {"Origin": "http://127.0.0.1:9999"},
+            {"Origin": "http://evil.example.com"},
+            {"Referer": "http://127.0.0.1:9999/page"},
+            {"Referer": "https://evil.example.com/page"},
+        ]
+        for headers in bad_headers_cases:
+            resp = local_client.post("/api/remote/logout", headers=headers)
+            self.assertEqual(resp.status_code, 403, f"Expected 403 for headers {headers!r}")
+
+        ok_cases = [
+            {},
+            {"Origin": "http://127.0.0.1:8765"},
+            {"Referer": "http://127.0.0.1:8765/m"},
+            {"Sec-Fetch-Site": "same-origin", "Origin": "http://127.0.0.1:8765"},
+        ]
+        for headers in ok_cases:
+            resp = local_client.post("/api/remote/logout", headers=headers)
+            self.assertEqual(resp.status_code, 200, f"Expected 200 for headers {headers!r}")
+
+    def test_websocket_rejects_mismatched_origin_port_and_allows_matching_host(self):
+        local_client = TestClient(app, base_url="http://127.0.0.1:8765", client=("127.0.0.1", 50000))
+        with self.assertRaises(WebSocketDisconnect) as ctx:
+            with local_client.websocket_connect("/ws", headers={"Origin": "http://127.0.0.1:9999"}):
+                pass
+        self.assertEqual(ctx.exception.code, 4403)
+
+        with self.assertRaises(WebSocketDisconnect) as ctx_null:
+            with local_client.websocket_connect("/ws", headers={"Origin": "null"}):
+                pass
+        self.assertEqual(ctx_null.exception.code, 4403)
+
+        with local_client.websocket_connect(
+            "/ws",
+            headers={"Host": "127.0.0.1:8765", "Origin": "http://127.0.0.1:8765"},
+        ) as ws:
+            hello = ws.receive_json()
+            self.assertEqual(hello["type"], "init_logs")
+
+    def test_non_loopback_empty_pin_fail_closed_and_docs_gated(self):
+        config_manager.config.remote.enabled = True
+        config_manager.config.remote.require_pin = True
+        config_manager.config.remote.pin_code = ""
+
+        remote_client = TestClient(app, base_url="http://192.168.1.50", client=("192.168.1.50", 51000))
+        local_client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 51000))
+
+        self.assertEqual(remote_client.get("/api/state").status_code, 403)
+        self.assertEqual(remote_client.get("/docs").status_code, 401)
+        self.assertEqual(remote_client.get("/openapi.json").status_code, 401)
+        self.assertEqual(remote_client.get("/m").status_code, 200)
+        r_status = remote_client.get("/api/remote/auth-status")
+        self.assertEqual(r_status.status_code, 200)
+        self.assertTrue(r_status.json()["auth_required"])
+        self.assertFalse(r_status.json()["authenticated"])
+
+        with self.assertRaises(WebSocketDisconnect) as ctx:
+            with remote_client.websocket_connect("/ws"):
+                pass
+        self.assertEqual(ctx.exception.code, 4401)
+
+        self.assertEqual(local_client.get("/api/state").status_code, 200)
+        self.assertEqual(local_client.get("/openapi.json").status_code, 200)
 
 
 class TestAdaptersAndScheduleRouters(unittest.TestCase):
@@ -188,6 +258,33 @@ class TestAdaptersAndScheduleRouters(unittest.TestCase):
             r_del = client.delete("/api/schedules/sched_ut")
             self.assertEqual(r_del.status_code, 200)
             mock_stop.assert_called_once_with("sched_ut")
+
+    def test_schedule_delete_validates_id_existence_and_sync_failure(self):
+        client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
+        with (
+            patch.object(config_manager, "save"),
+            patch(
+                "gab.api.routers.queues_schedules.windows_scheduler_service.unregister_schedule",
+                return_value={"success": False, "error": "boom"},
+            ) as mock_unreg,
+            patch.object(scheduler_service, "get_schedule_states", return_value={}),
+            patch.object(runner_service, "emit_system_log") as mock_log,
+        ):
+            r_bad = client.delete("/api/schedules/bad!id")
+            self.assertEqual(r_bad.status_code, 400)
+            mock_unreg.assert_not_called()
+
+            r_missing = client.delete("/api/schedules/no_such_sched")
+            self.assertEqual(r_missing.status_code, 404)
+            mock_unreg.assert_not_called()
+
+            config_manager.config.schedules.append(ScheduleItem(id="sched_del", name="Del"))
+            r_ok = client.delete("/api/schedules/sched_del")
+            self.assertEqual(r_ok.status_code, 200)
+            self.assertFalse(r_ok.json()["windows_sync"]["success"])
+            mock_unreg.assert_called_once_with("sched_del")
+            mock_log.assert_called()
+            self.assertIsNone(config_manager.get_schedule("sched_del"))
 
 
 class TestLauncherAndResidentWatchdog(unittest.TestCase):

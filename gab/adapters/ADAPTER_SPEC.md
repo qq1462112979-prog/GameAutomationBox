@@ -1,6 +1,6 @@
 # GameAutomationBox (GAB) - 统一脚本适配器架构规范
 
-> 本规范定义 GAB 的单一适配器契约（Single Source of Truth，对应源码模型 `gab/adapters/base.py` 中的 `AdapterSpec`）。  
+> 本规范定义 GAB 的单一适配器契约（Single Source of Truth，对应源码模型 `gab/adapters/schema.py` 中的 `AdapterSpec`，`gab/adapters/base.py` 统一重导出以保持兼容）。  
 > 所有适配器（内置 `generic` 与 `gab/adapters/specs/*.yml` 扩展适配器）均遵循统一的目标、框架与实现逻辑，不存在私密黑箱或特化分支。
 
 ---

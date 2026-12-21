@@ -209,3 +209,98 @@ class TestUpdaterAndAdapterSpecs(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     UpdaterService.safe_extract_and_merge(str(src), str(root), "MaaFgo")
             self.assertEqual((root / "app.exe").read_text(encoding="utf-8"), "old_v1")
+
+    def test_safe_extract_and_merge_restores_when_overwrite_copy_fails(self):
+        import shutil as real_shutil
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src"
+            dst = Path(tmp) / "dst"
+            src.mkdir()
+            dst.mkdir()
+            (src / "app.exe").write_text("new_v2", encoding="utf-8")
+            (dst / "app.exe").write_text("old_v1", encoding="utf-8")
+
+            real_copy2 = real_shutil.copy2
+            calls = {"n": 0}
+
+            def flaky_copy2(a, b, *args, **kwargs):
+                calls["n"] += 1
+                if calls["n"] == 2:
+                    raise OSError("disk full")
+                return real_copy2(a, b, *args, **kwargs)
+
+            with patch("gab.services.updater.shutil.copy2", side_effect=flaky_copy2):
+                with self.assertRaises(RuntimeError):
+                    UpdaterService.safe_extract_and_merge(str(src), str(dst), "MaaFgo")
+            self.assertEqual((dst / "app.exe").read_text(encoding="utf-8"), "old_v1")
+
+    def test_builtin_updater_uses_no_window_flags(self):
+        from unittest.mock import MagicMock
+        from gab.core.win_utils import NO_WINDOW_FLAGS
+
+        svc = UpdaterService()
+        tool = ToolConfig(
+            id="t_builtin_upd",
+            name="BuiltinUpd",
+            update=UpdateConfig(builtin_updater_cmd="echo hi"),
+        )
+        fake_proc = MagicMock()
+        fake_proc.pid = 2222
+        with (
+            patch("gab.services.updater.runner_service.is_tool_running", return_value=False),
+            patch("gab.services.updater.runner_service.find_root_conflict", return_value=None),
+            patch("gab.services.updater.runner_service.emit_system_log"),
+            patch("gab.services.updater.subprocess.Popen", return_value=fake_proc) as mock_popen,
+        ):
+            res = svc.execute_tool_update(tool)
+        self.assertTrue(res["success"])
+        mock_popen.assert_called_once()
+        self.assertEqual(mock_popen.call_args.kwargs.get("creationflags"), NO_WINDOW_FLAGS)
+
+    def test_release_update_verifies_crc_and_download_integrity(self):
+        from gab.services.updater import UpdaterService as _UpdaterService
+
+        svc = _UpdaterService()
+        with tempfile.TemporaryDirectory() as tmp:
+            tool = ToolConfig(
+                id="t_upd_crc",
+                name="CrcTool",
+                adapter_id="generic",
+                root_dir=tmp,
+                update=UpdateConfig(
+                    method=UpdateMethod.GITHUB_RELEASE,
+                    github_repo="owner/repo",
+                    current_version="v1.0.0",
+                ),
+            )
+            fake_rel = {
+                "found": True,
+                "source": "api",
+                "tag_name": "v1.1.0",
+                "assets": [
+                    {
+                        "name": "CrcTool-win-x64.zip",
+                        "browser_download_url": "https://example.com/crc.zip",
+                        "size": 4,
+                    }
+                ],
+            }
+
+            def fake_download(**kwargs):
+                Path(kwargs["dest_path"]).write_bytes(b"ZIP!")
+                return {"downloaded_bytes": 4, "total_bytes": 4, "source_mode": "direct"}
+
+            with (
+                patch.object(svc, "release_dir_occupations"),
+                patch("gab.services.updater.fetch_latest_github_release", return_value=fake_rel),
+                patch("gab.services.updater.download_github_release_asset", side_effect=fake_download),
+                patch("gab.services.updater.safe_extract_zip") as mock_extract,
+                patch.object(UpdaterService, "safe_extract_and_merge"),
+                patch("gab.services.updater.config_manager.patch_tool_fields"),
+                patch("gab.services.updater.runner_service.emit_system_log"),
+            ):
+                svc._run_github_release_update(tool)
+            mock_extract.assert_called_once()
+            self.assertTrue(mock_extract.call_args.kwargs.get("verify_crc"))
+            self.assertEqual(svc.get_tool_update_progress(tool.id)["status"], "completed")

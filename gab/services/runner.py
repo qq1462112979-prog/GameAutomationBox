@@ -144,14 +144,7 @@ class RunnerService:
         if not target_root:
             return None
         for tid, ctx in self.active_contexts.items():
-            if tid == tool.id or not ctx or not ctx.is_active or ctx.stop_requested:
-                continue
-            if (
-                ctx.phase not in ("preparing", "retrying")
-                and ctx.process
-                and ctx.process.poll() is not None
-                and not (ctx.adopted_pid and psutil.pid_exists(ctx.adopted_pid))
-            ):
+            if tid == tool.id or not ctx or not ctx.is_active:
                 continue
             if self._normalize_root_dir(getattr(ctx.tool, "root_dir", "")) == target_root:
                 return ctx

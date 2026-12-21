@@ -1,8 +1,15 @@
 # ===== 依赖与缓存（可随时重新生成，无需入库）=====
+.venv/
 node_modules/
 __pycache__/
 *.py[cod]
 *.pyo
+.pytest_cache/
+.ruff_cache/
+
+# ===== 本地环境变量 =====
+.env*
+*.log
 
 # ===== 运行时数据（随软件运行不断变化，不入库）=====
 data/
@@ -22,8 +29,7 @@ src-tauri/target/
 *.spec
 
 # ===== 归档快照（git 本身就是版本快照，zip 与历史配置备份无需重复入库）=====
-archive/*.zip
-archive/*.json
+/archive/
 
 # ===== 系统 / 编辑器杂项 =====
 .DS_Store

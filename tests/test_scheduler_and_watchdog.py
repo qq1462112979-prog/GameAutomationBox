@@ -368,6 +368,69 @@ class TestSchedulerRuntimeAndWindowsTasks(unittest.TestCase):
                 runner_service.active_contexts.pop(t1.id, None)
                 runner_service.active_contexts.pop(t2.id, None)
 
+    def test_schedule_stop_race_preserves_flag_and_stops_tool(self):
+        from gab.core.config import config_manager
+        from gab.services.runner import runner_service
+
+        svc = QueueSchedulerService()
+        t1 = ToolConfig(id="t_sched_race_1", name="脚本1")
+        sched = ScheduleItem(
+            id="sched_race_1",
+            name="竞态计划",
+            enabled=True,
+            target_type="tool",
+            target_id=t1.id,
+            post_action="shutdown",
+            action_condition="always",
+        )
+        orig_tools = list(config_manager.config.tools)
+        captured = {}
+        try:
+            config_manager.config.tools = [t1]
+
+            def fake_start(tool, **kwargs):
+                captured["on_complete"] = kwargs.get("on_complete")
+                # 模拟预约成功到 on_reserved 之间的窗口期内用户点击停止
+                with svc._lock:
+                    svc.active_schedule_states[sched.id]["stop_requested"] = True
+                on_reserved = kwargs.get("on_reserved")
+                if on_reserved:
+                    on_reserved()
+                return {"success": True}
+
+            with (
+                patch.object(runner_service, "start_tool_async", side_effect=fake_start),
+                patch.object(runner_service, "stop_tool", return_value={"success": True}) as mock_stop,
+                patch.object(runner_service, "emit_system_log"),
+                patch.object(svc, "execute_termination_action") as mock_term,
+            ):
+                res = svc.trigger_schedule_now(sched, persist=False)
+                self.assertTrue(res["success"])
+                mock_stop.assert_called_once()
+                self.assertEqual(mock_stop.call_args[0][0], t1.id)
+                state = svc.get_schedule_states().get(sched.id)
+                self.assertIsNotNone(state)
+                assert state is not None
+                self.assertTrue(state["stop_requested"])
+                self.assertEqual(state["current_tool_id"], t1.id)
+                on_complete = captured.get("on_complete")
+                self.assertIsNotNone(on_complete)
+                assert on_complete is not None
+                on_complete(
+                    TaskRunRecord(
+                        tool_id=t1.id,
+                        tool_name=t1.name,
+                        start_time="2026-01-01 00:00:00",
+                        status="completed",
+                    )
+                )
+                mock_term.assert_not_called()
+                self.assertEqual(svc.get_schedule_states(), {})
+        finally:
+            config_manager.config.tools = orig_tools
+            with svc._lock:
+                svc.active_schedule_states.pop(sched.id, None)
+
     def test_api_state_poll_and_schedule_stop_endpoints(self):
         from fastapi.testclient import TestClient
         from gab.api.server import app

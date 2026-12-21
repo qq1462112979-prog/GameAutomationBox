@@ -227,6 +227,9 @@ class TestRemoteSecurityBoundaries(unittest.TestCase):
                 ("POST", "/api/system/tray-notify", {"message": "hi"}),
                 ("POST", "/api/history/nonexistent/open-file", None),
                 ("POST", "/api/adapters/draft", {"adapter_id": "x", "name": "x"}),
+                ("POST", "/api/games/test-pc-window", {}),
+                ("POST", "/api/tools/inspect", {"path": r"C:\Windows"}),
+                ("POST", "/api/tools/inspect-cli", {"exec_path": "x"}),
             ]
             for method, path, payload in guarded_calls:
                 resp = remote_client.request(method, path, json=payload) if payload is not None else remote_client.request(method, path)
@@ -363,6 +366,96 @@ class TestSecurityAndDataIntegrityPhase0(unittest.TestCase):
                 backups = list(Path(tmp).glob("gab_config.corrupt.*.json"))
                 self.assertEqual(len(backups), 1)
                 self.assertEqual(backups[0].read_text(encoding="utf-8"), "{corrupt json")
+
+    def test_anomaly_report_filename_is_sanitized_within_reports_dir(self):
+        import threading
+        from gab.core import config as cfg_mod
+        from gab.core.models import AnomalyReport
+
+        with tempfile.TemporaryDirectory() as tmp:
+            reports_dir = Path(tmp) / "reports"
+            reports_dir.mkdir(parents=True)
+            anomalies_file = Path(tmp) / "anomalies.json"
+            with (
+                patch.object(cfg_mod, "REPORTS_DIR", reports_dir),
+                patch.object(cfg_mod, "ANOMALIES_FILE", anomalies_file),
+            ):
+                mgr = object.__new__(cfg_mod.ConfigManager)
+                mgr._lock = threading.RLock()
+                report = AnomalyReport(
+                    id="../../evil",
+                    timestamp="2026-01-01T00:00:00",
+                    tool_id="../..\\bad/tool",
+                    tool_name="Tool",
+                    anomaly_type="crash_exit",
+                    summary="boom",
+                    runtime_seconds=1.0,
+                    policy_taken="terminate",
+                )
+                mgr.save_anomaly(report)
+                created = list(reports_dir.glob("*.md"))
+                self.assertEqual(len(created), 1)
+                self.assertEqual(created[0].parent.resolve(), reports_dir.resolve())
+                self.assertNotIn("..", created[0].name)
+                self.assertFalse((Path(tmp) / "evil.md").exists())
+
+    def test_remote_config_rejects_invalid_pin_atomically(self):
+        import tempfile
+        from fastapi.testclient import TestClient
+        from gab.api.server import app
+        from gab.core.config import config_manager
+
+        orig_remote = config_manager.config.remote.model_copy(deep=True)
+        try:
+            config_manager.config.remote.enabled = False
+            config_manager.config.remote.require_pin = True
+            config_manager.config.remote.pin_code = "123456"
+            config_manager.config.remote.custom_remote_url = "http://127.0.0.1:8765"
+            config_manager.config.remote.token_ttl_hours = 168
+
+            client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
+            with patch.object(config_manager, "save"):
+                resp = client.post(
+                    "/api/remote/config",
+                    json={
+                        "enabled": True,
+                        "require_pin": True,
+                        "pin_code": "12",
+                        "custom_remote_url": "http://evil.example.com",
+                        "token_ttl_hours": 999,
+                    },
+                )
+            self.assertEqual(resp.status_code, 400)
+            self.assertFalse(config_manager.config.remote.enabled)
+            self.assertTrue(config_manager.config.remote.require_pin)
+            self.assertEqual(config_manager.config.remote.pin_code, "123456")
+            self.assertEqual(config_manager.config.remote.custom_remote_url, "http://127.0.0.1:8765")
+            self.assertEqual(config_manager.config.remote.token_ttl_hours, 168)
+        finally:
+            config_manager.config.remote = orig_remote
+
+    def test_adapter_save_rejects_empty_slug_and_filename_collision(self):
+        import tempfile
+        from pathlib import Path
+        from gab.adapters.registry import AdapterRegistry
+
+        with tempfile.TemporaryDirectory() as tmp:
+            specs_dir = Path(tmp)
+            reg = AdapterRegistry(specs_dir=specs_dir)
+            bad_empty = reg.save_adapter_yaml("adapter_", "adapter_id: adapter_\nname: Empty Slug\n")
+            self.assertFalse(bad_empty["success"])
+            self.assertFalse((specs_dir / ".yml").exists())
+
+            ok = reg.save_adapter_yaml("foo", "adapter_id: foo\nname: Foo\n")
+            self.assertTrue(ok["success"])
+            self.assertTrue((specs_dir / "foo.yml").exists())
+
+            bad_collision = reg.save_adapter_yaml(
+                "adapter_foo", "adapter_id: adapter_foo\nname: Collision\n"
+            )
+            self.assertFalse(bad_collision["success"])
+            stub_text = (specs_dir / "foo.yml").read_text(encoding="utf-8")
+            self.assertIn("adapter_id: foo", stub_text)
 
     def test_icon_endpoint_rejects_unconfigured_host_paths(self):
         from fastapi.testclient import TestClient

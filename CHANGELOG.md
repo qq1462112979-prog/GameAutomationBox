@@ -5,6 +5,22 @@
 
 ---
 
+## [v0.7.3] - 2026-12-22 (MIT 开源协议、后端安全并发加固与开源文档规范化)
+
+### 1. MIT 开源协议与工程合规
+* **新增 MIT 开源许可证**：新增根目录 `LICENSE` 文件，并在 `pyproject.toml`、`package.json`、`src-tauri/Cargo.toml`、`src-launcher/Cargo.toml`、`README.md` 及 `scripts/build_release.py` 便携发布包中同步声明与随包分发。
+
+### 2. 后端安全、并发与更新链路加固
+* **接口与鉴权安全**：`gab/api/server.py` 补充状态变更 `/api/*` 请求的 CSRF `Sec-Fetch-Site`/`Origin`/`Referer` 校验与 `/ws` 精确同源端口校验；非回环访问禁用 `/docs`、`/redoc`、`/openapi.json` 并实现 `require_pin=True` 空口令 fail-closed；`run_gab.py` 在监听非回环地址且口令为空时自动生成随机 6 位 PIN；为 `/api/games/test-pc-window`、`/api/tools/inspect`、`/api/tools/inspect-cli` 补齐 `require_local_request`；加固计划任务删除校验、远程配置原子写回、异常报告路径沙箱、进程身份识别与适配器 YAML 原子锁写。
+* **并发互斥、进程清理与自更新可靠性**：`runner.py` / `process_launcher.py` 延长同目录锁覆盖至快照还原完毕并修复准备期取消导致的孤儿进程；`scheduler.py` 保证用户停止后不触发后续关机等 `post_action`；`updater.py` / `github_release_client.py` / `self_updater.py` 加固文件备份回滚、下载字节数校验、`NO_WINDOW_FLAGS`、并发检查状态锁与切换失败回滚 `current.txt`；`web_takeover.py` 与 `process_monitor.py` 强化 PID 归属校验与进程树清理。
+
+### 3. 前端安全同步、启动器与开源文档规范化
+* **零交互变更前端安全加固**：将 `process_monitor_ui.js`、`game_modals.js`、`game_window_pc.js` 中内联点击参数替换为 `data-*` 事件委托；`realtime_sync.js` 新增轮询防并发重入与过时响应丢弃保护（不改变任何样式、动画与交互）。
+* **启动器与构建脚本修复**：`src-launcher` 禁止 `current.txt` 含盘符/ADS `:` 字符并强制单段合法路径；`build_desktop.py`/`setup_source_env.py` 与 `.bat` 包装脚本修复真实非零退出码透传与 Python 3.10+ 校验。
+* **开源文档体系与自动审计**：统一 `docs/PRD.md`、`docs/PROGRESS.md`、`docs/API_SPEC.md`、`docs/WORKFLOW_GUIDE.md`，清理全仓个人绝对路径并在 `audit_repo.py` 中固化仓库卫生检查。
+
+---
+
 ## [v0.7.2] - 2026-12-06 (扫描本地 tools/ 弹窗样式重做与自更新旧版本自动清理)
 
 ### 1. 「扫描本地 tools/」弹窗与发现横幅视觉重做
@@ -36,11 +52,11 @@
 * **模拟器驱动与游戏环境解耦**：从 `emulator_driver.py` 提取 `adb_helper.py`、`emulator_base.py` 与 `emulator_bluestacks.py`；从 `game_env.py` 提取 `pc_game_launcher.py` 与 `emulator_env_lifecycle.py`，统一 CLI 输出/状态/分离启动原语。
 * **窗口控制与生命周期收拢**：将通用 Win32 窗口枚举、校准与焦距控制从 `window_manager.py` 剥离至 `gab/services/win32_window_ops.py`；将系统取消关机与定时终止动作统一收拢至 `gab/services/app_lifecycle.py`，并在 `runner.py` 补充异步预留/完成回调供 `scheduler.py` 复用。
 * **核心辅助与接口路由拆解**：从 `gab/core/win_utils.py` 提取 `win_process.py` 与 `win_shortcuts.py`；从 `gab/api/routers/system.py` 提取 `system_diagnostics.py` 诊断与历史路由；在 `gab/core/io_utils.py` 收拢原子写、无代理 HTTP 与元数据读取公共原语。
-* **冗余自研替代与深度瘦身**：用标准 `qrcode` 库替代自研 `qr_svg.py`，大幅精简 `icon_extractor.py`、`github_release_client.py`、`web_takeover.py`、`updater.py`、`tray_service.py`、`tray_win32.py` 与 `run_gab.py`。
+* **冗余自研替代与深度瘦身**：用标准 `segno` 库替代自研 `qr_svg.py`，大幅精简 `icon_extractor.py`、`github_release_client.py`、`web_takeover.py`、`updater.py`、`tray_service.py`、`tray_win32.py` 与 `run_gab.py`。
 
 ### 2. 前端模块化拆分、共享工具与样式 Token 统一 (Close #35, #37, #39, #42)
 * **超大视图拆解与解耦**：将 `game_window_panel.js` 拆分为 `game_window_shared.js`、`game_window_pc.js`、`game_window_emulator.js`；将 `dashboard_schedules.js` 拆出 `dashboard_schedule_editor.js`；将 `dashboard_pipeline.js` 拆出 `dashboard_pipeline_dnd.js` 与 `dashboard_pipeline_modal.js`。
-* **共享原语收拢与 HTML/CSS 瘦身**：将重复格式化、API 封装与 UI 辅助函数收敛至 `gab/web/js/shared/`（`formatters.js`、`api_client.js`、`ui_helpers.js`）；移除废弃 `motion.js`、`tabs_tray.js` 与大量冗余 CSS/HTML；统一移动端 PWA (`mobile.css` / `mobile_panels.css`) 与 PC 端 Design Tokens。
+* **共享原语收拢与 HTML/CSS 瘦身**：将重复格式化、API 封装与 UI 辅助函数收敛至 `gab/web/js/shared/`（`formatters.js`、`api_client.js`、`ui_helpers.js`）；移除废弃 `tabs_tray.js` 与大量冗余 CSS/HTML；原 `motion.js` 在该轮移除后已于 v0.5.0 重新引入，用于统一折叠区/抽屉动效契约；统一移动端 PWA (`mobile.css` / `mobile_panels.css`) 与 PC 端 Design Tokens。
 
 ### 3. 安全加固、领域测试重组与全仓门禁 (Close #35, #44)
 * **运行时缺陷与死代码清理**：修复 P0 运行时与接管/自更新边界缺陷，清理 P1 遗留死代码，并维持 Ruff 与 Pyrefly（`--min-severity warn`）零告警。
@@ -316,7 +332,7 @@
 
 ### 3. 工程规范与发版工作流升级
 * 归档历史规范并依据当前源码结构重写根目录 [`AGENTS.md`](./AGENTS.md)。
-* 新增 [`WORKFLOW_GUIDE.md`](./WORKFLOW_GUIDE.md) 与 `.agents/skills/gab-release-workflow` 发版全流程 Skill。
+* 新增 [`docs/WORKFLOW_GUIDE.md`](./docs/WORKFLOW_GUIDE.md) 与 `.agents/skills/gab-release-workflow` 发版全流程 Skill。
 
 ---
 

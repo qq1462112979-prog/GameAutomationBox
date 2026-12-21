@@ -1,5 +1,7 @@
 # GameAutomationBox (GAB)
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+
 面向 Windows 平台的二次元手游自动化脚本**统一调度、窗口校准与防卡死监控控制台**。
 
 采用 **FastAPI + Uvicorn 后端、原生 ES Modules Web 控制台 / 移动端 PWA（`/m`）与 Tauri v2 原生桌面壳** 架构，将多款第三方自动化脚本、游戏/模拟器生命周期与系统计划任务收口到一个可观测、可恢复的统一面板中。
@@ -44,20 +46,24 @@ GAB 通过 [`gab/adapters/specs/*.yml`](./gab/adapters/specs/) 声明工具目�
 ### 方式一：绿色便携版（推荐日常挂机）
 
 1. 前往 [GitHub Releases](https://github.com/qq1462112979-prog/GameAutomationBox/releases) 下载最新的便携压缩包（如 `GameAutomationBox_vX.Y.Z.zip`）。
-2. 解压至独立文件夹（与开发仓库隔离），双击 `GameAutomationBox_Server.exe` 启动即可。
+2. 解压至独立文件夹（与开发仓库隔离），双击根目录 `GameAutomationBox.exe` 启动即可。
+   - 便携版采用版本子目录布局：根启动器读取 `current.txt` 指向 `versions/vX.Y.Z/` 对应版本，由内部 `GameAutomationBox_Server.exe` 提供服务；自更新时原子切换 `current.txt` 实现无锁升级与回退。
    - 程序默认申请 UAC 管理员权限，监听本地 `8765` 端口（端口被占用时自动切换可用端口）。
-   - 版本升级时仅需保留或迁移原目录下的 `data/gab_config.json`。
+   - 版本升级时仅需保留或迁移原目录下的 `data/gab_config.json`（`data/` 与 `tools/` 锚定根目录，不随版本目录覆盖）。
 
 ### 方式二：从源码运行（Windows · Python >= 3.10）
 
 ```powershell
-# 1. 安装运行时依赖
-py -m pip install -r requirements.txt
+# 1. 一键初始化环境：自动创建 .venv、安装 requirements.txt 并准备桌面壳/根启动器
+setup_env.bat
 
-# 2. 启动 GAB（默认自动检查权限、启动后端并拉起桌面壳/应用窗口）
-py run_gab.py
+# 2. 启动 GAB（任选其一）
+start_gab.bat
+# 或双击根目录 GameAutomationBox.exe / 运行 py run_gab.py
 
-# 也可直接双击根目录 start_gab.bat 静默无黑框启动
+# 手动安装依赖（备选方式）
+# py -m pip install -r requirements.txt
+# py run_gab.py
 ```
 
 ---
@@ -66,15 +72,18 @@ py run_gab.py
 
 | 路径 | 职责说明 |
 | :--- | :--- |
-| [`run_gab.py`](./run_gab.py) / [`start_gab.bat`](./start_gab.bat) | 启动入口：UAC 按需提权、单实例互斥与残留清理、Uvicorn 服务与桌面窗口拉起 |
+| [`run_gab.py`](./run_gab.py) / [`start_gab.bat`](./start_gab.bat) / [`setup_env.bat`](./setup_env.bat) | 启动入口与环境初始化：UAC 按需提权、单实例互斥与残留清理、Uvicorn 服务与桌面窗口拉起 |
 | [`gab/core/`](./gab/core/) | Pydantic 数据模型、线程安全配置持久化、单实例守卫与 Win32 底层工具 |
 | [`gab/adapters/`](./gab/adapters/) | 适配器契约引擎、YAML 注册表、沙盒多格式配置 IO 与命令行帮助探测 |
 | [`gab/services/`](./gab/services/) | 任务编排与进程树管控、双通道 Watchdog、多周期调度器、PC/模拟器驱动、窗口校准、托盘保活与远程鉴权 |
 | [`gab/api/`](./gab/api/) | FastAPI 路由装配、WebSocket 事件推流与远端鉴权中间件 |
 | [`gab/web/`](./gab/web/) | PC 控制台（原生 ES Modules + `tokens.css` Design Tokens）与移动端 PWA（`mobile.html` / `/m`） |
 | [`src-tauri/`](./src-tauri/) | Tauri v2 原生桌面壳源码（输出 `bin/GameAutomationBox.exe`） |
-| [`tests/`](./tests/) | 自动化单元测试套件（基于 Python `unittest` 覆盖核心模块、服务与路由契约） |
-| [`scripts/`](./scripts/) | 版本号同步、Tauri 桌面壳构建与 PyInstaller 便携版打包脚本 |
+| [`src-launcher/`](./src-launcher/) | 极简 Rust 双模根启动器（输出 `bin/GameAutomationBox_Launcher.exe` 与根目录 `GameAutomationBox.exe`，托管 `versions/` 与 `current.txt`） |
+| [`scripts/`](./scripts/) | 版本号同步、桌面壳/启动器构建（`build_desktop.py`）与绿色便携版打包脚本（`build_release.py`） |
+| [`docs/`](./docs/) | 产品边界与架构、接口契约、进度看板、发版 SOP（`WORKFLOW_GUIDE.md`）与竞品/路线图参考 |
+| `tools/` | 本地第三方脚本托管目录（运行时自动创建，`.gitignore` 忽略，不随源码入库） |
+| [`tests/`](./tests/) | 自动化单元测试套件（Python `unittest` + Node 前端单测 + Playwright E2E 冒烟） |
 
 ---
 
@@ -97,7 +106,7 @@ py .agents/skills/gab-architecture-audit/scripts/audit_repo.py --scope global
 # 构建桌面壳 / 同步版本号 / 生成绿色便携压缩包
 py scripts/build_desktop.py
 py scripts/bump_version.py X.Y.Z --dry-run
-F:\python\python.exe scripts/build_release.py --zip
+py scripts/build_release.py --zip
 ```
 
 ---
@@ -105,6 +114,15 @@ F:\python\python.exe scripts/build_release.py --zip
 ## 相关文档
 
 - 版本更新记录：[`CHANGELOG.md`](./CHANGELOG.md)
-- 开发、打包与发版 SOP：[`WORKFLOW_GUIDE.md`](./WORKFLOW_GUIDE.md)
+- 产品需求与架构边界：[`docs/PRD.md`](./docs/PRD.md)
+- 滚动进展与工程红线：[`docs/PROGRESS.md`](./docs/PROGRESS.md)
+- HTTP 与实时接口契约：[`docs/API_SPEC.md`](./docs/API_SPEC.md)
+- 开发、打包与发版 SOP：[`docs/WORKFLOW_GUIDE.md`](./docs/WORKFLOW_GUIDE.md)
 - 适配器编写规范：[`gab/adapters/ADAPTER_SPEC.md`](./gab/adapters/ADAPTER_SPEC.md)
 - 项目架构约束与开发红线：[`AGENTS.md`](./AGENTS.md)
+
+---
+
+## 开源协议
+
+本项目基于 [MIT License](./LICENSE) 开源。

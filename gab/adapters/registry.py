@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional
 
 import yaml
 
+from gab.core.io_utils import write_text_atomic
 from gab.core.win_utils import get_app_base_dir, get_resource_root, resolve_tool_root_dir
 from gab.adapters.base import (
     AdapterSpec,
@@ -36,6 +37,14 @@ from gab.adapters.schema import SAFE_ADAPTER_ID_RE as _SAFE_ADAPTER_ID_RE
 SPECS_DIR = get_resource_root() / "gab" / "adapters" / "specs"
 USER_SPECS_DIR = get_app_base_dir() / "data" / "adapters"
 TEMPLATE_FILENAME = "template_adapter.yml"
+_SAFE_ADAPTER_FILE_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+
+
+def _adapter_file_slug(adapter_id: str) -> str:
+    raw = (adapter_id or "").strip()
+    if raw.startswith("adapter_"):
+        raw = raw[len("adapter_"):]
+    return raw
 
 
 class AdapterRegistry:
@@ -86,15 +95,15 @@ class AdapterRegistry:
 
     def reload(self):
         """先加载内置 specs/*.yml，再加载 data/adapters/*.yml 覆盖层（原子替换）"""
-        new_adapters: Dict[str, BaseAdapter] = {}
-        generic = GenericScriptAdapter()
-        new_adapters[generic.adapter_id] = generic
-
-        self._load_specs_from_dir(self.specs_dir, new_adapters)
-        if self.user_specs_dir is not None:
-            self._load_specs_from_dir(self.user_specs_dir, new_adapters)
-
         with self._lock:
+            new_adapters: Dict[str, BaseAdapter] = {}
+            generic = GenericScriptAdapter()
+            new_adapters[generic.adapter_id] = generic
+
+            self._load_specs_from_dir(self.specs_dir, new_adapters)
+            if self.user_specs_dir is not None:
+                self._load_specs_from_dir(self.user_specs_dir, new_adapters)
+
             self._adapters = new_adapters
 
     def list_adapters(self) -> List[Dict[str, Any]]:
@@ -149,7 +158,7 @@ class AdapterRegistry:
         clean_aid = (adapter_id or "").strip()
         if clean_aid == "generic":
             return {"success": False, "error": "内置基准适配器 (generic) 受保护，不可直接修改，请新建自定义适配器。"}
-        if not _SAFE_ADAPTER_ID_RE.match(clean_aid):
+        if not _SAFE_ADAPTER_ID_RE.fullmatch(clean_aid):
             return {"success": False, "error": "adapter_id 非法，仅允许字母、数字、下划线与连字符"}
 
         try:
@@ -165,19 +174,46 @@ class AdapterRegistry:
                 }
 
             spec = AdapterSpec(**parsed)
-            safe_slug = spec.adapter_id.replace("adapter_", "")
+            safe_slug = _adapter_file_slug(spec.adapter_id)
+            if (
+                not safe_slug
+                or not _SAFE_ADAPTER_FILE_SLUG_RE.fullmatch(safe_slug)
+                or f"{safe_slug}.yml".lower() == TEMPLATE_FILENAME.lower()
+            ):
+                return {"success": False, "error": "adapter_id 无法生成合法且非保留的适配器文件名"}
             specs_root = self._writable_specs_dir.resolve()
             fpath = (specs_root / f"{safe_slug}.yml").resolve()
             if fpath.parent != specs_root:
                 return {"success": False, "error": "适配器目标路径越界"}
-            with open(fpath, "w", encoding="utf-8") as f:
-                f.write(raw_yaml)
 
-            self.reload()
+            with self._lock:
+                if fpath.exists():
+                    existing_aid = ""
+                    try:
+                        existing_doc = yaml.safe_load(fpath.read_text(encoding="utf-8"))
+                        if isinstance(existing_doc, dict):
+                            existing_aid = str(existing_doc.get("adapter_id") or "").strip()
+                    except Exception:
+                        existing_aid = ""
+                    if existing_aid != spec.adapter_id:
+                        return {
+                            "success": False,
+                            "error": f"适配器文件名 {fpath.name} 已被其他适配器占用，请更换 adapter_id",
+                        }
+                for aid in self._adapters:
+                    if aid != spec.adapter_id and _adapter_file_slug(aid) == safe_slug:
+                        return {
+                            "success": False,
+                            "error": f"适配器 ID 与已注册适配器 [{aid}] 文件名冲突，请更换 adapter_id",
+                        }
+
+                write_text_atomic(fpath, raw_yaml)
+                self.reload()
+                detail = self.get_adapter_detail(spec.adapter_id)
             return {
                 "success": True,
                 "message": f"适配器 [{spec.name}] 已保存并即时生效",
-                "adapter": self.get_adapter_detail(spec.adapter_id),
+                "adapter": detail,
             }
         except Exception as e:
             return {"success": False, "error": f"YAML 语法或契约校验失败: {e}"}

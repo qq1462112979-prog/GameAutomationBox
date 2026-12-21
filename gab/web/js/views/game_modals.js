@@ -7,6 +7,27 @@ import { buildGameIconUrl, getGameFallbackIconHtml } from './tools_cockpit.js';
 
 export let gameExecPreviewTimer = null;
 
+const emuListBoundContainers = new WeakSet();
+
+function bindEmuListDelegation(listBox) {
+    if (!listBox || emuListBoundContainers.has(listBox)) return;
+    emuListBoundContainers.add(listBox);
+    listBox.addEventListener("click", (e) => {
+        const btn = e.target && typeof e.target.closest === "function"
+            ? e.target.closest("button[data-emu-action]")
+            : null;
+        if (!btn || !listBox.contains(btn)) return;
+        const action = btn.dataset.emuAction;
+        if (action === "close") {
+            listBox.style.display = "none";
+        } else if (action === "select-package") {
+            selectScannedPackage(btn.dataset.package || "");
+        } else if (action === "toggle-process") {
+            toggleProbedGameProcess(btn.dataset.process || "");
+        }
+    });
+}
+
 export function onModalGameExecPathInput() {
     clearTimeout(gameExecPreviewTimer);
     gameExecPreviewTimer = setTimeout(() => {
@@ -172,6 +193,7 @@ export async function scanEmulatorPackagesForModal() {
     const adbAddr = (document.getElementById("modalGameAdbAddr")?.value || "").trim();
     const listBox = document.getElementById("modalGamePkgList");
     const btn = document.getElementById("btnScanEmuPkgs");
+    bindEmuListDelegation(listBox);
 
     if (!emuDir && !adbAddr) {
         showToast("请先填写模拟器目录或自定义 ADB 地址", "#f59e0b");
@@ -204,7 +226,7 @@ export async function scanEmulatorPackagesForModal() {
         listBox.innerHTML = `
             <div class="emu-pkg-header">
                 <span>选择要关联的游戏包 (${escapeHtml(res.adb_address || "")})</span>
-                <button type="button" class="emu-pkg-close" onclick="document.getElementById('modalGamePkgList').style.display='none'">收起</button>
+                <button type="button" class="emu-pkg-close" data-emu-action="close">收起</button>
             </div>
             <div class="emu-pkg-list">
                 ${pkgs.map(p => {
@@ -212,7 +234,7 @@ export async function scanEmulatorPackagesForModal() {
                     const badge = isFg
                         ? `<span class="emu-pkg-fg-badge"><span class="emu-pkg-fg-dot"></span>当前前台</span>`
                         : `<span class="emu-pkg-action">关联</span>`;
-                    return `<button type="button" class="emu-pkg-item" onclick="selectScannedPackage('${encodeURIComponent(p)}')">
+                    return `<button type="button" class="emu-pkg-item" data-emu-action="select-package" data-package="${escapeHtml(encodeURIComponent(p))}">
                         <span class="emu-pkg-name">${escapeHtml(p)}</span>
                         ${badge}
                     </button>`;
@@ -244,6 +266,7 @@ export async function probeGameProcessesForModal() {
     const emuDir = (document.getElementById("modalGameEmuDir")?.value || "").trim();
     const listBox = document.getElementById("modalGameProcList");
     const btn = document.getElementById("btnProbeGameProcs");
+    bindEmuListDelegation(listBox);
 
     if (btn) { btn.disabled = true; btn.textContent = "探测中..."; }
     try {
@@ -278,7 +301,7 @@ export async function probeGameProcessesForModal() {
         listBox.innerHTML = `
             <div class="emu-pkg-header">
                 <span>候选宿主机进程 (${headerHint})</span>
-                <button type="button" class="emu-pkg-close" onclick="document.getElementById('modalGameProcList').style.display='none'">收起</button>
+                <button type="button" class="emu-pkg-close" data-emu-action="close">收起</button>
             </div>
             <div class="emu-pkg-list">
                 ${candidates.map(c => {
@@ -286,7 +309,7 @@ export async function probeGameProcessesForModal() {
                     const badge = c.running
                         ? `<span class="emu-pkg-fg-badge"><span class="emu-pkg-fg-dot"></span>运行中 ${c.memory_mb || 0}MB</span>`
                         : `<span class="emu-pkg-action">${checked ? "已选" : escapeHtml(c.label || "添加")}</span>`;
-                    return `<button type="button" class="emu-pkg-item" onclick="toggleProbedGameProcess('${encodeURIComponent(c.name || '')}')">
+                    return `<button type="button" class="emu-pkg-item" data-emu-action="toggle-process" data-process="${escapeHtml(encodeURIComponent(c.name || ''))}">
                         <span class="emu-pkg-name">${escapeHtml(c.name)} · ${escapeHtml(c.label || "")}</span>
                         ${badge}
                     </button>`;

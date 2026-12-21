@@ -192,4 +192,5 @@ def build_tauri(release: bool = True):
 
 if __name__ == "__main__":
     is_rel = "--debug" not in sys.argv
-    build_tauri(release=is_rel)
+    ok = build_tauri(release=is_rel)
+    sys.exit(0 if ok else 1)

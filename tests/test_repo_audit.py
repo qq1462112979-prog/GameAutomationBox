@@ -44,7 +44,9 @@ class TestRepoDocsConsistency(unittest.TestCase):
                 "自动化单元测试套件（Python `unittest`）\n",
                 encoding="utf-8",
             )
-            (root / "WORKFLOW_GUIDE.md").write_text(
+            docs_dir = root / "docs"
+            docs_dir.mkdir()
+            (docs_dir / "WORKFLOW_GUIDE.md").write_text(
                 "运行 `py scripts/bump_version.py X.Y.Z` 同步更新 5 处版本号文件。\n",
                 encoding="utf-8",
             )
@@ -68,7 +70,9 @@ class TestRepoDocsConsistency(unittest.TestCase):
                 "`py scripts/bump_version.py 0.5.1 --dry-run`\n",
                 encoding="utf-8",
             )
-            (root / "WORKFLOW_GUIDE.md").write_text(
+            docs_dir = root / "docs"
+            docs_dir.mkdir()
+            (docs_dir / "WORKFLOW_GUIDE.md").write_text(
                 "同步更新 4 个文件中的版本号。\n",
                 encoding="utf-8",
             )
@@ -100,9 +104,45 @@ class TestRepoDocsConsistency(unittest.TestCase):
         AUDIT_MOD.check_python_dependencies(errors, warnings)
         AUDIT_MOD.check_agents_links(errors)
         AUDIT_MOD.check_docs_consistency(errors)
+        AUDIT_MOD.check_repo_hygiene(errors)
         AUDIT_MOD.check_dependency_upper_bounds(warnings)
         self.assertEqual(errors, [])
         self.assertEqual(warnings, [])
+
+    def test_repo_hygiene_passes_clean_layout(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "LICENSE").write_text("MIT License\n", encoding="utf-8")
+            (root / "README.md").write_text("# GAB\n", encoding="utf-8")
+            (root / "AGENTS.md").write_text("# Rules\n", encoding="utf-8")
+            (root / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")
+            docs_dir = root / "docs"
+            docs_dir.mkdir()
+            (docs_dir / "PRD.md").write_text("运行 `py scripts/build_release.py --zip`。\n", encoding="utf-8")
+
+            errors: List[str] = []
+            AUDIT_MOD.check_repo_hygiene(errors, root_dir=root)
+            self.assertEqual(errors, [])
+
+    def test_repo_hygiene_detects_missing_license_extra_root_md_and_personal_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "README.md").write_text("# GAB\n", encoding="utf-8")
+            (root / "NOTES.md").write_text("# Extra\n", encoding="utf-8")
+            docs_dir = root / "docs"
+            archive_dir = docs_dir / "archive"
+            archive_dir.mkdir(parents=True)
+            (docs_dir / "GUIDE.md").write_text("使用 F:\\python\\python.exe 启动。\n", encoding="utf-8")
+            (archive_dir / "OLD_SPEC.md").write_text("历史路径 j:\\GameAutomationBox 已归档。\n", encoding="utf-8")
+
+            errors: List[str] = []
+            AUDIT_MOD.check_repo_hygiene(errors, root_dir=root)
+            joined = "\n".join(errors)
+            self.assertIn("缺少 LICENSE", joined)
+            self.assertIn("NOTES.md", joined)
+            self.assertIn("docs/GUIDE.md:1", joined)
+            self.assertNotIn("docs/archive/OLD_SPEC.md", joined)
+            self.assertEqual(len(errors), 3)
 
     def test_detects_unbounded_dependencies_and_spec_drift(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

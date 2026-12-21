@@ -165,6 +165,9 @@ def build_release(make_zip: bool = False):
 
     # 装配固定根启动器与当前激活版本指针，彻底隔离程序更新与运行中文件锁
     shutil.copy2(BASE_DIR / "bin" / "GameAutomationBox_Launcher.exe", release_dir / ROOT_LAUNCHER_NAME)
+    license_file = BASE_DIR / "LICENSE"
+    if license_file.exists():
+        shutil.copy2(license_file, release_dir / "LICENSE")
     (release_dir / "current.txt").write_text(f"{version_tag}\n", encoding="utf-8")
 
     # 创建干净的外部运行数据目录与内置托管脚本目录（与开发仓库配置隔离，不携带私人日志与测试配置）

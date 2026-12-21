@@ -115,13 +115,15 @@ class UpdaterService:
                     if existed_before:
                         bak_file = os.path.join(backup_dir, f"bak_{len(backed_up)}")
                         shutil.copy2(dst_file, bak_file)
+                    # 先登记备份再删除/覆盖原文件，确保后续 copy2 失败时仍可完整回滚
+                    backed_up.append((dst_file, bak_file, existed_before))
+                    if existed_before:
                         try:
                             os.chmod(dst_file, 0o777)
                         except Exception:
                             pass
                         os.remove(dst_file)
                     shutil.copy2(src_file, dst_file)
-                    backed_up.append((dst_file, bak_file, existed_before))
         except Exception as e:
             for dst_file, bak_file, existed_before in reversed(backed_up):
                 try:
@@ -269,7 +271,7 @@ class UpdaterService:
                 cmd_parts = split_safe_command(cmd)
                 if not cmd_parts:
                     return {"success": False, "error": "内置更新命令为空"}
-                proc = subprocess.Popen(cmd_parts, cwd=cwd, shell=False)
+                proc = subprocess.Popen(cmd_parts, cwd=cwd, shell=False, creationflags=NO_WINDOW_FLAGS)
                 runner_service.emit_system_log(f"已启动 [{tool.name}] 内置更新程序 (PID={proc.pid}): {cmd}", tool.id)
                 return {"success": True, "message": f"已启动第三方内置更新程序: {cmd}"}
             except Exception as e:
@@ -481,7 +483,7 @@ class UpdaterService:
                 progress_state["last_log_bytes"] = downloaded
 
             try:
-                download_github_release_asset(
+                dl_res = download_github_release_asset(
                     browser_download_url=download_url,
                     dest_path=temp_zip_path,
                     net_cfg=net_cfg,
@@ -496,6 +498,12 @@ class UpdaterService:
             except Exception as e:
                 raise RuntimeError(f"下载失败: {e}") from e
 
+            downloaded_bytes = int(dl_res.get("downloaded_bytes") or 0)
+            if asset_size and downloaded_bytes != int(asset_size):
+                raise RuntimeError(
+                    f"下载内容不完整: 期望 {int(asset_size)} 字节，实际 {downloaded_bytes} 字节"
+                )
+
             # 步骤 5: 解压缩到临时解压目录
             with self._lock:
                 self._tasks[tool_id]["status"] = "extracting"
@@ -506,7 +514,7 @@ class UpdaterService:
 
             temp_extract_dir = os.path.join(tempfile.gettempdir(), f"gab_ext_{tool_id}_{uuid.uuid4().hex[:6]}")
             os.makedirs(temp_extract_dir, exist_ok=True)
-            safe_extract_zip(temp_zip_path, temp_extract_dir)
+            safe_extract_zip(temp_zip_path, temp_extract_dir, verify_crc=True)
 
             # 检查解压根层级：若解压目录只包含一个单文件夹且无平级文件，自动下沉一级
             extracted_items = os.listdir(temp_extract_dir)
