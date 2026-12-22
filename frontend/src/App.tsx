@@ -14,6 +14,7 @@ import { LeftNav } from "./components/shell/LeftNav.js";
 import { RemoteAuthModal } from "./components/shell/RemoteAuthModal.js";
 import { ShutdownBanner } from "./components/shell/ShutdownBanner.js";
 import { TopBar } from "./components/shell/TopBar.js";
+import { DashboardView } from "./components/dashboard/DashboardView.js";
 import { PhasePlaceholderView } from "./components/views/PhasePlaceholderView.js";
 import { closeTauriWindow } from "./lib/tauri.js";
 
@@ -160,7 +161,11 @@ export default function App() {
           <LeftNav activeView={activeView} onNavigate={setActiveView} />
 
           <main className="w-full min-w-0 flex-1">
-            <PhasePlaceholderView view={activeView} />
+            {activeView === "dashboard" ? (
+              <DashboardView onNavigate={setActiveView} />
+            ) : (
+              <PhasePlaceholderView view={activeView} />
+            )}
           </main>
 
           {railOpen ? (

@@ -1,24 +1,34 @@
 import type { paths } from "./schema.js";
 import type {
   AppStatePayload,
+  DeleteScheduleResponse,
   GameProcessItem,
   GameProcessesPayload,
   HistoryLogResponse,
   PollEventsPayload,
   RemoteAuthStatus,
+  SaveQueueResponse,
+  SaveScheduleResponse,
+  ScheduleItem,
   SelfUpdateStatus,
   SystemInstanceInfo,
+  TaskQueueConfig,
 } from "./types.js";
 
 export type {
   AppStatePayload,
+  DeleteScheduleResponse,
   GameProcessItem,
   GameProcessesPayload,
   HistoryLogResponse,
   PollEventsPayload,
   RemoteAuthStatus,
+  SaveQueueResponse,
+  SaveScheduleResponse,
+  ScheduleItem,
   SelfUpdateStatus,
   SystemInstanceInfo,
+  TaskQueueConfig,
 } from "./types.js";
 
 export class ApiError extends Error {
@@ -159,8 +169,35 @@ export type PostApiPath = {
 
 export type PostApiPathWithQuery = PostApiPath | `${PostApiPath}?${string}`;
 
+/** Compile-time guard: only DELETE paths present in the generated OpenAPI schema are accepted. */
+export type DeleteApiPath = {
+  [K in keyof paths]: paths[K] extends { delete: infer T }
+    ? [T] extends [never]
+      ? never
+      : K
+    : never;
+}[keyof paths];
+
 export function apiGet<T>(path: GetApiPath, init?: ApiFetchInit): Promise<T> {
   return apiFetch<T>(path, init);
+}
+
+export function apiDelete<T>(
+  path: DeleteApiPath,
+  body?: unknown,
+  init?: ApiFetchInit
+): Promise<T> {
+  const headers: Record<string, string> = { ...(init?.headers ?? {}) };
+  const requestInit: ApiFetchInit = {
+    ...init,
+    method: "DELETE",
+    headers,
+  };
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    requestInit.body = JSON.stringify(body);
+  }
+  return apiFetch<T>(path, requestInit);
 }
 
 export function apiPost<T>(
@@ -271,6 +308,35 @@ export function stopToolTask(
 
 export function stopActiveQueue(): Promise<SimpleActionResponse> {
   return apiPost<SimpleActionResponse>("/api/queues/stop");
+}
+
+export function saveQueue(queue: TaskQueueConfig): Promise<SaveQueueResponse> {
+  return apiPost<SaveQueueResponse>("/api/queues", queue);
+}
+
+export function startQueue(queueId: string): Promise<SimpleActionResponse> {
+  const path = `/api/queues/${encodeURIComponent(queueId)}/start` as PostApiPath;
+  return apiPost<SimpleActionResponse>(path);
+}
+
+export function saveSchedule(schedule: ScheduleItem): Promise<SaveScheduleResponse> {
+  return apiPost<SaveScheduleResponse>("/api/schedules", schedule);
+}
+
+export function deleteSchedule(scheduleId: string): Promise<DeleteScheduleResponse> {
+  const path = `/api/schedules/${encodeURIComponent(scheduleId)}` as DeleteApiPath;
+  return apiDelete<DeleteScheduleResponse>(path);
+}
+
+export function triggerSchedule(
+  scheduleId: string,
+  scheduled = false
+): Promise<SimpleActionResponse> {
+  const base = `/api/schedules/${encodeURIComponent(scheduleId)}/trigger`;
+  const path = (
+    scheduled ? `${base}?scheduled=true` : base
+  ) as PostApiPathWithQuery;
+  return apiPost<SimpleActionResponse>(path);
 }
 
 export function stopActiveSchedule(scheduleId: string): Promise<SimpleActionResponse> {

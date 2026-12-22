@@ -60,6 +60,95 @@ export interface RunningToolSnapshot {
   command_line?: string;
 }
 
+export type PostAction =
+  | "none"
+  | "close_games"
+  | "close_gab_window"
+  | "exit_gab"
+  | "system_sleep"
+  | "system_shutdown";
+
+export type ActionCondition = "always" | "on_success" | "on_failure";
+
+export type StepParamMode = "preset" | "custom";
+
+export type ScheduleMode = "daily" | "weekly" | "interval" | "monthly" | "once";
+
+export type ScheduleTargetType = "queue" | "tool";
+
+export interface SequenceStep {
+  step_id: string;
+  tool_id: string;
+  enabled: boolean;
+  param_mode: StepParamMode;
+  override_args: string;
+  use_gui_mode: boolean;
+  wait_after_seconds: number;
+}
+
+export interface TaskQueueConfig {
+  id: string;
+  name: string;
+  steps: SequenceStep[];
+  post_action: PostAction;
+  action_condition: ActionCondition;
+}
+
+export interface ScheduleItem {
+  id: string;
+  name: string;
+  enabled: boolean;
+  target_type: ScheduleTargetType;
+  target_id: string;
+  schedule_mode: ScheduleMode;
+  daily_time: string;
+  interval_minutes: number;
+  interval_window_enabled: boolean;
+  interval_window_start: string;
+  interval_window_end: string;
+  weekdays: number[];
+  month_days: number[];
+  monthly_last_day: boolean;
+  once_datetime: string;
+  last_triggered_date?: string | null;
+  last_triggered_ts?: number;
+  post_action: PostAction;
+  action_condition: ActionCondition;
+  sync_to_windows: boolean;
+  wake_to_run: boolean;
+}
+
+export interface WindowsSyncResult {
+  success: boolean;
+  method?: string;
+  task_name?: string;
+  next_run_time?: string | null;
+  message?: string;
+  error?: string;
+}
+
+export interface SaveQueueResponse {
+  success: boolean;
+  queue?: TaskQueueConfig;
+  message?: string;
+  error?: string;
+}
+
+export interface SaveScheduleResponse {
+  success: boolean;
+  schedule?: ScheduleItem;
+  windows_sync?: WindowsSyncResult;
+  message?: string;
+  error?: string;
+}
+
+export interface DeleteScheduleResponse {
+  success: boolean;
+  windows_sync?: WindowsSyncResult;
+  message?: string;
+  error?: string;
+}
+
 export interface QueueState {
   running: boolean;
   queue_name?: string;
@@ -69,6 +158,12 @@ export interface QueueState {
   wait_remaining_seconds?: number;
   wait_total_seconds?: number;
   next_tool_name?: string;
+  queue_id?: string | null;
+  current_tool_id?: string | null;
+  schedule_id?: string | null;
+  schedule_name?: string | null;
+  step_results?: Record<string, string>;
+  stop_requested?: boolean;
 }
 
 export interface ScheduleState {
@@ -78,6 +173,11 @@ export interface ScheduleState {
   current_tool_name?: string;
   started_at?: string;
   running?: boolean;
+  target_type?: ScheduleTargetType;
+  target_id?: string;
+  status?: string;
+  current_tool_id?: string | null;
+  stop_requested?: boolean;
 }
 
 export interface AnomalyReport {
@@ -183,8 +283,13 @@ export interface AppConfigSummary {
     game_id?: string;
     adapter_id?: string;
     execution_mode?: string;
+    effective_execution_mode?: string;
+    args?: string;
+    task_overrides?: Array<Record<string, unknown>>;
+    cli_presets?: Array<{ label?: string; args?: string; description?: string }>;
+    supported_modes?: string[];
   }>;
-  queues?: Array<{ id: string; name: string; steps?: unknown[] }>;
+  queues?: Array<Partial<TaskQueueConfig> & Pick<TaskQueueConfig, "id" | "name">>;
   schedules?: Array<{ id: string; name: string; enabled?: boolean }>;
   remote?: { enabled?: boolean; require_pin?: boolean };
   settings?: {
