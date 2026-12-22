@@ -55,8 +55,10 @@ import type {
   ToolUpdateExecuteResponse,
   ToolUpdateProgressResponse,
   ToolWindowTakeoverResponse,
+  TrayStatusResponse,
   WebTakeoverResponse,
   WindowControlConfig,
+  WindowMonitorInfo,
 } from "./types.js";
 
 export type {
@@ -65,7 +67,12 @@ export type {
   AdapterDraftResponse,
   AdaptersListResponse,
   AdapterTestResponse,
+  AppSettings,
   AppStatePayload,
+  BootAutostartStatus,
+  CliInspectOption,
+  CliInspectPreset,
+  CliInspectResult,
   CloseToTrayBehavior,
   ConfigSchemaBlackboxStatus,
   DeleteGameResponse,
@@ -108,10 +115,13 @@ export type {
   TaskQueueConfig,
   TestEmulatorWindowResponse,
   TestPcWindowResponse,
+  SystemSettings,
   ToolCliOption,
+  ToolCliPreset,
   ToolConfig,
   ToolConfigFileResponse,
   ToolConfigSchemaResponse,
+  ToolConfigSummary,
   ToolInspectCliResponse,
   ToolInspectResponse,
   ToolLaunchGuiResponse,
@@ -121,8 +131,11 @@ export type {
   ToolUpdateProgressResponse,
   ToolWebTakeoverResponse,
   ToolWindowTakeoverResponse,
+  TrayStatus,
+  TrayStatusResponse,
   WebTakeoverResponse,
   WindowControlConfig,
+  WindowMonitorInfo,
 } from "./types.js";
 
 export class ApiError extends Error {
@@ -337,6 +350,16 @@ export function fetchSystemInstanceInfo(): Promise<SystemInstanceInfo> {
   return apiGet<SystemInstanceInfo>("/api/system/instance-info");
 }
 
+export function getTrayStatus(): Promise<TrayStatusResponse> {
+  return apiGet<TrayStatusResponse>("/api/system/tray-status");
+}
+
+export function getWindowMonitors(): Promise<{ monitors: WindowMonitorInfo[] }> {
+  return apiGet<{ success?: boolean; monitors: WindowMonitorInfo[] }>(
+    "/api/window/monitors"
+  );
+}
+
 export function fetchRemoteAuthStatus(): Promise<RemoteAuthStatus> {
   return apiGet<RemoteAuthStatus>("/api/remote/auth-status");
 }
@@ -484,10 +507,36 @@ export function openHistoryLogFile(runId: string): Promise<SimpleActionResponse>
 }
 
 export async function fetchGameProcesses(): Promise<GameProcessesPayload> {
-  const res = await apiGet<{ success?: boolean; data: GameProcessesPayload }>(
+  type RawGameProcessesResponse = Partial<GameProcessesPayload> & {
+    success?: boolean;
+    data?: Partial<GameProcessesPayload>;
+    active_count?: number;
+    total_memory_mb?: number;
+  };
+  const res = await apiGet<RawGameProcessesResponse>(
     "/api/system/game-processes"
   );
-  return res.data;
+  const data = (res.data ?? res) as Partial<GameProcessesPayload>;
+  const summary: Partial<GameProcessesPayload["summary"]> = data.summary ?? {};
+  const totalRunning =
+    summary.total_running !== undefined
+      ? summary.total_running
+      : res.active_count ?? 0;
+  const totalMemory =
+    summary.total_memory_mb !== undefined
+      ? summary.total_memory_mb
+      : res.total_memory_mb ?? 0;
+  return {
+    summary: {
+      total_running: totalRunning,
+      total_memory_mb: totalMemory,
+    },
+    emulators: data.emulators ?? [],
+    games: data.games ?? res.games ?? [],
+    tools: data.tools ?? [],
+    others: data.others ?? [],
+    tool_presence: data.tool_presence ?? res.tool_presence,
+  };
 }
 
 export function killManagedProcess(item: GameProcessItem): Promise<SimpleActionResponse> {
@@ -619,19 +668,28 @@ export function testEmulatorWindow(payload: {
   );
 }
 
+function appendRemoteTokenQuery(url: string): string {
+  const token = getRemoteAuthToken();
+  if (!token) return url;
+  const separator = url.includes("?") ? "&" : "?";
+  return `${url}${separator}token=${encodeURIComponent(token)}`;
+}
+
 export function getGameIconUrl(params: {
   path?: string;
   package?: string;
   emu_dir?: string;
   size?: number;
+  v?: string | number;
 }): string {
   const qs = buildQueryString([
     ["path", params.path],
     ["package", params.package],
     ["emu_dir", params.emu_dir],
-    ["size", params.size],
+    ["size", params.size ?? 64],
+    ["v", params.v],
   ]);
-  return `/api/games/icon${qs}`;
+  return appendRemoteTokenQuery(`/api/games/icon${qs}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -640,6 +698,20 @@ export function getGameIconUrl(params: {
 
 export function saveTool(tool: ToolConfig): Promise<SaveToolResponse> {
   return apiPost<SaveToolResponse>("/api/tools", tool);
+}
+
+export function getToolIconUrl(
+  toolId: string,
+  revision?: string | number,
+  size?: number
+): string {
+  const qs = buildQueryString([
+    ["size", size],
+    ["v", revision],
+  ]);
+  return appendRemoteTokenQuery(
+    `/api/tools/${encodeURIComponent(toolId)}/icon${qs}`
+  );
 }
 
 export function deleteTool(toolId: string): Promise<SimpleActionResponse> {
@@ -842,6 +914,10 @@ export function openLocalToolsDir(): Promise<
   );
 }
 
+export function openLocalToolsFolder(): Promise<unknown> {
+  return openLocalToolsDir();
+}
+
 // ---------------------------------------------------------------------------
 // Adapters & native dialog
 // ---------------------------------------------------------------------------
@@ -924,6 +1000,10 @@ export function allowRemoteFirewall(): Promise<SimpleActionResponse> {
 
 export function restartRemoteServer(): Promise<SimpleActionResponse> {
   return apiPost<SimpleActionResponse>("/api/remote/restart-server");
+}
+
+export function restartGabBackend(): Promise<unknown> {
+  return restartRemoteServer();
 }
 
 export function getAdapterDetail(

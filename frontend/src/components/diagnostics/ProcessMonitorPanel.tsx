@@ -1,13 +1,21 @@
-import { RefreshCw, Trash2, X } from "lucide-react";
+import { ChevronDown, RefreshCw, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ApiError,
   fetchGameProcesses,
   killAllGameProcesses,
   killManagedProcess,
+  takeoverToolWeb,
+  takeoverToolWindow,
 } from "../../api/client.js";
-import type { GameProcessItem, GameProcessesPayload } from "../../api/types.js";
+import type {
+  GameProcessItem,
+  GameProcessesPayload,
+  ToolConfigSummary,
+} from "../../api/types.js";
+import { GameIcon, type GameIconGame } from "../../lib/icons.js";
 import { formatMemoryMb } from "../../lib/logFormat.js";
+import { useCollapseMemory } from "../../lib/uiMemory.js";
 import { OpticalScrollArea } from "../../optical/react/index.js";
 import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
 import type { ConfirmRequest } from "./DiagnosticsRail.js";
@@ -17,11 +25,24 @@ export interface ProcessMonitorPanelProps {
 }
 
 type ProcessGroupKey = "emulators" | "games" | "tools" | "others";
+type TakeoverMode = "webui" | "native_window" | "none";
+type TakeoverKind = "web" | "window" | null;
 
 interface ProcessGroupMeta {
   key: ProcessGroupKey;
   label: string;
   dot: string;
+}
+
+interface ProcessGameEntry extends GameIconGame {
+  game_process_names?: string[];
+}
+
+interface AdapterSummaryLike {
+  adapter_id: string;
+  takeover_mode?: string;
+  web_enabled?: boolean;
+  web_launch_mode?: string;
 }
 
 const PROCESS_GROUPS: readonly ProcessGroupMeta[] = [
@@ -41,13 +62,120 @@ function describeError(error: unknown, fallback: string): string {
   return fallback;
 }
 
+function isWebServiceRunning(presence: unknown): boolean {
+  if (!presence || typeof presence !== "object") return false;
+  return (presence as Record<string, unknown>).web_running === true;
+}
+
+function findAdapterSummary(adapters: unknown, adapterId: string): AdapterSummaryLike | null {
+  const aid = adapterId || "generic";
+  const candidates: unknown[] = Array.isArray(adapters)
+    ? adapters
+    : adapters && typeof adapters === "object"
+      ? Object.values(adapters as Record<string, unknown>)
+      : [];
+  for (const raw of candidates) {
+    if (!raw || typeof raw !== "object") continue;
+    const record = raw as Record<string, unknown>;
+    const id =
+      typeof record.adapter_id === "string"
+        ? record.adapter_id
+        : typeof record.id === "string"
+          ? record.id
+          : "";
+    if (id !== aid) continue;
+    return {
+      adapter_id: id,
+      takeover_mode: typeof record.takeover_mode === "string" ? record.takeover_mode : undefined,
+      web_enabled: record.web_enabled === true,
+      web_launch_mode: typeof record.web_launch_mode === "string" ? record.web_launch_mode : undefined,
+    };
+  }
+  return null;
+}
+
+function resolveTakeoverMode(
+  tool: ToolConfigSummary | null,
+  adapters: unknown,
+  item: GameProcessItem
+): TakeoverMode {
+  if (tool) {
+    const adapter = findAdapterSummary(adapters, tool.adapter_id ?? "generic");
+    const declared = String(adapter?.takeover_mode ?? tool.takeover_mode ?? "auto")
+      .trim()
+      .toLowerCase();
+    if (declared === "webui" || declared === "native_window" || declared === "none") {
+      return declared;
+    }
+    if ((tool.web_ui_url ?? "").trim() || adapter?.web_enabled) {
+      return "webui";
+    }
+    if ((tool.gui_exec_path ?? "").trim() || (tool.cli_exec_path ?? "").trim()) {
+      return "native_window";
+    }
+  }
+  if (item.role === "web_service") return "webui";
+  if (item.role === "gui") return "native_window";
+  return "none";
+}
+
+function resolveTakeoverKind(
+  mode: TakeoverMode,
+  item: GameProcessItem,
+  ports: readonly number[]
+): TakeoverKind {
+  if (mode === "webui" && (item.role === "web_service" || ports.length > 0)) {
+    return "web";
+  }
+  if (mode === "native_window" || (mode !== "none" && item.role === "gui")) {
+    return "window";
+  }
+  return null;
+}
+
+function resolveGameForProcess(
+  item: GameProcessItem,
+  games: readonly ProcessGameEntry[]
+): GameIconGame | null {
+  if (games.length === 0) return null;
+  const label = (item.display_name || item.name || "").trim().toLowerCase();
+  const rawName = (item.name || "").trim().toLowerCase();
+  const packageName = (item.android_package || "").trim().toLowerCase();
+  for (const game of games) {
+    const gameName = (game.name || "").trim().toLowerCase();
+    const gamePackage = (game.android_package || game.package_name || "").trim().toLowerCase();
+    if (packageName && gamePackage && gamePackage === packageName) return game;
+    if (gameName && (label.includes(gameName) || rawName.includes(gameName))) return game;
+    const execBase = (game.game_exec_path || game.exec_path || "").trim().split(/[\\/]/).pop()?.toLowerCase() ?? "";
+    if (execBase && rawName && execBase === rawName) return game;
+  }
+  for (const game of games) {
+    const declaredNames = game.game_process_names;
+    if (!Array.isArray(declaredNames)) continue;
+    for (const candidate of declaredNames) {
+      if (typeof candidate === "string" && candidate.trim().toLowerCase() === rawName) {
+        return game;
+      }
+    }
+  }
+  return null;
+}
+
 export function ProcessMonitorPanel({ onRequestConfirm }: ProcessMonitorPanelProps) {
-  const { processRefreshSeq } = useGabStore();
+  const {
+    processRefreshSeq,
+    refreshState,
+    openWebuiForTool,
+    state,
+    gameIconRevision,
+  } = useGabStore();
   const toast = useGabToast();
+  const [open, setIsOpen] = useCollapseMemory("process_monitor", true);
 
   const [data, setData] = useState<GameProcessesPayload | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<string | null>(null);
 
   const inFlightRef = useRef(false);
   const seqRef = useRef(0);
@@ -128,12 +256,12 @@ export function ProcessMonitorPanel({ onRequestConfirm }: ProcessMonitorPanelPro
               description: describeError(err, label),
             });
           } finally {
-            void loadProcesses(true, true);
+            await Promise.all([loadProcesses(true, true), refreshState()]);
           }
         },
       });
     },
-    [loadProcesses, onRequestConfirm, toast]
+    [loadProcesses, onRequestConfirm, refreshState, toast]
   );
 
   const requestKillAll = useCallback(() => {
@@ -161,11 +289,84 @@ export function ProcessMonitorPanel({ onRequestConfirm }: ProcessMonitorPanelPro
             description: describeError(err, "操作未完成"),
           });
         } finally {
-          void loadProcesses(true, true);
+          await Promise.all([loadProcesses(true, true), refreshState()]);
         }
       },
     });
-  }, [loadProcesses, onRequestConfirm, toast]);
+  }, [loadProcesses, onRequestConfirm, refreshState, toast]);
+
+  const handleWebTakeover = useCallback(
+    async (toolId: string) => {
+      if (!toolId) return;
+      setPendingAction(`web:${toolId}`);
+      openWebuiForTool(toolId);
+      try {
+        const res = await takeoverToolWeb(toolId, false);
+        if (res && res.success === false) {
+          toast({
+            type: "error",
+            title: "WebUI 接管失败",
+            description: res.error || res.message || "未能接管目标 Web 服务",
+          });
+          return;
+        }
+        toast({
+          type: "success",
+          title: "已打开 WebUI 接管面板",
+          description: res?.message || toolId,
+        });
+        await refreshState();
+        void loadProcesses(false, true);
+      } catch (err) {
+        toast({
+          type: "error",
+          title: "WebUI 接管失败",
+          description: describeError(err, "操作未完成"),
+        });
+      } finally {
+        setPendingAction(null);
+      }
+    },
+    [loadProcesses, openWebuiForTool, refreshState, toast]
+  );
+
+  const handleWindowTakeover = useCallback(
+    async (toolId: string, action: "focus" | "minimize") => {
+      if (!toolId) return;
+      setPendingAction(`window:${toolId}:${action}`);
+      try {
+        const res = await takeoverToolWindow(toolId, action, false);
+        if (res && res.success === false) {
+          toast({
+            type: "error",
+            title: action === "focus" ? "唤起窗口失败" : "最小化窗口失败",
+            description: res.error || res.message || "原生窗口接管失败",
+          });
+          return;
+        }
+        toast({
+          type: res && res.found === false ? "info" : "success",
+          title: action === "focus" ? "已前置唤起客户端窗口" : "已最小化客户端窗口",
+          description: res?.message || toolId,
+        });
+        void loadProcesses(true, true);
+      } catch (err) {
+        toast({
+          type: "error",
+          title: action === "focus" ? "唤起窗口失败" : "最小化窗口失败",
+          description: describeError(err, "原生窗口接管失败"),
+        });
+      } finally {
+        setPendingAction(null);
+      }
+    },
+    [loadProcesses, toast]
+  );
+
+  const games = useMemo<readonly ProcessGameEntry[]>(
+    () => (state.config.games ?? []) as readonly ProcessGameEntry[],
+    [state.config.games]
+  );
 
   const grouped = useMemo(() => {
     if (!data) return [];
@@ -190,6 +391,19 @@ export function ProcessMonitorPanel({ onRequestConfirm }: ProcessMonitorPanelPro
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setIsOpen((prev) => !prev)}
+            className="optical-btn-ghost inline-flex h-7 w-7 items-center justify-center rounded-full"
+            aria-label={open ? "收起进程监控" : "展开进程监控"}
+            title={open ? "收起进程监控" : "展开进程监控"}
+          >
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+              aria-hidden="true"
+            />
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -217,92 +431,202 @@ export function ProcessMonitorPanel({ onRequestConfirm }: ProcessMonitorPanelPro
         </div>
       </div>
 
-      {error ? (
-        <p className="mt-2 text-[11px] text-status-danger" role="status">
-          {error}
-        </p>
-      ) : null}
+      {open ? (
+        <>
+          {error ? (
+            <p className="mt-2 text-[11px] text-status-danger" role="status">
+              {error}
+            </p>
+          ) : null}
 
-      {data === null && !error ? (
-        <p className="mt-3 rounded-xl bg-surface-2 px-3 py-4 text-center text-xs text-ink-muted">
-          正在读取进程列表…
-        </p>
-      ) : grouped.length === 0 ? (
-        <p className="mt-3 rounded-xl bg-surface-2 px-3 py-4 text-center text-xs text-ink-muted">
-          当前未检测到相关进程
-        </p>
-      ) : (
-        <OpticalScrollArea
-          className="mt-3 rounded-xl bg-surface-2"
-          viewportClassName="max-h-[340px] space-y-2.5 p-2"
-        >
-          {grouped.map((group) => (
-            <div key={group.key}>
-              <div className="flex items-center justify-between px-1 pb-1">
-                <span className="text-[10px] font-medium text-ink-subtle">{group.label}</span>
-                <span className="optical-tabular font-mono text-[10px] text-ink-subtle">
-                  {group.items.length}
-                </span>
-              </div>
-              <div className="optical-luma-list space-y-0.5" role="list" aria-label={group.label}>
-                {group.items.map((item) => {
-                  const label = item.display_name || item.name;
-                  const ports = item.ports ?? [];
-                  return (
-                    <div
-                      key={`${group.key}-${item.pid}-${item.name}`}
-                      className="optical-luma-item flex items-center gap-2 rounded-opt-sm px-2 py-1.5"
-                      data-selected="false"
-                      role="listitem"
-                    >
-                      <span
-                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${group.dot}`}
-                        aria-hidden="true"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex min-w-0 items-center gap-1.5">
-                          <span className="truncate text-xs font-medium text-ink-primary">{label}</span>
-                          {item.is_adb ? (
-                            <span className="shrink-0 rounded-full bg-surface-3 px-1.5 py-0.5 font-mono text-[9px] text-status-info">
-                              ADB
-                            </span>
-                          ) : null}
-                        </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] text-ink-subtle">
-                          {!item.is_adb ? (
-                            <span className="optical-tabular">PID {item.pid}</span>
-                          ) : null}
-                          {item.uptime_str ? (
-                            <span className="optical-tabular">{item.uptime_str}</span>
-                          ) : null}
-                          <span className="optical-tabular">{formatMemoryMb(item.memory_mb)}</span>
-                          {ports.map((port) => (
+          {data === null && !error ? (
+            <p className="mt-3 rounded-xl bg-surface-2 px-3 py-4 text-center text-xs text-ink-muted">
+              正在读取进程列表…
+            </p>
+          ) : grouped.length === 0 ? (
+            <p className="mt-3 rounded-xl bg-surface-2 px-3 py-4 text-center text-xs text-ink-muted">
+              当前未检测到相关进程
+            </p>
+          ) : (
+            <OpticalScrollArea
+              className="mt-3 rounded-xl bg-surface-2"
+              viewportClassName="max-h-[340px] space-y-2.5 p-2"
+            >
+              {grouped.map((group) => (
+                <div key={group.key}>
+                  <div className="flex items-center justify-between px-1 pb-1">
+                    <span className="text-[10px] font-medium text-ink-subtle">{group.label}</span>
+                    <span className="optical-tabular font-mono text-[10px] text-ink-subtle">
+                      {group.items.length}
+                    </span>
+                  </div>
+                  <div className="optical-luma-list space-y-0.5" role="list" aria-label={group.label}>
+                    {group.items.map((item) => {
+                      const label = item.display_name || item.name;
+                      const ports = item.ports ?? [];
+                      const toolId = (item.tool_id ?? "").trim();
+                      const presence = toolId && data?.tool_presence ? data.tool_presence[toolId] : undefined;
+                      const webOnline = isWebServiceRunning(presence);
+                      const matchedTool =
+                        toolId && group.key === "tools"
+                          ? (state.config.tools ?? []).find((tool) => tool.id === toolId) ?? null
+                          : null;
+                      const takeoverMode =
+                        !item.is_adb && toolId && group.key === "tools"
+                          ? resolveTakeoverMode(
+                              matchedTool
+                                ? {
+                                    id: matchedTool.id,
+                                    name: matchedTool.name,
+                                    adapter_id: matchedTool.adapter_id,
+                                    takeover_mode: matchedTool.takeover_mode,
+                                    web_ui_url: matchedTool.web_ui_url,
+                                  }
+                                : null,
+                              state.adapters,
+                              item,
+                            )
+                          : "none";
+                      const takeoverKind =
+                        !item.is_adb && toolId && group.key === "tools"
+                          ? resolveTakeoverKind(takeoverMode, item, ports)
+                          : null;
+                      const rawName = (item.name ?? "").trim();
+                      const entryLabel = (item.entry_label ?? "").trim();
+                      const showName = Boolean(rawName) && rawName.toLowerCase() !== label.toLowerCase();
+                      const showEntry =
+                        Boolean(entryLabel) && entryLabel.toLowerCase() !== rawName.toLowerCase();
+                      const gameIcon =
+                        group.key === "games"
+                          ? resolveGameForProcess(item, games) ?? { name: label }
+                          : null;
+                      const webPending = pendingAction === `web:${toolId}`;
+                      const focusPending = pendingAction === `window:${toolId}:focus`;
+                      const minimizePending = pendingAction === `window:${toolId}:minimize`;
+                      return (
+                        <div
+                          key={`${group.key}-${item.pid}-${item.name}`}
+                          className="optical-luma-item flex items-center gap-2 rounded-opt-sm px-2 py-1.5"
+                          data-selected="false"
+                          role="listitem"
+                        >
+                          {gameIcon ? (
+                            <GameIcon
+                              game={gameIcon}
+                              size={22}
+                              revision={gameIconRevision}
+                              className="shrink-0"
+                            />
+                          ) : (
                             <span
-                              key={port}
-                              className="optical-tabular rounded-full bg-surface-3 px-1.5 py-0.5 text-[9px] text-ink-muted"
+                              className={`h-1.5 w-1.5 shrink-0 rounded-full ${group.dot}`}
+                              aria-hidden="true"
+                            />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                              <span className="truncate text-xs font-medium text-ink-primary">{label}</span>
+                              {item.is_adb ? (
+                                <span className="shrink-0 rounded-full bg-surface-3 px-1.5 py-0.5 font-mono text-[9px] text-status-info">
+                                  ADB
+                                </span>
+                              ) : null}
+                              {webOnline ? (
+                                <span className="shrink-0 rounded-full bg-status-success/15 px-1.5 py-0.5 text-[9px] font-medium text-status-success">
+                                  WebUI 在线
+                                </span>
+                              ) : null}
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] text-ink-subtle">
+                              {showName ? <span className="truncate">{rawName}</span> : null}
+                              {showEntry ? <span className="truncate">{entryLabel}</span> : null}
+                              {item.is_adb ? (
+                                <>
+                                  <span className="optical-tabular">Android PID {item.pid}</span>
+                                  {item.adb_address ? (
+                                    <span className="truncate">ADB {item.adb_address}</span>
+                                  ) : null}
+                                </>
+                              ) : (
+                                <>
+                                  <span className="optical-tabular">PID {item.pid}</span>
+                                  {item.uptime_str ? (
+                                    <span className="optical-tabular">{item.uptime_str}</span>
+                                  ) : null}
+                                  <span className="optical-tabular">{formatMemoryMb(item.memory_mb)}</span>
+                                </>
+                              )}
+                              {ports.map((port) => (
+                                <span
+                                  key={port}
+                                  className="optical-tabular rounded-full bg-surface-3 px-1.5 py-0.5 text-[9px] text-ink-muted"
+                                >
+                                  :{port}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                          {takeoverKind === "web" ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void handleWebTakeover(toolId);
+                              }}
+                              disabled={webPending}
+                              className="optical-btn-tonal inline-flex h-6 shrink-0 items-center justify-center rounded-full px-2 text-[10px] font-medium disabled:opacity-50"
+                              title="在 GAB WebUI 面板中接管该服务"
+                              aria-label={`接管 ${label} WebUI`}
                             >
-                              :{port}
-                            </span>
-                          ))}
+                              接管
+                            </button>
+                          ) : null}
+                          {takeoverKind === "window" ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void handleWindowTakeover(toolId, "focus");
+                                }}
+                                disabled={focusPending}
+                                className="optical-btn-tonal inline-flex h-6 shrink-0 items-center justify-center rounded-full px-2 text-[10px] font-medium disabled:opacity-50"
+                                title="恢复并前置唤起该客户端窗口"
+                                aria-label={`唤起 ${label} 窗口`}
+                              >
+                                唤起
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void handleWindowTakeover(toolId, "minimize");
+                                }}
+                                disabled={minimizePending}
+                                className="optical-btn-ghost inline-flex h-6 shrink-0 items-center justify-center rounded-full px-2 text-[10px] font-medium disabled:opacity-50"
+                                title="最小化该客户端窗口"
+                                aria-label={`最小化 ${label} 窗口`}
+                              >
+                                最小化
+                              </button>
+                            </>
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() => requestKillProcess(item, group.label)}
+                            className="optical-btn-ghost inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
+                            aria-label={`结束进程 ${label}`}
+                            title={`结束进程 ${label}`}
+                          >
+                            <X className="h-3 w-3" aria-hidden="true" />
+                          </button>
                         </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => requestKillProcess(item, group.label)}
-                        className="optical-btn-ghost inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
-                        aria-label={`结束进程 ${label}`}
-                        title={`结束进程 ${label}`}
-                      >
-                        <X className="h-3 w-3" aria-hidden="true" />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </OpticalScrollArea>
-      )}
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </OpticalScrollArea>
+          )}
+        </>
+      ) : null}
     </section>
   );
 }

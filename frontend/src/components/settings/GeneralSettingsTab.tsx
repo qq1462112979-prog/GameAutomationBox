@@ -15,22 +15,25 @@ import {
 } from "lucide-react";
 import * as apiClient from "../../api/client.js";
 import {
-  apiGet,
   applySelfUpdate,
   checkSelfUpdate,
   exitApp,
   fetchSelfUpdateStatus,
+  getTrayStatus,
   openExternalUrl,
   pickDialogPath,
   saveGlobalSettings,
 } from "../../api/client.js";
 import type {
+  BootAutostartStatus,
   CloseToTrayBehavior,
   GlobalPresetSettings,
   SelfUpdateCheckResponse,
   SelfUpdateStatus,
   TrayStatus,
+  TrayStatusResponse,
 } from "../../api/types.js";
+import * as tauriLib from "../../lib/tauri.js";
 import {
   OpticalSegmentedControl,
   OpticalSelect,
@@ -45,23 +48,48 @@ import { ConfirmDialog } from "../shell/ConfirmDialog.js";
 
 type NormalizedSettings = Required<GlobalPresetSettings>;
 type OnOffChoice = "on" | "off";
+type UiDensityChoice = "comfortable" | "compact";
 
-interface BootAutostartStatus {
-  registered?: boolean;
-  available?: boolean;
-  enabled?: boolean;
-  task_name?: string;
-  state_label?: string;
+interface LifecyclePromptLike {
+  title: string;
+  message: string;
+  cancelText: string;
+  confirmText: string;
+  altText?: string;
+  isDanger?: boolean;
 }
 
-interface TrayStatusResponse {
-  success?: boolean;
-  tray?: TrayStatus;
-  autostart?: BootAutostartStatus;
+interface LifecycleBridgeOptions {
+  runningTools?: Record<string, { run_kind?: string } | undefined> | null;
+  queueRunning?: boolean;
+  hasActiveTasks?: boolean;
+  onPrompt?: (prompt: LifecyclePromptLike) => string | Promise<string>;
+  onAsk?: () => void | Promise<void>;
+  onExit?: (stopRunningTools: boolean) => Promise<unknown>;
+  onRestart?: () => Promise<unknown>;
+}
+
+interface TauriLifecycleBridge {
+  exitGabCompletelyFromUI?: (options: LifecycleBridgeOptions) => Promise<boolean>;
+  restartGabBackendFromSettings?: (
+    options: LifecycleBridgeOptions
+  ) => Promise<boolean>;
+}
+
+function getTauriLifecycleBridge(): TauriLifecycleBridge {
+  const namespace = tauriLib as unknown as Record<string, unknown>;
+  const bridge: TauriLifecycleBridge = {};
+  if (typeof namespace.exitGabCompletelyFromUI === "function") {
+    bridge.exitGabCompletelyFromUI = namespace.exitGabCompletelyFromUI as TauriLifecycleBridge["exitGabCompletelyFromUI"];
+  }
+  if (typeof namespace.restartGabBackendFromSettings === "function") {
+    bridge.restartGabBackendFromSettings = namespace.restartGabBackendFromSettings as TauriLifecycleBridge["restartGabBackendFromSettings"];
+  }
+  return bridge;
 }
 
 const DEFAULT_SETTINGS: NormalizedSettings = {
-  ui_density: "standard",
+  ui_density: "comfortable",
   terminal_font_size: 13,
   max_log_lines: 1500,
   confirm_before_delete: true,
@@ -102,6 +130,17 @@ const CLOSE_BEHAVIOR_OPTIONS: readonly OpticalSelectOption<CloseToTrayBehavior>[
     { value: "exit", label: "直接退出应用" },
   ];
 
+const UI_DENSITY_OPTIONS: readonly OpticalSegmentedOption<UiDensityChoice>[] = [
+  { value: "comfortable", label: "舒适" },
+  { value: "compact", label: "紧凑" },
+];
+
+const TERMINAL_FONT_SIZE_OPTIONS: readonly OpticalSelectOption<string>[] =
+  Array.from({ length: 8 }, (_, index) => {
+    const px = 11 + index;
+    return { value: String(px), label: `${px} px` };
+  });
+
 const ACTIVE_TASK_STATUSES = new Set([
   "checking",
   "pending",
@@ -129,6 +168,11 @@ function toNumber(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
+function normalizeUiDensity(value: unknown): UiDensityChoice {
+  const raw = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return raw === "compact" ? "compact" : "comfortable";
+}
+
 function normalizeCloseBehavior(value: unknown): CloseToTrayBehavior {
   if (value === "ask" || value === "exit" || value === "minimize_to_tray") {
     return value;
@@ -136,17 +180,18 @@ function normalizeCloseBehavior(value: unknown): CloseToTrayBehavior {
   return DEFAULT_SETTINGS.close_to_tray_behavior;
 }
 
+function clampTerminalFontSize(value: number): number {
+  return Math.min(18, Math.max(11, Math.round(value)));
+}
+
 function normalizeSettings(
   raw?: GlobalPresetSettings | null
 ): NormalizedSettings {
   const source: GlobalPresetSettings = raw ?? {};
   return {
-    ui_density: toText(source.ui_density, DEFAULT_SETTINGS.ui_density),
-    terminal_font_size: Math.max(
-      1,
-      Math.round(
-        toNumber(source.terminal_font_size, DEFAULT_SETTINGS.terminal_font_size)
-      )
+    ui_density: normalizeUiDensity(source.ui_density),
+    terminal_font_size: clampTerminalFontSize(
+      toNumber(source.terminal_font_size, DEFAULT_SETTINGS.terminal_font_size)
     ),
     max_log_lines: Math.max(
       1,
@@ -213,18 +258,6 @@ function describeError(error: unknown, fallback: string): string {
     return error.trim();
   }
   return fallback;
-}
-
-async function fetchLiveTrayStatus(): Promise<TrayStatusResponse> {
-  const namespace = apiClient as unknown as Record<string, unknown>;
-  const getTrayStatusFn = namespace.getTrayStatus;
-  if (typeof getTrayStatusFn === "function") {
-    return (getTrayStatusFn as () => Promise<TrayStatusResponse>)();
-  }
-  if (typeof apiGet === "function") {
-    return apiGet<TrayStatusResponse>("/api/system/tray-status");
-  }
-  throw new Error("tray status API unavailable");
 }
 
 async function fetchLiveSelfUpdateStatus(): Promise<SelfUpdateStatus> {
@@ -439,6 +472,18 @@ export function GeneralSettingsTab() {
     setDraft((prev) => ({ ...prev, ...patch }));
   }, []);
 
+  // Preview ui_density / terminal_font_size to the DOM immediately while editing.
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const root = document.documentElement;
+    const density = normalizeUiDensity(draft.ui_density);
+    root.dataset.uiDensity = density;
+    document.body.classList.toggle("density-compact", density === "compact");
+    const fontSize = clampTerminalFontSize(draft.terminal_font_size);
+    root.style.setProperty("--gab-terminal-font-size", `${fontSize}px`);
+    root.style.setProperty("--terminal-font-size", `${fontSize}px`);
+  }, [draft.terminal_font_size, draft.ui_density]);
+
   const [saving, setSaving] = useState(false);
   const [pickingDir, setPickingDir] = useState(false);
   const [autostartWarning, setAutostartWarning] = useState<string | null>(
@@ -451,12 +496,17 @@ export function GeneralSettingsTab() {
 
   const refreshTrayStatus = useCallback(async () => {
     try {
-      const res = await fetchLiveTrayStatus();
-      const directTray = res as unknown as Partial<TrayStatus>;
+      const res: TrayStatusResponse = await getTrayStatus();
       if (res?.tray) {
         setTrayStatus(res.tray);
-      } else if (res && typeof directTray.active === "boolean") {
-        setTrayStatus(res as unknown as TrayStatus);
+      } else if (res && typeof res.active === "boolean") {
+        setTrayStatus({
+          supported: Boolean(res.supported),
+          active: res.active,
+          state: res.state,
+          tooltip: res.tooltip,
+          is_admin: res.is_admin,
+        });
       }
       if (res?.autostart) setAutostartStatus(res.autostart);
       setTrayError(null);
@@ -595,8 +645,17 @@ export function GeneralSettingsTab() {
     useState<SelfUpdateCheckResponse | null>(null);
   const [checking, setChecking] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [confirmApplyOpen, setConfirmApplyOpen] = useState(false);
   const [confirmExitOpen, setConfirmExitOpen] = useState(false);
+  const [confirmRestartOpen, setConfirmRestartOpen] = useState(false);
   const [exiting, setExiting] = useState(false);
+  const [restartingBackend, setRestartingBackend] = useState(false);
+
+  const runningTaskCount = Object.values(state?.running_tools ?? {}).filter(
+    (item) => item && item.run_kind !== "service"
+  ).length;
+  const queueRunning = Boolean(state?.queue_state?.running);
+  const hasActiveTasks = runningTaskCount > 0 || queueRunning;
 
   const refreshSelfUpdateStatus = useCallback(async () => {
     try {
@@ -651,7 +710,68 @@ export function GeneralSettingsTab() {
     updateCheck?.can_self_update ??
       (status?.is_portable || status?.is_git_source)
   );
-  const canApplyUpdate = hasUpdate && canSelfUpdate;
+  const isPortableInstall =
+    updateCheck?.is_portable ??
+    status?.is_portable ??
+    installMode === "portable";
+  const isGitSourceInstall =
+    updateCheck?.is_git_source ??
+    status?.is_git_source ??
+    installMode === "git_source";
+  const gitInfoRaw = updateCheck?.git_info;
+  const gitInfo =
+    gitInfoRaw && typeof gitInfoRaw === "object"
+      ? (gitInfoRaw as Record<string, unknown>)
+      : {};
+  const gitDirty = gitInfo.dirty === true;
+  const gitRequirementsChanged = gitInfo.requirements_changed === true;
+  const gitDesktopChanged = gitInfo.desktop_changed === true;
+  const recommendedAsset = updateCheck?.recommended_asset;
+  const recommendedAssetUrl =
+    recommendedAsset && typeof recommendedAsset === "object"
+      ? toText(
+          (recommendedAsset as Record<string, unknown>).url,
+          ""
+        ).trim()
+      : "";
+  // Treat an explicitly-missing recommended asset (null / object without url)
+  // as blocked, while remaining compatible with older check responses that omit the field.
+  const portableAssetMissing =
+    isPortableInstall &&
+    recommendedAsset !== undefined &&
+    recommendedAsset !== null &&
+    !recommendedAssetUrl
+      ? true
+      : isPortableInstall && recommendedAsset === null;
+  const applyBlockReason =
+    !hasUpdate
+      ? "当前已是最新版本，无需更新"
+      : !canSelfUpdate
+        ? "当前运行形态不支持在线自更新"
+        : isGitSourceInstall && gitDirty
+          ? "检测到 Git 工作区存在未提交修改，更新前请先提交或清理"
+          : taskActive
+            ? "当前有 GAB 更新任务正在执行，请等待完成"
+            : portableAssetMissing
+              ? "远端 Release 缺少可用的便携更新包资产，无法自动更新"
+              : "";
+  const canApplyUpdate =
+    hasUpdate && canSelfUpdate && !(isGitSourceInstall && gitDirty) && !portableAssetMissing;
+  const targetVersion =
+    updateCheck?.latest_version || latestVersion || "最新版本";
+  const applyConfirmDetails: string[] = [];
+  if (isGitSourceInstall) {
+    if (gitRequirementsChanged) {
+      applyConfirmDetails.push(
+        "检测到 requirements.txt 有变更，重启时将自动同步 Python 依赖。"
+      );
+    }
+    if (gitDesktopChanged) {
+      applyConfirmDetails.push(
+        "检测到桌面壳/启动器源码有变更，如需更新原生 exe 请在重启后运行 py scripts/build_desktop.py。"
+      );
+    }
+  }
   const releaseUrl = updateCheck?.release_url ?? "";
   const releaseNotes =
     updateCheck?.release_notes ||
@@ -709,7 +829,17 @@ export function GeneralSettingsTab() {
   };
 
   const handleApplyUpdate = async () => {
-    if (!canApplyUpdate || applying || taskActive) return;
+    if (!canApplyUpdate || applying || taskActive) {
+      if (applyBlockReason) {
+        toast({
+          type: "warning",
+          title: "无法启动 GAB 升级",
+          description: applyBlockReason,
+        });
+      }
+      setConfirmApplyOpen(false);
+      return;
+    }
     setApplying(true);
     try {
       const res = await applySelfUpdate();
@@ -720,12 +850,17 @@ export function GeneralSettingsTab() {
           description:
             res?.error || res?.message || "无法启动 GAB 自更新流程",
         });
+        setConfirmApplyOpen(false);
         return;
       }
       toast({
         type: "info",
         title: "已启动 GAB 自更新",
-        description: res.message || "正在后台下载并校验更新包…",
+        description:
+          res.message ||
+          (isGitSourceInstall
+            ? "已开始拉取源码更新…"
+            : "正在后台下载并校验更新包…"),
       });
       const next = await refreshSelfUpdateStatus();
       if (!next) {
@@ -750,6 +885,75 @@ export function GeneralSettingsTab() {
       });
     } finally {
       setApplying(false);
+      setConfirmApplyOpen(false);
+    }
+  };
+
+  const handleRequestApplyUpdate = () => {
+    if (!canApplyUpdate || taskActive) {
+      if (applyBlockReason) {
+        toast({
+          type: "warning",
+          title: "无法启动 GAB 升级",
+          description: applyBlockReason,
+        });
+      }
+      return;
+    }
+    setConfirmApplyOpen(true);
+  };
+
+  const handleRestartBackend = async () => {
+    if (restartingBackend) return;
+    setRestartingBackend(true);
+    try {
+      const bridge = getTauriLifecycleBridge();
+      let ok = true;
+      if (bridge.restartGabBackendFromSettings) {
+        ok = await bridge.restartGabBackendFromSettings({
+          runningTools: state?.running_tools ?? null,
+          queueRunning,
+          hasActiveTasks,
+          onPrompt: () => "confirm",
+        });
+      } else {
+        const namespace = apiClient as unknown as Record<string, unknown>;
+        const restartFn =
+          typeof namespace.restartGabBackend === "function"
+            ? namespace.restartGabBackend
+            : typeof namespace.restartRemoteServer === "function"
+              ? namespace.restartRemoteServer
+              : null;
+        if (restartFn) {
+          await (restartFn as () => Promise<unknown>)();
+        }
+      }
+      if (!ok) {
+        setConfirmRestartOpen(false);
+        return;
+      }
+      toast({
+        type: "info",
+        title: "正在平滑重启 GAB 后端",
+        description: "服务将在 1~2 秒内自动恢复连接…",
+      });
+      await refreshState();
+      await refreshTrayStatus();
+      toast({
+        type: "success",
+        title: "后台服务已重启并重新连接",
+        description: "配置与远程访问监听已重新加载。",
+      });
+      setConfirmRestartOpen(false);
+    } catch (error) {
+      toast({
+        type: "error",
+        title: "平滑重启 GAB 后端失败",
+        description: describeError(error, "无法重启 GAB 后台服务"),
+      });
+      setConfirmRestartOpen(false);
+    } finally {
+      setRestartingBackend(false);
     }
   };
 
@@ -776,6 +980,26 @@ export function GeneralSettingsTab() {
   const handleExit = async () => {
     setExiting(true);
     try {
+      const bridge = getTauriLifecycleBridge();
+      if (bridge.exitGabCompletelyFromUI) {
+        const ok = await bridge.exitGabCompletelyFromUI({
+          runningTools: state?.running_tools ?? null,
+          queueRunning,
+          hasActiveTasks,
+          onPrompt: () => "confirm",
+        });
+        if (!ok) {
+          setConfirmExitOpen(false);
+          return;
+        }
+        toast({
+          type: "info",
+          title: "正在彻底退出 GAB",
+          description: "后台服务即将停止，请稍候。",
+        });
+        setConfirmExitOpen(false);
+        return;
+      }
       const res = await exitApp(true);
       if (res && res.success === false) {
         toast({
@@ -1018,6 +1242,45 @@ export function GeneralSettingsTab() {
             </p>
           </div>
           <div className="mt-3 border-t border-divider/60">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-divider/60 py-2 first:border-t-0">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-ink-primary">
+                  界面排版密度 (ui_density)
+                </p>
+                <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">
+                  切换舒适或紧凑布局，保存后全局生效
+                </p>
+              </div>
+              <OpticalSegmentedControl<UiDensityChoice>
+                options={UI_DENSITY_OPTIONS}
+                value={
+                  normalizeUiDensity(draft.ui_density) === "compact"
+                    ? "compact"
+                    : "comfortable"
+                }
+                onChange={(value) => patchDraft({ ui_density: value })}
+                ariaLabel="界面排版密度"
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-divider/60 py-2">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-ink-primary">
+                  终端字号 (terminal_font_size)
+                </p>
+                <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">
+                  终端日志文字大小（11px–18px），编辑时即时预览
+                </p>
+              </div>
+              <OpticalSelect<string>
+                options={TERMINAL_FONT_SIZE_OPTIONS}
+                value={String(clampTerminalFontSize(draft.terminal_font_size))}
+                onChange={(value) =>
+                  patchDraft({ terminal_font_size: Number(value) })
+                }
+                ariaLabel="终端字号"
+                minMenuWidth={110}
+              />
+            </div>
             <div className="border-t border-divider/60 first:border-t-0">
               <ToggleRow
                 label="启动时检查更新"
@@ -1184,6 +1447,73 @@ export function GeneralSettingsTab() {
       </section>
 
       {/* ------------------------------------------------------------------ */}
+      {/* Section 2.5 · Backend Service Control                              */}
+      {/* ------------------------------------------------------------------ */}
+      <section className="rounded-2xl bg-surface-1 p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex min-w-0 items-start gap-2.5">
+            <Power
+              className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted"
+              aria-hidden="true"
+            />
+            <div className="min-w-0">
+              <p className="gab-eyebrow">BACKEND SERVICE CONTROL</p>
+              <h2 className="mt-1 text-base font-medium text-ink-primary">
+                后台服务控制
+              </h2>
+              <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">
+                可直接平滑重启或彻底停止 GAB 后台常驻服务与托盘进程
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-surface-2 px-2.5 py-1 text-[11px] text-ink-secondary">
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${trayDot}`}
+              aria-hidden="true"
+            />
+            {trayActive ? "后台常驻中" : "仅前端模式"}
+          </span>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-opt-md bg-surface-2 p-4">
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-ink-primary">
+              平滑重启与彻底退出
+            </p>
+            <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">
+              {hasActiveTasks
+                ? `当前有 ${runningTaskCount + (queueRunning ? 1 : 0)} 项后台任务活动，重启或退出前会二次确认`
+                : "当前没有运行中的自动化任务，重启/退出将仅作用于后台服务与托盘进程"}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirmRestartOpen(true)}
+              disabled={restartingBackend}
+              className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {restartingBackend ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              平滑重启 GAB 后端
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmExitOpen(true)}
+              disabled={exiting}
+              className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-status-danger px-3.5 text-xs font-medium text-canvas transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Power className="h-3.5 w-3.5" aria-hidden="true" />
+              彻底退出 GAB
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* ------------------------------------------------------------------ */}
       {/* Section 3 · GAB Self-Update & Lifecycle                            */}
       {/* ------------------------------------------------------------------ */}
       <section className="rounded-2xl bg-surface-1 p-5">
@@ -1305,7 +1635,7 @@ export function GeneralSettingsTab() {
             </button>
             <button
               type="button"
-              onClick={() => void handleApplyUpdate()}
+              onClick={handleRequestApplyUpdate}
               disabled={!canApplyUpdate || applying || taskActive}
               className="optical-btn-primary inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -1326,18 +1656,67 @@ export function GeneralSettingsTab() {
               前往 Release
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={() => setConfirmExitOpen(true)}
-            disabled={exiting}
-            className="inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-status-danger px-3.5 text-xs font-medium text-canvas transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Power className="h-3.5 w-3.5" aria-hidden="true" />
-            彻底退出 GAB
-          </button>
         </div>
+        {hasUpdate && applyBlockReason ? (
+          <p
+            className="mt-3 flex items-start gap-1.5 rounded-opt-md bg-surface-2 px-3 py-2 text-[11px] leading-5 text-status-warning"
+            role="status"
+          >
+            <TriangleAlert
+              className="mt-0.5 h-3.5 w-3.5 shrink-0"
+              aria-hidden="true"
+            />
+            <span className="min-w-0 break-words">{applyBlockReason}</span>
+          </p>
+        ) : null}
       </section>
+
+      <ConfirmDialog
+        open={confirmApplyOpen}
+        tone={isGitSourceInstall ? "warning" : "info"}
+        title={
+          isGitSourceInstall
+            ? `更新 GAB 源码至 ${targetVersion}`
+            : `升级 GAB 至 ${targetVersion}`
+        }
+        description={
+          isGitSourceInstall
+            ? "将执行 git pull --ff-only 拉取远端最新代码（严格保留 data/ 与 tools/），随后自动平滑重启 GAB。确定继续吗？"
+            : "将后台下载便携更新包，随后自动关闭窗口并在退出后覆盖安装（严格保留您的 data/ 配置与适配器），升级完成会自动重启 GAB。确定继续吗？"
+        }
+        details={applyConfirmDetails.length > 0 ? applyConfirmDetails : undefined}
+        confirmLabel={isGitSourceInstall ? "拉取并重启" : "下载并升级"}
+        cancelLabel="取消"
+        busy={applying}
+        onConfirm={() => void handleApplyUpdate()}
+        onCancel={() => {
+          if (!applying) setConfirmApplyOpen(false);
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmRestartOpen}
+        tone="warning"
+        title={hasActiveTasks ? "重启后台服务提醒" : "平滑重启 GAB 后端？"}
+        description={
+          hasActiveTasks
+            ? "当前有自动化任务或队列正在运行，重启后台服务可能导致正在执行的监控中断。确认继续吗？"
+            : "将平滑重启 GAB 后台服务与远程访问监听，期间连接会短暂中断并在约 1~2 秒后自动恢复。"
+        }
+        details={[
+          `当前监听：${state?.config?.remote?.enabled ? "局域网 / 远程监听" : "仅本机监听"}`,
+          "已保存的配置、脚本卡片与运行历史不会丢失",
+        ]}
+        confirmLabel={hasActiveTasks ? "仍要重启" : "平滑重启"}
+        cancelLabel="取消"
+        busy={restartingBackend}
+        onConfirm={() => {
+          void handleRestartBackend();
+        }}
+        onCancel={() => {
+          if (!restartingBackend) setConfirmRestartOpen(false);
+        }}
+      />
 
       <ConfirmDialog
         open={confirmExitOpen}

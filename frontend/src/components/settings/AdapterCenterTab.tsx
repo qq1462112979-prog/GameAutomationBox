@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import {
   Boxes,
@@ -40,7 +41,7 @@ import {
   OpticalSegmentedControl,
   type OpticalSegmentedOption,
 } from "../../optical/react/index.js";
-import { useGabToast } from "../../store/realtimeStore.js";
+import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
 import { ConfirmDialog } from "../shell/ConfirmDialog.js";
 
 type AdapterFilter = "all" | "builtin" | "custom";
@@ -100,7 +101,103 @@ function formatTakeoverMode(mode: string | undefined): string {
   if (normalized === "window") return "窗口接管";
   if (normalized === "web") return "Web 接管";
   if (normalized === "web_ui") return "Web UI 接管";
+  if (normalized === "webui") return "WebUI 接管";
+  if (normalized === "native_window") return "原生窗口接管";
+  if (normalized === "auto") return "自动识别";
   return mode?.trim() || "—";
+}
+
+function formatStuckPolicy(policy: string): string {
+  if (policy === "terminate_and_next") return "终止并继续下一项";
+  if (policy === "ignore") return "忽略不强杀";
+  if (policy === "abort_queue") return "终止并中止队列";
+  return policy || "terminate_and_next";
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function asText(value: unknown): string {
+  if (typeof value === "string") return value.trim();
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  return "";
+}
+
+function asStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => asText(item))
+    .filter((item) => item.length > 0);
+}
+
+function asNumber(value: unknown, fallback: number): number {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim()) {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return fallback;
+}
+
+function ContractRow({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
+      <span className="shrink-0 text-[10px] text-ink-muted">{label}：</span>
+      <span className="min-w-0 flex-1 text-[11px] leading-5 text-ink-secondary">
+        {children}
+      </span>
+    </div>
+  );
+}
+
+function ContractChipList({
+  items,
+  empty = "无",
+}: {
+  items: readonly string[];
+  empty?: string;
+}) {
+  if (items.length === 0) {
+    return <span className="text-[11px] text-ink-muted">{empty}</span>;
+  }
+  return (
+    <span className="inline-flex flex-wrap gap-1">
+      {items.map((item, index) => (
+        <code
+          key={`${index}-${item}`}
+          className="rounded bg-surface-3 px-1.5 py-0.5 font-mono text-[10px] text-ink-secondary"
+        >
+          {item}
+        </code>
+      ))}
+    </span>
+  );
+}
+
+function ContractCard({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="min-w-0 rounded-opt-md bg-surface-3 p-3">
+      <p className="text-[11px] font-medium text-ink-primary">{title}</p>
+      <div className="mt-2 space-y-1.5">{children}</div>
+    </div>
+  );
 }
 
 /**
@@ -109,6 +206,7 @@ function formatTakeoverMode(mode: string | undefined): string {
  */
 export function AdapterCenterTab() {
   const toast = useGabToast();
+  const { refreshState } = useGabStore();
   const baseId = useId();
   const detailSeqRef = useRef(0);
 
@@ -131,6 +229,7 @@ export function AdapterCenterTab() {
   const [saving, setSaving] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
 
   const [draftAdapterId, setDraftAdapterId] = useState("");
   const [draftName, setDraftName] = useState("");
@@ -301,6 +400,9 @@ export function AdapterCenterTab() {
       } catch {
         // Saved successfully; keep the current editor content if detail refresh fails.
       }
+      if (typeof refreshState === "function") {
+        await refreshState();
+      }
     } catch (err) {
       toast({
         type: "error",
@@ -310,7 +412,7 @@ export function AdapterCenterTab() {
     } finally {
       setSaving(false);
     }
-  }, [activeId, rawYaml, refreshList, saving, toast]);
+  }, [activeId, rawYaml, refreshList, refreshState, saving, toast]);
 
   const handleConfirmDelete = useCallback(async () => {
     if (!activeId || deleting || !canDelete) return;
@@ -334,6 +436,9 @@ export function AdapterCenterTab() {
       setDeleteOpen(false);
       const deletedId = activeId;
       const items = await refreshList();
+      if (typeof refreshState === "function") {
+        await refreshState();
+      }
       const fallback =
         items.find((item) => item.adapter_id !== deletedId) ?? items[0];
       setIsDraft(false);
@@ -362,7 +467,45 @@ export function AdapterCenterTab() {
     } finally {
       setDeleting(false);
     }
-  }, [activeId, canDelete, deleting, loadDetail, refreshList, toast]);
+  }, [activeId, canDelete, deleting, loadDetail, refreshList, refreshState, toast]);
+
+  const handleDiscardDraft = useCallback(async () => {
+    setIsDraft(false);
+    setProbeSummary(null);
+    setTestResult(null);
+    setTestError(null);
+    setDiscardOpen(false);
+    setDraftAdapterId("");
+    setDraftName("");
+    setDraftDescription("");
+    setDraftRootDir("");
+    const fallback = adapters[0] ?? null;
+    if (fallback) {
+      setMode("detail");
+      setActiveId(fallback.adapter_id);
+      setDetail(null);
+      setRawYaml("");
+      setOriginalYaml("");
+      await loadDetail(fallback.adapter_id);
+    } else {
+      setActiveId("");
+      setDetail(null);
+      setRawYaml("");
+      setOriginalYaml("");
+    }
+    toast({
+      type: "info",
+      title: "已丢弃未保存的适配器草稿",
+    });
+  }, [adapters, loadDetail, toast]);
+
+  const handleRequestDiscardDraft = useCallback(() => {
+    if (isDirty) {
+      setDiscardOpen(true);
+      return;
+    }
+    void handleDiscardDraft();
+  }, [handleDiscardDraft, isDirty]);
 
   const handlePickDir = useCallback(
     async (target: PickTarget) => {
@@ -519,6 +662,130 @@ export function AdapterCenterTab() {
     detail?.execution_mode || (isDraft ? probeSummary?.execution_mode : undefined);
   const displayTakeoverMode = detail?.takeover_mode;
   const isBuiltin = detail ? detail.is_builtin === true : false;
+
+  const contract = useMemo(() => {
+    const det = asRecord(detail?.detection);
+    const cli = asRecord(detail?.cli_parameters);
+    const ws = asRecord(detail?.web_service);
+    const obs = asRecord(detail?.observation);
+    const wd = asRecord(obs.default_watchdog);
+    const cfg = asRecord(detail?.config_schema);
+    const ver = asRecord(detail?.versioning);
+    const rt = asRecord(detail?.runtime);
+
+    const flags = Array.isArray(cli.flags) ? cli.flags.map(asRecord) : [];
+    const presets = Array.isArray(cli.presets)
+      ? cli.presets.map(asRecord)
+      : [];
+    const configFiles = Array.isArray(cfg.config_files)
+      ? cfg.config_files.map(asRecord)
+      : [];
+    const taskSequences = Array.isArray(cfg.task_sequences)
+      ? cfg.task_sequences.map(asRecord)
+      : [];
+    const envEntries = Object.entries(asRecord(rt.env)).map(
+      ([key, value]) => `${key}=${asText(value)}`
+    );
+    const successExitCodes = Array.isArray(obs.success_exit_codes)
+      ? obs.success_exit_codes.map(asText).filter(Boolean)
+      : [];
+    const helpFlags = asStringList(cli.help_flags);
+    const runtimeTakeover = asText(rt.takeover_mode);
+    const runtimeExecution = asText(rt.execution_mode);
+
+    return {
+      detection: {
+        signatureFiles: asStringList(det.signature_files),
+        cliCandidates: asStringList(det.cli_candidates),
+        guiCandidates: asStringList(det.gui_candidates),
+        scriptExtensions: asStringList(det.script_extensions),
+        requireAdminHint: det.require_admin_hint === true,
+      },
+      cli: {
+        defaultArgs: asText(cli.default_args),
+        guiDefaultArgs: asText(cli.gui_default_args),
+        supportsHelpProbe: cli.supports_help_probe !== false,
+        helpFlags: helpFlags.length > 0 ? helpFlags : ["--help", "-h"],
+        presets: presets.map((preset) => ({
+          name: asText(preset.name),
+          args: asText(preset.args),
+          desc: asText(preset.desc),
+        })),
+        flags: flags.map((flag) => ({
+          flag: asText(flag.flag),
+          alias: asText(flag.alias),
+          label: asText(flag.label),
+          description: asText(flag.description),
+          takesValue: flag.takes_value === true,
+          valueHint: asText(flag.value_hint),
+          recommended: flag.recommended === true,
+          defaultValue: flag.default,
+        })),
+      },
+      config: {
+        supportsSchemaEdit: cfg.supports_schema_edit === true,
+        files: configFiles.map((file) => ({
+          format: asText(file.format) || "json",
+          label: asText(file.label) || asText(file.key),
+          path: asText(file.path),
+        })),
+        taskSequences: taskSequences.map((seq) => ({
+          label: asText(seq.label) || asText(seq.key),
+          instanceMode: asText(seq.instance_mode) || "single",
+          storageMode: asText(seq.storage_mode) || "object_list",
+          pathTemplate: asText(seq.path_template),
+        })),
+      },
+      observation: {
+        externalLogPath: asText(obs.default_external_log_path),
+        candidateLogPaths: asStringList(obs.candidate_log_paths),
+        logEncoding: asText(obs.log_encoding) || "auto",
+        completeKeywords: asStringList(obs.complete_keywords),
+        blockedKeywords: asStringList(obs.blocked_keywords),
+        noiseKeywords: asStringList(obs.noise_keywords),
+        successExitCodes:
+          successExitCodes.length > 0 ? successExitCodes : ["0"],
+        watchdog: {
+          maxDurationMinutes: asNumber(wd.max_duration_minutes, 45),
+          logIdleMinutes: asNumber(wd.log_idle_minutes, 10),
+          minRuntimeSeconds: asNumber(wd.min_runtime_seconds, 5),
+          maxRetries: asNumber(wd.max_retries, 1),
+          onStuckPolicy: formatStuckPolicy(asText(wd.on_stuck_policy)),
+        },
+      },
+      process: {
+        executionMode: runtimeExecution || displayExecutionMode || "cli",
+        associatedProcesses: asStringList(rt.associated_processes),
+        processHints: asStringList(rt.process_hints),
+        envEntries,
+        requiresGameEnv: rt.requires_game_env !== false,
+        windowTitleHints: asStringList(rt.window_title_hints),
+      },
+      takeover: {
+        takeoverMode: runtimeTakeover || displayTakeoverMode || "auto",
+        webEnabled: ws.enabled === true,
+        launchMode: asText(ws.launch_mode) || "gui",
+        singleInstance: ws.single_instance !== false,
+        autoSyncUrl: ws.auto_sync_url !== false,
+        defaultPort: asNumber(ws.default_port, 0),
+        defaultWebUrlTemplate: asText(ws.default_web_url_template),
+        portConfigPath: asText(ws.port_config_path),
+        portConfigField: asText(ws.port_config_field),
+        enabledConfigField: asText(ws.enabled_config_field),
+        reclaimPorts: asStringList(ws.reclaim_ports),
+        detectPorts: asStringList(ws.detect_ports),
+      },
+      versioning: {
+        probeOrder: asStringList(ver.probe_order),
+        versionFiles: asStringList(ver.version_files),
+        versionField: asText(ver.version_field),
+        cliVersionFlag: asText(ver.cli_version_flag),
+        updateMethod: asText(ver.update_method) || "github_release",
+        githubRepo: asText(ver.github_repo),
+        branch: asText(ver.branch) || "main",
+      },
+    };
+  }, [detail, displayExecutionMode, displayTakeoverMode]);
 
   const matchedSignatures = testResult
     ? toStringList(testResult.matched_signatures)
@@ -905,6 +1172,330 @@ export function AdapterCenterTab() {
                 </div>
               ) : null}
 
+              {/* 7-dimension adapter contract preview (renderAdapterContractHtml parity) */}
+              {detail ? (
+                <div className="rounded-xl bg-surface-2 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="gab-eyebrow">ADAPTER CONTRACT · 7 DIMENSIONS</p>
+                    <p className="text-[11px] font-medium text-ink-secondary">
+                      7 维适配器契约预览
+                    </p>
+                  </div>
+                  <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+                    <ContractCard title="[1] 基本信息">
+                      <ContractRow label="adapter_id">
+                        <code className="font-mono text-[10px] text-ink-primary">
+                          {asText(detail.adapter_id) || activeId || "—"}
+                        </code>
+                      </ContractRow>
+                      <ContractRow label="名称 / 版本">
+                        {asText(detail.name) || "—"} · v
+                        {asText(detail.version).replace(/^v/i, "") || "1.0.0"}
+                      </ContractRow>
+                      <ContractRow label="作者">
+                        {asText(detail.author) || "GAB"}
+                      </ContractRow>
+                      <ContractRow label="来源">
+                        {isBuiltin ? "内置基准适配器" : "用户 YAML 扩展"}
+                        {asText(detail._file_path)
+                          ? ` · ${asText(detail._file_path)}`
+                          : ""}
+                      </ContractRow>
+                      <ContractRow label="描述">
+                        {asText(detail.description) ||
+                          "通用标准脚本适配器：按统一契约调度进程、探测参数与采集日志。"}
+                      </ContractRow>
+                    </ContractCard>
+
+                    <ContractCard title="[2] 执行模式与入口">
+                      <ContractRow label="执行模式">
+                        {formatModeLabel(contract.process.executionMode)}
+                      </ContractRow>
+                      <ContractRow label="特征文件">
+                        <ContractChipList
+                          items={contract.detection.signatureFiles}
+                          empty="通用全目录扫描"
+                        />
+                      </ContractRow>
+                      <ContractRow label="CLI 入口候选">
+                        <ContractChipList
+                          items={contract.detection.cliCandidates}
+                          empty="自动扫描"
+                        />
+                      </ContractRow>
+                      <ContractRow label="GUI 入口候选">
+                        <ContractChipList items={contract.detection.guiCandidates} />
+                      </ContractRow>
+                      <ContractRow label="支持后缀 / 权限">
+                        <ContractChipList
+                          items={contract.detection.scriptExtensions}
+                          empty=".exe/.py/.bat/.cmd"
+                        />
+                        <span className="ml-1 text-[10px] text-ink-muted">
+                          {contract.detection.requireAdminHint
+                            ? "建议管理员权限"
+                            : "普通权限即可"}
+                        </span>
+                      </ContractRow>
+                      <ContractRow label="默认 CLI / GUI 参数">
+                        <ContractChipList
+                          items={[
+                            contract.cli.defaultArgs || "(无)",
+                            `GUI: ${contract.cli.guiDefaultArgs || "(无)"}`,
+                          ]}
+                        />
+                      </ContractRow>
+                      <ContractRow label="帮助探测">
+                        {contract.cli.supportsHelpProbe
+                          ? `启用 ${contract.cli.helpFlags.join("/")} 探测`
+                          : "禁用后台 --help 探测"}
+                        {contract.cli.flags.length > 0
+                          ? ` · 声明 ${contract.cli.flags.length} 个参数`
+                          : ""}
+                        {contract.cli.presets.length > 0
+                          ? ` · ${contract.cli.presets.length} 组预设`
+                          : ""}
+                      </ContractRow>
+                    </ContractCard>
+
+                    <ContractCard title="[3] 配置模式">
+                      <ContractRow label="结构化编辑">
+                        {contract.config.supportsSchemaEdit
+                          ? "已启用"
+                          : "只读槽位声明"}
+                      </ContractRow>
+                      <ContractRow label="配置文件槽位">
+                        {contract.config.files.length > 0 ? (
+                          <span className="flex flex-col gap-1">
+                            {contract.config.files.map((file, index) => (
+                              <span
+                                key={`${index}-${file.path}`}
+                                className="flex flex-wrap items-center gap-1"
+                              >
+                                <span className="rounded bg-surface-3 px-1.5 py-0.5 text-[10px]">
+                                  {file.format.toUpperCase()}
+                                </span>
+                                <span className="text-[11px]">
+                                  {file.label || file.path}
+                                </span>
+                                <code className="font-mono text-[10px] text-ink-muted">
+                                  {file.path}
+                                </code>
+                              </span>
+                            ))}
+                          </span>
+                        ) : (
+                          "未声明外部配置文件槽位；直接通过工具卡片启动参数与看门狗运行"
+                        )}
+                      </ContractRow>
+                      <ContractRow label="任务序列映射">
+                        {contract.config.taskSequences.length > 0 ? (
+                          <span className="flex flex-col gap-1">
+                            {contract.config.taskSequences.map((seq, index) => (
+                              <span
+                                key={`${index}-${seq.label}`}
+                                className="flex flex-wrap items-center gap-1"
+                              >
+                                <span className="rounded bg-surface-3 px-1.5 py-0.5 text-[10px]">
+                                  {seq.instanceMode}
+                                </span>
+                                <span className="rounded bg-surface-3 px-1.5 py-0.5 text-[10px]">
+                                  {seq.storageMode}
+                                </span>
+                                <span className="text-[11px]">
+                                  {seq.label || "任务序列"}
+                                </span>
+                                {seq.pathTemplate ? (
+                                  <code className="font-mono text-[10px] text-ink-muted">
+                                    {seq.pathTemplate}
+                                  </code>
+                                ) : null}
+                              </span>
+                            ))}
+                          </span>
+                        ) : (
+                          "未声明任务序列映射"
+                        )}
+                      </ContractRow>
+                    </ContractCard>
+
+                    <ContractCard title="[4] 日志与看门狗">
+                      <ContractRow label="外部日志路径">
+                        <ContractChipList
+                          items={
+                            contract.observation.externalLogPath
+                              ? [
+                                  contract.observation.externalLogPath,
+                                  ...contract.observation.candidateLogPaths,
+                                ]
+                              : contract.observation.candidateLogPaths
+                          }
+                          empty="仅控制台 stdout/stderr 管道"
+                        />
+                        <span className="ml-1 text-[10px] text-ink-muted">
+                          编码: {contract.observation.logEncoding}
+                        </span>
+                      </ContractRow>
+                      <ContractRow label="完成关键词">
+                        <ContractChipList items={contract.observation.completeKeywords} />
+                      </ContractRow>
+                      <ContractRow label="阻塞关键词">
+                        <ContractChipList items={contract.observation.blockedKeywords} />
+                      </ContractRow>
+                      {contract.observation.noiseKeywords.length > 0 ? (
+                        <ContractRow label="降噪过滤词">
+                          <ContractChipList items={contract.observation.noiseKeywords} />
+                        </ContractRow>
+                      ) : null}
+                      <ContractRow label="看门狗默认">
+                        总超时 {contract.observation.watchdog.maxDurationMinutes}m ·
+                        静默 {contract.observation.watchdog.logIdleMinutes}m · 最短运行{" "}
+                        {contract.observation.watchdog.minRuntimeSeconds}s · 重试{" "}
+                        {contract.observation.watchdog.maxRetries} · 策略{" "}
+                        {contract.observation.watchdog.onStuckPolicy} · 正常退出码{" "}
+                        {contract.observation.successExitCodes.join(",")}
+                      </ContractRow>
+                    </ContractCard>
+
+                    <ContractCard title="[5] 进程特征">
+                      <ContractRow label="关联原生进程">
+                        <ContractChipList items={contract.process.associatedProcesses} />
+                      </ContractRow>
+                      <ContractRow label="解释器特征词">
+                        <ContractChipList items={contract.process.processHints} />
+                      </ContractRow>
+                      <ContractRow label="游戏/模拟器联动">
+                        {contract.process.requiresGameEnv
+                          ? "联动所属游戏生命周期"
+                          : "独立服务 (不启停游戏)"}
+                      </ContractRow>
+                      {contract.process.envEntries.length > 0 ? (
+                        <ContractRow label="附加环境变量">
+                          <ContractChipList items={contract.process.envEntries} />
+                        </ContractRow>
+                      ) : null}
+                      {contract.process.windowTitleHints.length > 0 ? (
+                        <ContractRow label="窗口标题提示">
+                          <ContractChipList items={contract.process.windowTitleHints} />
+                        </ContractRow>
+                      ) : null}
+                    </ContractCard>
+
+                    <ContractCard title="[6] 接管能力">
+                      <ContractRow label="前端接管模式">
+                        {formatTakeoverMode(contract.takeover.takeoverMode)}
+                        {contract.process.windowTitleHints.length > 0
+                          ? ` · 标题提示 ${contract.process.windowTitleHints.join(", ")}`
+                          : ""}
+                      </ContractRow>
+                      <ContractRow label="Web 服务">
+                        {contract.takeover.webEnabled ? (
+                          <>
+                            <span className="text-status-success">已启用</span>
+                            {" · "}拉起模式{" "}
+                            {contract.takeover.launchMode === "cli"
+                              ? "cli (独立服务)"
+                              : "gui (宿主附带)"}
+                            {" · "}
+                            {contract.takeover.singleInstance
+                              ? "单实例防冲突"
+                              : "允许多开 (PID 绑定)"}
+                            {contract.takeover.autoSyncUrl
+                              ? " · 自动同步地址"
+                              : ""}
+                          </>
+                        ) : (
+                          "未声明内置 Web 服务 (web_service.enabled: false)"
+                        )}
+                      </ContractRow>
+                      {contract.takeover.webEnabled ? (
+                        <>
+                          <ContractRow label="默认端口 / 模板">
+                            <ContractChipList
+                              items={[
+                                contract.takeover.defaultPort > 0
+                                  ? String(contract.takeover.defaultPort)
+                                  : "未指定",
+                                ...(contract.takeover.defaultWebUrlTemplate
+                                  ? [contract.takeover.defaultWebUrlTemplate]
+                                  : []),
+                              ]}
+                            />
+                          </ContractRow>
+                          {contract.takeover.portConfigPath ||
+                          contract.takeover.portConfigField ||
+                          contract.takeover.enabledConfigField ? (
+                            <ContractRow label="配置读端口">
+                              <ContractChipList
+                                items={[
+                                  contract.takeover.portConfigPath || "-",
+                                  ...(contract.takeover.portConfigField
+                                    ? [contract.takeover.portConfigField]
+                                    : []),
+                                  ...(contract.takeover.enabledConfigField
+                                    ? [
+                                        `开关: ${contract.takeover.enabledConfigField}`,
+                                      ]
+                                    : []),
+                                ]}
+                              />
+                            </ContractRow>
+                          ) : null}
+                          <ContractRow label="防漂移回收端口">
+                            <ContractChipList
+                              items={contract.takeover.reclaimPorts}
+                            />
+                          </ContractRow>
+                          <ContractRow label="嗅探候选端口">
+                            <ContractChipList
+                              items={contract.takeover.detectPorts}
+                            />
+                          </ContractRow>
+                        </>
+                      ) : null}
+                    </ContractCard>
+
+                    <ContractCard title="[7] 更新来源">
+                      <ContractRow label="版本探测顺序">
+                        <ContractChipList
+                          items={
+                            contract.versioning.probeOrder.length > 0
+                              ? contract.versioning.probeOrder
+                              : ["git_head"]
+                          }
+                        />
+                      </ContractRow>
+                      <ContractRow label="版本文件 / 字段">
+                        <ContractChipList
+                          items={[
+                            ...contract.versioning.versionFiles,
+                            ...(contract.versioning.versionField
+                              ? [`字段: ${contract.versioning.versionField}`]
+                              : []),
+                            ...(contract.versioning.cliVersionFlag
+                              ? [`CLI: ${contract.versioning.cliVersionFlag}`]
+                              : []),
+                          ]}
+                        />
+                      </ContractRow>
+                      <ContractRow label="更新通道">
+                        {contract.versioning.updateMethod}
+                        {contract.versioning.githubRepo ? (
+                          <code className="ml-1 font-mono text-[10px] text-status-success">
+                            {contract.versioning.githubRepo}@
+                            {contract.versioning.branch}
+                          </code>
+                        ) : (
+                          <span className="ml-1 text-[10px] text-ink-muted">
+                            未绑定远程仓库
+                          </span>
+                        )}
+                      </ContractRow>
+                    </ContractCard>
+                  </div>
+                </div>
+              ) : null}
+
               {/* Raw YAML editor */}
               <div>
                 <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
@@ -954,6 +1545,18 @@ export function AdapterCenterTab() {
                   )}
                   {saving ? "保存中…" : "保存适配器 YAML"}
                 </button>
+
+                {isDraft ? (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={handleRequestDiscardDraft}
+                    className={GHOST_BTN_CLASS}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    丢弃草稿
+                  </button>
+                ) : null}
 
                 {isDirty ? (
                   <button
@@ -1189,6 +1792,21 @@ export function AdapterCenterTab() {
         }}
         onCancel={() => {
           if (!deleting) setDeleteOpen(false);
+        }}
+      />
+
+      <ConfirmDialog
+        open={discardOpen}
+        title="丢弃未保存的适配器草稿？"
+        description="将放弃当前尚未保存的适配器 YAML 草稿，并返回已注册的适配器列表。此操作不可撤销。"
+        details={[`adapter_id: ${activeId}`, "未保存的 YAML 修改将一并丢失"]}
+        confirmLabel="丢弃草稿"
+        tone="warning"
+        onConfirm={() => {
+          void handleDiscardDraft();
+        }}
+        onCancel={() => {
+          setDiscardOpen(false);
         }}
       />
     </>

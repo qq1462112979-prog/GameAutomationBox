@@ -33,6 +33,30 @@ export interface TrayStatus {
   active: boolean;
   state?: string;
   tooltip?: string;
+  is_admin?: boolean;
+}
+
+export interface BootAutostartStatus {
+  available?: boolean;
+  registered?: boolean;
+  enabled?: boolean;
+  task_name?: string;
+  state_label?: string;
+  highest_privilege?: boolean;
+  is_admin?: boolean;
+}
+
+export interface TrayStatusResponse {
+  success?: boolean;
+  tray?: TrayStatus;
+  autostart?: BootAutostartStatus;
+  available?: boolean;
+  running?: boolean;
+  supported?: boolean;
+  active?: boolean;
+  state?: string;
+  tooltip?: string;
+  is_admin?: boolean;
 }
 
 export interface RunningToolSnapshot {
@@ -329,11 +353,12 @@ export interface GameEntry {
   icon_key?: string;
   game_exec_path?: string;
   emulator_dir?: string;
-  emulator_index?: number;
+  emulator_index?: number | null;
   android_package?: string;
   adb_address?: string;
   game_process_names?: string[];
   process_policy?: ProcessControlPolicy;
+  process_control?: Record<string, unknown>;
   policy_custom_config?: Record<string, unknown>;
   window_control?: WindowControlConfig;
   enabled?: boolean;
@@ -375,6 +400,7 @@ export interface TaskOverrideItem {
   name?: string;
   label?: string;
   enabled: boolean;
+  [key: string]: unknown;
 }
 
 export interface ToolCliOption {
@@ -398,6 +424,41 @@ export interface ToolCliPreset {
   description?: string;
 }
 
+export interface CliInspectPreset extends ToolCliPreset {
+  name: string;
+  args: string;
+  desc?: string;
+}
+
+export interface CliInspectOption {
+  kind?: string;
+  flag: string;
+  short?: string;
+  long?: string;
+  takes_value?: boolean;
+  value_hint?: string;
+  display?: string;
+  desc?: string;
+  recommended?: boolean;
+  source?: string;
+}
+
+export interface CliInspectResult {
+  success: boolean;
+  error?: string;
+  adapter_id?: string;
+  adapter_name?: string;
+  execution_mode?: string;
+  supports_help_probe?: boolean;
+  probe_status?: string;
+  probe_message?: string;
+  exec_path?: string;
+  presets?: CliInspectPreset[];
+  options?: CliInspectOption[];
+  subcommands?: CliInspectOption[];
+  raw_help?: string;
+}
+
 export interface ToolConfigSummary {
   id: string;
   name: string;
@@ -407,8 +468,12 @@ export interface ToolConfigSummary {
   execution_mode?: string;
   effective_execution_mode?: string;
   execution_mode_override?: ExecutionModeOverride;
+  use_gui_mode?: boolean;
+  takeover_mode?: string;
+  icon_key?: string;
   args?: string;
   root_dir?: string;
+  exec_path?: string;
   cli_exec_path?: string;
   cli_args?: string;
   gui_exec_path?: string;
@@ -416,7 +481,7 @@ export interface ToolConfigSummary {
   web_ui_url?: string;
   external_log_path?: string;
   emulator_dir?: string;
-  emulator_index?: number;
+  emulator_index?: number | null;
   emulator_index_override?: number | null;
   auto_start_emulator?: boolean;
   close_emulator_after?: boolean;
@@ -426,6 +491,7 @@ export interface ToolConfigSummary {
   config_sequence_key?: string;
   config_instance_id?: string;
   task_overrides?: TaskOverrideItem[];
+  blackbox_profile?: Record<string, unknown> | null;
   cli_presets?: ToolCliPreset[];
   supported_modes?: string[];
   blackbox_profile_files?: string[];
@@ -645,21 +711,7 @@ export interface ToolInspectResponse {
   cli_probe_message?: string;
 }
 
-export interface ToolInspectCliResponse {
-  success: boolean;
-  error?: string;
-  adapter_id?: string;
-  adapter_name?: string;
-  execution_mode?: string;
-  supports_help_probe?: boolean;
-  probe_status?: string;
-  probe_message?: string;
-  exec_path?: string;
-  presets?: ToolCliPreset[];
-  options?: ToolCliOption[];
-  subcommands?: ToolCliOption[];
-  raw_help?: string;
-}
+export interface ToolInspectCliResponse extends CliInspectResult {}
 
 export interface ConfigSchemaInstance {
   id: string;
@@ -984,7 +1036,23 @@ export interface WebTakeoverResponse {
   error?: string;
 }
 
-export type CloseToTrayBehavior = "minimize_to_tray" | "ask" | "exit";
+export type CloseToTrayBehavior = "minimize_to_tray" | "ask" | "exit" | "tray";
+
+export interface WindowMonitorInfo {
+  index: number;
+  name?: string;
+  device?: string;
+  label: string;
+  width: number;
+  height: number;
+  left: number;
+  top: number;
+  is_primary: boolean;
+  work_left?: number;
+  work_top?: number;
+  work_w?: number;
+  work_h?: number;
+}
 
 export interface GlobalPresetSettings {
   ui_density?: string;
@@ -1004,6 +1072,9 @@ export interface GlobalPresetSettings {
   tray_notifications_enabled?: boolean;
   auto_start_on_boot?: boolean;
 }
+
+export type SystemSettings = GlobalPresetSettings;
+export type AppSettings = GlobalPresetSettings;
 
 export interface SaveSettingsResponse {
   success: boolean;
@@ -1135,12 +1206,34 @@ export interface AppConfigSummary {
     id: string;
     name: string;
     game_id?: string;
+    game_name?: string;
     adapter_id?: string;
     execution_mode?: string;
     effective_execution_mode?: string;
+    execution_mode_override?: ExecutionModeOverride;
+    use_gui_mode?: boolean;
+    takeover_mode?: string;
+    icon_key?: string;
     args?: string;
+    root_dir?: string;
+    exec_path?: string;
+    cli_exec_path?: string;
+    cli_args?: string;
+    gui_exec_path?: string;
+    gui_args?: string;
+    web_ui_url?: string;
+    last_status?: string;
+    emulator_dir?: string;
+    emulator_index?: number | null;
     task_overrides?: Array<Record<string, unknown>>;
-    cli_presets?: Array<{ label?: string; args?: string; description?: string }>;
+    blackbox_profile?: Record<string, unknown> | null;
+    cli_presets?: Array<{
+      name?: string;
+      label?: string;
+      args?: string;
+      desc?: string;
+      description?: string;
+    }>;
     supported_modes?: string[];
   }>;
   queues?: Array<Partial<TaskQueueConfig> & Pick<TaskQueueConfig, "id" | "name">>;

@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ExternalLink, Globe, Loader2, Play, RefreshCw, Square } from "lucide-react";
-import { stopToolWebService, takeoverToolWeb } from "../../api/client.js";
-import type { RunningToolSnapshot, ToolConfig } from "../../api/types.js";
+import * as apiClient from "../../api/client.js";
+import type {
+  RunningToolSnapshot,
+  ToolConfig,
+  WebTakeoverResponse,
+} from "../../api/types.js";
+import { ToolAvatar } from "../../lib/icons.js";
 import {
   canUseNativeChildWebview,
   closeChildWebview,
@@ -27,6 +32,10 @@ interface WebSessionState {
   managedByGab: boolean;
 }
 
+interface ToolProcessesPresencePayload {
+  tool_presence?: Record<string, unknown>;
+}
+
 type BusyAction = "takeover" | "stop" | null;
 
 function describeError(error: unknown, fallback: string): string {
@@ -49,6 +58,11 @@ function isServiceRunning(snapshot: RunningToolSnapshot | undefined): boolean {
   return typeof snapshot.web_port === "number" && snapshot.web_port > 0;
 }
 
+function isPresenceWebRunning(presence: unknown): boolean {
+  if (!presence || typeof presence !== "object") return false;
+  return (presence as Record<string, unknown>).web_running === true;
+}
+
 function isWebUiCapable(
   tool: ToolConfig,
   snapshot: RunningToolSnapshot | undefined
@@ -64,6 +78,17 @@ function isOpticalViewportInert(): boolean {
   return viewport.hasAttribute("inert") || viewport.inert === true;
 }
 
+function toSessionState(res: WebTakeoverResponse): WebSessionState {
+  return {
+    ready: Boolean(res.ready),
+    url: res.url?.trim() || "",
+    port: typeof res.port === "number" ? res.port : null,
+    embeddable: res.embeddable !== false,
+    blockReason: res.block_reason?.trim() || "",
+    managedByGab: Boolean(res.managed_by_gab),
+  };
+}
+
 /**
  * WebUI Takeover workspace (`Vercel × Optical Lens v3.0`): Z1 pill switcher
  * for WebUI-capable tools, Z1 control bar, and a borderless viewport that
@@ -71,8 +96,16 @@ function isOpticalViewportInert(): boolean {
  * `<iframe>` in browsers.
  */
 export function WebuiView() {
-  const { state, refreshState } = useGabStore();
+  const store = useGabStore();
+  const { state, refreshState } = store;
   const toast = useGabToast();
+
+  const requestedWebuiToolId = store.requestedWebuiToolId ?? null;
+  const clearRequestedWebuiTool = store.clearRequestedWebuiTool;
+  const toolIconRevisions = store.toolIconRevisions ?? {};
+  const toolIconApiAvailable =
+    typeof (apiClient as unknown as Record<string, unknown>).getToolIconUrl ===
+    "function";
 
   const tools = (state?.config?.tools ?? []) as unknown as readonly ToolConfig[];
   const runningTools = state?.running_tools ?? {};
@@ -80,15 +113,58 @@ export function WebuiView() {
   const [selectedToolId, setSelectedToolId] = useState<string>("");
   const [showAllTools, setShowAllTools] = useState<boolean>(false);
   const [sessions, setSessions] = useState<Record<string, WebSessionState>>({});
+  const [presence, setPresence] = useState<Record<string, unknown>>({});
   const [busy, setBusy] = useState<BusyAction>(null);
   const [iframeKey, setIframeKey] = useState<number>(0);
+  const [nativeFallback, setNativeFallback] = useState<boolean>(false);
+  const [probeNonce, setProbeNonce] = useState<number>(0);
 
   const viewportRef = useRef<HTMLElement | null>(null);
+  const probedRef = useRef<Set<string>>(new Set());
   const nativeAvailable = canUseNativeChildWebview();
 
+  const statePresence = useMemo(() => {
+    const raw = (state as unknown as { tool_presence?: unknown } | undefined)
+      ?.tool_presence;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+    return raw as Record<string, unknown>;
+  }, [state]);
+  const toolPresence = useMemo(
+    () => ({ ...statePresence, ...presence }),
+    [statePresence, presence]
+  );
+
+  const refreshPresence = useCallback(async () => {
+    const namespace = apiClient as unknown as Record<string, unknown>;
+    const fn = namespace.fetchGameProcesses;
+    if (typeof fn !== "function") return;
+    try {
+      const res = await (fn as () => Promise<ToolProcessesPresencePayload>)();
+      if (
+        res &&
+        res.tool_presence &&
+        typeof res.tool_presence === "object" &&
+        !Array.isArray(res.tool_presence)
+      ) {
+        setPresence(res.tool_presence);
+      }
+    } catch {
+      // Presence probing is a best-effort enrichment for online badges.
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshPresence();
+  }, [refreshPresence]);
+
   const capableTools = useMemo(
-    () => tools.filter((tool) => isWebUiCapable(tool, runningTools[tool.id])),
-    [tools, runningTools]
+    () =>
+      tools.filter(
+        (tool) =>
+          isWebUiCapable(tool, runningTools[tool.id]) ||
+          isPresenceWebRunning(toolPresence[tool.id])
+      ),
+    [tools, runningTools, toolPresence]
   );
   const visibleTools = showAllTools ? tools : capableTools;
 
@@ -116,7 +192,10 @@ export function WebuiView() {
     return activeTool.web_ui_url?.trim() ?? "";
   }, [activeTool, savedSession, runningSnapshot]);
 
-  const isOnline = Boolean(savedSession?.ready) || isServiceRunning(runningSnapshot);
+  const isOnline =
+    Boolean(savedSession?.ready) ||
+    isServiceRunning(runningSnapshot) ||
+    isPresenceWebRunning(toolPresence[activeToolId]);
   const embeddable = savedSession?.embeddable !== false;
   const blockReason = savedSession?.blockReason ?? "";
   const managedByGab = Boolean(savedSession?.managedByGab);
@@ -132,15 +211,75 @@ export function WebuiView() {
       ? "bg-status-success"
       : "bg-ink-subtle";
 
-  const nativeModeActive = nativeAvailable && isOnline && embeddable;
-  const iframeModeActive = !nativeAvailable && isOnline && embeddable;
+  const nativeModeActive =
+    nativeAvailable && !nativeFallback && isOnline && embeddable;
+  const iframeModeActive = (!nativeAvailable || nativeFallback) && isOnline && embeddable;
   const embedBlocked = !embeddable;
   const canStop = isOnline || managedByGab;
 
-  // Reset iframe refresh counter whenever the active tool changes.
+  const probeTool = useCallback(
+    async (toolId: string): Promise<WebTakeoverResponse | null> => {
+      if (!toolId) return null;
+      probedRef.current.add(toolId);
+      try {
+        const res = await apiClient.takeoverToolWeb(toolId, false);
+        if (!res || typeof res !== "object" || res.success === false) return null;
+        setSessions((prev) => ({
+          ...prev,
+          [toolId]: toSessionState(res),
+        }));
+        return res;
+      } catch {
+        return null;
+      }
+    },
+    []
+  );
+
+  // Reset iframe refresh counter and native fallback whenever the active tool changes.
   useEffect(() => {
     setIframeKey(0);
+    setNativeFallback(false);
   }, [activeToolId]);
+
+  // Consume requested tool from external navigation (e.g. Process Monitor).
+  useEffect(() => {
+    if (!requestedWebuiToolId) return;
+    if (tools.length === 0) return;
+    const requestedId = String(requestedWebuiToolId);
+    const target = tools.find((tool) => tool.id === requestedId);
+    if (!target) {
+      if (typeof clearRequestedWebuiTool === "function") {
+        clearRequestedWebuiTool();
+      }
+      return;
+    }
+    if (
+      !isWebUiCapable(target, runningTools[requestedId]) &&
+      !isPresenceWebRunning(toolPresence[requestedId])
+    ) {
+      setShowAllTools(true);
+    }
+    setSelectedToolId(requestedId);
+    probedRef.current.delete(requestedId);
+    setProbeNonce((n) => n + 1);
+    if (typeof clearRequestedWebuiTool === "function") {
+      clearRequestedWebuiTool();
+    }
+  }, [
+    requestedWebuiToolId,
+    tools,
+    runningTools,
+    toolPresence,
+    clearRequestedWebuiTool,
+  ]);
+
+  // Auto-probe (auto_start=false) on mount / tool select to detect external
+  // already-running web services without launching anything.
+  useEffect(() => {
+    if (!activeToolId || probedRef.current.has(activeToolId)) return;
+    void probeTool(activeToolId);
+  }, [activeToolId, probeNonce, probeTool]);
 
   // Native Tauri child webview lifecycle: mount, track geometry, cleanup.
   useEffect(() => {
@@ -161,19 +300,35 @@ export function WebuiView() {
       };
     };
 
+    const fallbackToIframe = () => {
+      if (cancelled) return;
+      setNativeFallback(true);
+      void closeChildWebview();
+    };
+
     const syncRect = async (forceReload: boolean) => {
       if (cancelled) return;
       const rect = computeRect();
       if (rect.width <= 0 || rect.height <= 0) return;
-      if (forceReload || !mounted) {
-        const ok = await mountChildWebview({
-          ...rect,
-          url: resolvedUrl,
-          forceReload,
-        });
-        if (ok) mounted = true;
-      } else {
-        await resizeChildWebview(rect);
+      try {
+        if (forceReload || !mounted) {
+          const ok = await mountChildWebview({
+            ...rect,
+            url: resolvedUrl,
+            forceReload,
+          });
+          if (cancelled) return;
+          if (ok) {
+            mounted = true;
+          } else {
+            fallbackToIframe();
+          }
+        } else {
+          const ok = await resizeChildWebview(rect);
+          if (!cancelled && !ok) fallbackToIframe();
+        }
+      } catch {
+        fallbackToIframe();
       }
     };
 
@@ -239,7 +394,7 @@ export function WebuiView() {
     const toolId = activeTool.id;
     setBusy("takeover");
     try {
-      const res = await takeoverToolWeb(toolId, true);
+      const res = await apiClient.takeoverToolWeb(toolId, true);
       if (res.success === false) {
         toast({
           type: "error",
@@ -248,17 +403,13 @@ export function WebuiView() {
         });
         return;
       }
-      const nextSession: WebSessionState = {
-        ready: Boolean(res.ready),
-        url: res.url?.trim() || activeTool.web_ui_url?.trim() || "",
-        port: typeof res.port === "number" ? res.port : null,
-        embeddable: res.embeddable !== false,
-        blockReason: res.block_reason?.trim() || "",
-        managedByGab: Boolean(res.managed_by_gab),
-      };
+      const nextSession = toSessionState(res);
+      probedRef.current.add(toolId);
+      setNativeFallback(false);
       setSessions((prev) => ({ ...prev, [toolId]: nextSession }));
       setIframeKey((k) => k + 1);
       await refreshState();
+      void refreshPresence();
       toast({
         type: nextSession.ready ? "success" : "warning",
         title: nextSession.ready ? "WebUI 已就绪" : "WebUI 尚未就绪",
@@ -278,28 +429,42 @@ export function WebuiView() {
     } finally {
       setBusy(null);
     }
-  }, [activeTool, busy, refreshState, toast]);
+  }, [activeTool, busy, refreshPresence, refreshState, toast]);
 
   const handleReload = useCallback(async () => {
-    if (!activeTool || !resolvedUrl) return;
+    if (!activeTool) return;
+    const toolId = activeTool.id;
+    // Re-probe before reloading (legacy reloadSimpleWebuiFrame parity).
+    const probeRes = await probeTool(toolId);
+    const nextUrl = probeRes?.url?.trim() || resolvedUrl;
+    if (!nextUrl) return;
+    if (probeRes && probeRes.ready === false) return;
+    if (probeRes && probeRes.embeddable === false) return;
+
     if (nativeModeActive) {
       const el = viewportRef.current;
       if (el) {
         const rect = el.getBoundingClientRect();
-        await mountChildWebview({
+        const ok = await mountChildWebview({
           x: Math.round(rect.x),
           y: Math.round(rect.y),
           width: Math.round(rect.width),
           height: Math.round(rect.height),
-          url: resolvedUrl,
+          url: nextUrl,
           forceReload: true,
         });
+        if (!ok) {
+          setNativeFallback(true);
+          void closeChildWebview();
+          setIframeKey((k) => k + 1);
+          return;
+        }
         void setChildWebviewVisible(!isOpticalViewportInert());
         return;
       }
     }
     setIframeKey((k) => k + 1);
-  }, [activeTool, resolvedUrl, nativeModeActive]);
+  }, [activeTool, nativeModeActive, probeTool, resolvedUrl]);
 
   const handleOpenExternal = useCallback(() => {
     if (!resolvedUrl) return;
@@ -311,7 +476,7 @@ export function WebuiView() {
     const toolId = activeTool.id;
     setBusy("stop");
     try {
-      const res = await stopToolWebService(toolId);
+      const res = await apiClient.stopToolWebService(toolId);
       await closeChildWebview();
       setSessions((prev) => {
         if (!(toolId in prev)) return prev;
@@ -320,6 +485,7 @@ export function WebuiView() {
         return next;
       });
       await refreshState();
+      void refreshPresence();
       if (res.success === false) {
         toast({
           type: "error",
@@ -342,7 +508,7 @@ export function WebuiView() {
     } finally {
       setBusy(null);
     }
-  }, [activeTool, busy, refreshState, toast]);
+  }, [activeTool, busy, refreshPresence, refreshState, toast]);
 
   const nonCapableCount = tools.length - capableTools.length;
 
@@ -358,11 +524,17 @@ export function WebuiView() {
       </header>
 
       {capableTools.length > 0 || (showAllTools && tools.length > 0) ? (
-        <div className="flex flex-wrap items-center gap-1.5 rounded-2xl bg-surface-1 p-2">
+        <div
+          key={`webui-tabs-${activeToolId}`}
+          className="gab-tab-fade-enter flex flex-wrap items-center gap-1.5 rounded-2xl bg-surface-1 p-2"
+        >
           {visibleTools.map((tool) => {
             const snap = runningTools[tool.id];
             const session = sessions[tool.id];
-            const online = Boolean(session?.ready) || isServiceRunning(snap);
+            const online =
+              Boolean(session?.ready) ||
+              isServiceRunning(snap) ||
+              isPresenceWebRunning(toolPresence[tool.id]);
             const port =
               session?.port ??
               (snap && typeof snap.web_port === "number" ? snap.web_port : null) ??
@@ -380,6 +552,13 @@ export function WebuiView() {
                     : "bg-surface-2 text-ink-secondary hover:bg-surface-hover hover:text-ink-primary"
                 }`}
               >
+                {toolIconApiAvailable ? (
+                  <ToolAvatar
+                    tool={tool}
+                    size={20}
+                    revision={toolIconRevisions[tool.id]}
+                  />
+                ) : null}
                 <span
                   className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                     online ? "bg-status-success" : "bg-ink-subtle"
@@ -434,10 +613,20 @@ export function WebuiView() {
       ) : null}
 
       {activeTool ? (
-        <>
+        <div
+          key={`webui-active-${activeToolId}`}
+          className="gab-tab-fade-enter space-y-4"
+        >
           <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-1 px-4 py-3">
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 items-center gap-2">
+                {toolIconApiAvailable ? (
+                  <ToolAvatar
+                    tool={activeTool}
+                    size={24}
+                    revision={toolIconRevisions[activeTool.id]}
+                  />
+                ) : null}
                 <h2 className="min-w-0 truncate text-sm font-medium text-ink-primary">
                   {activeTool.name || activeTool.id}
                 </h2>
@@ -533,12 +722,22 @@ export function WebuiView() {
                 </p>
               </div>
             ) : iframeModeActive ? (
-              <iframe
-                key={iframeKey}
-                title={activeTool.name || activeTool.id}
-                src={resolvedUrl}
-                className="h-full w-full border-0 bg-canvas"
-              />
+              <>
+                {nativeFallback ? (
+                  <div
+                    className="absolute left-1/2 top-3 z-10 max-w-[90%] -translate-x-1/2 rounded-full bg-surface-2 px-3 py-1.5 text-center text-[11px] text-status-warning"
+                    role="status"
+                  >
+                    原生子 WebView 挂载失败，已自动回退为内嵌框架模式
+                  </div>
+                ) : null}
+                <iframe
+                  key={iframeKey}
+                  title={activeTool.name || activeTool.id}
+                  src={resolvedUrl}
+                  className="h-full w-full border-0 bg-canvas"
+                />
+              </>
             ) : embedBlocked ? (
               <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center">
                 <Globe
@@ -597,7 +796,7 @@ export function WebuiView() {
               </div>
             )}
           </section>
-        </>
+        </div>
       ) : null}
     </div>
   );

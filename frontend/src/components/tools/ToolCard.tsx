@@ -1,35 +1,52 @@
 import {
+  Component,
   useCallback,
   useEffect,
   useId,
   useMemo,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
 import {
   ChevronDown,
   Copy,
+  Download,
+  ExternalLink,
   Globe,
+  ListChecks,
+  Minimize2,
   Monitor,
   Play,
+  RefreshCw,
+  Save,
+  SlidersHorizontal,
   Square,
   Trash2,
 } from "lucide-react";
 import {
   checkToolUpdate,
   deleteTool,
+  deleteToolBlackboxProfile,
   executeToolUpdate,
+  getAdapters,
   getToolUpdateProgress,
-  inspectToolCli,
   launchToolGui,
+  openExternalUrl,
   pickDialogPath,
   runTool,
   saveTool,
+  saveToolPresetSequence,
   stopToolTask,
+  stopToolWebService,
   takeoverToolWeb,
+  takeoverToolWindow,
 } from "../../api/client.js";
 import type {
+  AdapterSummaryItem,
+  CliInspectOption,
+  ExecutionModeOverride,
   GameEntry,
   RunningToolSnapshot,
   ToolCliOption,
@@ -42,15 +59,25 @@ import type {
   UpdateMethod,
   WatchdogConfig,
 } from "../../api/types.js";
+import { inspectToolCliCached, resolveToolEffectiveArgs } from "../../lib/cliCache.js";
+import { ToolAvatar } from "../../lib/icons.js";
+import { useCollapseMemory } from "../../lib/uiMemory.js";
 import {
   OpticalCollapse,
   OpticalSelect,
   type OpticalSelectOption,
 } from "../../optical/react/index.js";
 import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
+import {
+  useContextMenu,
+  isEditableContextTarget,
+  type ContextMenuContextValue,
+  type ContextMenuItem,
+} from "../common/ContextMenu.js";
 import { ConfirmDialog } from "../shell/ConfirmDialog.js";
 import { ToolWatchdogSection } from "./ToolWatchdogSection.js";
 import {
+  EXECUTION_MODE_OPTIONS,
   UPDATE_METHOD_OPTIONS,
   cloneSiblingTool,
   createDefaultToolUpdate,
@@ -68,6 +95,7 @@ export interface ToolCardProps {
   onOpenAdapter: (tool: ToolConfig) => void;
   onCloned?: (clonedTool: ToolConfig) => void;
   onDeleted?: (toolId: string) => void;
+  onGameChanged?: (savedTool: ToolConfig) => void;
 }
 
 type PathFieldKey =
@@ -76,7 +104,11 @@ type PathFieldKey =
   | "gui_exec_path"
   | "external_log_path";
 
+type TakeoverMode = "webui" | "native_window" | "none" | "auto";
+
 const UPDATE_POLL_INTERVAL_MS = 1200;
+const ACTIVE_GAME_STORAGE_KEY = "gab_active_game_id";
+const UNCATEGORIZED_TAB_ID = "__uncategorized__";
 const UPDATE_TERMINAL_STATUSES = new Set([
   "completed",
   "done",
@@ -104,17 +136,23 @@ const UPDATE_METHOD_SELECT_OPTIONS: readonly OpticalSelectOption<UpdateMethod>[]
     label: option.label,
   }));
 
+const EXECUTION_MODE_SELECT_OPTIONS: readonly OpticalSelectOption<ExecutionModeOverride>[] =
+  EXECUTION_MODE_OPTIONS.map((option) => ({
+    value: option.value,
+    label: option.label,
+  }));
+
 const INPUT_FRAME_CLASS =
   "optical-prism prism-focus-within rounded-opt-md bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover";
 
-const TONAL_BUTTON_CLASS =
-  "optical-btn-tonal inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50";
-
 const SMALL_TONAL_BUTTON_CLASS =
-  "optical-btn-tonal inline-flex h-7 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50";
+  "optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50";
 
-const GHOST_ICON_BUTTON_CLASS =
-  "optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-40";
+const ICON_ACTION_BUTTON_CLASS =
+  "optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-ink-secondary disabled:cursor-not-allowed disabled:opacity-40";
+
+const ICON_TONAL_ACTION_BUTTON_CLASS =
+  "optical-btn-tonal inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-40";
 
 function errorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim()) {
@@ -153,23 +191,42 @@ function splitCliTokens(raw: string): string[] {
   return trimmed ? trimmed.split(/\s+/) : [];
 }
 
-function hasCliFlag(raw: string, flag: string): boolean {
-  return splitCliTokens(raw).some(
-    (token) => token === flag || token.startsWith(`${flag}=`)
+function tokenMatchesAlias(token: string, alias: string): boolean {
+  return token === alias || token.startsWith(`${alias}=`);
+}
+
+function resolveCliAliases(option: ToolCliOption): string[] {
+  const aliases: string[] = [];
+  for (const raw of [option.flag, option.short, option.long]) {
+    const alias = (raw ?? "").trim();
+    if (alias && !aliases.includes(alias)) aliases.push(alias);
+  }
+  return aliases;
+}
+
+function hasCliOption(raw: string, aliases: readonly string[]): boolean {
+  if (aliases.length === 0) return false;
+  return splitCliTokens(raw).some((token) =>
+    aliases.some((alias) => tokenMatchesAlias(token, alias))
   );
 }
 
-function toggleCliFlag(raw: string, flag: string): string {
+function toggleCliOption(raw: string, aliases: readonly string[]): string {
+  if (aliases.length === 0) return raw;
   const tokens = splitCliTokens(raw);
-  const existingIndex = tokens.findIndex(
-    (token) => token === flag || token.startsWith(`${flag}=`)
+  const active = tokens.some((token) =>
+    aliases.some((alias) => tokenMatchesAlias(token, alias))
   );
-  if (existingIndex >= 0) {
-    tokens.splice(existingIndex, 1);
-  } else {
-    tokens.push(flag);
+  if (active) {
+    const remaining = tokens.filter(
+      (token) =>
+        !aliases.some((alias) => tokenMatchesAlias(token, alias))
+    );
+    return remaining.join(" ");
   }
-  return tokens.join(" ");
+  const primary = aliases[0];
+  const next = [...tokens, primary];
+  return next.filter(Boolean).join(" ");
 }
 
 function resolveCliFlag(option: ToolCliOption): string {
@@ -188,25 +245,164 @@ function resolveCliOptionTitle(option: ToolCliOption): string {
   return parts.length > 0 ? parts.join(" · ") : resolveCliFlag(option);
 }
 
-interface SectionHeaderProps {
+function normalizeGithubOwnerRepo(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .replace(/^https?:\/\/(www\.)?github\.com\//i, "")
+    .replace(/\.git$/i, "")
+    .replace(/^\/+|\/+$/g, "");
+  const parts = cleaned.split("/").filter(Boolean);
+  if (parts.length < 2) return "";
+  const ownerRepo = `${parts[0]}/${parts[1]}`;
+  if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(ownerRepo)) return "";
+  return ownerRepo;
+}
+
+function buildToolGithubVersionUrl(
+  githubRepo: string,
+  latestVersion: string
+): string {
+  const ownerRepo = normalizeGithubOwnerRepo(githubRepo);
+  if (!ownerRepo) return "";
+  const latest = latestVersion.trim();
+  if (!latest || latest === "未检测" || latest === "未知") {
+    return `https://github.com/${ownerRepo}/releases`;
+  }
+  if (latest.startsWith("git@")) {
+    const sha = latest.slice(4).split(/\s+/)[0]?.trim() ?? "";
+    if (/^[0-9a-fA-F]{7,40}$/.test(sha)) {
+      return `https://github.com/${ownerRepo}/commit/${sha}`;
+    }
+    return `https://github.com/${ownerRepo}/commits`;
+  }
+  return `https://github.com/${ownerRepo}/releases/tag/${encodeURIComponent(
+    latest
+  )}`;
+}
+
+function resolveTakeoverMode(
+  tool: ToolConfig,
+  adapter: AdapterSummaryItem | null
+): TakeoverMode {
+  const declared = String(adapter?.takeover_mode || "auto").trim().toLowerCase();
+  if (
+    declared === "webui" ||
+    declared === "native_window" ||
+    declared === "none"
+  ) {
+    return declared;
+  }
+  if ((tool.web_ui_url ?? "").trim() || adapter?.web_enabled) {
+    return "webui";
+  }
+  if ((tool.gui_exec_path ?? "").trim() || (tool.cli_exec_path ?? "").trim()) {
+    return "native_window";
+  }
+  return "none";
+}
+
+function useOptionalContextMenu(): ContextMenuContextValue | null {
+  try {
+    return useContextMenu();
+  } catch {
+    // ContextMenuProvider is optional for isolated renders of this card.
+    return null;
+  }
+}
+
+interface ToolAvatarBoundaryProps {
+  resetKey: string;
+  fallback: ReactNode;
+  children: ReactNode;
+}
+
+interface ToolAvatarBoundaryState {
+  failed: boolean;
+  resetKey: string;
+}
+
+class ToolAvatarBoundary extends Component<
+  ToolAvatarBoundaryProps,
+  ToolAvatarBoundaryState
+> {
+  state: ToolAvatarBoundaryState = {
+    failed: false,
+    resetKey: this.props.resetKey,
+  };
+
+  static getDerivedStateFromError(): Partial<ToolAvatarBoundaryState> {
+    return { failed: true };
+  }
+
+  static getDerivedStateFromProps(
+    props: ToolAvatarBoundaryProps,
+    state: ToolAvatarBoundaryState
+  ): Partial<ToolAvatarBoundaryState> | null {
+    if (props.resetKey !== state.resetKey) {
+      return { failed: false, resetKey: props.resetKey };
+    }
+    return null;
+  }
+
+  render(): ReactNode {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
+interface CollapsibleSectionProps {
+  open: boolean;
+  onToggle: () => void;
   index: string;
   title: string;
   subtitle: string;
+  badge?: ReactNode;
+  children: ReactNode;
 }
 
-function SectionHeader({ index, title, subtitle }: SectionHeaderProps) {
+function CollapsibleSection({
+  open,
+  onToggle,
+  index,
+  title,
+  subtitle,
+  badge,
+  children,
+}: CollapsibleSectionProps) {
   return (
-    <div className="mb-2 flex items-baseline gap-2">
-      <span className="optical-tabular font-mono text-[10px] font-semibold tracking-wider text-ink-subtle">
-        {index}
-      </span>
-      <h4 className="text-xs font-semibold text-ink-primary">
-        {title}
-        <span className="ml-1.5 text-[10px] font-medium uppercase tracking-wider text-ink-muted">
-          {subtitle}
+    <section className="min-w-0 border-t border-divider/60 pt-2 first:border-t-0 first:pt-0">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={onToggle}
+        className="flex w-full items-center justify-between gap-2 rounded-lg px-1 py-1.5 text-left transition-colors duration-150 hover:bg-surface-1"
+      >
+        <span className="flex min-w-0 items-center gap-1.5">
+          <ChevronDown
+            className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
+              open ? "rotate-180" : ""
+            }`.trim()}
+            aria-hidden="true"
+          />
+          <span className="optical-tabular shrink-0 font-mono text-[10px] font-semibold tracking-wider text-ink-subtle">
+            {index}
+          </span>
+          <span className="min-w-0 truncate text-xs font-semibold text-ink-primary">
+            {title}
+            <span className="ml-1.5 text-[10px] font-medium uppercase tracking-wider text-ink-muted">
+              {subtitle}
+            </span>
+          </span>
         </span>
-      </h4>
-    </div>
+        {badge ? (
+          <span className="shrink-0 text-[10px] font-medium text-ink-muted">
+            {badge}
+          </span>
+        ) : null}
+      </button>
+      <OpticalCollapse open={open} allowOverflowWhenSettled>
+        <div className="px-1 pb-3 pt-1">{children}</div>
+      </OpticalCollapse>
+    </section>
   );
 }
 
@@ -375,8 +571,9 @@ function PathField({
 
 /**
  * Redesigned Script Card (Optical Lens v3.0):
- * borderless Z2 surface, demoted metadata strip, 3-tier action hierarchy and a
- * measured-height `OpticalCollapse` editor body separated by hairlines only.
+ * borderless Z2 surface, avatar + live runtime badges, single-row compact
+ * action bar, layered independent persisted accordions, context menu parity,
+ * cached CLI reference, and sandbox preset status strip.
  */
 export function ToolCard({
   tool,
@@ -388,22 +585,37 @@ export function ToolCard({
   onOpenAdapter,
   onCloned,
   onDeleted,
+  onGameChanged,
 }: ToolCardProps) {
-  const { refreshState } = useGabStore();
+  const store = useGabStore();
+  const { refreshState } = store;
   const toast = useGabToast();
+  const contextMenu = useOptionalContextMenu();
 
-  const isRunning = Boolean(runningSnapshot);
+  const bumpToolIconRevision =
+    typeof store.bumpToolIconRevision === "function"
+      ? store.bumpToolIconRevision
+      : undefined;
+  const openWebuiForTool =
+    typeof store.openWebuiForTool === "function"
+      ? store.openWebuiForTool
+      : undefined;
+  const toolIconRevisions = store.toolIconRevisions ?? {};
+  const iconRevision = toolIconRevisions[tool.id];
+  const confirmBeforeDelete =
+    store.state?.config?.settings?.confirm_before_delete !== false;
+
   const siblingRunning = (siblingRunningName ?? "").trim();
   const hasSiblingRunning = siblingRunning.length > 0;
   const displayName = (tool.name || tool.id || "未命名脚本").trim();
 
-  const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState<ToolConfig>(() => tool);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [clearingOverride, setClearingOverride] = useState(false);
 
   const [pickingField, setPickingField] = useState<PathFieldKey | null>(null);
   const [cliLoading, setCliLoading] = useState(false);
@@ -411,6 +623,7 @@ export function ToolCard({
   const [cliInspect, setCliInspect] = useState<ToolInspectCliResponse | null>(
     null
   );
+  const [adapters, setAdapters] = useState<AdapterSummaryItem[]>([]);
 
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updating, setUpdating] = useState(false);
@@ -424,10 +637,31 @@ export function ToolCard({
   const currentToolIdRef = useRef(tool.id);
   currentToolIdRef.current = tool.id;
   const prevToolIdRef = useRef(tool.id);
+  const cliRequestSeqRef = useRef(0);
   const emuIndexId = useId();
 
+  const [argsOpen, setArgsOpen] = useCollapseMemory(`tool_args_${tool.id}`, true);
+  const [watchdogOpen, setWatchdogOpen] = useCollapseMemory(
+    `tool_watchdog_${tool.id}`,
+    false
+  );
+  const [pathsOpen, setPathsOpen] = useCollapseMemory(
+    `tool_paths_${tool.id}`,
+    false
+  );
+  const [basicOpen, setBasicOpen] = useCollapseMemory(
+    `tool_basic_${tool.id}`,
+    false
+  );
+  const [updateOpen, setUpdateOpen] = useCollapseMemory(
+    `tool_update_${tool.id}`,
+    false
+  );
+  const allSectionsOpen =
+    argsOpen && watchdogOpen && pathsOpen && basicOpen && updateOpen;
+
   const isDirty = !deepEqual(draft, tool);
-  const controlsDisabled = busy || saving || deleting;
+  const controlsDisabled = busy || saving || deleting || clearingOverride;
 
   // Sync draft from saved tool when clean; hard-reset on card switch.
   useEffect(() => {
@@ -452,12 +686,14 @@ export function ToolCard({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      cliRequestSeqRef.current += 1;
       stopUpdatePolling();
     };
   }, [stopUpdatePolling]);
 
   // Reset transient tool-scoped UI state whenever the card switches.
   useEffect(() => {
+    cliRequestSeqRef.current += 1;
     stopUpdatePolling();
     setUpdating(false);
     setUpdateProgress(null);
@@ -467,7 +703,35 @@ export function ToolCard({
     setCliLoading(false);
     setConfirmDelete(false);
     setPickingField(null);
+    setClearingOverride(false);
   }, [tool.id, stopUpdatePolling]);
+
+  // Resolve adapter capabilities from live state, falling back to the adapters API.
+  const stateAdapters = store.state?.adapters;
+  const adaptersFromState = useMemo<AdapterSummaryItem[]>(() => {
+    if (!Array.isArray(stateAdapters)) return [];
+    return stateAdapters as AdapterSummaryItem[];
+  }, [stateAdapters]);
+
+  useEffect(() => {
+    if (adaptersFromState.length > 0) {
+      setAdapters(adaptersFromState);
+      return;
+    }
+    let cancelled = false;
+    void getAdapters()
+      .then((response) => {
+        if (cancelled) return;
+        const list = Array.isArray(response?.adapters) ? response.adapters : [];
+        setAdapters(list);
+      })
+      .catch(() => {
+        // Adapter metadata is an enhancement; card remains fully usable without it.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [adaptersFromState]);
 
   const updateDraft = useCallback((patch: Partial<ToolConfig>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
@@ -487,9 +751,8 @@ export function ToolCard({
     () => games.find((game) => game.id === draft.game_id) ?? null,
     [games, draft.game_id]
   );
-  const isEmulatorGame = associatedGame
-    ? (associatedGame.platform ?? "emulator") === "emulator"
-    : false;
+  const showEmulatorOverride =
+    !associatedGame || (associatedGame.platform ?? "emulator") === "emulator";
 
   const gameOptions = useMemo<readonly OpticalSelectOption[]>(() => {
     const options: OpticalSelectOption[] = [
@@ -505,12 +768,62 @@ export function ToolCard({
     return options;
   }, [games, draft.game_id, draft.game_name]);
 
-  const cliOptions = useMemo<readonly ToolCliOption[]>(() => {
+  const adapterId = (draft.adapter_id ?? "").trim() || "generic";
+  const adapterSummary = useMemo<AdapterSummaryItem | null>(
+    () => adapters.find((item) => item.adapter_id === adapterId) ?? null,
+    [adapters, adapterId]
+  );
+  const takeoverMode = useMemo<TakeoverMode>(
+    () => resolveTakeoverMode(draft, adapterSummary),
+    [draft, adapterSummary]
+  );
+  const adapterLabel = adapterSummary?.name || adapterId;
+
+  const effectiveMode = (
+    draft.execution_mode_override ||
+    tool.effective_execution_mode ||
+    tool.execution_mode ||
+    ""
+  ).trim();
+  const executionModeLabel = getExecutionModeLabel(effectiveMode || undefined);
+  const isGuiMode =
+    effectiveMode === "gui_observe" ||
+    Boolean(draft.use_gui_mode) ||
+    String(draft.takeover_mode ?? "").trim().toLowerCase() === "gui_observe";
+  const rootDirBound = Boolean((draft.root_dir ?? "").trim());
+
+  const overrideMode = (draft.config_override_mode || "sequence").toLowerCase();
+  const taskOverrides = draft.task_overrides ?? [];
+  const blackboxFiles = draft.blackbox_profile_files ?? [];
+  const enabledTaskCount = taskOverrides.filter((item) => item.enabled).length;
+  const hasBlackboxProfile = Boolean(
+    draft.config_override_enabled &&
+      overrideMode === "blackbox" &&
+      blackboxFiles.length > 0
+  );
+  const hasCardSeqPreset = Boolean(
+    draft.config_override_enabled &&
+      overrideMode !== "blackbox" &&
+      taskOverrides.length > 0
+  );
+  const presetActive = hasBlackboxProfile || hasCardSeqPreset;
+
+  const cliArgsValue = draft.cli_args ?? "";
+  const guiArgsValue = draft.gui_args ?? "";
+
+  const cliOptions = useMemo<readonly CliInspectOption[]>(() => {
     if (!cliInspect) return [];
-    const merged: ToolCliOption[] = [];
+    const merged: CliInspectOption[] = [];
     const seen = new Set<string>();
-    const items = [...(cliInspect.options ?? []), ...(cliInspect.subcommands ?? [])];
-    for (const item of items) {
+    const options = (cliInspect.options ?? []).map((item) => ({
+      ...item,
+      kind: item.kind || "option",
+    }));
+    const subcommands = (cliInspect.subcommands ?? []).map((item) => ({
+      ...item,
+      kind: item.kind || "subcommand",
+    }));
+    for (const item of [...options, ...subcommands]) {
       const flag = resolveCliFlag(item);
       if (!flag || seen.has(flag)) continue;
       seen.add(flag);
@@ -525,35 +838,88 @@ export function ToolCard({
     return draft.cli_presets ?? [];
   }, [cliInspect, draft.cli_presets]);
 
-  const effectiveMode = (
-    tool.effective_execution_mode ||
-    tool.execution_mode ||
-    tool.execution_mode_override ||
-    ""
-  ).trim();
-  const executionModeLabel = getExecutionModeLabel(effectiveMode || undefined);
-  const adapterId = (tool.adapter_id || "").trim() || "generic";
-  const rootDirBound = Boolean((tool.root_dir ?? "").trim());
-  const enabledTaskCount = (tool.task_overrides ?? []).filter(
-    (item) => item.enabled
-  ).length;
-  const presetPillLabel = tool.config_override_enabled
-    ? tool.config_override_mode === "blackbox"
-      ? "黑盒模板"
-      : `沙盒预设 (${enabledTaskCount} 项)`
-    : "";
-  const headerVersion = (tool.update?.current_version ?? "").trim() || "未知";
+  const effectiveArgsPreview = resolveToolEffectiveArgs(draft);
 
-  const statusDotClass = isRunning
+  const runCliInspect = useCallback(
+    async (force: boolean): Promise<void> => {
+      const seq = ++cliRequestSeqRef.current;
+      setCliLoading(true);
+      setCliError(null);
+      try {
+        const response = await inspectToolCliCached({
+          toolId: tool.id,
+          exec_path: (draft.cli_exec_path ?? "").trim(),
+          adapter_id: (draft.adapter_id ?? "").trim() || "generic",
+          root_dir: (draft.root_dir ?? "").trim(),
+          force,
+        });
+        if (seq !== cliRequestSeqRef.current) return;
+        if (response.success === false) {
+          setCliInspect(null);
+          setCliError(response.error || "加载 CLI 参数声明失败");
+          return;
+        }
+        setCliInspect(response);
+      } catch (err: unknown) {
+        if (seq !== cliRequestSeqRef.current) return;
+        setCliError(errorMessage(err, "加载 CLI 参数声明失败"));
+      } finally {
+        if (seq === cliRequestSeqRef.current) setCliLoading(false);
+      }
+    },
+    [tool.id, draft.cli_exec_path, draft.adapter_id, draft.root_dir]
+  );
+
+  // Auto-prefetch CLI options/presets through localStorage cache when the args editor is visible.
+  useEffect(() => {
+    if (!argsOpen) return;
+    void runCliInspect(false);
+  }, [argsOpen, runCliInspect]);
+
+  const isServiceContext = runningSnapshot?.run_kind === "service";
+  const isTaskRunning = Boolean(runningSnapshot) && !isServiceContext;
+  const isWebRunning = isServiceContext;
+  const isGuiRunning = Boolean(
+    runningSnapshot &&
+      String(runningSnapshot.run_kind ?? "").trim().toLowerCase() === "gui"
+  );
+  const webPort =
+    isWebRunning && typeof runningSnapshot?.web_port === "number"
+      ? runningSnapshot.web_port
+      : null;
+
+  const snapshotExtra = runningSnapshot as
+    | (RunningToolSnapshot & { phase_label?: string })
+    | undefined;
+  const explicitPhaseLabel = (snapshotExtra?.phase_label ?? "").trim();
+  const sourceLabel = (runningSnapshot?.source_label ?? "").trim();
+  const phaseText =
+    runningSnapshot?.phase === "preparing"
+      ? "准备中"
+      : runningSnapshot?.phase === "finishing"
+        ? "收尾中"
+        : "运行中";
+  const taskBadgeLabel =
+    sourceLabel && runningSnapshot?.trigger_source !== "manual"
+      ? `${sourceLabel} · ${explicitPhaseLabel || phaseText}`
+      : explicitPhaseLabel || phaseText;
+
+  const statusDotClass = isTaskRunning || isWebRunning || isGuiRunning
     ? "bg-status-success animate-pulse"
     : hasSiblingRunning
       ? "bg-status-warning"
       : "bg-ink-subtle";
-  const statusLabel = isRunning
+  const statusLabel = isTaskRunning
     ? "运行中"
-    : hasSiblingRunning
-      ? "同目录其他流程运行中"
-      : "空闲";
+    : isWebRunning
+      ? "Web 服务运行中"
+      : isGuiRunning
+        ? "客户端运行中"
+        : hasSiblingRunning
+          ? "同目录其他流程运行中"
+          : "空闲";
+
+  const headerVersion = (mergedUpdate.current_version ?? "").trim() || "未知";
 
   const currentVersionLabel =
     (updateCheckResult?.current_version || mergedUpdate.current_version || "未知").trim() ||
@@ -562,6 +928,10 @@ export function ToolCard({
     (updateCheckResult?.latest_version || mergedUpdate.latest_version || "未知").trim() ||
     "未知";
   const hasUpdateFlag = updateCheckResult?.has_update === true;
+  const githubVersionUrl = buildToolGithubVersionUrl(
+    mergedUpdate.github_repo,
+    latestVersionLabel
+  );
   const progressStatus = (updateProgress?.status ?? "").toLowerCase();
   const progressPercent =
     updateProgress && Number.isFinite(updateProgress.percent)
@@ -576,6 +946,27 @@ export function ToolCard({
       UPDATE_STATUS_LABELS[progressStatus] ||
       (updating ? "正在更新…" : "更新任务已结束")
     : "";
+  const progressSpeed = (updateProgress?.speed_str ?? "").trim();
+
+  const supportsNativeWindow =
+    takeoverMode === "native_window" ||
+    effectiveMode === "gui_observe" ||
+    isGuiRunning ||
+    adapterSummary?.execution_mode === "gui_observe";
+  const supportsWebUi =
+    takeoverMode === "webui" ||
+    Boolean((draft.web_ui_url ?? "").trim()) ||
+    adapterSummary?.web_enabled === true ||
+    isWebRunning;
+
+  const handleToggleAllSections = () => {
+    const next = !allSectionsOpen;
+    setArgsOpen(next);
+    setWatchdogOpen(next);
+    setPathsOpen(next);
+    setBasicOpen(next);
+    setUpdateOpen(next);
+  };
 
   const commitDraft = async (): Promise<ToolConfig | null> => {
     try {
@@ -589,8 +980,22 @@ export function ToolCard({
         return null;
       }
       const saved: ToolConfig = response.tool ?? draft;
+      const previousGameId = (tool.game_id ?? "").trim();
+      const nextGameId = (saved.game_id ?? "").trim();
       setDraft(saved);
       await refreshState();
+      bumpToolIconRevision?.(saved.id || tool.id);
+      if (nextGameId !== previousGameId) {
+        onGameChanged?.(saved);
+        try {
+          window.localStorage.setItem(
+            ACTIVE_GAME_STORAGE_KEY,
+            nextGameId || UNCATEGORIZED_TAB_ID
+          );
+        } catch {
+          // localStorage may be unavailable; parent callback still receives the change.
+        }
+      }
       return saved;
     } catch (err: unknown) {
       toast({
@@ -624,7 +1029,7 @@ export function ToolCard({
   };
 
   const handleRun = async () => {
-    if (busy || saving || deleting || isRunning || hasSiblingRunning) return;
+    if (busy || saving || deleting || isTaskRunning || hasSiblingRunning) return;
     setBusy(true);
     try {
       if (isDirty) {
@@ -721,6 +1126,43 @@ export function ToolCard({
     }
   };
 
+  const handleTakeoverWindow = async (
+    action: "focus" | "minimize",
+    autoStart: boolean
+  ) => {
+    if (busy || saving || deleting) return;
+    setBusy(true);
+    try {
+      const response = await takeoverToolWindow(tool.id, action, autoStart);
+      if (response.success === false || response.error) {
+        toast({
+          type: "error",
+          title: "窗口接管失败",
+          description: response.error || response.message || "无法接管脚本窗口",
+        });
+        return;
+      }
+      toast({
+        type: "success",
+        title: action === "minimize" ? "已最小化脚本窗口" : "窗口接管已执行",
+        description:
+          response.message ||
+          (action === "minimize"
+            ? `已最小化「${displayName}」窗口`
+            : `已接管「${displayName}」窗口`),
+      });
+      await refreshState();
+    } catch (err: unknown) {
+      toast({
+        type: "error",
+        title: "窗口接管失败",
+        description: errorMessage(err, "无法接管脚本窗口"),
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleWebTakeover = async () => {
     if (busy || saving || deleting) return;
     setBusy(true);
@@ -749,6 +1191,106 @@ export function ToolCard({
       });
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleOpenWebUi = async () => {
+    openWebuiForTool?.(tool.id);
+    await handleWebTakeover();
+  };
+
+  const handleStopWebService = async () => {
+    if (busy || saving || deleting) return;
+    setBusy(true);
+    try {
+      const response = await stopToolWebService(tool.id);
+      if (response.success === false || response.error) {
+        toast({
+          type: "error",
+          title: "停止 Web 服务失败",
+          description: response.error || response.message || "无法停止 Web 服务",
+        });
+        return;
+      }
+      toast({
+        type: "success",
+        title: "已停止 Web 服务",
+        description: response.message || `已停止「${displayName}」Web 服务`,
+      });
+      await refreshState();
+    } catch (err: unknown) {
+      toast({
+        type: "error",
+        title: "停止 Web 服务失败",
+        description: errorMessage(err, "无法停止 Web 服务"),
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleClearPreset = async () => {
+    if (clearingOverride || controlsDisabled) return;
+    setClearingOverride(true);
+    try {
+      const response = await saveToolPresetSequence(tool.id, {
+        config_override_enabled: false,
+        instance_id: "",
+        sequence_key: "",
+        tasks: [],
+      });
+      if (!response.success) {
+        toast({
+          type: "error",
+          title: "清除预设失败",
+          description: response.error || "无法清除本卡序列预设",
+        });
+        return;
+      }
+      await refreshState();
+      toast({
+        type: "success",
+        title: "已清除本卡序列预设",
+        description: "恢复跟随工具本地配置，运行前不再临时覆写",
+      });
+    } catch (err: unknown) {
+      toast({
+        type: "error",
+        title: "清除预设失败",
+        description: errorMessage(err, "无法清除本卡序列预设"),
+      });
+    } finally {
+      setClearingOverride(false);
+    }
+  };
+
+  const handleClearBlackbox = async () => {
+    if (clearingOverride || controlsDisabled) return;
+    setClearingOverride(true);
+    try {
+      const response = await deleteToolBlackboxProfile(tool.id);
+      if (!response.success) {
+        toast({
+          type: "error",
+          title: "清除黑盒失败",
+          description: response.error || "无法清除本卡黑盒配置模板",
+        });
+        return;
+      }
+      await refreshState();
+      toast({
+        type: "success",
+        title: "已清除本卡黑盒配置模板",
+        description: "恢复跟随工具本地配置",
+      });
+    } catch (err: unknown) {
+      toast({
+        type: "error",
+        title: "清除黑盒失败",
+        description: errorMessage(err, "无法清除本卡黑盒配置模板"),
+      });
+    } finally {
+      setClearingOverride(false);
     }
   };
 
@@ -820,29 +1362,13 @@ export function ToolCard({
     }
   };
 
-  const handleInspectCli = async (runProbe: boolean) => {
-    if (cliLoading) return;
-    setCliLoading(true);
-    setCliError(null);
-    try {
-      const response = await inspectToolCli({
-        exec_path: (draft.cli_exec_path ?? "").trim(),
-        adapter_id: (draft.adapter_id ?? "").trim(),
-        root_dir: (draft.root_dir ?? "").trim(),
-        run_probe: runProbe,
-        execution_mode_override: (draft.execution_mode_override ?? "").trim(),
-      });
-      if (!response.success) {
-        setCliInspect(null);
-        setCliError(response.error || "加载 CLI 参数声明失败");
-        return;
-      }
-      setCliInspect(response);
-    } catch (err: unknown) {
-      setCliError(errorMessage(err, "加载 CLI 参数声明失败"));
-    } finally {
-      setCliLoading(false);
+  const requestDelete = () => {
+    if (controlsDisabled || deleting) return;
+    if (confirmBeforeDelete) {
+      setConfirmDelete(true);
+      return;
     }
+    void handleDeleteConfirm();
   };
 
   const handleGameChange = (nextGameId: string) => {
@@ -1100,65 +1626,279 @@ export function ToolCard({
     }
   };
 
-  const cliArgsValue = draft.cli_args ?? "";
-  const hasWebUi = (tool.web_ui_url ?? "").trim().length > 0;
+  const handleOpenGithubVersion = async (
+    event: ReactMouseEvent<HTMLAnchorElement>
+  ) => {
+    event.preventDefault();
+    if (!githubVersionUrl) return;
+    try {
+      const response = await openExternalUrl(githubVersionUrl);
+      if (response.success === false) {
+        window.open(githubVersionUrl, "_blank", "noopener,noreferrer");
+      }
+    } catch {
+      window.open(githubVersionUrl, "_blank", "noopener,noreferrer");
+    }
+  };
+
+  const handleContextMenu = (event: ReactMouseEvent<HTMLElement>) => {
+    if (!contextMenu) return;
+    if (isEditableContextTarget(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+
+    const items: ContextMenuItem[] = [
+      {
+        id: "clone",
+        label: "复制脚本卡片 (1:N 派生)",
+        hint: "副本",
+        icon: <Copy className="h-3.5 w-3.5" aria-hidden="true" />,
+        disabled: controlsDisabled,
+        onSelect: () => void handleClone(),
+      },
+      { type: "divider" },
+    ];
+
+    if (isTaskRunning) {
+      items.push({
+        id: "stop-task",
+        label: "终止任务",
+        danger: true,
+        icon: <Square className="h-3.5 w-3.5" aria-hidden="true" />,
+        disabled: controlsDisabled,
+        onSelect: () => void handleStop(),
+      });
+    } else {
+      items.push({
+        id: "run-now",
+        label: "立即运行",
+        icon: <Play className="h-3.5 w-3.5" aria-hidden="true" />,
+        disabled: controlsDisabled || hasSiblingRunning,
+        onSelect: () => void handleRun(),
+      });
+    }
+
+    items.push({
+      id: "launch-client",
+      label: isGuiRunning ? "前置唤起客户端 (无参)" : "启动客户端 (无参)",
+      icon: <Monitor className="h-3.5 w-3.5" aria-hidden="true" />,
+      disabled: controlsDisabled,
+      onSelect: () => void handleLaunchClient(),
+    });
+
+    if (supportsNativeWindow) {
+      items.push({
+        id: "window-focus",
+        label: isGuiRunning ? "前置脚本窗口" : "启动并接管窗口",
+        icon: <Monitor className="h-3.5 w-3.5" aria-hidden="true" />,
+        disabled: controlsDisabled,
+        onSelect: () => void handleTakeoverWindow("focus", true),
+      });
+      if (isGuiRunning) {
+        items.push({
+          id: "window-minimize",
+          label: "最小化脚本窗口",
+          icon: <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />,
+          disabled: controlsDisabled,
+          onSelect: () => void handleTakeoverWindow("minimize", false),
+        });
+      }
+    }
+
+    if (supportsWebUi) {
+      items.push({
+        id: "web-open",
+        label: isWebRunning ? "打开 WebUI 接管面板" : "拉起并接管 WebUI",
+        icon: <Globe className="h-3.5 w-3.5" aria-hidden="true" />,
+        disabled: controlsDisabled,
+        onSelect: () => void handleOpenWebUi(),
+      });
+      if (isWebRunning) {
+        items.push({
+          id: "web-stop",
+          label: "停止 Web 后台服务",
+          danger: true,
+          icon: <Square className="h-3.5 w-3.5" aria-hidden="true" />,
+          disabled: controlsDisabled,
+          onSelect: () => void handleStopWebService(),
+        });
+      }
+    }
+
+    items.push(
+      { type: "divider" },
+      {
+        id: "sandbox-config",
+        label: "沙盒运行预设与配置",
+        icon: <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />,
+        disabled: controlsDisabled,
+        onSelect: () => onOpenConfig(tool),
+      },
+      {
+        id: "adapter-settings",
+        label: "适配器与路径设置",
+        icon: <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />,
+        disabled: controlsDisabled,
+        onSelect: () => onOpenAdapter(tool),
+      },
+      { type: "divider" },
+      {
+        id: "delete",
+        label: "移除脚本卡片",
+        danger: true,
+        icon: <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />,
+        disabled: controlsDisabled,
+        onSelect: () => requestDelete(),
+      }
+    );
+
+    const gameName =
+      games.find((game) => game.id === tool.game_id)?.name ||
+      tool.game_name ||
+      "未归类游戏";
+    contextMenu.openMenu(
+      { x: event.clientX, y: event.clientY },
+      items,
+      {
+        key: "tool",
+        targetId: tool.id,
+        title: displayName,
+        subtitle: `${gameName} · ${adapterLabel}`,
+        icon: <Monitor className="h-3.5 w-3.5" aria-hidden="true" />,
+      }
+    );
+  };
+
+  const sandboxHint = hasBlackboxProfile
+    ? "运行前临时替换为黑盒模板，结束后自动还原"
+    : hasCardSeqPreset
+      ? `运行前临时覆写任务序列${
+          draft.config_instance_id ? ` (实例: ${draft.config_instance_id})` : ""
+        }，结束后自动还原`
+      : adapterSummary?.has_task_sequence
+        ? "配置本卡独立任务序列或黑盒模板（不改动原文件）"
+        : "捕获当前配置文件为运行模板，结束后自动还原";
+
+  const sandboxStatusLabel = hasBlackboxProfile
+    ? `黑盒模板 ${blackboxFiles.length} 个文件`
+    : hasCardSeqPreset
+      ? `本卡序列 ${enabledTaskCount}/${taskOverrides.length}`
+      : "跟随工具配置";
+
+  const sandboxActionLabel = hasBlackboxProfile
+    ? "管理黑盒模板"
+    : hasCardSeqPreset
+      ? "编辑沙盒预设"
+      : "配置任务序列";
+
+  const avatarFallback = (
+    <span
+      aria-hidden="true"
+      className="inline-flex h-7 w-7 shrink-0 select-none items-center justify-center rounded-lg border border-divider bg-surface-3 text-[11px] font-semibold text-ink-secondary"
+    >
+      {Array.from(displayName).slice(0, 2).join("")}
+    </span>
+  );
 
   return (
     <article
       className="rounded-2xl bg-surface-2 p-4"
       aria-label={`脚本卡片 ${displayName}`}
+      onContextMenu={handleContextMenu}
     >
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <span
-              className={`h-2 w-2 shrink-0 rounded-full ${statusDotClass}`}
-              title={statusLabel}
-              aria-hidden="true"
-            />
-            <span className="sr-only">{statusLabel}</span>
-            <h3 className="min-w-0 truncate text-sm font-semibold text-ink-primary">
-              {displayName}
-            </h3>
-            <span className="optical-tabular shrink-0 font-mono text-xs text-ink-muted">
-              {headerVersion}
-            </span>
-          </div>
+      <header className="min-w-0">
+        <div className="flex items-start gap-2.5">
+          <ToolAvatarBoundary
+            resetKey={`${tool.id}:${iconRevision ?? 0}`}
+            fallback={avatarFallback}
+          >
+            <ToolAvatar tool={tool} size={28} revision={iconRevision} />
+          </ToolAvatarBoundary>
 
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            <MetaPill title="适配器" mono>
-              {adapterId}
-            </MetaPill>
-            <MetaPill title="生效执行模式">{executionModeLabel}</MetaPill>
-            <MetaPill title={tool.root_dir || "未绑定根目录"}>
-              {rootDirBound ? "已绑定目录" : "未绑定目录"}
-            </MetaPill>
-            {presetPillLabel ? (
-              <MetaPill title="非破坏性运行预设">{presetPillLabel}</MetaPill>
-            ) : null}
-            {hasSiblingRunning && !isRunning ? (
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               <span
-                role="status"
-                className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full bg-surface-1 px-2.5 py-1 text-[11px] font-medium text-status-warning"
-              >
-                <span
-                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-warning"
-                  aria-hidden="true"
-                />
-                同目录互斥: {siblingRunning} 运行中
+                className={`h-2 w-2 shrink-0 rounded-full ${statusDotClass}`}
+                title={statusLabel}
+                aria-hidden="true"
+              />
+              <span className="sr-only">{statusLabel}</span>
+              <h3 className="min-w-0 max-w-full truncate text-sm font-semibold text-ink-primary">
+                {displayName}
+              </h3>
+              <span className="optical-tabular shrink-0 font-mono text-[10px] text-ink-muted">
+                {headerVersion}
               </span>
+            </div>
+
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <MetaPill title="适配器" mono>
+                {adapterId}
+              </MetaPill>
+              <MetaPill title="生效执行模式">
+                {executionModeLabel}
+                {draft.execution_mode_override ? " · 覆盖" : ""}
+              </MetaPill>
+              <MetaPill title={draft.root_dir || "未绑定根目录"}>
+                {rootDirBound ? "已绑定目录" : "未绑定目录"}
+              </MetaPill>
+
+              {isTaskRunning ? (
+                <span className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full bg-accent-bg px-2.5 py-0.5 text-[10px] font-medium text-ink-primary">
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-status-success"
+                    aria-hidden="true"
+                  />
+                  {taskBadgeLabel}
+                </span>
+              ) : null}
+
+              {isGuiRunning ? (
+                <span className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full bg-surface-1 px-2.5 py-0.5 text-[10px] font-medium text-status-success">
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-status-success"
+                    aria-hidden="true"
+                  />
+                  客户端运行中
+                </span>
+              ) : null}
+
+              {isWebRunning ? (
+                <span className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full bg-surface-1 px-2.5 py-0.5 text-[10px] font-medium text-status-info">
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-status-info"
+                    aria-hidden="true"
+                  />
+                  {`Web服务${webPort !== null ? ` :${webPort}` : ""}`}
+                </span>
+              ) : null}
+            </div>
+
+            {hasSiblingRunning && !isTaskRunning ? (
+              <div className="mt-2">
+                <span
+                  role="status"
+                  className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full bg-surface-1 px-2.5 py-1 text-[11px] font-medium text-status-warning"
+                >
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-warning"
+                    aria-hidden="true"
+                  />
+                  同目录互斥: {siblingRunning} 运行中
+                </span>
+              </div>
             ) : null}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-1.5">
-          {/* Primary action */}
-          {isRunning ? (
+        {/* Single-row compact action bar (never wraps into multiple rows) */}
+        <div className="mt-3 flex items-center gap-1 overflow-x-auto pb-0.5">
+          {isTaskRunning ? (
             <button
               type="button"
               onClick={() => void handleStop()}
               disabled={controlsDisabled}
-              className="inline-flex h-8 min-w-[72px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-status-danger px-3.5 text-xs font-medium text-canvas transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-8 min-w-[72px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-status-danger px-3.5 text-xs font-medium text-canvas transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Square className="h-3.5 w-3.5" aria-hidden="true" />
               停止
@@ -1168,408 +1908,676 @@ export function ToolCard({
               type="button"
               onClick={() => void handleRun()}
               disabled={hasSiblingRunning || controlsDisabled}
-              className="optical-btn-primary inline-flex h-8 min-w-[72px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+              className="optical-btn-primary inline-flex h-8 min-w-[72px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Play className="h-3.5 w-3.5" aria-hidden="true" />
               运行
             </button>
           )}
 
-          {/* Tonal secondary actions */}
+          {isWebRunning ? (
+            <button
+              type="button"
+              onClick={() => void handleStopWebService()}
+              disabled={controlsDisabled}
+              title="停止 Web 后台服务"
+              className="inline-flex h-8 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full bg-status-danger/15 px-2.5 text-[11px] font-medium text-status-danger transition-colors duration-150 hover:bg-status-danger/25 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Square className="h-3 w-3" aria-hidden="true" />
+              停止服务
+            </button>
+          ) : null}
+
           <button
             type="button"
             onClick={() => void handleLaunchClient()}
             disabled={controlsDisabled}
-            title="无参启动脚本客户端"
+            title={isGuiRunning ? "客户端运行中（无参前置启动）" : "无参启动脚本客户端"}
             aria-label="启动客户端"
-            className="optical-btn-tonal inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-50"
+            className={`${
+              isGuiRunning
+                ? "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent-bg text-ink-primary"
+                : "optical-btn-tonal inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
+            } disabled:cursor-not-allowed disabled:opacity-50`}
           >
             <Monitor className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
-          <button
-            type="button"
-            onClick={() => onOpenConfig(tool)}
-            disabled={controlsDisabled}
-            className={`${TONAL_BUTTON_CLASS} min-w-[76px]`}
-          >
-            运行预设
-          </button>
-          <button
-            type="button"
-            onClick={() => onOpenAdapter(tool)}
-            disabled={controlsDisabled}
-            className={`${TONAL_BUTTON_CLASS} min-w-[64px]`}
-          >
-            适配器
-          </button>
-          {hasWebUi ? (
+
+          {supportsNativeWindow ? (
             <button
               type="button"
-              onClick={() => void handleWebTakeover()}
+              onClick={() => void handleTakeoverWindow("focus", true)}
               disabled={controlsDisabled}
-              title="接管 WebUI"
+              title={
+                isGuiRunning ? "窗口运行中（点击前置唤起）" : "启动并接管原生窗口"
+              }
+              aria-label="接管脚本窗口"
+              className={ICON_TONAL_ACTION_BUTTON_CLASS}
+            >
+              <Monitor className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          ) : null}
+
+          {supportsNativeWindow && isGuiRunning ? (
+            <button
+              type="button"
+              onClick={() => void handleTakeoverWindow("minimize", false)}
+              disabled={controlsDisabled}
+              title="最小化脚本窗口"
+              aria-label="最小化脚本窗口"
+              className={ICON_TONAL_ACTION_BUTTON_CLASS}
+            >
+              <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          ) : null}
+
+          {supportsWebUi ? (
+            <button
+              type="button"
+              onClick={() => void handleOpenWebUi()}
+              disabled={controlsDisabled}
+              title={
+                isWebRunning
+                  ? "Web 服务在线（点击进入 WebUI 接管面板）"
+                  : "打开 WebUI 并拉起服务"
+              }
               aria-label="接管 WebUI"
-              className="optical-btn-tonal inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-50"
+              className={`${
+                isWebRunning
+                  ? "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-bg text-ink-primary"
+                  : ICON_TONAL_ACTION_BUTTON_CLASS
+              } disabled:cursor-not-allowed disabled:opacity-40`}
             >
               <Globe className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           ) : null}
 
-          {/* Ghost utility actions */}
           <button
             type="button"
-            aria-expanded={expanded}
-            aria-label={expanded ? "收起配置" : "展开配置"}
-            title={expanded ? "收起配置" : "展开配置"}
-            onClick={() => setExpanded((prev) => !prev)}
-            className="optical-btn-ghost inline-flex h-8 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-medium"
+            onClick={() => onOpenConfig(tool)}
+            disabled={controlsDisabled}
+            title="沙盒运行预设 / 黑盒配置模板 / 任务序列"
+            aria-label="运行预设"
+            className={ICON_TONAL_ACTION_BUTTON_CLASS}
+          >
+            <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenAdapter(tool)}
+            disabled={controlsDisabled}
+            title="适配器与路径设置"
+            aria-label="适配器"
+            className={ICON_TONAL_ACTION_BUTTON_CLASS}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+
+          <span
+            className="mx-0.5 h-4 w-px shrink-0 bg-divider"
+            aria-hidden="true"
+          />
+
+          <button
+            type="button"
+            aria-expanded={allSectionsOpen}
+            aria-label={allSectionsOpen ? "收起配置" : "展开配置"}
+            title={allSectionsOpen ? "收起全部配置区块" : "展开全部配置区块"}
+            onClick={handleToggleAllSections}
+            className={ICON_ACTION_BUTTON_CLASS}
           >
             <ChevronDown
               className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                expanded ? "rotate-180" : ""
+                allSectionsOpen ? "rotate-180" : ""
               }`.trim()}
               aria-hidden="true"
             />
-            {expanded ? "收起配置" : "展开配置"}
           </button>
+
           <button
             type="button"
             onClick={() => void handleClone()}
             disabled={controlsDisabled}
-            title="克隆流程"
+            title="复制派生卡片 (克隆流程)"
             aria-label="克隆流程"
-            className={GHOST_ICON_BUTTON_CLASS}
+            className={ICON_ACTION_BUTTON_CLASS}
           >
             <Copy className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
           <button
             type="button"
-            onClick={() => setConfirmDelete(true)}
+            onClick={requestDelete}
             disabled={controlsDisabled}
-            title="删除"
+            title="移除脚本卡片"
             aria-label="删除"
-            className={`${GHOST_ICON_BUTTON_CLASS} hover:text-status-danger`}
+            className={`${ICON_ACTION_BUTTON_CLASS} hover:text-status-danger`}
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
       </header>
 
-      <OpticalCollapse open={expanded}>
-        <div className="pt-4">
-          {/* Section A · Runtime & CLI */}
-          <section className="min-w-0">
-            <SectionHeader
-              index="01"
-              title="运行参数与 CLI 对照"
-              subtitle="Runtime & CLI"
-            />
+      <div className="mt-3 space-y-1">
+        {/* 01 · Launch args & CLI reference */}
+        <CollapsibleSection
+          open={argsOpen}
+          onToggle={() => setArgsOpen((prev) => !prev)}
+          index="01"
+          title="启动参数"
+          subtitle="Args & CLI"
+          badge={isGuiMode ? "GUI 观测" : executionModeLabel}
+        >
+          <div className="space-y-3">
+            {isGuiMode ? (
+              <div className="rounded-opt-md bg-surface-1 px-3 py-2">
+                <p className="text-[11px] font-medium text-ink-primary">
+                  纯 GUI 观测模式 · 无需填写 CLI 参数
+                </p>
+                <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">
+                  以桌面客户端窗口启动，通过进程存活与日志追踪执行状态。
+                </p>
+              </div>
+            ) : null}
+
             <div className="grid grid-cols-1 gap-3">
-              <div className="min-w-0">
+              <TextField
+                label="CLI 参数 (cli_args)"
+                value={cliArgsValue}
+                onChange={(next) => updateDraft({ cli_args: next })}
+                placeholder={
+                  effectiveMode === "config_driven"
+                    ? "可选：通常留空，由工具配置文件控制任务"
+                    : "留空或填写脚本启动参数"
+                }
+                mono
+                disabled={controlsDisabled}
+              />
+              {isGuiMode ? (
                 <TextField
-                  label="CLI 参数 (cli_args)"
-                  value={cliArgsValue}
-                  onChange={(next) => updateDraft({ cli_args: next })}
-                  placeholder="例如：--task daily --auto"
+                  label="GUI 附加启动参数 (gui_args)"
+                  value={guiArgsValue}
+                  onChange={(next) => updateDraft({ gui_args: next })}
+                  placeholder="通常留空"
                   mono
                   disabled={controlsDisabled}
                 />
-                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              ) : null}
+            </div>
+
+            {effectiveArgsPreview.trim() ? (
+              <p
+                className="truncate font-mono text-[10px] text-ink-muted"
+                title={effectiveArgsPreview}
+              >
+                生效参数：{effectiveArgsPreview}
+              </p>
+            ) : null}
+
+            {cliPresets.length > 0 ? (
+              <div>
+                <p className="text-[11px] font-medium text-ink-muted">
+                  参数预设（点击套用）
+                </p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {cliPresets.map((preset, index) => {
+                    const presetArgs = preset.args ?? "";
+                    const label =
+                      preset.label || preset.name || `预设 ${index + 1}`;
+                    const desc =
+                      preset.desc || preset.description || presetArgs || label;
+                    const active =
+                      cliArgsValue.trim() === presetArgs.trim();
+                    return (
+                      <button
+                        key={`${label}-${index}`}
+                        type="button"
+                        title={desc}
+                        disabled={controlsDisabled}
+                        onClick={() =>
+                          updateDraft({ cli_args: presetArgs })
+                        }
+                        className={`inline-flex max-w-full cursor-pointer items-center gap-1 truncate rounded-full px-2.5 py-1 text-[10px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
+                          active
+                            ? "bg-accent-bg text-ink-primary"
+                            : "bg-surface-1 text-ink-secondary hover:bg-surface-3"
+                        }`.trim()}
+                      >
+                        <span className="truncate">{label}</span>
+                        {presetArgs ? (
+                          <span className="optical-tabular max-w-[120px] truncate font-mono opacity-70">
+                            {presetArgs}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <p className="text-[11px] font-medium text-ink-muted">
+                  参数对照表
+                  {cliInspect?.probe_status ? (
+                    <span className="ml-1.5 text-[10px] text-ink-subtle">
+                      {cliInspect.probe_status}
+                    </span>
+                  ) : null}
+                </p>
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => void handleInspectCli(false)}
+                    onClick={() => void runCliInspect(false)}
                     disabled={cliLoading || controlsDisabled}
                     className={SMALL_TONAL_BUTTON_CLASS}
                   >
-                    加载参数声明
+                    {cliLoading ? "加载中…" : "加载参数声明"}
                   </button>
                   <button
                     type="button"
-                    onClick={() => void handleInspectCli(true)}
+                    onClick={() => void runCliInspect(true)}
                     disabled={cliLoading || controlsDisabled}
                     className={SMALL_TONAL_BUTTON_CLASS}
                   >
                     探测 --help
                   </button>
-                  {cliInspect?.probe_status ? (
-                    <span className="text-[11px] text-ink-muted">
-                      {cliInspect.probe_status}
-                    </span>
-                  ) : null}
                 </div>
-                {cliError ? (
-                  <p
-                    role="alert"
-                    className="mt-1.5 text-[11px] leading-4 text-status-danger"
-                  >
-                    {cliError}
-                  </p>
-                ) : null}
-                {cliInspect?.probe_message ? (
-                  <p className="mt-1.5 text-[11px] leading-4 text-ink-muted">
-                    {cliInspect.probe_message}
-                  </p>
-                ) : null}
-
-                {cliOptions.length > 0 ? (
-                  <div className="mt-3">
-                    <p className="text-[11px] font-medium text-ink-muted">
-                      可用参数（点击追加或移除）
-                    </p>
-                    <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      {cliOptions.map((option, index) => {
-                        const flag = resolveCliFlag(option);
-                        if (!flag) return null;
-                        const active = hasCliFlag(cliArgsValue, flag);
-                        return (
-                          <button
-                            key={`${flag}-${index}`}
-                            type="button"
-                            title={resolveCliOptionTitle(option)}
-                            disabled={controlsDisabled}
-                            onClick={() =>
-                              updateDraft({
-                                cli_args: toggleCliFlag(cliArgsValue, flag),
-                              })
-                            }
-                            className={`inline-flex max-w-full cursor-pointer items-center gap-1 truncate rounded-full px-2.5 py-1 font-mono text-[10px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
-                              active
-                                ? "bg-accent-bg text-ink-primary"
-                                : "bg-surface-1 text-ink-secondary hover:bg-surface-3"
-                            }`.trim()}
-                          >
-                            <span className="truncate">
-                              {resolveCliOptionLabel(option)}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ) : null}
-
-                {cliPresets.length > 0 ? (
-                  <div className="mt-3">
-                    <p className="text-[11px] font-medium text-ink-muted">
-                      参数预设（点击套用）
-                    </p>
-                    <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      {cliPresets.map((preset, index) => {
-                        const presetArgs = preset.args ?? "";
-                        const label =
-                          preset.label || preset.name || `预设 ${index + 1}`;
-                        const active =
-                          cliArgsValue.trim() === presetArgs.trim();
-                        return (
-                          <button
-                            key={`${label}-${index}`}
-                            type="button"
-                            title={
-                              preset.desc ||
-                              preset.description ||
-                              presetArgs ||
-                              label
-                            }
-                            disabled={controlsDisabled}
-                            onClick={() =>
-                              updateDraft({ cli_args: presetArgs })
-                            }
-                            className={`inline-flex max-w-full cursor-pointer items-center gap-1 truncate rounded-full px-2.5 py-1 text-[10px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
-                              active
-                                ? "bg-accent-bg text-ink-primary"
-                                : "bg-surface-1 text-ink-secondary hover:bg-surface-3"
-                            }`.trim()}
-                          >
-                            <span className="truncate">{label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ) : null}
               </div>
 
-              {isEmulatorGame ? (
-                <div className="min-w-0">
-                  <label
-                    htmlFor={emuIndexId}
-                    className="block text-[11px] font-medium text-ink-muted"
-                  >
-                    模拟器实例索引覆盖 (emulator_index_override)
-                  </label>
-                  <div className={`${INPUT_FRAME_CLASS} mt-1.5 max-w-[220px]`}>
-                    <input
-                      id={emuIndexId}
-                      type="number"
-                      min={0}
-                      step={1}
-                      value={draft.emulator_index_override ?? ""}
-                      disabled={controlsDisabled}
-                      placeholder={`跟随游戏默认 (${
-                        associatedGame?.emulator_index ?? 0
-                      })`}
-                      onChange={(event) =>
-                        handleEmulatorIndexChange(event.target.value)
-                      }
-                      className="optical-tabular w-full bg-transparent px-2.5 py-1.5 font-mono text-xs text-ink-primary outline-none placeholder:font-sans placeholder:text-ink-subtle disabled:cursor-not-allowed disabled:opacity-60"
-                    />
-                  </div>
-                  <p className="mt-1 text-[11px] leading-4 text-ink-muted">
-                    留空表示跟随关联游戏的默认模拟器索引。
-                  </p>
-                  <div className="mt-1">
-                    <ToggleRow
-                      label="自动启动模拟器 (auto_start_emulator)"
-                      description="运行脚本前自动拉起关联游戏的模拟器实例"
-                      checked={Boolean(draft.auto_start_emulator)}
-                      disabled={controlsDisabled}
-                      onChange={(next) =>
-                        updateDraft({ auto_start_emulator: next })
-                      }
-                    />
-                    <ToggleRow
-                      label="运行结束后关闭模拟器 (close_emulator_after)"
-                      description="脚本结束后关闭本次启动的模拟器释放内存"
-                      checked={Boolean(draft.close_emulator_after)}
-                      disabled={controlsDisabled}
-                      onChange={(next) =>
-                        updateDraft({ close_emulator_after: next })
-                      }
-                    />
-                  </div>
-                </div>
+              {cliError ? (
+                <p
+                  role="alert"
+                  className="mt-1.5 text-[11px] leading-4 text-status-danger"
+                >
+                  {cliError}
+                </p>
+              ) : null}
+              {cliInspect?.probe_message ? (
+                <p className="mt-1.5 text-[11px] leading-4 text-ink-muted">
+                  {cliInspect.probe_message}
+                </p>
               ) : null}
 
-              <div className="min-w-0">
-                <ToggleRow
-                  label="需要管理员权限 (require_admin)"
-                  description="运行或启动客户端时请求 UAC 提权"
-                  checked={Boolean(draft.require_admin)}
-                  disabled={controlsDisabled}
-                  onChange={(next) => updateDraft({ require_admin: next })}
-                />
-              </div>
-            </div>
-          </section>
-
-          {/* Section B · Paths & Ownership */}
-          <section className="mt-4 min-w-0 border-t border-divider/60 pt-4">
-            <SectionHeader
-              index="02"
-              title="路径、归属与外部日志"
-              subtitle="Paths & Ownership"
-            />
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <TextField
-                label="脚本名称 (name)"
-                value={draft.name ?? ""}
-                onChange={(next) => updateDraft({ name: next })}
-                placeholder="例如：日常任务脚本"
-                disabled={controlsDisabled}
-              />
-              <div className="min-w-0">
-                <p className="text-[11px] font-medium text-ink-muted">
-                  归属游戏 (game_id)
+              {cliOptions.length > 0 ? (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {cliOptions.map((option, index) => {
+                    const aliases = resolveCliAliases(option);
+                    const flag = resolveCliFlag(option);
+                    if (aliases.length === 0 || !flag) return null;
+                    const active = hasCliOption(cliArgsValue, aliases);
+                    return (
+                      <button
+                        key={`${flag}-${index}`}
+                        type="button"
+                        title={resolveCliOptionTitle(option)}
+                        disabled={controlsDisabled}
+                        onClick={() =>
+                          updateDraft({
+                            cli_args: toggleCliOption(cliArgsValue, aliases),
+                          })
+                        }
+                        className={`inline-flex max-w-full cursor-pointer items-center gap-1 truncate rounded-full px-2.5 py-1 font-mono text-[10px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
+                          active
+                            ? "bg-accent-bg text-ink-primary"
+                            : "bg-surface-1 text-ink-secondary hover:bg-surface-3"
+                        }`.trim()}
+                      >
+                        <span className="truncate">
+                          {resolveCliOptionLabel(option)}
+                        </span>
+                        {option.kind === "subcommand" ? (
+                          <span className="rounded-full bg-surface-2 px-1.5 py-0.5 font-sans text-[9px] font-medium text-ink-muted">
+                            子命令
+                          </span>
+                        ) : null}
+                        {option.recommended ? (
+                          <span className="rounded-full bg-accent-bg px-1.5 py-0.5 font-sans text-[9px] font-medium text-ink-primary">
+                            推荐
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : cliInspect && !cliLoading && !cliError ? (
+                <p className="mt-1.5 text-[11px] leading-4 text-ink-muted">
+                  {cliInspect.raw_help
+                    ? "参数声明为空，可展开下方原始 --help 输出查看。"
+                    : "该程序无需额外命令行参数或为纯图形客户端。"}
                 </p>
-                <OpticalSelect
-                  options={gameOptions}
-                  value={draft.game_id ?? ""}
-                  onChange={handleGameChange}
-                  ariaLabel="选择归属游戏"
-                  placeholder="未归类脚本"
-                  disabled={controlsDisabled}
-                  size="md"
-                  className="mt-1.5 w-full"
-                  triggerClassName="w-full"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <PathField
-                  label="脚本根目录 (root_dir)"
-                  value={draft.root_dir ?? ""}
-                  onChange={(next) => updateDraft({ root_dir: next })}
-                  onBrowse={() => void handleBrowsePath("root_dir")}
-                  browsing={pickingField === "root_dir"}
-                  disabled={controlsDisabled}
-                  placeholder="例如 tools/MyTool 或绝对目录路径"
-                />
-              </div>
-              <PathField
-                label="CLI 可执行路径 (cli_exec_path)"
-                value={draft.cli_exec_path ?? ""}
-                onChange={(next) => updateDraft({ cli_exec_path: next })}
-                onBrowse={() => void handleBrowsePath("cli_exec_path")}
-                browsing={pickingField === "cli_exec_path"}
-                disabled={controlsDisabled}
-                placeholder="例如 tools/MyTool/run.exe"
-              />
-              <PathField
-                label="GUI 客户端路径 (gui_exec_path)"
-                value={draft.gui_exec_path ?? ""}
-                onChange={(next) => updateDraft({ gui_exec_path: next })}
-                onBrowse={() => void handleBrowsePath("gui_exec_path")}
-                browsing={pickingField === "gui_exec_path"}
-                disabled={controlsDisabled}
-                placeholder="例如 tools/MyTool/client.exe"
-              />
-              <div className="sm:col-span-2">
-                <TextField
-                  label="WebUI 地址 (web_ui_url)"
-                  value={draft.web_ui_url ?? ""}
-                  onChange={(next) => updateDraft({ web_ui_url: next })}
-                  placeholder="例如：http://127.0.0.1:8080"
-                  mono
-                  disabled={controlsDisabled}
-                  type="url"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <PathField
-                  label="外部日志路径 (external_log_path)"
-                  value={draft.external_log_path ?? ""}
-                  onChange={(next) =>
-                    updateDraft({ external_log_path: next })
-                  }
-                  onBrowse={() => void handleBrowsePath("external_log_path")}
-                  browsing={pickingField === "external_log_path"}
-                  disabled={controlsDisabled}
-                  placeholder="选填：留空则纯 stdout 闭环监控"
-                />
+              ) : null}
+
+              {cliInspect?.raw_help ? (
+                <details className="mt-2 rounded-opt-md bg-surface-1 px-2.5 py-1.5">
+                  <summary className="cursor-pointer text-[11px] font-medium text-ink-muted">
+                    查看原始 --help 输出
+                  </summary>
+                  <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] leading-4 text-ink-secondary">
+                    {cliInspect.raw_help}
+                  </pre>
+                </details>
+              ) : null}
+            </div>
+
+            {/* Card-level sandbox preset / blackbox status strip */}
+            <div
+              className={`rounded-opt-md px-3 py-2.5 ${
+                presetActive ? "bg-accent-bg/60" : "bg-surface-1"
+              }`.trim()}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-medium text-ink-secondary">
+                      运行配置沙盒预设
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                        presetActive
+                          ? "bg-accent-bg text-ink-primary"
+                          : "bg-surface-2 text-ink-muted"
+                      }`.trim()}
+                    >
+                      {sandboxStatusLabel}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] leading-4 text-ink-muted">
+                    {sandboxHint}
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                  {hasBlackboxProfile ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleClearBlackbox()}
+                      disabled={controlsDisabled}
+                      title="清除本卡黑盒模板，恢复跟随工具本地配置"
+                      className={SMALL_TONAL_BUTTON_CLASS}
+                    >
+                      清除黑盒
+                    </button>
+                  ) : null}
+                  {hasCardSeqPreset ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleClearPreset()}
+                      disabled={controlsDisabled}
+                      title="清除本卡预设，恢复跟随工具本地配置"
+                      className={SMALL_TONAL_BUTTON_CLASS}
+                    >
+                      清除预设
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => onOpenConfig(tool)}
+                    disabled={controlsDisabled}
+                    className={SMALL_TONAL_BUTTON_CLASS}
+                  >
+                    {sandboxActionLabel}
+                  </button>
+                </div>
               </div>
             </div>
-          </section>
+          </div>
+        </CollapsibleSection>
 
-          {/* Section C · 3-stage Watchdog */}
-          <section className="mt-4 min-w-0 border-t border-divider/60 pt-4">
-            <SectionHeader
-              index="03"
-              title="三阶段看门狗"
-              subtitle="Watchdog"
-            />
-            <ToolWatchdogSection
-              value={mergedWatchdog}
-              externalLogPath={draft.external_log_path}
-              onChange={(nextW) => updateDraft({ watchdog: nextW })}
-            />
-          </section>
+        {/* 02 · Watchdog */}
+        <CollapsibleSection
+          open={watchdogOpen}
+          onToggle={() => setWatchdogOpen((prev) => !prev)}
+          index="02"
+          title="看门狗看护"
+          subtitle="Watchdog"
+          badge={mergedWatchdog.enabled ? "已启用" : "未启用"}
+        >
+          <ToolWatchdogSection
+            toolId={tool.id}
+            value={mergedWatchdog}
+            externalLogPath={draft.external_log_path}
+            disabled={controlsDisabled}
+            onChange={(nextW) => updateDraft({ watchdog: nextW })}
+          />
+        </CollapsibleSection>
 
-          {/* Section D · Version & Update */}
-          <section className="mt-4 min-w-0 border-t border-divider/60 pt-4">
-            <SectionHeader
-              index="04"
-              title="版本检测与更新"
-              subtitle="Version & Update"
+        {/* 03 · Paths & execution mode */}
+        <CollapsibleSection
+          open={pathsOpen}
+          onToggle={() => setPathsOpen((prev) => !prev)}
+          index="03"
+          title="路径与执行模式"
+          subtitle="Paths & Mode"
+          badge={rootDirBound ? "已绑定" : "未绑定"}
+        >
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <PathField
+                label="脚本根目录 (root_dir)"
+                value={draft.root_dir ?? ""}
+                onChange={(next) => updateDraft({ root_dir: next })}
+                onBrowse={() => void handleBrowsePath("root_dir")}
+                browsing={pickingField === "root_dir"}
+                disabled={controlsDisabled}
+                placeholder="例如 tools/MyTool 或绝对目录路径"
+              />
+            </div>
+
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium text-ink-muted">
+                执行模式覆盖 (execution_mode)
+              </p>
+              <OpticalSelect
+                options={EXECUTION_MODE_SELECT_OPTIONS}
+                value={draft.execution_mode_override ?? ""}
+                onChange={(nextMode) =>
+                  updateDraft({ execution_mode_override: nextMode })
+                }
+                ariaLabel="选择执行模式覆盖"
+                disabled={controlsDisabled}
+                size="md"
+                className="mt-1.5 w-full"
+                triggerClassName="w-full"
+              />
+            </div>
+
+            <div className="min-w-0 sm:col-span-2">
+              <p className="text-[11px] font-medium text-ink-muted">
+                当前生效模式
+              </p>
+              <p className="mt-1.5 text-xs text-ink-secondary">
+                {executionModeLabel}
+                {draft.execution_mode_override ? "（单卡覆盖生效中）" : "（跟随适配器默认）"}
+              </p>
+            </div>
+
+            <PathField
+              label="CLI 可执行路径 (cli_exec_path)"
+              value={draft.cli_exec_path ?? ""}
+              onChange={(next) => updateDraft({ cli_exec_path: next })}
+              onBrowse={() => void handleBrowsePath("cli_exec_path")}
+              browsing={pickingField === "cli_exec_path"}
+              disabled={controlsDisabled}
+              placeholder="例如 tools/MyTool/run.exe"
             />
+            <PathField
+              label="GUI 客户端路径 (gui_exec_path)"
+              value={draft.gui_exec_path ?? ""}
+              onChange={(next) => updateDraft({ gui_exec_path: next })}
+              onBrowse={() => void handleBrowsePath("gui_exec_path")}
+              browsing={pickingField === "gui_exec_path"}
+              disabled={controlsDisabled}
+              placeholder="例如 tools/MyTool/client.exe"
+            />
+            <div className="sm:col-span-2">
+              <PathField
+                label="外部日志路径 (external_log_path)"
+                value={draft.external_log_path ?? ""}
+                onChange={(next) => updateDraft({ external_log_path: next })}
+                onBrowse={() => void handleBrowsePath("external_log_path")}
+                browsing={pickingField === "external_log_path"}
+                disabled={controlsDisabled}
+                placeholder="选填：留空则纯 stdout 闭环监控"
+              />
+            </div>
+
+            {showEmulatorOverride ? (
+              <div className="min-w-0 sm:col-span-2">
+                <label
+                  htmlFor={emuIndexId}
+                  className="block text-[11px] font-medium text-ink-muted"
+                >
+                  模拟器实例索引覆盖 (emulator_index_override)
+                </label>
+                <div className={`${INPUT_FRAME_CLASS} mt-1.5 max-w-[220px]`}>
+                  <input
+                    id={emuIndexId}
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={draft.emulator_index_override ?? ""}
+                    disabled={controlsDisabled}
+                    placeholder={`跟随游戏默认 (${
+                      associatedGame?.emulator_index ?? 0
+                    })`}
+                    onChange={(event) =>
+                      handleEmulatorIndexChange(event.target.value)
+                    }
+                    className="optical-tabular w-full bg-transparent px-2.5 py-1.5 font-mono text-xs text-ink-primary outline-none placeholder:font-sans placeholder:text-ink-subtle disabled:cursor-not-allowed disabled:opacity-60"
+                  />
+                </div>
+                <p className="mt-1 text-[11px] leading-4 text-ink-muted">
+                  留空表示跟随关联游戏的默认模拟器索引；填写数字可单卡切号多开。
+                </p>
+                <div className="mt-1">
+                  <ToggleRow
+                    label="自动启动模拟器 (auto_start_emulator)"
+                    description="运行脚本前自动拉起关联游戏的模拟器实例"
+                    checked={Boolean(draft.auto_start_emulator)}
+                    disabled={controlsDisabled}
+                    onChange={(next) =>
+                      updateDraft({ auto_start_emulator: next })
+                    }
+                  />
+                  <ToggleRow
+                    label="运行结束后关闭模拟器 (close_emulator_after)"
+                    description="脚本结束后关闭本次启动的模拟器释放内存"
+                    checked={Boolean(draft.close_emulator_after)}
+                    disabled={controlsDisabled}
+                    onChange={(next) =>
+                      updateDraft({ close_emulator_after: next })
+                    }
+                  />
+                </div>
+              </div>
+            ) : null}
+
+            <div className="min-w-0 sm:col-span-2">
+              <ToggleRow
+                label="需要管理员权限 (require_admin)"
+                description="运行或启动客户端时请求 UAC 提权"
+                checked={Boolean(draft.require_admin)}
+                disabled={controlsDisabled}
+                onChange={(next) => updateDraft({ require_admin: next })}
+              />
+            </div>
+          </div>
+        </CollapsibleSection>
+
+        {/* 04 · Basic attributes */}
+        <CollapsibleSection
+          open={basicOpen}
+          onToggle={() => setBasicOpen((prev) => !prev)}
+          index="04"
+          title="基础属性"
+          subtitle="Attributes"
+          badge="属性"
+        >
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <TextField
+              label="脚本名称 (name)"
+              value={draft.name ?? ""}
+              onChange={(next) => updateDraft({ name: next })}
+              placeholder="例如：日常任务脚本"
+              disabled={controlsDisabled}
+            />
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium text-ink-muted">
+                归属游戏 (game_id)
+              </p>
+              <OpticalSelect
+                options={gameOptions}
+                value={draft.game_id ?? ""}
+                onChange={handleGameChange}
+                ariaLabel="选择归属游戏"
+                placeholder="未归类脚本"
+                disabled={controlsDisabled}
+                size="md"
+                className="mt-1.5 w-full"
+                triggerClassName="w-full"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <TextField
+                label="WebUI 地址 (web_ui_url)"
+                value={draft.web_ui_url ?? ""}
+                onChange={(next) => updateDraft({ web_ui_url: next })}
+                placeholder="例如：http://127.0.0.1:8080"
+                mono
+                disabled={controlsDisabled}
+                type="url"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <TextField
+                label="备注 (notes)"
+                value={draft.notes ?? ""}
+                onChange={(next) => updateDraft({ notes: next })}
+                placeholder="记录脚本用途、注意事项或账号说明"
+                disabled={controlsDisabled}
+              />
+            </div>
+          </div>
+        </CollapsibleSection>
+
+        {/* 05 · Version & update */}
+        <CollapsibleSection
+          open={updateOpen}
+          onToggle={() => setUpdateOpen((prev) => !prev)}
+          index="05"
+          title="版本更新"
+          subtitle="Version"
+          badge={headerVersion}
+        >
+          <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <span className="optical-tabular rounded-full bg-surface-1 px-2.5 py-1 font-mono text-[11px] text-ink-secondary">
-                {currentVersionLabel}
+                本地：{currentVersionLabel}
               </span>
               <span className="text-xs text-ink-subtle" aria-hidden="true">
                 →
               </span>
-              <span className="optical-tabular rounded-full bg-surface-1 px-2.5 py-1 font-mono text-[11px] text-ink-secondary">
-                {latestVersionLabel}
-              </span>
+              {githubVersionUrl ? (
+                <a
+                  href={githubVersionUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(event) => void handleOpenGithubVersion(event)}
+                  title="用默认浏览器打开对应的 GitHub 版本页面"
+                  className="optical-tabular inline-flex max-w-full items-center gap-1 truncate rounded-full bg-surface-1 px-2.5 py-1 font-mono text-[11px] text-ink-secondary transition-colors duration-150 hover:bg-surface-3 hover:text-ink-primary"
+                >
+                  <span className="truncate">最新：{latestVersionLabel}</span>
+                  <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                </a>
+              ) : (
+                <span
+                  title="请先在更新设置中填写 GitHub 仓库 (owner/repo)"
+                  className="optical-tabular inline-flex max-w-full items-center gap-1 truncate rounded-full bg-surface-1 px-2.5 py-1 font-mono text-[11px] text-ink-muted"
+                >
+                  最新：{latestVersionLabel}
+                </span>
+              )}
               {hasUpdateFlag ? (
                 <span className="rounded-full bg-surface-1 px-2 py-0.5 text-[10px] font-medium text-status-warning">
                   有可用更新
@@ -1577,7 +2585,7 @@ export function ToolCard({
               ) : null}
             </div>
 
-            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="min-w-0">
                 <p className="text-[11px] font-medium text-ink-muted">
                   更新方式 (update.method)
@@ -1622,17 +2630,17 @@ export function ToolCard({
               </div>
             </div>
 
-            <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => void handleCheckUpdate()}
-                disabled={
-                  checkingUpdate ||
-                  updating ||
-                  controlsDisabled
-                }
-                className={TONAL_BUTTON_CLASS}
+                disabled={checkingUpdate || updating || controlsDisabled}
+                className={SMALL_TONAL_BUTTON_CLASS}
               >
+                <RefreshCw
+                  className={`h-3 w-3 ${checkingUpdate ? "animate-spin" : ""}`.trim()}
+                  aria-hidden="true"
+                />
                 {checkingUpdate ? "检查中…" : "检查更新"}
               </button>
               <button
@@ -1642,17 +2650,18 @@ export function ToolCard({
                   updating ||
                   checkingUpdate ||
                   controlsDisabled ||
-                  isRunning ||
+                  isTaskRunning ||
                   hasSiblingRunning
                 }
-                className={TONAL_BUTTON_CLASS}
+                className={SMALL_TONAL_BUTTON_CLASS}
               >
+                <Download className="h-3 w-3" aria-hidden="true" />
                 {updating ? "更新中…" : "执行更新"}
               </button>
             </div>
 
             {updateProgress ? (
-              <div className="mt-3" role="status" aria-live="polite">
+              <div role="status" aria-live="polite">
                 <div className="flex items-center justify-between gap-2 text-[11px] leading-4">
                   <span
                     className={`min-w-0 truncate ${
@@ -1663,8 +2672,15 @@ export function ToolCard({
                   >
                     {progressMessage}
                   </span>
-                  <span className="optical-tabular shrink-0 font-mono text-ink-secondary">
-                    {Math.round(progressPercent)}%
+                  <span className="flex shrink-0 items-center gap-2">
+                    {progressSpeed ? (
+                      <span className="optical-tabular font-mono text-[10px] text-ink-muted">
+                        {progressSpeed}
+                      </span>
+                    ) : null}
+                    <span className="optical-tabular font-mono text-ink-secondary">
+                      {Math.round(progressPercent)}%
+                    </span>
                   </span>
                 </div>
                 <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-surface-1">
@@ -1677,22 +2693,28 @@ export function ToolCard({
                 </div>
               </div>
             ) : null}
-          </section>
-        </div>
-      </OpticalCollapse>
+          </div>
+        </CollapsibleSection>
+      </div>
 
-      {/* Save strip (Zero-Gap: spacing lives inside the collapse child) */}
-      <OpticalCollapse open={isDirty}>
-        <div className="pt-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-divider/60 pt-4">
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-status-warning">
-              <span
-                className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-warning"
-                aria-hidden="true"
-              />
-              有未保存修改
-            </span>
-            <div className="flex shrink-0 items-center gap-1.5">
+      {/* Compact footer save bar */}
+      <footer className="mt-4 border-t border-divider/60 pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            {isDirty ? (
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-status-warning">
+                <span
+                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-warning"
+                  aria-hidden="true"
+                />
+                有未保存修改
+              </span>
+            ) : (
+              <span className="text-[11px] text-ink-muted">配置与已保存一致</span>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {isDirty ? (
               <button
                 type="button"
                 onClick={handleDiscard}
@@ -1701,18 +2723,19 @@ export function ToolCard({
               >
                 放弃修改
               </button>
-              <button
-                type="button"
-                onClick={() => void handleSave()}
-                disabled={controlsDisabled}
-                className="optical-btn-primary inline-flex h-8 min-w-[92px] items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {saving ? "保存中…" : "保存配置"}
-              </button>
-            </div>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => void handleSave()}
+              disabled={controlsDisabled || (!isDirty && !saving)}
+              className="optical-btn-primary inline-flex h-8 min-w-[92px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Save className="h-3.5 w-3.5" aria-hidden="true" />
+              {saving ? "保存中…" : "保存配置"}
+            </button>
           </div>
         </div>
-      </OpticalCollapse>
+      </footer>
 
       {confirmDelete ? (
         <ConfirmDialog

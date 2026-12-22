@@ -562,7 +562,7 @@ describe("SchedulesSection + ScheduleEditorModal", () => {
     });
   });
 
-  it("clones a schedule with a unique 副本 name and disabled Windows sync", async () => {
+  it("clones a schedule with a unique 副本 name, preserved enabled state, and disabled Windows sync", async () => {
     const source = makeSchedule({
       id: "s1",
       name: "每日计划",
@@ -586,7 +586,7 @@ describe("SchedulesSection + ScheduleEditorModal", () => {
     const clone = apiMock.saveSchedule.mock.calls[0]?.[0] as ScheduleItem;
     expect(clone).toMatchObject({
       name: "每日计划 副本 2",
-      enabled: false,
+      enabled: true,
       sync_to_windows: false,
       target_type: "queue",
       target_id: "q1",
@@ -732,7 +732,7 @@ describe("formatScheduleSummary", () => {
     ).toBe("每月 1日 04:30");
   });
 
-  it("formats once schedules with datetime and unset fallback", () => {
+  it("formats once schedules with current-year short dates, other-year full dates, and unset fallback", () => {
     expect(
       formatScheduleSummary(
         makeSchedule({
@@ -740,7 +740,15 @@ describe("formatScheduleSummary", () => {
           once_datetime: "2026-12-31 23:59",
         }),
       ),
-    ).toBe("单次 2026-12-31 23:59");
+    ).toBe("单次 12-31 23:59");
+    expect(
+      formatScheduleSummary(
+        makeSchedule({
+          schedule_mode: "once",
+          once_datetime: "2029-01-05 08:00",
+        }),
+      ),
+    ).toBe("单次 2029-01-05 08:00");
     expect(
       formatScheduleSummary(
         makeSchedule({

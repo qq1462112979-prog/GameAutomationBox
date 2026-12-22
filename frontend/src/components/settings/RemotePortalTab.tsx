@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import {
   Check,
   Copy,
+  ExternalLink,
   Eye,
   EyeOff,
   LogOut,
@@ -16,10 +17,12 @@ import {
 import {
   ApiError,
   allowRemoteFirewall,
+  apiGet,
   createRemotePairingQr,
   generateRemotePin,
   getRemoteInfo,
   logoutRemote,
+  openExternalUrl,
   restartRemoteServer,
   saveRemoteConfig,
 } from "../../api/client.js";
@@ -33,7 +36,7 @@ import {
   OpticalSelect,
   type OpticalSelectOption,
 } from "../../optical/react/index.js";
-import { useGabToast } from "../../store/realtimeStore.js";
+import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
 import { ConfirmDialog } from "../shell/ConfirmDialog.js";
 
 function describeError(error: unknown, fallback: string): string {
@@ -95,6 +98,7 @@ function SettingSwitchRow({
  */
 export function RemotePortalTab() {
   const toast = useGabToast();
+  const { refreshState } = useGabStore();
   const statusTitleId = useId();
   const configTitleId = useId();
   const qrTitleId = useId();
@@ -130,6 +134,7 @@ export function RemotePortalTab() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const requestSeqRef = useRef(0);
+  const qrSeqRef = useRef(0);
   const copyTimerRef = useRef<number | null>(null);
 
   const applyInfo = useCallback((next: RemoteInfoResponse) => {
@@ -173,6 +178,7 @@ export function RemotePortalTab() {
     void loadInfo();
     return () => {
       requestSeqRef.current += 1;
+      qrSeqRef.current += 1;
     };
   }, [loadInfo]);
 
@@ -387,6 +393,32 @@ export function RemotePortalTab() {
         title: "后端服务正在重启",
         description: res.message || "服务将在 1~2 秒内自动恢复连接",
       });
+      // Poll /api/state until the backend comes back online (remote_portal.js parity).
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        await new Promise<void>((resolve) => {
+          window.setTimeout(resolve, 750);
+        });
+        try {
+          await apiGet<unknown>("/api/state");
+          if (typeof refreshState === "function") {
+            await refreshState();
+          }
+          await loadInfo({ silent: true });
+          toast({
+            type: "success",
+            title: "监听服务已重启并生效",
+            description: "已重新连接 GAB 后台服务",
+          });
+          return;
+        } catch {
+          // Backend still restarting; retry on next tick.
+        }
+      }
+      toast({
+        type: "warning",
+        title: "等待后端恢复超时",
+        description: "请稍后手动刷新页面确认服务状态",
+      });
     } catch (error) {
       toast({
         type: "error",
@@ -396,7 +428,7 @@ export function RemotePortalTab() {
     } finally {
       setRestarting(false);
     }
-  }, [restarting, toast]);
+  }, [loadInfo, refreshState, restarting, toast]);
 
   const handleConfirmRestart = useCallback(async () => {
     await performRestart();
@@ -433,7 +465,8 @@ export function RemotePortalTab() {
   }, [loggingOut, toast]);
 
   const handleGenerateQr = useCallback(async () => {
-    if (!selectedEndpoint || qrBusy) return;
+    if (!selectedEndpoint) return;
+    const seq = ++qrSeqRef.current;
     setQrBusy(true);
     setQrError(null);
     setQrResult(null);
@@ -443,6 +476,8 @@ export function RemotePortalTab() {
         base_url: selectedEndpoint.base_url,
         with_pairing_code: isLocal && withPairingCode,
       });
+      if (seq !== qrSeqRef.current) return;
+      if (!res || typeof res !== "object") return;
       if (res.success === false) {
         setQrError(res.error || "生成配对二维码失败");
         return;
@@ -450,11 +485,80 @@ export function RemotePortalTab() {
       setQrResult(res);
       setQrRemaining(typeof res.ttl_seconds === "number" ? res.ttl_seconds : 0);
     } catch (error) {
+      if (seq !== qrSeqRef.current) return;
       setQrError(describeError(error, "生成配对二维码失败"));
     } finally {
-      setQrBusy(false);
+      if (seq === qrSeqRef.current) setQrBusy(false);
     }
-  }, [isLocal, qrBusy, selectedEndpoint, withPairingCode]);
+  }, [isLocal, selectedEndpoint, withPairingCode]);
+
+  // Auto-refresh QR whenever the selected endpoint, runtime port, or auth/PIN
+  // related toggles change (matching refreshSelectedRemoteQr).
+  const qrAutoKey = selectedEndpoint
+    ? [
+        selectedEndpoint.id,
+        selectedEndpoint.base_url,
+        String(info?.runtime_port ?? ""),
+        enabled ? "1" : "0",
+        requirePin ? "1" : "0",
+        isLocal && withPairingCode ? "1" : "0",
+      ].join("|")
+    : "";
+
+  useEffect(() => {
+    if (!qrAutoKey || !selectedEndpoint) return;
+    void handleGenerateQr();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [qrAutoKey]);
+
+  const mobileTargetUrl = selectedEndpoint
+    ? selectedEndpoint.mobile_url ||
+      `${selectedEndpoint.base_url.replace(/\/+$/, "")}/m`
+    : "";
+
+  const handleCopyMobileUrl = useCallback(async () => {
+    if (!mobileTargetUrl) return;
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("当前环境不支持剪贴板写入");
+      }
+      await navigator.clipboard.writeText(mobileTargetUrl);
+      toast({
+        type: "success",
+        title: "已复制手机端访问链接",
+        description: mobileTargetUrl,
+      });
+    } catch (error) {
+      toast({
+        type: "error",
+        title: "复制移动访问地址失败",
+        description: describeError(error, "剪贴板不可用"),
+      });
+    }
+  }, [mobileTargetUrl, toast]);
+
+  const handlePreviewMobile = useCallback(async () => {
+    const port = info?.runtime_port || 8765;
+    const url = `http://127.0.0.1:${port}/m`;
+    const opened = window.open(url, "_blank", "width=430,height=860");
+    if (opened) return;
+    try {
+      const res = await openExternalUrl(url);
+      if (res && res.success === false) {
+        toast({
+          type: "error",
+          title: "打开本机移动端预览失败",
+          description: res.error || "无法唤起系统默认浏览器",
+        });
+      }
+    } catch (error) {
+      toast({
+        type: "error",
+        title: "打开本机移动端预览失败",
+        description: describeError(error, "无法唤起系统默认浏览器"),
+      });
+    }
+  }, [info?.runtime_port, toast]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -901,6 +1005,29 @@ export function RemotePortalTab() {
                     </p>
                   </div>
                 ) : null}
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void handleCopyMobileUrl();
+                    }}
+                    disabled={!mobileTargetUrl}
+                    className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    复制移动访问地址
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void handlePreviewMobile();
+                    }}
+                    className="optical-btn-ghost inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    本机预览移动端 (/m)
+                  </button>
+                </div>
               </>
             ) : (
               <p className="mt-1.5 text-xs text-ink-muted">

@@ -1,3 +1,15 @@
+// jsdom does not implement scrolling APIs; install no-op polyfills so
+// components that scroll the terminal or active options stay quiet in tests.
+if (typeof window !== "undefined") {
+  window.scrollTo = () => {};
+}
+if (
+  typeof HTMLElement !== "undefined" &&
+  typeof HTMLElement.prototype.scrollIntoView !== "function"
+) {
+  HTMLElement.prototype.scrollIntoView = () => {};
+}
+
 // Node 26 exposes an experimental `localStorage` that resolves to `undefined`
 // without `--localstorage-file`, which breaks jsdom consumers such as
 // `window.localStorage.clear()`. Install a clean in-memory fallback when the

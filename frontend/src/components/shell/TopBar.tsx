@@ -1,4 +1,12 @@
-import { Activity, Download, Minus, Square, X } from "lucide-react";
+import { useState } from "react";
+import {
+  Activity,
+  Download,
+  Minus,
+  Smartphone,
+  Square,
+  X,
+} from "lucide-react";
 import type { NavView, RealtimeConnectionState } from "../../api/types.js";
 import {
   executeTauriCloseFlow,
@@ -16,6 +24,7 @@ import { useGabStore } from "../../store/realtimeStore.js";
 
 export interface TopBarProps {
   onNavigate?: (view: NavView) => void;
+  onOpenRemote?: () => void;
   diagnosticsOpen?: boolean;
   onToggleDiagnostics?: () => void;
   onAskClose?: () => void | Promise<void>;
@@ -46,26 +55,39 @@ function togglePillClass(active: boolean): string {
   ].join(" ");
 }
 
+function normalizeVersionLabel(raw: string | undefined): string {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return "v0.7.3";
+  return trimmed.startsWith("v") ? trimmed : `v${trimmed}`;
+}
+
 /**
  * Sticky borderless `.optical-flat-nav` header living outside `#optical-viewport`.
  * Carries the Tauri drag region while marking every interactive control as non-drag.
  */
 export function TopBar({
   onNavigate,
+  onOpenRemote,
   diagnosticsOpen = false,
   onToggleDiagnostics,
   onAskClose,
 }: TopBarProps) {
-  const { state, selfUpdate, connectionState } = useGabStore();
+  const { state, selfUpdate, connectionState, authStatus, openSettingsTab } =
+    useGabStore();
   const { config, updateConfig } = useOpticalConfig();
+  const [brandIconFailed, setBrandIconFailed] = useState(false);
 
   const tauriShell = isTauriShell();
-  const versionLabel = selfUpdate?.current_version ?? "v0.7.3";
+  const versionLabel = normalizeVersionLabel(
+    selfUpdate?.current_version ?? "0.7.3"
+  );
   const lastCheck = selfUpdate?.last_check ?? null;
   const hasUpdate = Boolean(lastCheck?.has_update);
   const latestVersion = lastCheck?.latest_version ?? "";
   const connection = CONNECTION_META[connectionState];
-  const remoteEnabled = Boolean(state.config?.remote?.enabled);
+  const remoteEnabled = Boolean(
+    state.config?.remote?.enabled ?? authStatus?.remote_enabled
+  );
   const anomalyCount = state.anomalies?.length ?? 0;
 
   const handleThemeChange = (theme: OpticalTheme) => {
@@ -80,30 +102,60 @@ export function TopBar({
     updateConfig({ ambient: config.ambient === "on" ? "off" : "on" });
   };
 
+  const handleOpenRemote = () => {
+    if (onOpenRemote) {
+      onOpenRemote();
+      return;
+    }
+    openSettingsTab("remote");
+  };
+
   const handleCloseWindow = () => {
-    void executeTauriCloseFlow(
-      state.config?.settings?.close_to_tray_behavior,
-      Boolean(state.tray_status?.active),
-      async () => {
+    void executeTauriCloseFlow({
+      behavior: state.config?.settings?.close_to_tray_behavior,
+      trayRunning: Boolean(state.tray_status?.active),
+      trayActive: Boolean(state.tray_status?.active),
+      runningTools: state.running_tools,
+      queueRunning: Boolean(state.queue_state?.running),
+      onAsk: async () => {
         await onAskClose?.();
-      }
-    );
+      },
+    });
   };
 
   return (
-    <header className="optical-flat-nav" data-tauri-drag-region data-testid="gab-topbar">
+    <header
+      className="optical-flat-nav"
+      data-tauri-drag-region
+      data-testid="gab-topbar"
+    >
       <div
-        className="mx-auto flex min-h-12 max-w-[1440px] flex-wrap items-center gap-2 px-3 py-2 sm:px-4"
+        className="mx-auto flex min-h-12 max-w-[1680px] flex-wrap items-center gap-2 px-3 py-2 sm:px-4"
         data-tauri-drag-region
       >
-        <div className="mr-auto flex min-w-0 items-center gap-2" data-tauri-drag-region>
-          <span
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-opt-sm bg-surface-2 font-mono text-[10px] font-semibold text-ink-primary"
-            aria-hidden="true"
-          >
-            GB
+        <div
+          className="mr-auto flex min-w-0 items-center gap-2"
+          data-tauri-drag-region
+        >
+          {brandIconFailed ? (
+            <span
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-surface-2 font-mono text-[10px] font-semibold text-ink-primary"
+              aria-hidden="true"
+            >
+              GB
+            </span>
+          ) : (
+            <img
+              src="/static/assets/pwa-192.png"
+              alt="GAB"
+              className="h-7 w-7 rounded-lg object-contain shrink-0"
+              onError={() => setBrandIconFailed(true)}
+            />
+          )}
+          <span className="hidden whitespace-nowrap text-sm font-semibold tracking-tight text-ink-primary sm:inline">
+            GameAutomationBox
           </span>
-          <span className="whitespace-nowrap text-sm font-semibold tracking-tight text-ink-primary">
+          <span className="whitespace-nowrap text-sm font-semibold tracking-tight text-ink-primary sm:hidden">
             GAB
           </span>
           <span className="optical-tabular inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 font-mono text-[10px] text-ink-muted">
@@ -124,6 +176,9 @@ export function TopBar({
               </span>
             </button>
           ) : null}
+          <span className="hidden border-l border-divider pl-2.5 text-[11px] whitespace-nowrap text-ink-muted xl:inline">
+            二游自动化日常控制台
+          </span>
         </div>
 
         <div
@@ -143,18 +198,26 @@ export function TopBar({
             <span className="whitespace-nowrap">{connection.label}</span>
           </div>
 
-          {remoteEnabled ? (
+          <button
+            id="btnRemotePortalTop"
+            type="button"
+            data-tauri-drag-region="false"
+            onClick={handleOpenRemote}
+            title="配置安卓移动入口与局域网/远程扫码控制"
+            className="optical-btn-tonal inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium"
+          >
+            <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>安卓入口</span>
             <span
-              className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-surface-2 px-2.5 text-[11px] text-ink-muted"
-              title="远程访问已启用"
-            >
-              <span
-                className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-info"
-                aria-hidden="true"
-              />
-              远程
-            </span>
-          ) : null}
+              id="remoteTopDot"
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 shrink-0 rounded-full transition-colors duration-200 ${
+                remoteEnabled
+                  ? "bg-status-success ring-2 ring-status-success/25"
+                  : "bg-ink-subtle"
+              }`}
+            />
+          </button>
 
           <div data-tauri-drag-region="false" className="shrink-0">
             <OpticalSegmentedControl
@@ -207,7 +270,7 @@ export function TopBar({
             aria-pressed={diagnosticsOpen}
             title="切换右侧诊断侧栏"
             onClick={() => onToggleDiagnostics?.()}
-            className={`inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium cursor-pointer transition-colors duration-150 ${
+            className={`inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium transition-colors duration-150 ${
               diagnosticsOpen ? "bg-accent-bg text-ink-primary" : "optical-btn-tonal"
             }`}
           >
@@ -233,7 +296,7 @@ export function TopBar({
                 onClick={() => {
                   void minimizeTauriWindow();
                 }}
-                className="optical-btn-ghost inline-flex h-7 w-7 items-center justify-center rounded-full cursor-pointer"
+                className="optical-btn-ghost inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full"
               >
                 <Minus className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -245,7 +308,7 @@ export function TopBar({
                 onClick={() => {
                   void toggleMaximizeTauriWindow();
                 }}
-                className="optical-btn-ghost inline-flex h-7 w-7 items-center justify-center rounded-full cursor-pointer"
+                className="optical-btn-ghost inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full"
               >
                 <Square className="h-3 w-3" aria-hidden="true" />
               </button>
@@ -255,7 +318,7 @@ export function TopBar({
                 aria-label="关闭窗口"
                 title="关闭窗口"
                 onClick={handleCloseWindow}
-                className="optical-btn-ghost inline-flex h-7 w-7 items-center justify-center rounded-full cursor-pointer"
+                className="optical-btn-ghost inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -267,7 +330,10 @@ export function TopBar({
               className="optical-btn-tonal inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium"
             >
               旧版控制台
-              <span className="font-mono text-[10px] text-ink-muted" aria-hidden="true">
+              <span
+                className="font-mono text-[10px] text-ink-muted"
+                aria-hidden="true"
+              >
                 /
               </span>
             </a>

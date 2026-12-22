@@ -5,7 +5,26 @@ import type {
   ReactNode,
 } from "react";
 
-const DRAG_ACTIVATION_PX = 4;
+const HANDLE_DRAG_THRESHOLD_PX = 3;
+const CARD_DRAG_THRESHOLD_PX = 5;
+const EDGE_SCROLL_ZONE_PX = 48;
+const EDGE_SCROLL_MAX_STEP_PX = 14;
+const CLICK_SUPPRESS_MS = 150;
+
+const INTERACTIVE_DRAG_IGNORE_SELECTOR = [
+  "input",
+  "textarea",
+  "select",
+  "button",
+  "a",
+  "label",
+  '[contenteditable="true"]',
+  '[contenteditable=""]',
+  '[data-no-drag="true"]',
+  '[role="switch"]',
+  '[role="combobox"]',
+  '[role="button"]',
+].join(", ");
 
 type DropPosition = "before" | "after";
 
@@ -62,7 +81,9 @@ export interface SortableListProps<T> {
   lumaFocus?: boolean;
   className?: string;
   itemClassName?: string;
+  itemLabel?: string;
   emptyState?: ReactNode;
+  allowCardDrag?: boolean;
 }
 
 interface ActiveDragState {
@@ -82,6 +103,42 @@ function escapeSelectorValue(value: string): string {
   return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 }
 
+function findScrollableAncestor(node: HTMLElement | null): HTMLElement | null {
+  if (typeof window === "undefined") return null;
+  let current: HTMLElement | null = node?.parentElement ?? null;
+  while (current) {
+    if (
+      current === document.body ||
+      current === document.documentElement
+    ) {
+      break;
+    }
+    const style = window.getComputedStyle(current);
+    const overflowY = style.overflowY || style.overflow;
+    if (/(auto|scroll|overlay)/.test(overflowY)) {
+      return current;
+    }
+    current = current.parentElement;
+  }
+  const scrolling = document.scrollingElement;
+  if (scrolling instanceof HTMLElement) {
+    return scrolling;
+  }
+  return null;
+}
+
+function stripGhostAttributes(root: HTMLElement): void {
+  root.removeAttribute("id");
+  root.removeAttribute("data-sortable-key");
+  root.removeAttribute("data-dragging");
+  root.removeAttribute("data-drop-target");
+  root.removeAttribute("data-drag-handle");
+  root.querySelectorAll("[id]").forEach((node) => node.removeAttribute("id"));
+  root
+    .querySelectorAll("[data-drag-handle]")
+    .forEach((node) => node.removeAttribute("data-drag-handle"));
+}
+
 export function SortableList<T>({
   items,
   getKey,
@@ -92,13 +149,17 @@ export function SortableList<T>({
   lumaFocus = true,
   className,
   itemClassName,
+  itemLabel,
   emptyState,
+  allowCardDrag = true,
 }: SortableListProps<T>) {
   const isDisabled = disabled === true;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const itemRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const activeDragRef = useRef<ActiveDragState | null>(null);
   const sessionCleanupRef = useRef<(() => void) | null>(null);
+  const suppressClickRef = useRef(false);
+  const clickSuppressTimerRef = useRef<number | null>(null);
   const [activeDrag, setActiveDrag] = useState<ActiveDragState | null>(null);
 
   useEffect(() => {
@@ -106,6 +167,11 @@ export function SortableList<T>({
       const cleanup = sessionCleanupRef.current;
       sessionCleanupRef.current = null;
       cleanup?.();
+      if (clickSuppressTimerRef.current !== null) {
+        window.clearTimeout(clickSuppressTimerRef.current);
+        clickSuppressTimerRef.current = null;
+      }
+      suppressClickRef.current = false;
     };
   }, []);
 
@@ -169,23 +235,52 @@ export function SortableList<T>({
   const beginDrag = (
     e: ReactPointerEvent<HTMLElement>,
     fromIndex: number,
+    fromHandle: boolean,
   ): void => {
     if (isDisabled || items.length <= 1) return;
     if (activeDragRef.current || sessionCleanupRef.current) return;
-    const isNonMousePointer =
-      e.pointerType === "touch" || e.pointerType === "pen";
-    if (!isNonMousePointer && e.button !== 0) return;
+    const button = typeof e.button === "number" ? e.button : 0;
+    const pointerType = typeof e.pointerType === "string" ? e.pointerType : "mouse";
+    const isNonMousePointer = pointerType === "touch" || pointerType === "pen";
+    if (!isNonMousePointer && button !== 0) return;
 
-    const startY = e.clientY;
+    const sourceNode = itemRefs.current.get(getKey(items[fromIndex]));
+    if (!sourceNode) return;
+
+    const dragNode: HTMLDivElement = sourceNode;
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    const rect = dragNode.getBoundingClientRect();
+    const normalizeCoord = (value: number): number =>
+      typeof value === "number" && Number.isFinite(value) ? value : 0;
+    const startX = normalizeCoord(e.clientX);
+    const startY = normalizeCoord(e.clientY);
+    const offsetX = startX - rect.left;
+    const offsetY = startY - rect.top;
+    const dragWidth = rect.width;
+    const dragHeight = rect.height;
+    const threshold = fromHandle
+      ? HANDLE_DRAG_THRESHOLD_PX
+      : CARD_DRAG_THRESHOLD_PX;
+    const scrollAncestor = findScrollableAncestor(sourceNode);
+
     let activated = false;
+    let ghostEl: HTMLElement | null = null;
+    let lastClientY = startY;
+    let previousBodyCursor: string | null = null;
+    let previousBodyUserSelect: string | null = null;
+    let autoScrollActive = false;
+    let autoScrollFrame: number | null = null;
 
     function computeDrop(clientY: number): ActiveDragState | null {
       const entries: ItemRectEntry[] = [];
       items.forEach((item, index) => {
         const node = itemRefs.current.get(getKey(item));
         if (!node) return;
-        const rect = node.getBoundingClientRect();
-        entries.push({ index, top: rect.top, bottom: rect.bottom });
+        const nodeRect = node.getBoundingClientRect();
+        entries.push({ index, top: nodeRect.top, bottom: nodeRect.bottom });
       });
       if (entries.length === 0) return null;
 
@@ -222,11 +317,137 @@ export function SortableList<T>({
       };
     }
 
+    function applyBodyDragLock(): void {
+      if (previousBodyCursor === null) {
+        previousBodyCursor = document.body.style.cursor;
+      }
+      if (previousBodyUserSelect === null) {
+        previousBodyUserSelect = document.body.style.userSelect;
+      }
+      document.body.style.cursor = "grabbing";
+      document.body.style.userSelect = "none";
+    }
+
+    function restoreBodyDragLock(): void {
+      if (previousBodyCursor !== null) {
+        document.body.style.cursor = previousBodyCursor;
+        previousBodyCursor = null;
+      }
+      if (previousBodyUserSelect !== null) {
+        document.body.style.userSelect = previousBodyUserSelect;
+        previousBodyUserSelect = null;
+      }
+    }
+
+    function createGhost(clientX: number, clientY: number): HTMLElement {
+      const ghost = dragNode.cloneNode(true) as HTMLElement;
+      stripGhostAttributes(ghost);
+      ghost.setAttribute("aria-hidden", "true");
+      ghost.setAttribute("data-sortable-ghost", "true");
+      ghost.classList.add("pointer-events-none", "select-none");
+      ghost.style.position = "fixed";
+      ghost.style.left = `${clientX - offsetX}px`;
+      ghost.style.top = `${clientY - offsetY}px`;
+      ghost.style.width = `${dragWidth}px`;
+      if (dragHeight > 0) {
+        ghost.style.height = `${dragHeight}px`;
+      }
+      ghost.style.margin = "0";
+      ghost.style.boxSizing = "border-box";
+      ghost.style.pointerEvents = "none";
+      ghost.style.zIndex = "9999";
+      ghost.style.opacity = "0.92";
+      ghost.style.transform = "scale(1.01)";
+      ghost.style.transformOrigin = "center";
+      ghost.style.willChange = "left, top";
+      ghost.style.boxShadow =
+        "0 18px 40px -12px rgba(0, 0, 0, 0.45), 0 8px 18px -8px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.06)";
+      ghost.style.transition = "box-shadow 120ms ease, opacity 120ms ease";
+      document.body.appendChild(ghost);
+      return ghost;
+    }
+
+    function edgeScrollBy(clientY: number): boolean {
+      if (!scrollAncestor) return false;
+      const isDocumentScroller =
+        scrollAncestor === document.scrollingElement ||
+        scrollAncestor === document.documentElement ||
+        scrollAncestor === document.body;
+      const ancestorRect = scrollAncestor.getBoundingClientRect();
+      const viewTop = isDocumentScroller ? 0 : ancestorRect.top;
+      const viewBottom = isDocumentScroller
+        ? window.innerHeight
+        : ancestorRect.bottom;
+      if (viewBottom <= viewTop) return false;
+
+      let delta = 0;
+      if (
+        clientY < viewTop + EDGE_SCROLL_ZONE_PX &&
+        clientY >= viewTop - EDGE_SCROLL_ZONE_PX
+      ) {
+        const ratio = Math.min(
+          1,
+          Math.max(0, (viewTop + EDGE_SCROLL_ZONE_PX - clientY) / EDGE_SCROLL_ZONE_PX),
+        );
+        delta = -Math.max(2, Math.round(ratio * EDGE_SCROLL_MAX_STEP_PX));
+      } else if (
+        clientY > viewBottom - EDGE_SCROLL_ZONE_PX &&
+        clientY <= viewBottom + EDGE_SCROLL_ZONE_PX
+      ) {
+        const ratio = Math.min(
+          1,
+          Math.max(0, (clientY - (viewBottom - EDGE_SCROLL_ZONE_PX)) / EDGE_SCROLL_ZONE_PX),
+        );
+        delta = Math.max(2, Math.round(ratio * EDGE_SCROLL_MAX_STEP_PX));
+      }
+      if (delta === 0) return false;
+
+      const before = scrollAncestor.scrollTop;
+      const maxScroll = Math.max(
+        0,
+        scrollAncestor.scrollHeight - scrollAncestor.clientHeight,
+      );
+      const next = Math.min(maxScroll, Math.max(0, before + delta));
+      if (next === before) return false;
+      scrollAncestor.scrollTop = next;
+      return true;
+    }
+
+    function autoScrollTick(): void {
+      if (!autoScrollActive) return;
+      if (activated && edgeScrollBy(lastClientY)) {
+        updateDrop(lastClientY);
+      }
+      autoScrollFrame = window.requestAnimationFrame(autoScrollTick);
+    }
+
+    function startAutoScroll(): void {
+      if (autoScrollActive) return;
+      if (typeof window.requestAnimationFrame !== "function") return;
+      autoScrollActive = true;
+      autoScrollFrame = window.requestAnimationFrame(autoScrollTick);
+    }
+
+    function stopAutoScroll(): void {
+      autoScrollActive = false;
+      if (autoScrollFrame !== null) {
+        window.cancelAnimationFrame(autoScrollFrame);
+        autoScrollFrame = null;
+      }
+    }
+
     function cleanup(): void {
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
       window.removeEventListener("pointercancel", onPointerCancel);
       window.removeEventListener("keydown", onWindowKeyDown);
+      window.removeEventListener("blur", onWindowBlur);
+      stopAutoScroll();
+      if (ghostEl) {
+        ghostEl.remove();
+        ghostEl = null;
+      }
+      restoreBodyDragLock();
       if (sessionCleanupRef.current === cleanup) {
         sessionCleanupRef.current = null;
       }
@@ -256,18 +477,53 @@ export function SortableList<T>({
     }
 
     function onPointerMove(ev: PointerEvent): void {
+      const pointerX =
+        typeof ev.clientX === "number" && Number.isFinite(ev.clientX)
+          ? ev.clientX
+          : 0;
+      const pointerY =
+        typeof ev.clientY === "number" && Number.isFinite(ev.clientY)
+          ? ev.clientY
+          : 0;
+      lastClientY = pointerY;
       if (!activated) {
-        if (Math.abs(ev.clientY - startY) < DRAG_ACTIVATION_PX) return;
+        const distance = Math.hypot(pointerX - startX, pointerY - startY);
+        if (distance < threshold) return;
         activated = true;
+        window.getSelection()?.removeAllRanges();
+        applyBodyDragLock();
+        ghostEl = createGhost(pointerX, pointerY);
+        startAutoScroll();
       }
       ev.preventDefault();
-      updateDrop(ev.clientY);
+      if (ghostEl) {
+        ghostEl.style.left = `${pointerX - offsetX}px`;
+        ghostEl.style.top = `${pointerY - offsetY}px`;
+      }
+      updateDrop(pointerY);
+      if (
+        typeof window.requestAnimationFrame !== "function" &&
+        edgeScrollBy(pointerY)
+      ) {
+        updateDrop(pointerY);
+      }
     }
 
     function onPointerUp(): void {
       const current = activeDragRef.current;
+      const didActivate = activated;
       finish();
-      if (!activated || !current) return;
+      if (!didActivate || !current) return;
+
+      suppressClickRef.current = true;
+      if (clickSuppressTimerRef.current !== null) {
+        window.clearTimeout(clickSuppressTimerRef.current);
+      }
+      clickSuppressTimerRef.current = window.setTimeout(() => {
+        suppressClickRef.current = false;
+        clickSuppressTimerRef.current = null;
+      }, CLICK_SUPPRESS_MS);
+
       if (current.targetIndex !== current.fromIndex) {
         onReorder(
           reorderArray(items, current.fromIndex, current.targetIndex),
@@ -280,6 +536,10 @@ export function SortableList<T>({
     }
 
     function onPointerCancel(): void {
+      finish();
+    }
+
+    function onWindowBlur(): void {
       finish();
     }
 
@@ -296,7 +556,22 @@ export function SortableList<T>({
     window.addEventListener("pointerup", onPointerUp);
     window.addEventListener("pointercancel", onPointerCancel);
     window.addEventListener("keydown", onWindowKeyDown);
+    window.addEventListener("blur", onWindowBlur);
     sessionCleanupRef.current = cleanup;
+  };
+
+  const handleItemPointerDown = (
+    e: ReactPointerEvent<HTMLDivElement>,
+    index: number,
+  ): void => {
+    if (!allowCardDrag) return;
+    if (isDisabled || items.length <= 1) return;
+    if (activeDragRef.current || sessionCleanupRef.current) return;
+    const target = e.target instanceof Element ? e.target : null;
+    if (!target) return;
+    if (target.closest('[data-drag-handle="true"]')) return;
+    if (target.closest(INTERACTIVE_DRAG_IGNORE_SELECTOR)) return;
+    beginDrag(e, index, false);
   };
 
   const buildControls = (index: number): SortableListItemControls => ({
@@ -321,11 +596,13 @@ export function SortableList<T>({
     dragHandleProps: {
       role: "button",
       tabIndex: isDisabled ? -1 : 0,
-      "aria-label": `Reorder item ${index + 1} of ${items.length}`,
+      "aria-label": itemLabel
+        ? `Reorder ${itemLabel} ${index + 1} of ${items.length}`
+        : `Reorder item ${index + 1} of ${items.length}`,
       "aria-roledescription": "sortable list item",
       "data-drag-handle": "true",
       onPointerDown: (event) => {
-        beginDrag(event, index);
+        beginDrag(event, index, true);
       },
       onKeyDown: (event) => {
         handleKeyDown(event, index);
@@ -345,7 +622,7 @@ export function SortableList<T>({
       aria-hidden="true"
       data-drop-indicator={position}
       className={[
-        "pointer-events-none absolute inset-x-2 z-10 h-0.5 rounded-full bg-accent-fg bg-accent",
+        "pointer-events-none absolute inset-x-2 z-20 h-0.5 rounded-full bg-accent-fg bg-accent shadow-[0_0_10px_var(--opt-accent-fg)]",
         position === "before" ? "-top-0.5" : "-bottom-0.5",
       ].join(" ")}
     />
@@ -366,10 +643,13 @@ export function SortableList<T>({
             const key = getKey(item);
             const controls = buildControls(index);
             const isDragging = activeDrag?.fromIndex === index;
-            const indicatorPosition =
-              activeDrag && activeDrag.indicatorIndex === index
-                ? activeDrag.indicatorPosition
-                : null;
+            const isDropTarget =
+              activeDrag !== null &&
+              activeDrag.indicatorIndex === index &&
+              activeDrag.fromIndex !== index;
+            const indicatorPosition = isDropTarget
+              ? activeDrag.indicatorPosition
+              : null;
 
             return (
               <div
@@ -384,16 +664,33 @@ export function SortableList<T>({
                 role="listitem"
                 data-sortable-key={key}
                 data-dragging={isDragging ? "true" : undefined}
+                data-drop-target={isDropTarget ? "true" : undefined}
+                onPointerDown={(event) => {
+                  handleItemPointerDown(event, index);
+                }}
+                onClickCapture={(event) => {
+                  if (!suppressClickRef.current) return;
+                  suppressClickRef.current = false;
+                  event.preventDefault();
+                  event.stopPropagation();
+                }}
                 className={[
                   "relative",
                   lumaFocus ? "optical-luma-item" : null,
-                  isDragging ? "opacity-45" : null,
+                  isDragging
+                    ? "z-10 border border-dashed border-accent/60 border-accent-fg/60 opacity-45"
+                    : null,
+                  isDropTarget
+                    ? "z-10 bg-surface-3/80 ring-1 ring-accent/35 ring-accent-fg/35"
+                    : null,
                   itemClassName ?? null,
                 ]
                   .filter(Boolean)
                   .join(" ")}
               >
-                {indicatorPosition ? renderIndicator(indicatorPosition) : null}
+                {indicatorPosition
+                  ? renderIndicator(indicatorPosition)
+                  : null}
                 {renderItem(item, controls)}
               </div>
             );

@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   OpticalSegmentedControl,
   type OpticalSegmentedOption,
 } from "../../optical/react/index.js";
+import { useGabStore, type SettingsSubTab } from "../../store/realtimeStore.js";
 import { AdapterCenterTab } from "./AdapterCenterTab.js";
 import { GeneralSettingsTab } from "./GeneralSettingsTab.js";
 import { RemotePortalTab } from "./RemotePortalTab.js";
@@ -19,8 +20,42 @@ const SETTINGS_TAB_OPTIONS: readonly OpticalSegmentedOption<SettingsTabKey>[] = 
   { value: "adapters", label: "适配器中心" },
 ];
 
+function normalizeTab(value: unknown, fallback: SettingsTabKey): SettingsTabKey {
+  return value === "general" || value === "remote" || value === "adapters"
+    ? value
+    : fallback;
+}
+
 export function SettingsView({ initialTab = "general" }: SettingsViewProps) {
-  const [activeTab, setActiveTab] = useState<SettingsTabKey>(initialTab);
+  const store = useGabStore();
+  const storeTab = normalizeTab(store.settingsSubTab, initialTab);
+  const setStoreTab = store.setSettingsSubTab;
+
+  const [localTab, setLocalTab] = useState<SettingsTabKey>(() =>
+    normalizeTab(store.settingsSubTab, initialTab)
+  );
+
+  // Follow external store updates (e.g. TopBar "安卓入口" -> remote,
+  // context menu -> adapters) even when the parent does not remount.
+  useEffect(() => {
+    if (store.settingsSubTab) {
+      setLocalTab(normalizeTab(store.settingsSubTab, initialTab));
+    }
+  }, [store.settingsSubTab, initialTab]);
+
+  const activeTab: SettingsTabKey = store.settingsSubTab
+    ? storeTab
+    : localTab;
+
+  const handleTabChange = useCallback(
+    (tab: SettingsSubTab) => {
+      setLocalTab(tab);
+      if (typeof setStoreTab === "function") {
+        setStoreTab(tab);
+      }
+    },
+    [setStoreTab]
+  );
 
   return (
     <div className="space-y-4" data-testid="view-settings">
@@ -34,7 +69,7 @@ export function SettingsView({ initialTab = "general" }: SettingsViewProps) {
         <OpticalSegmentedControl<SettingsTabKey>
           options={SETTINGS_TAB_OPTIONS}
           value={activeTab}
-          onChange={setActiveTab}
+          onChange={handleTabChange}
           ariaLabel="系统设置分区切换"
         />
       </header>

@@ -111,19 +111,58 @@ function formatIntervalSummary(schedule: ScheduleItem): string {
   return `${cycle} (${start}–${end})`;
 }
 
+export function getDefaultOnceDatetime(): {
+  date: string;
+  time: string;
+  combined: string;
+} {
+  const now = new Date();
+  const next = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + 1,
+    8,
+    0,
+    0,
+    0
+  );
+  const y = next.getFullYear();
+  const m = String(next.getMonth() + 1).padStart(2, "0");
+  const d = String(next.getDate()).padStart(2, "0");
+  const date = `${y}-${m}-${d}`;
+  const time = "08:00";
+  return { date, time, combined: `${date} ${time}` };
+}
+
+function formatOnceSummary(rawValue: string | undefined): string {
+  const raw = (rawValue ?? "").trim().replace("T", " ");
+  if (!raw) return "单次 未设置时间";
+  const currentYear = String(new Date().getFullYear());
+  const matched = raw.match(/^(\d{4})-(\d{2}-\d{2})\s+(\d{2}:\d{2})/);
+  if (matched) {
+    const year = matched[1] ?? "";
+    const monthDayTime = `${matched[2] ?? ""} ${matched[3] ?? ""}`;
+    return `单次 ${year === currentYear ? monthDayTime : `${year}-${monthDayTime}`}`;
+  }
+  return `单次 ${raw.slice(0, 16)}`;
+}
+
 export function formatScheduleSummary(schedule: ScheduleItem): string {
   const time = schedule.daily_time || "04:30";
+  const weekdays = normalizeWeekdays(schedule.weekdays);
+  const weekdayKey = weekdays.join(",");
+  const weekdayText =
+    weekdays
+      .map((day) => WEEKDAY_OPTIONS[day]?.short ?? "")
+      .filter(Boolean)
+      .join("、") || "未选择";
 
   switch (schedule.schedule_mode) {
     case "weekly": {
-      const weekdays = normalizeWeekdays(schedule.weekdays);
       if (weekdays.length === 7) return `每周 每日 ${time}`;
-      const dayText =
-        weekdays
-          .map((day) => WEEKDAY_OPTIONS[day]?.short ?? "")
-          .filter(Boolean)
-          .join("、") || "未选择";
-      return `每周 ${dayText} ${time}`;
+      if (weekdayKey === "0,1,2,3,4") return `工作日 ${time}`;
+      if (weekdayKey === "5,6") return `周末 ${time}`;
+      return `每周 ${weekdayText} ${time}`;
     }
     case "interval":
       return formatIntervalSummary(schedule);
@@ -133,12 +172,21 @@ export function formatScheduleSummary(schedule: ScheduleItem): string {
       );
       if (schedule.monthly_last_day) dayParts.push("月末");
       if (dayParts.length === 0) dayParts.push("1日");
-      return `每月 ${dayParts.join("、")} ${time}`;
+      const summary =
+        dayParts.length > 3
+          ? `${dayParts.slice(0, 3).join("、")}等 ${dayParts.length} 天`
+          : dayParts.join("、");
+      return `每月 ${summary} ${time}`;
     }
     case "once":
-      return `单次 ${schedule.once_datetime || "未设置时间"}`;
+      return formatOnceSummary(schedule.once_datetime);
     case "daily":
     default:
+      if (weekdays.length > 0 && weekdays.length < 7) {
+        if (weekdayKey === "0,1,2,3,4") return `工作日 ${time}`;
+        if (weekdayKey === "5,6") return `周末 ${time}`;
+        return `每周 ${weekdayText} ${time}`;
+      }
       return `每天 ${time}`;
   }
 }
@@ -168,8 +216,8 @@ export function generateShortId(prefix?: string): string {
 
 export function createDefaultQueue(): TaskQueueConfig {
   return {
-    id: "default_daily",
-    name: "每日二游日常清理序列",
+    id: "queue_daily_main",
+    name: "日常集中执行序列",
     steps: [],
     post_action: "none",
     action_condition: "on_success",
@@ -223,7 +271,11 @@ function makeUniqueCloneName(
   sourceName: string,
   existingNames: readonly string[]
 ): string {
-  const baseSourceName = sourceName.trim() || "定时计划";
+  const cleanedSource = sourceName
+    .trim()
+    .replace(/\s*(?:\(副本(?:\s+\d+)?\)|副本(?:\s+\d+)?)$/, "")
+    .trim();
+  const baseSourceName = cleanedSource || "定时计划";
   const existing = new Set(existingNames);
   const baseName = `${baseSourceName} 副本`;
   if (!existing.has(baseName)) return baseName;
@@ -243,7 +295,6 @@ export function cloneScheduleItem(
     ...source,
     id: generateShortId("sched"),
     name: makeUniqueCloneName(source.name, existingNames),
-    enabled: false,
     weekdays: [...(source.weekdays ?? [])],
     month_days: [...(source.month_days ?? [])],
     last_triggered_date: null,

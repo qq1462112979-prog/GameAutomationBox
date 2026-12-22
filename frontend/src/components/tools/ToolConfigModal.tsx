@@ -10,6 +10,7 @@ import { createPortal } from "react-dom";
 import {
   ChevronDown,
   ChevronUp,
+  Copy,
   GripVertical,
   RefreshCw,
   ShieldAlert,
@@ -109,13 +110,43 @@ function extractBlackboxPaths(value: unknown): string[] {
 function parseBlackboxPaths(text: string): string[] {
   const seen = new Set<string>();
   const paths: string[] = [];
-  for (const line of text.split(/\r?\n/)) {
-    const trimmed = line.trim();
+  for (const chunk of text.split(/[\r\n,;，；]+/)) {
+    const trimmed = chunk.trim();
     if (!trimmed || seen.has(trimmed)) continue;
     seen.add(trimmed);
     paths.push(trimmed);
   }
   return paths;
+}
+
+function resolveToolExecutionMode(tool: ToolConfig): string {
+  const override = (tool.execution_mode_override ?? "").trim().toLowerCase();
+  if (
+    override === "cli" ||
+    override === "config_driven" ||
+    override === "gui_observe"
+  ) {
+    return override;
+  }
+  const effective = (
+    tool.effective_execution_mode ??
+    tool.execution_mode ??
+    ""
+  )
+    .trim()
+    .toLowerCase();
+  if (
+    effective === "cli" ||
+    effective === "config_driven" ||
+    effective === "gui_observe"
+  ) {
+    return effective;
+  }
+  if ((tool.cli_args ?? "").trim()) return "cli";
+  if (!(tool.cli_exec_path ?? "").trim() && (tool.gui_exec_path ?? "").trim()) {
+    return "gui_observe";
+  }
+  return "cli";
 }
 
 function applyTaskOverrides(
@@ -204,6 +235,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
   const [selectedInstance, setSelectedInstance] = useState("");
   const [selectedSequence, setSelectedSequence] = useState("");
   const [tasks, setTasks] = useState<ConfigSchemaTask[]>([]);
+  const [diskTasks, setDiskTasks] = useState<ConfigSchemaTask[]>([]);
 
   const [blackboxPathsText, setBlackboxPathsText] = useState("");
 
@@ -250,6 +282,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
     setSelectedInstance((currentTool?.config_instance_id ?? "").trim());
     setSelectedSequence((currentTool?.config_sequence_key ?? "").trim());
     setTasks([]);
+    setDiskTasks([]);
     setBlackboxPathsText(
       extractBlackboxPaths(currentTool?.blackbox_profile_files).join("\n")
     );
@@ -302,6 +335,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
           ...task,
           order: index,
         }));
+        setDiskTasks(diskTasks);
 
         const overlayPending = pendingOverlayRef.current;
         pendingOverlayRef.current = false;
@@ -460,6 +494,17 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
     () => schemaData?.blackbox_status ?? [],
     [schemaData]
   );
+  const diskTaskInfo = useMemo(() => {
+    const map = new Map<string, { enabled: boolean; order: number }>();
+    diskTasks.forEach((task, index) => {
+      map.set(task.id, { enabled: Boolean(task.enabled), order: index });
+    });
+    return map;
+  }, [diskTasks]);
+  const blackboxPathList = useMemo(
+    () => parseBlackboxPaths(blackboxPathsText),
+    [blackboxPathsText]
+  );
 
   const instanceOptions = useMemo<readonly OpticalSelectOption[]>(() => {
     const options: OpticalSelectOption[] = instances.map((instance) => ({
@@ -535,11 +580,18 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
       enabled: task.enabled,
     }));
     try {
+      const cliHint = (schemaData?.task_sequence?.cli_instance_hint ?? "").trim();
+      const backfillArgs = cliHint
+        ? resolveToolExecutionMode(tool) === "gui_observe"
+          ? { gui_args: cliHint }
+          : { cli_args: cliHint }
+        : {};
       const response = await saveToolPresetSequence(tool.id, {
         config_override_enabled: configOverrideEnabled,
         instance_id: selectedInstance,
         sequence_key: selectedSequence,
         tasks: payloadTasks,
+        ...backfillArgs,
       });
       if (!response.success) {
         setError(response.error || "保存序列预设失败");
@@ -547,11 +599,14 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
       }
       await refreshState();
       const enabledCount = payloadTasks.filter((task) => task.enabled).length;
+      const hintSuffix = cliHint && configOverrideEnabled
+        ? `，并回填启动参数（${cliHint}）`
+        : "";
       toast({
         type: "success",
         title: "序列预设已保存",
         description: configOverrideEnabled
-          ? `已保存 ${enabledCount}/${payloadTasks.length} 个启用任务（运行前快照，结束后自动还原）`
+          ? `已保存 ${enabledCount}/${payloadTasks.length} 个启用任务（运行前快照，结束后自动还原）${hintSuffix}`
           : "已关闭本卡任务序列覆写，运行将跟随工具本地配置",
       });
     } catch (err: unknown) {
@@ -561,17 +616,20 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
     }
   };
 
-  const handleAppendBlackboxPath = (path: string) => {
+  const handleToggleBlackboxSlot = (path: string) => {
     const existing = parseBlackboxPaths(blackboxPathsText);
-    if (existing.includes(path)) return;
-    setBlackboxPathsText([...existing, path].join("\n"));
+    const next = existing.includes(path)
+      ? existing.filter((item) => item !== path)
+      : [...existing, path];
+    setBlackboxPathsText(next.join("\n"));
+    if (error) setError(null);
   };
 
   const handleSaveBlackbox = async () => {
     if (!tool || busy) return;
     const relPaths = parseBlackboxPaths(blackboxPathsText);
     if (relPaths.length === 0) {
-      setError("请至少填写一个相对配置文件路径（每行一个）");
+      setError("请至少勾选一个配置槽位或填写相对配置文件路径（支持换行、逗号或分号分隔）");
       return;
     }
     setBusy(true);
@@ -649,6 +707,11 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
       }
       const restored = response.restored_files ?? [];
       await refreshState();
+      pendingOverlayRef.current = false;
+      preserveTasksRef.current = false;
+      setSchemaNonce((n) => n + 1);
+      setFileNonce((n) => n + 1);
+      setSnapshotsNonce((n) => n + 1);
       toast({
         type: "success",
         title: "配置已回滚恢复",
@@ -658,7 +721,6 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
             : `已还原快照 ${snapshot.snapshot_id}`,
       });
       setConfirmRestore(null);
-      setSnapshotsNonce((n) => n + 1);
     } catch (err: unknown) {
       toast({
         type: "error",
@@ -689,6 +751,14 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
   ) => {
     const taskLabel = task.label || task.name || task.id;
     const orderLabel = String(controls.index + 1).padStart(2, "0");
+    const diskInfo = diskTaskInfo.get(task.id);
+    const enabledChanged = Boolean(
+      diskInfo && diskInfo.enabled !== Boolean(task.enabled)
+    );
+    const orderChanged = Boolean(
+      diskInfo && diskInfo.order !== controls.index
+    );
+    const hasDiff = !diskInfo || enabledChanged || orderChanged;
     return (
       <div className="flex items-center gap-3 rounded-xl bg-surface-1 px-3.5 py-2.5">
         <button
@@ -728,12 +798,52 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
           </button>
         </div>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-xs font-medium text-ink-primary">
-            {taskLabel}
-          </p>
-          <p className="truncate font-mono text-[10px] leading-4 text-ink-muted">
-            {task.id}
-          </p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <p className="min-w-0 truncate text-xs font-medium text-ink-primary">
+              {taskLabel}
+            </p>
+            {task.name && task.label && task.name !== task.label ? (
+              <code className="shrink-0 rounded-full bg-surface-3 px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
+                {task.name}
+              </code>
+            ) : null}
+            {!diskInfo ? (
+              <span className="shrink-0 rounded-full bg-surface-3 px-2 py-0.5 text-[10px] font-medium text-status-warning">
+                磁盘未发现
+              </span>
+            ) : (
+              <>
+                {enabledChanged ? (
+                  <span className="shrink-0 rounded-full bg-surface-3 px-2 py-0.5 text-[10px] font-medium text-status-warning">
+                    与磁盘不同({diskInfo.enabled ? "开" : "关"})
+                  </span>
+                ) : null}
+                {orderChanged ? (
+                  <span className="shrink-0 rounded-full bg-surface-3 px-2 py-0.5 text-[10px] font-medium text-status-info">
+                    已覆盖 · 磁盘#{diskInfo.order + 1}
+                  </span>
+                ) : null}
+                {!hasDiff ? (
+                  <span className="shrink-0 rounded-full bg-surface-1 px-2 py-0.5 text-[10px] font-medium text-ink-muted">
+                    与磁盘一致
+                  </span>
+                ) : null}
+              </>
+            )}
+          </div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <p className="truncate font-mono text-[10px] leading-4 text-ink-muted">
+              {task.id}
+            </p>
+            {task.meta ? (
+              <p
+                className="min-w-0 truncate text-[10px] leading-4 text-ink-secondary"
+                title={task.meta}
+              >
+                {task.meta}
+              </p>
+            ) : null}
+          </div>
         </div>
         <button
           type="button"
@@ -850,6 +960,15 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
         </p>
       ) : null}
 
+      {sequence?.cli_instance_hint ? (
+        <p className="text-[11px] leading-4 text-ink-muted">
+          实例启动参数回填：
+          <code className="break-all rounded-full bg-surface-1 px-2 py-0.5 font-mono text-[10px] text-ink-secondary">
+            {sequence.cli_instance_hint}
+          </code>
+        </p>
+      ) : null}
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="optical-tabular text-[11px] text-ink-muted">
           已启用 {enabledTaskCount}/{tasks.length}
@@ -890,9 +1009,12 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
       <SortableList<ConfigSchemaTask>
         items={tasks}
         getKey={(t) => t.id}
-        onReorder={(next) => setTasks(next)}
+        onReorder={(next) =>
+          setTasks(next.map((task, index) => ({ ...task, order: index })))
+        }
         renderItem={renderTaskRow}
         ariaLabel="任务执行顺序"
+        allowCardDrag={true}
         disabled={busy || schemaLoading}
         emptyState={
           <div className="rounded-xl bg-surface-1 px-3.5 py-5 text-center text-xs leading-5 text-ink-muted">
@@ -960,9 +1082,58 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
         )}
       </div>
 
+      {configSlots.length > 0 ? (
+        <div>
+          <span className="gab-eyebrow">已声明配置槽位（勾选后可捕获）</span>
+          <div
+            className="mt-2 space-y-0.5"
+            role="list"
+            aria-label="黑盒模板配置槽位"
+          >
+            {configSlots.map((slot) => {
+              const included = blackboxPathList.includes(slot.path);
+              return (
+                <label
+                  key={slot.key}
+                  className={`flex items-center gap-2.5 rounded-opt-sm bg-surface-1 px-3 py-2 ${
+                    slot.exists ? "cursor-pointer" : "cursor-not-allowed opacity-60"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={slot.exists && included}
+                    disabled={busy || !slot.exists}
+                    onChange={() => handleToggleBlackboxSlot(slot.path)}
+                    aria-label={`捕获配置槽位 ${slot.label || slot.key}`}
+                    className="h-4 w-4 shrink-0 cursor-pointer accent-accent-fg disabled:cursor-not-allowed disabled:opacity-50"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-medium text-ink-primary">
+                      {slot.label || slot.key}
+                    </span>
+                    <span className="block break-all font-mono text-[10px] leading-4 text-ink-subtle">
+                      {slot.path}
+                    </span>
+                  </span>
+                  <span
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                      slot.exists
+                        ? "bg-surface-3 text-status-success"
+                        : "bg-surface-2 text-ink-muted"
+                    }`}
+                  >
+                    {slot.exists ? "可捕获" : "未找到"}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
       <div>
         <label htmlFor={blackboxPathsId} className="gab-eyebrow">
-          黑盒模板相对文件路径（每行一个）
+          黑盒模板相对文件路径（支持换行、逗号或分号分隔）
         </label>
         <div className={`mt-1.5 ${INPUT_FRAME_CLASS}`}>
           <textarea
@@ -979,25 +1150,9 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
             className="w-full resize-y bg-transparent px-3 py-2 font-mono text-xs leading-5 text-ink-primary outline-none placeholder:font-sans placeholder:text-ink-subtle disabled:opacity-60"
           />
         </div>
-        {configSlots.length > 0 ? (
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] text-ink-muted">
-              快速填入已声明槽位：
-            </span>
-            {configSlots.map((slot) => (
-              <button
-                key={slot.key}
-                type="button"
-                onClick={() => handleAppendBlackboxPath(slot.path)}
-                disabled={busy}
-                title={slot.path}
-                className="rounded-full bg-surface-1 px-2.5 py-1 font-mono text-[10px] text-ink-secondary transition-colors duration-150 cursor-pointer hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {slot.label || slot.key}
-              </button>
-            ))}
-          </div>
-        ) : null}
+        <p className="mt-1.5 text-[11px] leading-4 text-ink-muted">
+          自定义路径将自动按换行、逗号或分号拆分、去重并去除首尾空白。
+        </p>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -1024,6 +1179,39 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
       </p>
     </div>
   );
+
+  const handleCopyFileContent = async () => {
+    if (!fileData) return;
+    const text = formatConfigFileBody(fileData);
+    if (!text || text === "（空文件）") {
+      toast({
+        type: "warning",
+        title: "当前配置文件为空",
+        description: "没有可复制的文件内容",
+      });
+      return;
+    }
+    try {
+      if (
+        typeof navigator === "undefined" ||
+        !navigator.clipboard ||
+        typeof navigator.clipboard.writeText !== "function"
+      ) {
+        throw new Error("clipboard unavailable");
+      }
+      await navigator.clipboard.writeText(text);
+      toast({
+        type: "success",
+        title: "已复制配置文件内容到剪贴板",
+        description: fileData.path || selectedSlot?.path || undefined,
+      });
+    } catch {
+      toast({
+        type: "warning",
+        title: "复制失败，请手动在预览框中选中复制",
+      });
+    }
+  };
 
   const renderFilesTab = () => (
     <div className="space-y-3">
@@ -1136,6 +1324,15 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
                 <span className="rounded-full bg-surface-1 px-2 py-0.5 text-[10px] font-medium text-ink-muted">
                   只读预览
                 </span>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyFileContent()}
+                  disabled={fileLoading || !fileData}
+                  className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Copy className="h-3 w-3" aria-hidden="true" />
+                  复制文件内容
+                </button>
               </div>
               <OpticalScrollArea
                 meltSurface="surface-1"

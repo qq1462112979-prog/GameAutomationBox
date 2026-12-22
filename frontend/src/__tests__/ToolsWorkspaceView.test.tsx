@@ -72,7 +72,12 @@ const apiMock = vi.hoisted(() => {
     inspectDiscoveryCandidate: vi.fn(),
     openLocalToolsDir: vi.fn(),
     getAdapters: vi.fn(),
+    getAdapterDetail: vi.fn(),
     inspectToolDir: vi.fn(),
+    getGameIconUrl: vi.fn(),
+    getToolIconUrl: vi.fn(),
+    getWindowMonitors: vi.fn(),
+    openLocalToolsFolder: vi.fn(),
   };
 
   return {
@@ -124,8 +129,13 @@ vi.mock("../api/client.js", () => ({
   importLocalDiscovery: apiMock.importLocalDiscovery,
   inspectDiscoveryCandidate: apiMock.inspectDiscoveryCandidate,
   openLocalToolsDir: apiMock.openLocalToolsDir,
+  openLocalToolsFolder: apiMock.openLocalToolsFolder,
   getAdapters: apiMock.getAdapters,
+  getAdapterDetail: apiMock.getAdapterDetail,
   inspectToolDir: apiMock.inspectToolDir,
+  getGameIconUrl: apiMock.getGameIconUrl,
+  getToolIconUrl: apiMock.getToolIconUrl,
+  getWindowMonitors: apiMock.getWindowMonitors,
 }));
 
 vi.mock("../store/realtimeStore.js", () => ({
@@ -324,6 +334,21 @@ beforeEach(() => {
     success: true,
     adapters: [makeAdapter()],
   });
+  apiMock.getAdapterDetail.mockResolvedValue({
+    success: true,
+    adapter: {
+      adapter_id: "generic",
+      name: "通用适配器",
+      is_builtin: true,
+      _raw_yaml: "",
+    },
+  });
+  apiMock.getGameIconUrl.mockReturnValue("/api/games/icon");
+  apiMock.getToolIconUrl.mockImplementation((toolId: unknown) =>
+    `/api/tools/${encodeURIComponent(String(toolId))}/icon`,
+  );
+  apiMock.getWindowMonitors.mockResolvedValue({ monitors: [] });
+  apiMock.openLocalToolsFolder.mockResolvedValue({ success: true });
   apiMock.saveGame.mockImplementation(async (game: unknown) => ({
     success: true,
     game,
@@ -706,7 +731,7 @@ describe("ToolsWorkspaceView · Games CRUD & window control", () => {
     expect(saved.game_exec_path).toBe(pcPath);
     expect(saved.window_control).toMatchObject({
       apply_scope: "automation_only",
-      window_mode: "keep",
+      window_mode: "borderless",
       target_width: 1920,
       target_height: 1080,
     });

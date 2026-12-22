@@ -7,6 +7,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { FolderOpen, RefreshCw, Search, Smartphone, X } from "lucide-react";
+import * as apiClient from "../../api/client.js";
 import {
   ApiError,
   getEmulatorPackages,
@@ -21,6 +22,7 @@ import type {
   ProbeProcessesResponse,
   ProcessControlPolicy,
 } from "../../api/types.js";
+import { GameIcon, type GameIconLoadStatus } from "../../lib/icons.js";
 import { setViewportOverlayState } from "../../optical/core/optical-engine.js";
 import {
   OpticalSegmentedControl,
@@ -74,6 +76,118 @@ function parseEmulatorIndex(raw: string): number {
   return parsed;
 }
 
+type CustomSuccessAction = "close_all" | "close_game_only" | "keep_alive";
+type CustomFailureAction = "kill_all" | "keep_alive";
+
+interface CustomPolicyState {
+  preStartEmulator: boolean;
+  preKillStale: boolean;
+  preWaitSec: string;
+  preLaunchCmd: string;
+  postOnSuccess: CustomSuccessAction;
+  postOnFailure: CustomFailureAction;
+  postDelaySec: string;
+  extraKillProcessesText: string;
+}
+
+const CUSTOM_SUCCESS_SELECT_OPTIONS: readonly OpticalSelectOption<CustomSuccessAction>[] = [
+  { value: "close_all", label: "全关" },
+  { value: "close_game_only", label: "仅关游戏" },
+  { value: "keep_alive", label: "保持运行" },
+];
+
+const CUSTOM_FAILURE_SELECT_OPTIONS: readonly OpticalSelectOption<CustomFailureAction>[] = [
+  { value: "kill_all", label: "全杀释放" },
+  { value: "keep_alive", label: "保持现场" },
+];
+
+function createDefaultCustomPolicy(platform: GamePlatform): CustomPolicyState {
+  return {
+    preStartEmulator: platform === "emulator",
+    preKillStale: false,
+    preWaitSec: "15",
+    preLaunchCmd: "",
+    postOnSuccess: "close_all",
+    postOnFailure: "kill_all",
+    postDelaySec: "3",
+    extraKillProcessesText: "",
+  };
+}
+
+function readCustomPolicy(
+  config: Record<string, unknown> | undefined,
+  fallbackProcessNames: readonly string[]
+): CustomPolicyState {
+  const source = config ?? {};
+  const extraRaw = source.extra_kill_processes;
+  const extraList = Array.isArray(extraRaw)
+    ? extraRaw.filter((item): item is string => typeof item === "string")
+    : [];
+  const extraNames = normalizeProcessNames(
+    extraList.length > 0 ? extraList : fallbackProcessNames
+  );
+  const preWait =
+    typeof source.pre_wait_sec === "number" || typeof source.pre_wait_sec === "string"
+      ? String(source.pre_wait_sec)
+      : "15";
+  const postDelay =
+    typeof source.post_delay_sec === "number" || typeof source.post_delay_sec === "string"
+      ? String(source.post_delay_sec)
+      : "3";
+  const successRaw = typeof source.post_on_success === "string" ? source.post_on_success : "";
+  const failRaw = typeof source.post_on_failure === "string" ? source.post_on_failure : "";
+  const postOnSuccess: CustomSuccessAction =
+    successRaw === "close_game_only" || successRaw === "keep_alive" || successRaw === "close_all"
+      ? successRaw
+      : "close_all";
+  const postOnFailure: CustomFailureAction =
+    failRaw === "keep_alive" || failRaw === "kill_all" ? failRaw : "kill_all";
+  return {
+    preStartEmulator:
+      typeof source.pre_start_emulator === "boolean"
+        ? source.pre_start_emulator
+        : true,
+    preKillStale: Boolean(source.pre_kill_stale),
+    preWaitSec: preWait,
+    preLaunchCmd: typeof source.pre_launch_cmd === "string" ? source.pre_launch_cmd : "",
+    postOnSuccess,
+    postOnFailure,
+    postDelaySec: postDelay,
+    extraKillProcessesText: extraNames.join(", "),
+  };
+}
+
+function parseBoundedInt(raw: string, fallback: number, min: number, max: number): number {
+  const parsed = Number.parseInt(raw.trim(), 10);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, parsed));
+}
+
+function buildGameIconPreviewUrl(params: {
+  path?: string;
+  package?: string;
+  emu_dir?: string;
+  size: number;
+  v: number;
+}): string {
+  try {
+    const mutable = apiClient as unknown as Record<string, unknown>;
+    const fn = mutable.getGameIconUrl;
+    if (typeof fn === "function") {
+      return (fn as unknown as (input: typeof params) => string)(params);
+    }
+  } catch {
+    // Isolated tests may mock api/client with a partial object.
+  }
+  return "";
+}
+
+function deriveExeProcessName(path: string): string {
+  if (!path.toLowerCase().endsWith(".exe")) return "";
+  const sepIdx = Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"));
+  return sepIdx >= 0 ? path.slice(sepIdx + 1).trim() : path.trim();
+}
+
 /**
  * Create / edit `GameEntry` portal modal for the tools workspace.
  * Rendered as a body portal sibling pair: frosted Z3.5 backdrop +
@@ -97,13 +211,14 @@ export function GameModal({
   const processNamesId = `${idPrefix}-process-names`;
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const previewBoxRef = useRef<HTMLDivElement | null>(null);
   const packageSeqRef = useRef(0);
   const probeSeqRef = useRef(0);
 
   const optical = useOpticalContext();
   const setOverlayOpen = optical?.setOverlayOpen ?? setViewportOverlayState;
   const toast = useGabToast();
-  const { refreshState } = useGabStore();
+  const { refreshState, bumpGameIconRevision } = useGabStore();
 
   const isEdit = initialGame !== null;
 
@@ -116,6 +231,11 @@ export function GameModal({
   const [adbAddress, setAdbAddress] = useState("");
   const [processNamesText, setProcessNamesText] = useState("");
   const [processPolicy, setProcessPolicy] = useState<ProcessControlPolicy>("standard");
+  const [customPolicy, setCustomPolicy] = useState<CustomPolicyState>(() =>
+    createDefaultCustomPolicy("emulator")
+  );
+  const [previewRev, setPreviewRev] = useState(0);
+  const [iconLoadStatus, setIconLoadStatus] = useState<GameIconLoadStatus | null>(null);
 
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -132,9 +252,10 @@ export function GameModal({
   useEffect(() => {
     if (!open) return;
     const base = initialGame ?? createEmptyGame("emulator");
+    const basePlatform: GamePlatform = base.platform === "pc" ? "pc" : "emulator";
     const indexValue = Number(base.emulator_index);
     setName(base.name ?? "");
-    setPlatform(base.platform === "pc" ? "pc" : "emulator");
+    setPlatform(basePlatform);
     setGameExecPath(base.game_exec_path ?? "");
     setEmulatorDir(base.emulator_dir ?? "");
     setEmulatorIndexText(
@@ -144,6 +265,11 @@ export function GameModal({
     setAdbAddress(base.adb_address ?? "");
     setProcessNamesText(normalizeProcessNames(base.game_process_names ?? []).join(", "));
     setProcessPolicy(base.process_policy ?? "standard");
+    setCustomPolicy(
+      readCustomPolicy(base.policy_custom_config, base.game_process_names ?? [])
+    );
+    setPreviewRev(0);
+    setIconLoadStatus(null);
     setError(null);
     setSaving(false);
     setPickingExec(false);
@@ -157,6 +283,35 @@ export function GameModal({
     packageSeqRef.current += 1;
     probeSeqRef.current += 1;
   }, [open, initialGame]);
+
+  // Auto-refresh the live icon extraction preview (debounced) when icon sources change.
+  useEffect(() => {
+    if (!open) return;
+    setIconLoadStatus(null);
+    const timer = window.setTimeout(() => {
+      setPreviewRev((prev) => prev + 1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [open, gameExecPath, androidPackage, emulatorDir, platform]);
+
+  // Settle the live icon preview hint even when the browser resolved the image
+  // from cache before React's onLoad callback fired.
+  useEffect(() => {
+    if (!open) return;
+    const hasSource = Boolean(gameExecPath.trim() || androidPackage.trim());
+    if (!hasSource || iconLoadStatus !== null) return;
+    const probe = () => {
+      const img = previewBoxRef.current?.querySelector("img") ?? null;
+      if (!img || !img.complete) return;
+      setIconLoadStatus(img.naturalWidth > 0 ? "loaded" : "fallback");
+    };
+    const shortTimer = window.setTimeout(probe, 350);
+    const longTimer = window.setTimeout(probe, 1200);
+    return () => {
+      window.clearTimeout(shortTimer);
+      window.clearTimeout(longTimer);
+    };
+  }, [open, gameExecPath, androidPackage, iconLoadStatus, previewRev]);
 
   // Cancel in-flight scan/probe responses when the modal unmounts or closes.
   useEffect(() => {
@@ -205,6 +360,33 @@ export function GameModal({
   const selectedPolicyDescription =
     PROCESS_POLICY_OPTIONS.find((option) => option.value === processPolicy)?.description ??
     "";
+  const trimmedExecPath = gameExecPath.trim();
+  const trimmedPackage = androidPackage.trim();
+  const trimmedEmuDir = emulatorDir.trim();
+  const hasIconSource = Boolean(trimmedExecPath || trimmedPackage);
+  const previewUrl = hasIconSource
+    ? buildGameIconPreviewUrl({
+        path: trimmedExecPath || undefined,
+        package: trimmedPackage || undefined,
+        emu_dir: trimmedEmuDir || undefined,
+        size: 64,
+        v: previewRev,
+      })
+    : "";
+  const iconPreviewHint = !hasIconSource
+    ? "填入本地图标路径或关联 Android 包名后自动读取游戏图标"
+    : iconLoadStatus === "loaded"
+      ? "已从可执行文件/模拟器提取图标"
+      : iconLoadStatus === "fallback"
+        ? "未检测到图标，将使用默认徽标"
+        : "正在提取图标…";
+  const iconPreviewHintClass = !hasIconSource
+    ? "text-ink-muted"
+    : iconLoadStatus === "loaded"
+      ? "text-status-success"
+      : iconLoadStatus === "fallback"
+        ? "text-status-warning"
+        : "text-ink-muted";
 
   const scannedPackages = packageResult?.packages ?? [];
   const foregroundPackage = packageResult?.foreground ?? "";
@@ -222,6 +404,10 @@ export function GameModal({
   };
 
   const handlePlatformChange = (next: GamePlatform) => {
+    if (next !== platform) {
+      // Reset platform-incompatible custom policy fields when switching PC <-> emulator.
+      setCustomPolicy(createDefaultCustomPolicy(next));
+    }
     setPlatform(next);
     setPackageResult(null);
     setPackageError(null);
@@ -237,12 +423,22 @@ export function GameModal({
     try {
       const response = await pickDialogPath({
         mode: "file",
-        initial_dir: gameExecPath.trim() || undefined,
-        title: "选择 PC 游戏主程序",
-        filetypes: [["可执行程序", "*.exe"]],
+        initial_dir: trimmedExecPath || trimmedEmuDir || undefined,
+        title: "选择游戏可执行文件或快捷方式",
+        filetypes: [
+          ["可执行文件与图标", "*.exe;*.lnk;*.ico;*.png"],
+          ["所有文件", "*.*"],
+        ],
       });
       if (response.success && response.path) {
-        setGameExecPath(response.path);
+        const pickedPath = response.path;
+        setGameExecPath(pickedPath);
+        setIconLoadStatus(null);
+        setPreviewRev((prev) => prev + 1);
+        if (!processNamesText.trim()) {
+          const exeName = deriveExeProcessName(pickedPath);
+          if (exeName) setProcessNamesText(exeName);
+        }
       } else if (response.error) {
         setError(response.error);
       }
@@ -367,6 +563,16 @@ export function GameModal({
       return;
     }
 
+    const customPolicyConfig: Record<string, unknown> = {
+      pre_start_emulator: customPolicy.preStartEmulator,
+      pre_kill_stale: customPolicy.preKillStale,
+      pre_wait_sec: parseBoundedInt(customPolicy.preWaitSec, 15, 0, 180),
+      pre_launch_cmd: customPolicy.preLaunchCmd.trim(),
+      post_on_success: customPolicy.postOnSuccess,
+      post_on_failure: customPolicy.postOnFailure,
+      post_delay_sec: parseBoundedInt(customPolicy.postDelaySec, 3, 0, 60),
+      extra_kill_processes: normalizeProcessNames(customPolicy.extraKillProcessesText),
+    };
     const base = initialGame
       ? { ...createEmptyGame(platform), ...initialGame }
       : createEmptyGame(platform);
@@ -383,7 +589,10 @@ export function GameModal({
       adb_address: adbAddress.trim(),
       game_process_names: normalizeProcessNames(processNamesText),
       process_policy: processPolicy,
-      policy_custom_config: initialGame?.policy_custom_config ?? base.policy_custom_config ?? {},
+      policy_custom_config:
+        processPolicy === "custom"
+          ? customPolicyConfig
+          : initialGame?.policy_custom_config ?? base.policy_custom_config ?? {},
       window_control:
         initialGame?.window_control ?? base.window_control ?? createDefaultWindowControl(),
       enabled: base.enabled ?? true,
@@ -398,6 +607,9 @@ export function GameModal({
         return;
       }
       const savedGame = response.game ?? payload;
+      if (typeof bumpGameIconRevision === "function") {
+        bumpGameIconRevision();
+      }
       await refreshState();
       toast({
         type: "success",
@@ -486,6 +698,54 @@ export function GameModal({
               </div>
 
               <div>
+                <span className="gab-eyebrow">游戏图标预览 (live extraction)</span>
+                <div className="mt-1.5 flex items-center gap-3 rounded-opt-md bg-surface-1 p-2.5">
+                  <div
+                    ref={previewBoxRef}
+                    id="modalGameIconPreview"
+                    className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-opt-md bg-surface-3"
+                  >
+                    <GameIcon
+                      game={{
+                        name: name.trim() || undefined,
+                        platform,
+                        icon_key: initialGame?.icon_key ?? "generic",
+                        game_exec_path: trimmedExecPath || undefined,
+                        emulator_dir: trimmedEmuDir || undefined,
+                        emulator_path: trimmedEmuDir || undefined,
+                        android_package: trimmedPackage || undefined,
+                        emulator_package: trimmedPackage || undefined,
+                      }}
+                      size={56}
+                      revision={previewRev}
+                      overrideUrl={previewUrl}
+                      onLoadStatus={setIconLoadStatus}
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className={`text-[11px] leading-4 ${iconPreviewHintClass}`}>
+                      {iconPreviewHint}
+                    </p>
+                    <p className="mt-0.5 text-[10px] leading-4 text-ink-subtle">
+                      支持 .exe / .lnk / .ico / .png 路径或模拟器 Android 包名提取。
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIconLoadStatus(null);
+                      setPreviewRev((prev) => prev + 1);
+                    }}
+                    disabled={busy}
+                    className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                    刷新图标
+                  </button>
+                </div>
+              </div>
+
+              <div>
                 <span className="gab-eyebrow">运行平台 (platform)</span>
                 <div className="mt-1.5">
                   <OpticalSegmentedControl<GamePlatform>
@@ -540,6 +800,42 @@ export function GameModal({
                 </div>
               ) : (
                 <>
+                  <div>
+                    <label htmlFor={execPathId} className="gab-eyebrow">
+                      游戏图标 / 备用快捷方式路径 (game_exec_path)
+                    </label>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      <div className={INPUT_WRAPPER_CLASS}>
+                        <input
+                          id={execPathId}
+                          type="text"
+                          value={gameExecPath}
+                          onChange={(event) => {
+                            setGameExecPath(event.target.value);
+                            if (error) setError(null);
+                          }}
+                          disabled={busy}
+                          spellCheck={false}
+                          autoComplete="off"
+                          placeholder="选填，例如 D:\Icons\fgo.ico 或桌面快捷方式 (.lnk / .exe)"
+                          className={INPUT_MONO_CLASS}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handlePickExecPath()}
+                        disabled={busy || pickingExec}
+                        className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                        {pickingExec ? "选择中…" : "选择文件"}
+                      </button>
+                    </div>
+                    <p className="mt-1.5 text-[11px] leading-4 text-ink-muted">
+                      模拟器游戏将优先通过下方「模拟器目录 + 实例索引 + Android 包名」启动，此处仅用于读取游戏图标。
+                    </p>
+                  </div>
+
                   <div>
                     <label htmlFor={emuDirId} className="gab-eyebrow">
                       模拟器安装目录 (emulator_dir)
@@ -873,6 +1169,201 @@ export function GameModal({
                   <p className="mt-1.5 text-[11px] leading-4 text-ink-muted">
                     {selectedPolicyDescription}
                   </p>
+                ) : null}
+                {processPolicy === "custom" ? (
+                  <div className="mt-3 space-y-3 rounded-opt-md bg-surface-1 p-3">
+                    <div className="flex flex-wrap gap-x-4 gap-y-2">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-ink-secondary">
+                        <input
+                          type="checkbox"
+                          checked={customPolicy.preStartEmulator}
+                          disabled={busy}
+                          onChange={(event) =>
+                            setCustomPolicy((prev) => ({
+                              ...prev,
+                              preStartEmulator: event.target.checked,
+                            }))
+                          }
+                          aria-label="启动前拉起模拟器与游戏 (pre_start_emulator)"
+                          className="h-3.5 w-3.5 disabled:cursor-not-allowed"
+                        />
+                        拉起模拟器与游戏 (pre_start_emulator)
+                      </label>
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-ink-secondary">
+                        <input
+                          type="checkbox"
+                          checked={customPolicy.preKillStale}
+                          disabled={busy}
+                          onChange={(event) =>
+                            setCustomPolicy((prev) => ({
+                              ...prev,
+                              preKillStale: event.target.checked,
+                            }))
+                          }
+                          aria-label="启动前清理旧残留进程 (pre_kill_stale)"
+                          className="h-3.5 w-3.5 disabled:cursor-not-allowed"
+                        />
+                        启动前清理旧残留进程 (pre_kill_stale)
+                      </label>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor={`${idPrefix}-pre-wait`}
+                          className="gab-eyebrow"
+                        >
+                          就绪缓冲（秒）(pre_wait_sec)
+                        </label>
+                        <div className={`mt-1.5 ${INPUT_WRAPPER_CLASS}`}>
+                          <input
+                            id={`${idPrefix}-pre-wait`}
+                            type="number"
+                            min={0}
+                            max={180}
+                            step={1}
+                            value={customPolicy.preWaitSec}
+                            disabled={busy}
+                            onChange={(event) =>
+                              setCustomPolicy((prev) => ({
+                                ...prev,
+                                preWaitSec: event.target.value,
+                              }))
+                            }
+                            aria-label="就绪缓冲秒数 (pre_wait_sec)"
+                            className={`${INPUT_CLASS} optical-tabular font-mono`}
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label
+                          htmlFor={`${idPrefix}-pre-cmd`}
+                          className="gab-eyebrow"
+                        >
+                          前置命令（可选）(pre_launch_cmd)
+                        </label>
+                        <div className={`mt-1.5 ${INPUT_WRAPPER_CLASS}`}>
+                          <input
+                            id={`${idPrefix}-pre-cmd`}
+                            type="text"
+                            value={customPolicy.preLaunchCmd}
+                            disabled={busy}
+                            spellCheck={false}
+                            autoComplete="off"
+                            placeholder="如前置初始化命令"
+                            onChange={(event) =>
+                              setCustomPolicy((prev) => ({
+                                ...prev,
+                                preLaunchCmd: event.target.value,
+                              }))
+                            }
+                            aria-label="前置命令 (pre_launch_cmd)"
+                            className={INPUT_MONO_CLASS}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <span className="gab-eyebrow">
+                          最终成功 (post_on_success)
+                        </span>
+                        <OpticalSelect<CustomSuccessAction>
+                          options={CUSTOM_SUCCESS_SELECT_OPTIONS}
+                          value={customPolicy.postOnSuccess}
+                          onChange={(value) =>
+                            setCustomPolicy((prev) => ({
+                              ...prev,
+                              postOnSuccess: value,
+                            }))
+                          }
+                          ariaLabel="最终成功 (post_on_success)"
+                          disabled={busy}
+                          size="md"
+                          className="mt-1.5 w-full"
+                          triggerClassName="w-full"
+                        />
+                      </div>
+                      <div>
+                        <span className="gab-eyebrow">
+                          最终失败 / 卡死 (post_on_failure)
+                        </span>
+                        <OpticalSelect<CustomFailureAction>
+                          options={CUSTOM_FAILURE_SELECT_OPTIONS}
+                          value={customPolicy.postOnFailure}
+                          onChange={(value) =>
+                            setCustomPolicy((prev) => ({
+                              ...prev,
+                              postOnFailure: value,
+                            }))
+                          }
+                          ariaLabel="最终失败 (post_on_failure)"
+                          disabled={busy}
+                          size="md"
+                          className="mt-1.5 w-full"
+                          triggerClassName="w-full"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor={`${idPrefix}-post-delay`}
+                          className="gab-eyebrow"
+                        >
+                          关前等待（秒）(post_delay_sec)
+                        </label>
+                        <div className={`mt-1.5 ${INPUT_WRAPPER_CLASS}`}>
+                          <input
+                            id={`${idPrefix}-post-delay`}
+                            type="number"
+                            min={0}
+                            max={60}
+                            step={1}
+                            value={customPolicy.postDelaySec}
+                            disabled={busy}
+                            onChange={(event) =>
+                              setCustomPolicy((prev) => ({
+                                ...prev,
+                                postDelaySec: event.target.value,
+                              }))
+                            }
+                            aria-label="关前等待秒数 (post_delay_sec)"
+                            className={`${INPUT_CLASS} optical-tabular font-mono`}
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label
+                          htmlFor={`${idPrefix}-extra-procs`}
+                          className="gab-eyebrow"
+                        >
+                          受控进程（逗号分隔）(extra_kill_processes)
+                        </label>
+                        <div className={`mt-1.5 ${INPUT_WRAPPER_CLASS}`}>
+                          <input
+                            id={`${idPrefix}-extra-procs`}
+                            type="text"
+                            value={customPolicy.extraKillProcessesText}
+                            disabled={busy}
+                            spellCheck={false}
+                            autoComplete="off"
+                            placeholder="如 dnplayer.exe, ZenlessZoneZero.exe"
+                            onChange={(event) =>
+                              setCustomPolicy((prev) => ({
+                                ...prev,
+                                extraKillProcessesText: event.target.value,
+                              }))
+                            }
+                            aria-label="受控进程列表 (extra_kill_processes)"
+                            className={INPUT_MONO_CLASS}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 ) : null}
                 <p className="mt-1 text-[11px] leading-4 text-ink-subtle">
                   编辑已有游戏时会完整保留已有的自定义管控配置与窗口控制预设。

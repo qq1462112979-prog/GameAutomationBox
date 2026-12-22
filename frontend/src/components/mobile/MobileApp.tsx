@@ -10,27 +10,33 @@ import {
   Activity,
   CalendarClock,
   CircleStop,
+  Download,
   ListChecks,
   LogOut,
   MonitorSmartphone,
   Play,
+  ShieldAlert,
   Square,
   TerminalSquare,
   Wifi,
   WifiOff,
+  X,
 } from "lucide-react";
 import {
   ApiError,
   getRemoteAuthToken,
+  killAllGameProcesses,
   logoutRemote,
   pairRemoteWithCode,
   runTool,
+  saveQueue,
   saveSchedule,
   setRemoteAuthToken,
   startQueue,
   stopActiveQueue,
   stopActiveSchedule,
   stopToolTask,
+  stopToolWebService,
   triggerSchedule,
 } from "../../api/client.js";
 import type {
@@ -38,7 +44,10 @@ import type {
   RealtimeConnectionState,
   RunHistoryRecord,
   ScheduleItem,
+  SequenceStep,
+  TaskQueueConfig,
 } from "../../api/types.js";
+import { GameIcon, ToolAvatar, type GameIconGame } from "../../lib/icons.js";
 import { formatDuration } from "../../lib/logFormat.js";
 import { isTauriShell } from "../../lib/tauri.js";
 import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
@@ -88,6 +97,143 @@ const MOBILE_TABS: readonly { value: MobileTab; label: string }[] = [
   { value: "terminal", label: "终端" },
   { value: "schedules", label: "定时" },
 ];
+
+type TerminalSubTab = "logs" | "anomalies" | "history";
+
+const TERMINAL_TABS: readonly { value: TerminalSubTab; label: string }[] = [
+  { value: "logs", label: "实时终端" },
+  { value: "anomalies", label: "异常诊断" },
+  { value: "history", label: "运行历史" },
+];
+
+type MobileTool = NonNullable<AppConfigSummary["tools"]>[number];
+
+interface MobileToolGroup {
+  key: string;
+  game: GameIconGame;
+  platformLabel: string;
+  tools: MobileTool[];
+}
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform?: string }>;
+}
+
+const INSTALL_DISMISS_KEY = "gab_m_install_dismissed";
+
+const POST_ACTION_LABELS: Record<string, string> = {
+  none: "无动作",
+  close_games: "关游戏与模拟器",
+  close_gab_window: "关 GAB 窗口",
+  exit_gab: "退出 GAB 服务",
+  system_sleep: "电脑休眠",
+  system_shutdown: "电脑关机",
+};
+
+function isStandalonePwa(): boolean {
+  if (typeof window === "undefined") return false;
+  const navigatorWithStandalone = window.navigator as Navigator & {
+    standalone?: boolean;
+  };
+  const mediaMatch =
+    typeof window.matchMedia === "function"
+      ? window.matchMedia("(display-mode: standalone)").matches
+      : false;
+  return mediaMatch || navigatorWithStandalone.standalone === true;
+}
+
+function readInstallDismissed(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(INSTALL_DISMISS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function resolveStepStatus(stepResults: unknown, stepId: string): string | undefined {
+  if (Array.isArray(stepResults)) {
+    for (const item of stepResults) {
+      if (!item || typeof item !== "object") continue;
+      const record = item as Record<string, unknown>;
+      if (record.step_id === stepId && typeof record.status === "string") {
+        return record.status;
+      }
+    }
+    return undefined;
+  }
+  if (stepResults && typeof stepResults === "object") {
+    const value = (stepResults as Record<string, unknown>)[stepId];
+    return typeof value === "string" ? value : undefined;
+  }
+  return undefined;
+}
+
+function historyDotClass(status: string): string {
+  const low = (status || "").toLowerCase();
+  if (
+    low.includes("fail") ||
+    low.includes("error") ||
+    low.includes("abort") ||
+    low.includes("cancel") ||
+    status.includes("失败") ||
+    status.includes("异常")
+  ) {
+    return "bg-status-danger";
+  }
+  if (low.includes("run") || low.includes("start") || status.includes("运行") || status.includes("执行")) {
+    return "bg-status-info";
+  }
+  if (
+    low.includes("success") ||
+    low.includes("done") ||
+    low.includes("ok") ||
+    low.includes("complete") ||
+    status.includes("成功") ||
+    status.includes("完成")
+  ) {
+    return "bg-status-success";
+  }
+  return "bg-ink-subtle";
+}
+
+function EmergencyKillCard({
+  disabled,
+  onKill,
+}: {
+  disabled: boolean;
+  onKill: () => void;
+}) {
+  return (
+    <section
+      className="rounded-2xl bg-surface-1 p-4"
+      aria-label="应急进程清理"
+      data-testid="mobile-emergency-kill"
+    >
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="gab-eyebrow">Emergency Cleanup</p>
+          <h2 className="mt-1 flex items-center gap-1.5 text-sm font-medium text-ink-primary">
+            <ShieldAlert className="h-3.5 w-3.5 text-status-danger" aria-hidden="true" />
+            应急进程清理
+          </h2>
+          <p className="mt-1 text-[11px] leading-4 text-ink-subtle">
+            强杀全部模拟器及二游客户端残留进程
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={onKill}
+          className="inline-flex h-9 shrink-0 items-center justify-center rounded-full bg-status-danger/15 px-3.5 text-xs font-medium text-status-danger disabled:opacity-50"
+        >
+          一键清理
+        </button>
+      </div>
+    </section>
+  );
+}
 
 function describeError(error: unknown, fallback: string): string {
   if (error instanceof ApiError) {
@@ -142,10 +288,14 @@ export function MobileApp() {
     instanceInfo,
     connectionState,
     refreshState,
+    gameIconRevision,
+    toolIconRevisions,
   } = useGabStore();
   const toast = useGabToast();
 
   const [activeTab, setActiveTab] = useState<MobileTab>("overview");
+  const [terminalSubTab, setTerminalSubTab] = useState<TerminalSubTab>("logs");
+  const [queueEditorOpen, setQueueEditorOpen] = useState(false);
   const [historyRecord, setHistoryRecord] = useState<RunHistoryRecord | null>(null);
   const [confirmRequest, setConfirmRequest] = useState<MobileConfirmRequest | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
@@ -154,6 +304,12 @@ export function MobileApp() {
   );
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [installDismissed, setInstallDismissed] = useState<boolean>(
+    () => isStandalonePwa() || readInstallDismissed()
+  );
+  const [installGuideOpen, setInstallGuideOpen] = useState(false);
+  const [deferredInstallPrompt, setDeferredInstallPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
 
   const pairHandledRef = useRef(false);
 
@@ -208,6 +364,65 @@ export function MobileApp() {
     void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
   }, []);
 
+  // Capture the browser's install prompt (Chromium) and react to completed installs.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleBeforeInstallPrompt = (event: Event) => {
+      event.preventDefault();
+      setDeferredInstallPrompt(event as BeforeInstallPromptEvent);
+    };
+    const handleAppInstalled = () => {
+      setDeferredInstallPrompt(null);
+      setInstallDismissed(true);
+      setInstallGuideOpen(false);
+      try {
+        window.localStorage.setItem(INSTALL_DISMISS_KEY, "1");
+      } catch {
+        // localStorage unavailable: keep the in-memory dismissal only.
+      }
+    };
+    window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+    window.addEventListener("appinstalled", handleAppInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+      window.removeEventListener("appinstalled", handleAppInstalled);
+    };
+  }, []);
+
+  const handleDismissInstallBanner = useCallback(() => {
+    setInstallDismissed(true);
+    setInstallGuideOpen(false);
+    try {
+      window.localStorage.setItem(INSTALL_DISMISS_KEY, "1");
+    } catch {
+      // localStorage unavailable: keep the in-memory dismissal only.
+    }
+  }, []);
+
+  const handleTriggerNativeInstall = useCallback(async () => {
+    const promptEvent = deferredInstallPrompt;
+    if (!promptEvent) {
+      setInstallGuideOpen((prev) => !prev);
+      return;
+    }
+    try {
+      await promptEvent.prompt();
+      const choice = await promptEvent.userChoice;
+      if (choice.outcome === "accepted") {
+        handleDismissInstallBanner();
+        toast({ type: "success", title: "已发起添加到主屏幕安装" });
+      }
+    } catch {
+      // User closed the native prompt or the browser denied it.
+    }
+    setDeferredInstallPrompt(null);
+  }, [deferredInstallPrompt, handleDismissInstallBanner, toast]);
+
+  const jumpToTerminalSubtab = useCallback((tab: TerminalSubTab) => {
+    setActiveTab("terminal");
+    setTerminalSubTab(tab);
+  }, []);
+
   const handleRequestConfirm = useCallback((request: ConfirmRequest) => {
     setConfirmRequest({
       title: request.title,
@@ -256,25 +471,31 @@ export function MobileApp() {
   }, [loggingOut, refreshState, toast]);
 
   const handleStopTool = useCallback(
-    async (toolId: string, toolName: string) => {
+    async (toolId: string, toolName: string, isService = false) => {
       if (busyAction !== null) return;
       setBusyAction(`stop:${toolId}`);
       try {
-        const res = await stopToolTask(toolId, true);
+        const res = isService
+          ? await stopToolWebService(toolId)
+          : await stopToolTask(toolId, true);
         if (res.success === false) {
           toast({
             type: "error",
-            title: "停止任务失败",
+            title: isService ? "停止 Web 服务失败" : "停止任务失败",
             description: res.error || res.message || toolName,
           });
         } else {
-          toast({ type: "success", title: "已请求停止任务", description: toolName });
+          toast({
+            type: "success",
+            title: isService ? "已请求停止 Web 服务" : "已请求停止任务",
+            description: toolName,
+          });
         }
         await refreshState();
       } catch (error) {
         toast({
           type: "error",
-          title: "停止任务失败",
+          title: isService ? "停止 Web 服务失败" : "停止任务失败",
           description: describeError(error, toolName),
         });
       } finally {
@@ -405,7 +626,7 @@ export function MobileApp() {
     [busyAction, refreshState, toast]
   );
 
-  const handleTriggerSchedule = useCallback(
+  const executeTriggerSchedule = useCallback(
     async (item: ScheduleItem) => {
       if (busyAction !== null) return;
       setBusyAction(`schedule:run:${item.id}`);
@@ -432,6 +653,27 @@ export function MobileApp() {
       }
     },
     [busyAction, refreshState, toast]
+  );
+
+  const handleTriggerSchedule = useCallback(
+    (item: ScheduleItem) => {
+      if (busyAction !== null) return;
+      const dangerous =
+        item.post_action === "system_shutdown" || item.post_action === "exit_gab";
+      if (dangerous) {
+        const postTxt = POST_ACTION_LABELS[item.post_action] || "无动作";
+        setConfirmRequest({
+          title: "立即触发定时计划",
+          message: `将立即执行计划【${item.name}】（完成后预设动作：${postTxt}），确认继续？`,
+          confirmLabel: "立即触发",
+          tone: "danger",
+          onConfirm: () => executeTriggerSchedule(item),
+        });
+        return;
+      }
+      void executeTriggerSchedule(item);
+    },
+    [busyAction, executeTriggerSchedule]
   );
 
   const handleStopSchedule = useCallback(
@@ -467,6 +709,13 @@ export function MobileApp() {
     () => Object.values(state.running_tools ?? {}),
     [state.running_tools]
   );
+  const quickTools = state.config?.tools ?? [];
+  const mobileGames = state.config?.games ?? [];
+  const anomalies = state.anomalies ?? [];
+  const historyRecords = state.history ?? [];
+  const gameRevision = gameIconRevision ?? 0;
+  const taskRunningCount = runningTools.filter((tool) => tool.run_kind !== "service").length;
+
   const queues = state.config?.queues ?? [];
   const queueState = state.queue_state ?? { running: false };
   const isQueueRunning = Boolean(queueState.running);
@@ -476,14 +725,123 @@ export function MobileApp() {
     queues.find((queue) => queue.id === primaryQueueId)?.name ||
     "默认队列";
   const primaryQueue = queues.find((queue) => queue.id === primaryQueueId);
+  const queueSteps: SequenceStep[] = primaryQueue?.steps ?? [];
+  const enabledStepCount = queueSteps.filter((step) => step.enabled !== false).length;
+  const derivedStepTotal = enabledStepCount > 0 ? enabledStepCount : queueSteps.length;
   const totalSteps =
-    queueState.total_steps ?? primaryQueue?.steps?.length ?? 0;
+    queueSteps.length > 0
+      ? typeof queueState.total_steps === "number" && queueState.total_steps > 0
+        ? queueState.total_steps
+        : derivedStepTotal
+      : queueState.total_steps ?? 0;
   const currentStepNumber =
     typeof queueState.current_step_index === "number"
-      ? queueState.current_step_index + 1
-      : 0;
+      ? Math.min(
+          totalSteps > 0 ? totalSteps : queueState.current_step_index + 1,
+          queueState.current_step_index + 1
+        )
+      : isQueueRunning && totalSteps > 0
+        ? 1
+        : 0;
 
-  const quickTools = state.config?.tools ?? [];
+  const toolGroups: MobileToolGroup[] = [];
+  const usedToolIds = new Set<string>();
+  for (const game of mobileGames) {
+    const innerTools = quickTools.filter((tool) => tool.game_id === game.id);
+    innerTools.forEach((tool) => usedToolIds.add(tool.id));
+    if (innerTools.length > 0) {
+      toolGroups.push({
+        key: game.id,
+        game,
+        platformLabel: game.platform === "emulator" ? "模拟器" : "PC 客户端",
+        tools: innerTools,
+      });
+    }
+  }
+  const orphanTools = quickTools.filter((tool) => !usedToolIds.has(tool.id));
+  if (orphanTools.length > 0) {
+    toolGroups.push({
+      key: "_other",
+      game: { id: "_other", name: "未归类脚本", platform: "pc", icon_key: "generic" },
+      platformLabel: "未归类",
+      tools: orphanTools,
+    });
+  }
+
+  const handleToggleQueueStep = useCallback(
+    async (stepIndex: number, nextEnabled: boolean) => {
+      if (!primaryQueue || busyAction !== null) return;
+      const baseSteps = primaryQueue.steps ?? [];
+      if (!baseSteps[stepIndex]) return;
+      const nextQueue: TaskQueueConfig = {
+        id: primaryQueue.id,
+        name: primaryQueue.name,
+        steps: baseSteps.map((step, index) =>
+          index === stepIndex ? { ...step, enabled: nextEnabled } : step
+        ),
+        post_action: primaryQueue.post_action ?? "none",
+        action_condition: primaryQueue.action_condition ?? "always",
+      };
+      setBusyAction(`queue:step:${stepIndex}`);
+      try {
+        const res = await saveQueue(nextQueue);
+        if (res.success === false) {
+          toast({
+            type: "error",
+            title: "保存步骤失败",
+            description: res.error || res.message || "操作未完成",
+          });
+        } else {
+          toast({ type: "success", title: "序列步骤已保存" });
+        }
+        await refreshState();
+      } catch (error) {
+        toast({
+          type: "error",
+          title: "保存步骤失败",
+          description: describeError(error, "操作未完成"),
+        });
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [busyAction, primaryQueue, refreshState, toast]
+  );
+
+  const handleRequestKillAllGames = useCallback(() => {
+    if (busyAction !== null) return;
+    setConfirmRequest({
+      title: "一键清理全部进程",
+      message: "将强行关闭电脑上全部关联的模拟器与游戏客户端进程，确认继续？",
+      confirmLabel: "全部清理",
+      tone: "danger",
+      onConfirm: async () => {
+        setBusyAction("process:kill-all");
+        try {
+          const res = await killAllGameProcesses();
+          if (res.success === false) {
+            toast({
+              type: "error",
+              title: "清理失败",
+              description: res.error || res.message || "操作未完成",
+            });
+          } else {
+            toast({ type: "success", title: res.message || "已清理所有相关进程" });
+          }
+          await refreshState();
+        } catch (error) {
+          toast({
+            type: "error",
+            title: "清理失败",
+            description: describeError(error, "操作未完成"),
+          });
+        } finally {
+          setBusyAction(null);
+        }
+      },
+    });
+  }, [busyAction, refreshState, toast]);
+
   const scheduleItems = useMemo(
     () => (state.config?.schedules ?? []).map(toScheduleItem),
     [state.config?.schedules]
@@ -509,7 +867,7 @@ export function MobileApp() {
   const terminalPanelProps: Parameters<typeof TerminalPanel>[0] & {
     active: boolean;
   } = {
-    active: activeTab === "terminal",
+    active: activeTab === "terminal" && terminalSubTab === "logs",
     onRequestConfirm: handleRequestConfirm,
   };
 
@@ -573,9 +931,141 @@ export function MobileApp() {
         <div className="mx-auto min-h-screen max-w-3xl px-3 pb-24 pt-2">
           <ShutdownBanner />
 
+          {!installDismissed ? (
+            <div className="mt-2 flex flex-col gap-2">
+              <section
+                data-testid="mobile-install-banner"
+                className="flex items-center gap-2 rounded-2xl bg-surface-1 px-3 py-2.5"
+                aria-label="添加到主屏幕"
+              >
+                <Download className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
+                <div className="min-w-0 flex-1 text-[11px] leading-4 text-ink-secondary">
+                  可添加至主屏幕，作为独立桌面应用使用
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  {deferredInstallPrompt ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void handleTriggerNativeInstall();
+                      }}
+                      className="optical-btn-primary inline-flex h-7 items-center justify-center rounded-full px-2.5 text-[11px] font-medium"
+                    >
+                      安装应用
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setInstallGuideOpen((prev) => !prev)}
+                    className="optical-btn-tonal inline-flex h-7 items-center justify-center rounded-full px-2.5 text-[11px] font-medium"
+                  >
+                    查看步骤
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="关闭安装提示"
+                    title="关闭提示"
+                    onClick={handleDismissInstallBanner}
+                    className="optical-btn-ghost inline-flex h-7 w-7 items-center justify-center rounded-full"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </section>
+
+              {installGuideOpen ? (
+                <section
+                  className="rounded-2xl bg-surface-1 p-3.5"
+                  aria-label="添加到主屏幕指引"
+                  data-testid="mobile-install-guide"
+                >
+                  <p className="text-xs font-medium text-ink-primary">
+                    添加到主屏幕
+                  </p>
+                  <div className="mt-2 flex flex-col gap-2 text-[11px] leading-5 text-ink-secondary">
+                    <div className="rounded-xl bg-surface-2 px-3 py-2">
+                      <p className="font-medium text-ink-primary">
+                        安卓：Chrome / Edge 浏览器（推荐）
+                      </p>
+                      <p className="mt-0.5">
+                        1. 点击浏览器右上角 ⋮ 菜单
+                        <br />
+                        2. 选择「添加到主屏幕」或「安装应用」
+                        <br />
+                        3. 确认名称为 GAB 后添加，桌面即出现独立图标
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-surface-2 px-3 py-2">
+                      <p className="font-medium text-ink-primary">
+                        iOS：Safari 浏览器
+                      </p>
+                      <p className="mt-0.5">
+                        1. 点击底部工具栏的分享按钮
+                        <br />
+                        2. 选择「添加到主屏幕」并确认添加
+                      </p>
+                    </div>
+                    <p className="text-[10px] leading-4 text-ink-subtle">
+                      若外出使用蜂窝流量控制家中电脑，请先打开手机上的异地组网客户端（Tailscale / Radmin / FRP），再访问本页。
+                    </p>
+                  </div>
+                </section>
+              ) : null}
+            </div>
+          ) : null}
+
           <main className="mt-1" data-testid={`mobile-page-${activeTab}`}>
             {activeTab === "overview" ? (
               <div className="flex flex-col gap-3">
+                <div className="grid grid-cols-4 gap-2" data-testid="mobile-kpi-bar">
+                  <div
+                    className="rounded-xl bg-surface-1 px-2 py-2.5 text-center"
+                    data-testid="mobile-kpi-running"
+                  >
+                    <p className="text-[10px] leading-tight text-ink-subtle">运行中任务</p>
+                    <p
+                      className={`optical-tabular mt-1 text-base font-semibold leading-none ${
+                        taskRunningCount > 0 ? "text-status-info" : "text-ink-primary"
+                      }`}
+                    >
+                      {taskRunningCount}
+                    </p>
+                  </div>
+                  <div
+                    className="rounded-xl bg-surface-1 px-2 py-2.5 text-center"
+                    data-testid="mobile-kpi-tools"
+                  >
+                    <p className="text-[10px] leading-tight text-ink-subtle">已配置脚本</p>
+                    <p className="optical-tabular mt-1 text-base font-semibold leading-none text-ink-primary">
+                      {quickTools.length}
+                    </p>
+                  </div>
+                  <div
+                    className="rounded-xl bg-surface-1 px-2 py-2.5 text-center"
+                    data-testid="mobile-kpi-steps"
+                  >
+                    <p className="text-[10px] leading-tight text-ink-subtle">流水线步骤</p>
+                    <p className="optical-tabular mt-1 text-base font-semibold leading-none text-ink-primary">
+                      {totalSteps}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => jumpToTerminalSubtab("anomalies")}
+                    data-testid="mobile-kpi-anomalies"
+                    className="rounded-xl bg-surface-1 px-2 py-2.5 text-center"
+                  >
+                    <p className="text-[10px] leading-tight text-ink-subtle">异常拦截数</p>
+                    <p
+                      className={`optical-tabular mt-1 text-base font-semibold leading-none ${
+                        anomalies.length > 0 ? "text-status-danger" : "text-ink-primary"
+                      }`}
+                    >
+                      {anomalies.length}
+                    </p>
+                  </button>
+                </div>
+
                 <section
                   className="rounded-2xl bg-surface-1 p-4"
                   aria-label="运行中的任务"
@@ -603,49 +1093,131 @@ export function MobileApp() {
                       {runningTools.map((tool) => {
                         const name = tool.tool_name || tool.tool_id;
                         const isService = tool.run_kind === "service";
-                        const elapsed =
+                        const elapsedSec =
                           typeof tool.elapsed_seconds === "number"
-                            ? formatDuration(tool.elapsed_seconds)
-                            : null;
+                            ? Math.max(0, tool.elapsed_seconds)
+                            : 0;
+                        const maxDur =
+                          typeof tool.max_duration_seconds === "number"
+                            ? Math.max(0, tool.max_duration_seconds)
+                            : 0;
+                        const durPct =
+                          maxDur > 0 ? Math.min(100, Math.round((elapsedSec / maxDur) * 100)) : 0;
+                        const durBar =
+                          durPct >= 85
+                            ? "bg-status-danger"
+                            : durPct >= 65
+                              ? "bg-status-warning"
+                              : "bg-status-info";
+                        const idleSec =
+                          typeof tool.idle_seconds === "number"
+                            ? Math.max(0, tool.idle_seconds)
+                            : 0;
+                        const maxIdle =
+                          typeof tool.log_idle_limit_seconds === "number"
+                            ? Math.max(0, tool.log_idle_limit_seconds)
+                            : 0;
+                        const idlePct =
+                          maxIdle > 0 ? Math.min(100, Math.round((idleSec / maxIdle) * 100)) : 0;
+                        const idleBar =
+                          idlePct >= 80
+                            ? "bg-status-danger"
+                            : idlePct >= 50
+                              ? "bg-status-warning"
+                              : "bg-status-success";
+                        let gameLabel = isService ? "Web 托管" : tool.game_status_label || "未绑进程";
+                        let gameTone = isService ? "text-status-info" : "text-ink-muted";
+                        if (!isService) {
+                          if (
+                            tool.game_status_label === "重启/重连中" ||
+                            tool.game_status_label === "收尾确认中"
+                          ) {
+                            gameTone = "text-status-warning";
+                          } else if (
+                            tool.game_alive === true ||
+                            tool.game_status_label === "已完成" ||
+                            tool.game_status_label === "收尾中" ||
+                            tool.game_status_label === "游戏在线"
+                          ) {
+                            gameTone = "text-status-success";
+                          } else if (tool.game_alive === false) {
+                            gameTone = "text-status-danger";
+                          }
+                        }
+                        if (isService) gameLabel = "Web 托管";
                         return (
                           <div
                             key={tool.tool_id}
-                            className="flex items-center gap-2.5 rounded-xl bg-surface-2 px-3 py-2.5"
+                            className="rounded-xl bg-surface-2 px-3 py-2.5"
+                            data-testid={`mobile-cockpit-item-${tool.tool_id}`}
                           >
-                            <span
-                              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                                isService ? "bg-status-info" : "bg-status-success"
-                              }`}
-                              aria-hidden="true"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <div className="flex min-w-0 items-center gap-1.5">
-                                <span className="truncate text-xs font-medium text-ink-primary">
-                                  {name}
-                                </span>
-                                {isService ? (
-                                  <span className="shrink-0 rounded-full bg-surface-3 px-1.5 py-0.5 font-mono text-[9px] text-status-info">
-                                    服务
+                            <div className="flex items-center gap-2.5">
+                              <span
+                                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                                  isService ? "bg-status-info" : "bg-status-success"
+                                }`}
+                                aria-hidden="true"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                  <span className="truncate text-xs font-medium text-ink-primary">
+                                    {name}
                                   </span>
-                                ) : null}
+                                  <span
+                                    className={`shrink-0 rounded-full bg-surface-3 px-1.5 py-0.5 font-mono text-[9px] ${gameTone}`}
+                                  >
+                                    {gameLabel}
+                                  </span>
+                                </div>
+                                <p className="optical-tabular mt-0.5 truncate font-mono text-[10px] text-ink-subtle">
+                                  PID {tool.pid || "-"} · 模式 {tool.mode_label || "直连"} · 已跑{" "}
+                                  {formatDuration(elapsedSec)}
+                                  {maxDur > 0 ? ` / ${formatDuration(maxDur)}` : ""}
+                                </p>
                               </div>
-                              <p className="optical-tabular mt-0.5 truncate font-mono text-[10px] text-ink-subtle">
-                                {tool.phase || tool.mode_label || "执行中"}
-                                {elapsed ? ` · ${elapsed}` : ""}
-                                {tool.pid ? ` · PID ${tool.pid}` : ""}
-                              </p>
+                              <button
+                                type="button"
+                                aria-label={isService ? `停止服务 ${name}` : `停止任务 ${name}`}
+                                disabled={busyAction !== null}
+                                onClick={() => {
+                                  void handleStopTool(tool.tool_id, name, isService);
+                                }}
+                                className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-full px-3 text-[11px] font-medium disabled:opacity-50"
+                              >
+                                <Square className="h-3 w-3" aria-hidden="true" />
+                                {isService ? "停服" : "停止"}
+                              </button>
                             </div>
-                            <button
-                              type="button"
-                              disabled={busyAction !== null}
-                              onClick={() => {
-                                void handleStopTool(tool.tool_id, name);
-                              }}
-                              className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full px-2.5 text-[11px] font-medium disabled:opacity-50"
-                            >
-                              <Square className="h-3 w-3" aria-hidden="true" />
-                              停止
-                            </button>
+                            {maxDur > 0 ? (
+                              <div className="mt-2">
+                                <div className="flex items-center justify-between font-mono text-[10px] text-ink-subtle">
+                                  <span>执行时长</span>
+                                  <span>{durPct}%</span>
+                                </div>
+                                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-3">
+                                  <div
+                                    className={`h-full rounded-full ${durBar}`}
+                                    style={{ width: `${durPct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            ) : null}
+                            {maxIdle > 0 ? (
+                              <div className="mt-2">
+                                <div className="flex items-center justify-between font-mono text-[10px] text-ink-subtle">
+                                  <span>
+                                    日志静默 {formatDuration(idleSec)} / {formatDuration(maxIdle)}
+                                  </span>
+                                  <span>{idlePct}%</span>
+                                </div>
+                                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-3">
+                                  <div
+                                    className={`h-full rounded-full ${idleBar}`}
+                                    style={{ width: `${idlePct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            ) : null}
                           </div>
                         );
                       })}
@@ -666,19 +1238,33 @@ export function MobileApp() {
                         当前队列
                       </h2>
                     </div>
-                    <span
-                      className={`inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-surface-2 px-2.5 text-[10px] font-medium ${
-                        isQueueRunning ? "text-status-info" : "text-ink-muted"
-                      }`}
-                    >
+                    <div className="flex shrink-0 items-center gap-1.5">
                       <span
-                        className={`h-1.5 w-1.5 rounded-full ${
-                          isQueueRunning ? "bg-status-info" : "bg-ink-subtle"
+                        className={`inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-surface-2 px-2.5 text-[10px] font-medium ${
+                          isQueueRunning ? "text-status-info" : "text-ink-muted"
                         }`}
-                        aria-hidden="true"
-                      />
-                      {isQueueRunning ? "运行中" : "空闲"}
-                    </span>
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            isQueueRunning ? "bg-status-info" : "bg-ink-subtle"
+                          }`}
+                          aria-hidden="true"
+                        />
+                        {isQueueRunning && (queueState.wait_remaining_seconds ?? 0) > 0
+                          ? `步间等待 ${queueState.wait_remaining_seconds}s`
+                          : isQueueRunning
+                            ? `执行中 ${currentStepNumber}/${totalSteps}`
+                            : "空闲待命"}
+                      </span>
+                      <button
+                        type="button"
+                        aria-expanded={queueEditorOpen}
+                        onClick={() => setQueueEditorOpen((prev) => !prev)}
+                        className="optical-btn-tonal inline-flex h-6 items-center justify-center rounded-full px-2.5 text-[10px] font-medium"
+                      >
+                        {queueEditorOpen ? "收起步骤" : "步骤管理"}
+                      </button>
+                    </div>
                   </div>
 
                   <div className="mt-3 rounded-xl bg-surface-2 px-3 py-2.5">
@@ -693,30 +1279,117 @@ export function MobileApp() {
                     </p>
                   </div>
 
+                  {queueSteps.length > 0 ? (
+                    <div className="mt-2 flex flex-wrap gap-1.5" data-testid="mobile-queue-step-chips">
+                      {queueSteps.map((step, index) => {
+                        const stepTool = quickTools.find((tool) => tool.id === step.tool_id);
+                        const stepName = stepTool?.name || step.tool_id;
+                        const status = resolveStepStatus(queueState.step_results, step.step_id);
+                        let chipTone = "text-ink-muted";
+                        if (!step.enabled) {
+                          chipTone = "text-ink-subtle opacity-60 line-through";
+                        } else if (status === "running") {
+                          chipTone = "text-status-info";
+                        } else if (status === "completed" || status === "done") {
+                          chipTone = "text-status-success";
+                        } else if (status === "failed" || status === "stuck") {
+                          chipTone = "text-status-danger";
+                        }
+                        return (
+                          <span
+                            key={`${step.step_id}-${index}`}
+                            className={`rounded-full bg-surface-2 px-2 py-0.5 font-mono text-[10px] ${chipTone}`}
+                          >
+                            {index + 1}. {stepName}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+
+                  {queueEditorOpen ? (
+                    <div
+                      className="mt-3 flex flex-col gap-1.5 rounded-xl bg-surface-2 p-2.5"
+                      data-testid="mobile-queue-step-editor"
+                    >
+                      {queueSteps.length === 0 ? (
+                        <p className="py-2 text-center text-[11px] text-ink-muted">
+                          暂无步骤，请在电脑端编排序列。
+                        </p>
+                      ) : (
+                        queueSteps.map((step, index) => {
+                          const stepTool = quickTools.find((tool) => tool.id === step.tool_id);
+                          const stepName = stepTool?.name || step.tool_id;
+                          const isPreset = step.param_mode !== "custom";
+                          const argsLabel = isPreset
+                            ? "脚本库预设"
+                            : step.override_args
+                              ? `自定义: ${step.override_args}`
+                              : "自定义(空)";
+                          return (
+                            <div
+                              key={`${step.step_id}-${index}`}
+                              className="flex items-center gap-2.5 rounded-lg bg-surface-1 px-2.5 py-2"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-[11px] font-medium text-ink-primary">
+                                  {index + 1}. {stepName}
+                                </p>
+                                <p className="mt-0.5 truncate text-[10px] text-ink-subtle">
+                                  <span
+                                    className={
+                                      isPreset ? "text-status-success" : "text-status-info"
+                                    }
+                                  >
+                                    {argsLabel}
+                                  </span>{" "}
+                                  · 等待 {step.wait_after_seconds || 0}s
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={step.enabled}
+                                aria-label={`切换步骤 ${index + 1} ${stepName}`}
+                                disabled={busyAction !== null}
+                                onClick={() => {
+                                  void handleToggleQueueStep(index, !step.enabled);
+                                }}
+                                className="optical-switch shrink-0 disabled:opacity-50"
+                              />
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  ) : null}
+
                   <div className="mt-3 flex items-center gap-2">
                     {isQueueRunning ? (
                       <button
                         type="button"
+                        aria-label="停止队列"
                         disabled={busyAction !== null}
                         onClick={() => {
                           void handleStopQueue();
                         }}
-                        className="optical-btn-tonal inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-medium disabled:opacity-50"
+                        className="optical-btn-tonal inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-medium disabled:opacity-50"
                       >
                         <Square className="h-3.5 w-3.5" aria-hidden="true" />
-                        停止队列
+                        中止序列
                       </button>
                     ) : (
                       <button
                         type="button"
+                        aria-label="启动队列"
                         disabled={busyAction !== null || !primaryQueueId}
                         onClick={() => {
                           void handleStartQueue(primaryQueueId);
                         }}
-                        className="optical-btn-primary inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-medium disabled:opacity-50"
+                        className="optical-btn-primary inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-medium disabled:opacity-50"
                       >
                         <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                        启动队列
+                        立即执行序列
                       </button>
                     )}
                   </div>
@@ -724,13 +1397,13 @@ export function MobileApp() {
 
                 <section
                   className="rounded-2xl bg-surface-1 p-4"
-                  aria-label="快捷工具"
+                  aria-label="游戏与脚本控台"
                   data-testid="mobile-quick-tools"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="gab-eyebrow">Quick Tools</p>
-                      <h2 className="mt-1 text-sm font-medium text-ink-primary">快捷工具</h2>
+                      <p className="gab-eyebrow">Games &amp; Scripts</p>
+                      <h2 className="mt-1 text-sm font-medium text-ink-primary">游戏与脚本控台</h2>
                     </div>
                     <span className="optical-tabular rounded-full bg-surface-2 px-2.5 py-1 font-mono text-[10px] text-ink-muted">
                       {quickTools.length} 个
@@ -742,65 +1415,222 @@ export function MobileApp() {
                       尚未配置脚本卡片
                     </p>
                   ) : (
-                    <div className="mt-3 flex flex-col gap-2">
-                      {quickTools.map((tool) => {
-                        const running = Boolean(state.running_tools?.[tool.id]);
-                        const gameName = tool.game_id
-                          ? state.config?.games?.find((game) => game.id === tool.game_id)?.name
-                          : undefined;
-                        return (
-                          <div
-                            key={tool.id}
-                            className="flex items-center gap-2.5 rounded-xl bg-surface-2 px-3 py-2.5"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate text-xs font-medium text-ink-primary">
-                                {tool.name || tool.id}
-                              </p>
-                              <p className="mt-0.5 truncate font-mono text-[10px] text-ink-subtle">
-                                {running
-                                  ? "运行中"
-                                  : gameName || tool.adapter_id || tool.execution_mode || "待机"}
-                              </p>
-                            </div>
-                            {running ? (
-                              <button
-                                type="button"
-                                disabled={busyAction !== null}
-                                onClick={() => {
-                                  void handleStopTool(tool.id, tool.name || tool.id);
-                                }}
-                                className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full px-2.5 text-[11px] font-medium disabled:opacity-50"
-                              >
-                                <Square className="h-3 w-3" aria-hidden="true" />
-                                停止
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={busyAction !== null}
-                                onClick={() => {
-                                  void handleRunTool(tool);
-                                }}
-                                className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full px-2.5 text-[11px] font-medium disabled:opacity-50"
-                              >
-                                <Play className="h-3 w-3" aria-hidden="true" />
-                                运行
-                              </button>
-                            )}
+                    <div className="mt-3 flex flex-col gap-3">
+                      {toolGroups.map((group) => (
+                        <div
+                          key={group.key}
+                          className="rounded-xl bg-surface-2/60 p-2.5"
+                          data-testid={`mobile-game-group-${group.key}`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <GameIcon
+                              game={group.game}
+                              size={20}
+                              revision={gameRevision}
+                            />
+                            <span className="min-w-0 flex-1 truncate text-xs font-medium text-ink-primary">
+                              {group.game.name}
+                            </span>
+                            <span className="shrink-0 rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[9px] text-ink-muted">
+                              {group.platformLabel}
+                            </span>
                           </div>
-                        );
-                      })}
+                          <div className="mt-2 flex flex-col gap-2">
+                            {group.tools.map((tool) => {
+                              const running = state.running_tools?.[tool.id];
+                              const isRun = Boolean(running);
+                              const isService = running?.run_kind === "service";
+                              const name = tool.name || tool.id;
+                              const statusText = isRun
+                                ? isService
+                                  ? "Web 托管"
+                                  : "运行中"
+                                : tool.last_status || "待机";
+                              const revision =
+                                toolIconRevisions?.[tool.id] ?? gameRevision;
+                              return (
+                                <div
+                                  key={tool.id}
+                                  className="rounded-xl bg-surface-2 p-3"
+                                  data-testid={`mobile-tool-${tool.id}`}
+                                >
+                                  <div className="flex items-center gap-2.5">
+                                    <ToolAvatar tool={tool} size={24} revision={revision} />
+                                    <span className="min-w-0 flex-1 truncate text-xs font-medium text-ink-primary">
+                                      {name}
+                                    </span>
+                                    <span
+                                      className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[9px] ${
+                                        isRun
+                                          ? isService
+                                            ? "bg-surface-3 text-status-info"
+                                            : "bg-status-success/15 text-status-success"
+                                          : "bg-surface-3 text-ink-muted"
+                                      }`}
+                                    >
+                                      {statusText}
+                                    </span>
+                                  </div>
+                                  <div className="mt-2.5">
+                                    {isRun ? (
+                                      <button
+                                        type="button"
+                                        disabled={busyAction !== null}
+                                        onClick={() => {
+                                          void handleStopTool(tool.id, name, isService);
+                                        }}
+                                        className="optical-btn-tonal inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-medium text-status-danger disabled:opacity-50"
+                                      >
+                                        <Square className="h-3.5 w-3.5" aria-hidden="true" />
+                                        {isService ? "停服" : "停止"}
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled={busyAction !== null}
+                                        onClick={() => {
+                                          void handleRunTool(tool);
+                                        }}
+                                        className="optical-btn-primary inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-medium disabled:opacity-50"
+                                      >
+                                        <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                                        立即运行
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </section>
 
-                <AnomaliesPanel onOpenHistoryLog={setHistoryRecord} />
+                <EmergencyKillCard
+                  disabled={busyAction !== null}
+                  onKill={handleRequestKillAllGames}
+                />
               </div>
             ) : activeTab === "processes" ? (
-              <ProcessMonitorPanel {...processPanelProps} />
+              <div className="flex flex-col gap-3">
+                <ProcessMonitorPanel {...processPanelProps} />
+                <EmergencyKillCard
+                  disabled={busyAction !== null}
+                  onKill={handleRequestKillAllGames}
+                />
+              </div>
             ) : activeTab === "terminal" ? (
-              <TerminalPanel {...terminalPanelProps} />
+              <div className="flex flex-col gap-3">
+                <div
+                  role="tablist"
+                  aria-label="终端子视图"
+                  className="grid grid-cols-3 gap-1 rounded-xl bg-surface-2 p-1"
+                >
+                  {TERMINAL_TABS.map((tab) => {
+                    const active = terminalSubTab === tab.value;
+                    return (
+                      <button
+                        key={tab.value}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        data-testid={`mobile-terminal-tab-${tab.value}`}
+                        onClick={() => setTerminalSubTab(tab.value)}
+                        className={`inline-flex h-8 items-center justify-center gap-1 rounded-lg px-2 text-[11px] font-medium transition-colors duration-150 ${
+                          active
+                            ? "bg-accent-bg text-ink-primary"
+                            : "text-ink-muted hover:bg-surface-hover hover:text-ink-secondary"
+                        }`}
+                      >
+                        {tab.label}
+                        {tab.value === "anomalies" && anomalies.length > 0 ? (
+                          <span className="rounded-full bg-status-danger/20 px-1.5 font-mono text-[9px] text-status-danger">
+                            {anomalies.length}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+                {terminalSubTab === "logs" ? (
+                  <TerminalPanel {...terminalPanelProps} />
+                ) : terminalSubTab === "anomalies" ? (
+                  <div data-testid="mobile-terminal-anomalies">
+                    <AnomaliesPanel onOpenHistoryLog={setHistoryRecord} />
+                  </div>
+                ) : (
+                  <section
+                    className="rounded-2xl bg-surface-1 p-4"
+                    aria-label="近期任务运行历史"
+                    data-testid="mobile-terminal-history"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="gab-eyebrow">Run History</p>
+                        <h2 className="mt-1 text-sm font-medium text-ink-primary">
+                          近期任务运行历史
+                        </h2>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <span className="optical-tabular rounded-full bg-surface-2 px-2.5 py-1 font-mono text-[10px] text-ink-muted">
+                          {historyRecords.length} 条
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void refreshState();
+                          }}
+                          className="optical-btn-tonal inline-flex h-7 items-center justify-center rounded-full px-2.5 text-[11px] font-medium"
+                        >
+                          刷新
+                        </button>
+                      </div>
+                    </div>
+                    {historyRecords.length === 0 ? (
+                      <p className="mt-3 rounded-xl bg-surface-2 px-3 py-4 text-center text-xs text-ink-muted">
+                        暂无运行历史
+                      </p>
+                    ) : (
+                      <div className="mt-3 flex flex-col gap-2">
+                        {historyRecords.slice(0, 25).map((record, index) => {
+                          const status = record.status || "unknown";
+                          return (
+                            <div
+                              key={`${record.run_id}-${index}`}
+                              className="flex items-center gap-2.5 rounded-xl bg-surface-2 px-3 py-2.5"
+                            >
+                              <span
+                                className={`h-1.5 w-1.5 shrink-0 rounded-full ${historyDotClass(status)}`}
+                                aria-hidden="true"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-xs font-medium text-ink-primary">
+                                  {record.tool_name || record.tool_id || "未命名任务"}
+                                </p>
+                                <p className="optical-tabular mt-0.5 truncate font-mono text-[10px] text-ink-subtle">
+                                  {status} · {record.start_time || "-"} · 耗时{" "}
+                                  {typeof record.duration_seconds === "number"
+                                    ? formatDuration(record.duration_seconds)
+                                    : "-"}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setHistoryRecord(record)}
+                                className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center rounded-full px-3 text-[11px] font-medium"
+                              >
+                                日志
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+                )}
+              </div>
             ) : (
               <section
                 className="rounded-2xl bg-surface-1 p-4"
@@ -919,7 +1749,7 @@ export function MobileApp() {
                   data-mpage={tab.value}
                   aria-current={active ? "page" : undefined}
                   onClick={() => setActiveTab(tab.value)}
-                  className={`inline-flex h-11 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-medium transition-colors duration-150 ${
+                  className={`relative inline-flex h-11 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-medium transition-colors duration-150 ${
                     active
                       ? "bg-accent-bg text-ink-primary"
                       : "text-ink-muted hover:bg-surface-hover hover:text-ink-secondary"
@@ -927,6 +1757,14 @@ export function MobileApp() {
                 >
                   {tabIcon(tab.value)}
                   <span>{tab.label}</span>
+                  {tab.value === "terminal" && anomalies.length > 0 ? (
+                    <span
+                      data-testid="mobile-nav-anomaly-badge"
+                      className="absolute right-2 top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-status-danger px-1 font-mono text-[9px] font-semibold leading-none text-white"
+                    >
+                      {anomalies.length > 99 ? "99+" : anomalies.length}
+                    </span>
+                  ) : null}
                 </button>
               );
             })}

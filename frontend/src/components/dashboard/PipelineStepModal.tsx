@@ -1,19 +1,71 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { Copy, X } from "lucide-react";
-import type { AppConfigSummary, SequenceStep, StepParamMode } from "../../api/types.js";
+import type {
+  AppConfigSummary,
+  CliInspectOption,
+  CliInspectPreset,
+  CliInspectResult,
+  SequenceStep,
+  StepParamMode,
+  ToolConfig,
+} from "../../api/types.js";
+import * as apiClient from "../../api/client.js";
+import { inspectToolCliCached, resolveToolEffectiveArgs } from "../../lib/cliCache.js";
+import { ToolAvatar } from "../../lib/icons.js";
 import { setViewportOverlayState } from "../../optical/core/optical-engine.js";
 import {
   OpticalSegmentedControl,
-  OpticalSelect,
   type OpticalSegmentedOption,
-  type OpticalSelectOption,
 } from "../../optical/react/index.js";
 import { useOpticalContext } from "../../optical/react/OpticalProvider.js";
+import { FlowPicker } from "../common/FlowPicker.js";
 import { createStepForTool, generateShortId } from "./dashboardConstants.js";
 
-export type ToolConfigSummary = NonNullable<AppConfigSummary["tools"]>[number];
+export type ToolConfigSummary = NonNullable<AppConfigSummary["tools"]>[number] &
+  Partial<
+    Pick<
+      ToolConfig,
+      "config_override_enabled" | "config_override_mode" | "blackbox_profile_files"
+    >
+  >;
 export type GameEntrySummary = NonNullable<AppConfigSummary["games"]>[number];
+
+let clientIconHelpersPatched = false;
+
+/**
+ * Keeps `<ToolAvatar />` / `<GameIcon />` resilient when isolated tests mock
+ * `api/client` with a partial object that omits icon URL helpers.
+ */
+export function ensureClientIconHelpers(): void {
+  if (clientIconHelpersPatched) return;
+  clientIconHelpersPatched = true;
+  const mutable = apiClient as unknown as Record<string, unknown>;
+  try {
+    if (typeof mutable.getToolIconUrl !== "function") {
+      mutable.getToolIconUrl = () => "";
+    }
+  } catch {
+    try {
+      mutable.getToolIconUrl = () => "";
+    } catch {
+      // Read-only module namespace: icon components fall back on their own.
+    }
+  }
+  try {
+    if (typeof mutable.getGameIconUrl !== "function") {
+      mutable.getGameIconUrl = () => "";
+    }
+  } catch {
+    try {
+      mutable.getGameIconUrl = () => "";
+    } catch {
+      // Read-only module namespace: icon components fall back on their own.
+    }
+  }
+}
+
+ensureClientIconHelpers();
 
 export interface PipelineStepModalProps {
   open: boolean;
@@ -30,12 +82,97 @@ const PARAM_MODE_OPTIONS: readonly OpticalSegmentedOption<StepParamMode>[] = [
   { value: "custom", label: "步骤独立覆写" },
 ];
 
+export function resolveToolPresetBadge(
+  tool: ToolConfigSummary | null | undefined
+): string {
+  if (!tool) return "";
+  const overrideMode = (tool.config_override_mode ?? "sequence").trim().toLowerCase();
+  const blackboxFiles = tool.blackbox_profile_files ?? [];
+  if (
+    tool.config_override_enabled === true &&
+    overrideMode === "blackbox" &&
+    blackboxFiles.length > 0
+  ) {
+    return "黑盒";
+  }
+  const overrides = tool.task_overrides ?? [];
+  if (
+    tool.config_override_enabled === true &&
+    overrideMode !== "blackbox" &&
+    overrides.length > 0
+  ) {
+    const enabled = overrides.filter((item) => item.enabled !== false).length;
+    return `卡片预设 ${enabled}/${overrides.length}`;
+  }
+  return "";
+}
+
 function formatExecutionMode(mode?: string): string {
   const normalized = (mode ?? "").trim().toLowerCase();
   if (normalized === "cli") return "CLI";
   if (normalized === "config_driven") return "配置驱动";
   if (normalized === "gui_observe") return "GUI 观测";
-  return mode?.trim() ?? "";
+  if (normalized === "auto") return "自动识别";
+  return (mode ?? "").trim() || "CLI";
+}
+
+function resolveToolExecutionMode(tool: ToolConfigSummary | null): string {
+  if (!tool) return "cli";
+  const override = (tool.execution_mode_override ?? "").trim();
+  if (override) return override;
+  const effective = (tool.effective_execution_mode ?? "").trim();
+  if (effective) return effective;
+  if (
+    tool.use_gui_mode === true ||
+    (tool.takeover_mode ?? "").trim().toLowerCase() === "gui_observe"
+  ) {
+    return "gui_observe";
+  }
+  return (tool.execution_mode ?? "").trim() || "cli";
+}
+
+function resolvePresetList(
+  tool: ToolConfigSummary | null,
+  inspect: CliInspectResult | null
+): readonly CliInspectPreset[] {
+  const loaded = inspect?.presets ?? [];
+  if (loaded.length > 0) return loaded;
+  const raw = tool?.cli_presets ?? [];
+  return raw.map((preset, index) => ({
+    name:
+      (preset.name ?? "").trim() ||
+      (preset.label ?? "").trim() ||
+      (preset.args ?? "").trim() ||
+      `预设 ${index + 1}`,
+    args: preset.args ?? "",
+    desc: (preset.desc ?? "").trim() || (preset.description ?? "").trim(),
+  }));
+}
+
+function resolveOptionFlag(option: CliInspectOption): string {
+  return (option.long || option.flag || option.short || "").trim();
+}
+
+function resolveOptionList(
+  inspect: CliInspectResult | null
+): readonly CliInspectOption[] {
+  if (!inspect) return [];
+  const merged: CliInspectOption[] = [];
+  const seen = new Set<string>();
+  const items = [...(inspect.options ?? []), ...(inspect.subcommands ?? [])];
+  for (const item of items) {
+    const flag = resolveOptionFlag(item);
+    if (!flag || seen.has(flag)) continue;
+    seen.add(flag);
+    merged.push(item);
+  }
+  return merged;
+}
+
+function appendArgs(previous: string, addition: string): string {
+  const base = previous.trim();
+  if (!base) return addition;
+  return `${base} ${addition}`;
 }
 
 function parseWaitSeconds(raw: string): number {
@@ -72,6 +209,8 @@ export function PipelineStepModal({
   const [enabled, setEnabled] = useState(true);
   const [useGuiMode, setUseGuiMode] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cliInspect, setCliInspect] = useState<CliInspectResult | null>(null);
+  const [cliLoading, setCliLoading] = useState(false);
 
   const firstToolId = tools[0]?.id ?? "";
 
@@ -125,42 +264,110 @@ export function PipelineStepModal({
     return () => window.cancelAnimationFrame(frame);
   }, [open]);
 
-  const gameNameById = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const game of games) {
-      map.set(game.id, game.name || game.id);
-    }
-    return map;
-  }, [games]);
-
-  const toolOptions = useMemo<readonly OpticalSelectOption[]>(() => {
-    const options: OpticalSelectOption[] = tools.map((tool) => {
-      const gameName = tool.game_id ? gameNameById.get(tool.game_id) ?? "" : "";
-      const modeLabel = formatExecutionMode(
-        tool.effective_execution_mode || tool.execution_mode
-      );
-      const nameText = [gameName, tool.name || tool.id].filter(Boolean).join(" · ");
-      return {
-        value: tool.id,
-        label: modeLabel ? `${nameText} · ${modeLabel}` : nameText,
-      };
-    });
-    if (toolId && !options.some((option) => option.value === toolId)) {
-      options.unshift({ value: toolId, label: `未知脚本 (${toolId})` });
-    }
-    return options;
-  }, [gameNameById, toolId, tools]);
-
   const selectedTool = useMemo(
     () => tools.find((tool) => tool.id === toolId) ?? null,
     [toolId, tools]
   );
-  const presetArgs = selectedTool?.args ?? "";
+  const selectedGame = useMemo(() => {
+    if (!selectedTool?.game_id) return null;
+    return games.find((game) => game.id === selectedTool.game_id) ?? null;
+  }, [games, selectedTool]);
+
+  useEffect(() => {
+    if (!open || !selectedTool) {
+      setCliInspect(null);
+      setCliLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setCliInspect(null);
+    setCliLoading(true);
+    try {
+      const request = inspectToolCliCached({
+        toolId: selectedTool.id,
+        exec_path: (selectedTool.cli_exec_path || selectedTool.exec_path || "").trim(),
+        adapter_id: (selectedTool.adapter_id || "generic").trim() || "generic",
+        root_dir: (selectedTool.root_dir || "").trim(),
+      });
+      void request
+        .then((result) => {
+          if (!cancelled) setCliInspect(result);
+        })
+        .catch(() => {
+          if (!cancelled) setCliInspect(null);
+        })
+        .finally(() => {
+          if (!cancelled) setCliLoading(false);
+        });
+    } catch {
+      setCliLoading(false);
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [open, selectedTool]);
+
+  const presetArgs = resolveToolEffectiveArgs(selectedTool);
+  const presetBadge = resolveToolPresetBadge(selectedTool);
   const taskOverrideCount = selectedTool?.task_overrides?.length ?? 0;
-  const cliPresets = selectedTool?.cli_presets ?? [];
+  const cliPresets = useMemo(
+    () => resolvePresetList(selectedTool, cliInspect),
+    [cliInspect, selectedTool]
+  );
+  const cliOptions = useMemo(() => resolveOptionList(cliInspect), [cliInspect]);
+
+  const gameName =
+    (selectedGame?.name ?? "").trim() ||
+    (selectedTool?.game_name ?? "").trim() ||
+    "未指定";
+  const adapterId = (selectedTool?.adapter_id ?? "").trim() || "generic";
+  const hasConfiguredPath = Boolean(
+    (
+      selectedTool?.cli_exec_path ||
+      selectedTool?.gui_exec_path ||
+      selectedTool?.exec_path ||
+      ""
+    ).trim()
+  );
+  const executionModeLabel = formatExecutionMode(
+    resolveToolExecutionMode(selectedTool)
+  );
 
   if (!open) return null;
   if (typeof document === "undefined") return null;
+
+  const handleToolChange = (nextToolId: string) => {
+    if (!nextToolId || nextToolId === toolId) return;
+    const previousTool = tools.find((tool) => tool.id === toolId) ?? null;
+    const nextTool = tools.find((tool) => tool.id === nextToolId) ?? null;
+    const previousPresetArgs = resolveToolEffectiveArgs(previousTool);
+    const nextPresetArgs = resolveToolEffectiveArgs(nextTool);
+    const matchesPrevious =
+      overrideArgs === previousPresetArgs ||
+      overrideArgs.trim() === previousPresetArgs.trim();
+    setToolId(nextToolId);
+    setError(null);
+    if (
+      paramMode === "custom" &&
+      (!overrideArgs.trim() || matchesPrevious)
+    ) {
+      setOverrideArgs(nextPresetArgs);
+    }
+  };
+
+  const applyPresetArgs = (args: string) => {
+    setParamMode("custom");
+    setOverrideArgs(args);
+    setError(null);
+  };
+
+  const applyOptionArgs = (flag: string) => {
+    setParamMode("custom");
+    setOverrideArgs((previous) =>
+      appendArgs(paramMode === "custom" ? previous : "", flag)
+    );
+    setError(null);
+  };
 
   const handleBackdropClick = () => {
     onClose();
@@ -206,7 +413,7 @@ export function PipelineStepModal({
         <div
           ref={dialogRef}
           tabIndex={-1}
-          className="optical-dialog max-h-[calc(86vh-1rem)] w-full max-w-[560px] overflow-y-auto rounded-2xl bg-surface-2 shadow-2xl outline-none"
+          className="optical-dialog max-h-[calc(86vh-1rem)] w-full max-w-[620px] overflow-y-auto rounded-2xl bg-surface-2 shadow-2xl outline-none"
           data-open="true"
           role="dialog"
           aria-modal="true"
@@ -242,28 +449,75 @@ export function PipelineStepModal({
             <div className="space-y-4 px-5 py-4">
               <div>
                 <span className="gab-eyebrow">选择脚本</span>
-                <OpticalSelect
-                  options={toolOptions}
-                  value={toolId}
-                  onChange={(nextToolId) => {
-                    setToolId(nextToolId);
-                    setError(null);
-                  }}
-                  ariaLabel="选择脚本"
-                  placeholder={
-                    tools.length === 0 ? "暂无可用脚本卡片" : "选择要执行的脚本"
-                  }
-                  disabled={tools.length === 0}
-                  size="md"
-                  className="mt-1.5 w-full"
-                  triggerClassName="w-full"
-                />
+                <div className="mt-1.5">
+                  <FlowPicker
+                    games={games}
+                    tools={tools}
+                    value={
+                      toolId
+                        ? { targetType: "tool", targetId: toolId }
+                        : null
+                    }
+                    onChange={(selection) => {
+                      if (selection.targetType === "tool") {
+                        handleToolChange(selection.targetId);
+                      }
+                    }}
+                    placeholder={
+                      tools.length === 0 ? "暂无可用脚本卡片" : "选择要执行的脚本"
+                    }
+                    ariaLabel="选择脚本"
+                    disabled={tools.length === 0}
+                    className="w-full"
+                  />
+                </div>
                 {tools.length === 0 ? (
                   <p className="mt-1.5 text-[11px] text-status-warning">
                     暂无可用脚本卡片，请先在脚本库中添加脚本
                   </p>
                 ) : null}
               </div>
+
+              {selectedTool ? (
+                <div className="rounded-opt-md bg-surface-3 p-3" data-testid="pipeline-step-tool-preview">
+                  <div className="flex items-start gap-2.5">
+                    <ToolAvatar tool={selectedTool} size={36} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate text-xs font-medium text-ink-primary">
+                          {selectedTool.name || selectedTool.id}
+                        </span>
+                        <span className="inline-flex shrink-0 items-center rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-secondary">
+                          {executionModeLabel}
+                        </span>
+                        {presetBadge ? (
+                          <span className="inline-flex shrink-0 items-center rounded-full bg-accent-bg px-2 py-0.5 text-[10px] font-medium text-ink-primary">
+                            {presetBadge}
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="mt-1 text-[11px] leading-4 text-ink-muted">
+                        游戏：{gameName} · 适配器：{adapterId} · 路径：
+                        {hasConfiguredPath ? "已配置" : "未配置"}
+                      </p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        <span className="gab-eyebrow shrink-0">卡片预设参数</span>
+                        <code
+                          className="min-w-0 break-all rounded-opt-sm bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-ink-secondary"
+                          title={presetArgs || "未配置参数"}
+                        >
+                          {presetArgs.trim() ? presetArgs : "(未配置参数)"}
+                        </code>
+                        {taskOverrideCount > 0 ? (
+                          <span className="text-[10px] text-ink-subtle">
+                            含 {taskOverrideCount} 条任务序列覆写预设
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
 
               <div>
                 <span className="gab-eyebrow">参数调度模式</span>
@@ -282,30 +536,72 @@ export function PipelineStepModal({
                     {cliPresets.map((preset, index) => {
                       const chipArgs = preset.args ?? "";
                       const chipLabel =
-                        preset.label?.trim() || chipArgs.trim() || `预设 ${index + 1}`;
+                        preset.name?.trim() || chipArgs.trim() || `预设 ${index + 1}`;
                       const isActive =
                         paramMode === "custom" && overrideArgs === chipArgs;
                       return (
                         <button
                           key={`${chipLabel}-${index}`}
                           type="button"
-                          title={preset.description || chipArgs || chipLabel}
-                          onClick={() => {
-                            setOverrideArgs(chipArgs);
-                            setParamMode("custom");
-                          }}
+                          aria-label={chipLabel}
+                          title={preset.desc || chipArgs || chipLabel}
+                          onClick={() => applyPresetArgs(chipArgs)}
                           className={[
-                            "inline-flex max-w-[220px] items-center truncate rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors duration-150 cursor-pointer",
+                            "inline-flex max-w-[220px] cursor-pointer items-center truncate rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors duration-150",
                             isActive
                               ? "bg-accent-bg text-ink-primary"
                               : "bg-surface-3 text-ink-secondary hover:bg-surface-hover hover:text-ink-primary",
                           ].join(" ")}
                         >
-                          <span className="truncate">{chipLabel}</span>
+                          <span className="truncate">+ {chipLabel}</span>
                         </button>
                       );
                     })}
                   </div>
+                ) : null}
+
+                {cliOptions.length > 0 ? (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    <span className="gab-eyebrow shrink-0">CLI 参数</span>
+                    {cliOptions.map((option, index) => {
+                      const flag = resolveOptionFlag(option);
+                      const display = (option.display || flag).trim() || flag;
+                      return (
+                        <button
+                          key={`${flag}-${index}`}
+                          type="button"
+                          aria-label={display}
+                          title={
+                            option.desc
+                              ? `${display}${option.kind === "subcommand" ? " (子命令)" : ""} · ${option.desc}`
+                              : display
+                          }
+                          onClick={() => applyOptionArgs(flag)}
+                          className="inline-flex max-w-[240px] cursor-pointer items-center gap-1.5 truncate rounded-full bg-surface-3 px-2.5 py-1 text-[11px] text-ink-secondary transition-colors duration-150 hover:bg-surface-hover hover:text-ink-primary"
+                        >
+                          <code className="shrink-0 font-mono text-[10px] text-ink-primary">
+                            {display}
+                          </code>
+                          {option.kind === "subcommand" ? (
+                            <span className="shrink-0 rounded-full bg-accent-bg px-1.5 text-[9px] text-ink-primary">
+                              子命令
+                            </span>
+                          ) : null}
+                          {option.desc ? (
+                            <span className="truncate text-[10px] text-ink-muted">
+                              {option.desc}
+                            </span>
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+
+                {cliLoading ? (
+                  <p className="mt-1.5 text-[11px] text-ink-subtle">
+                    正在读取 CLI 参数预设…
+                  </p>
                 ) : null}
 
                 {paramMode === "preset" ? (
@@ -351,7 +647,7 @@ export function PipelineStepModal({
                       </button>
                     </div>
                     <p className="mt-1.5 text-[11px] leading-4 text-ink-muted">
-                      留空将显式以无参方式运行，不会回退到卡片预设参数
+                      留空将显式以无参方式运行，不会回退到卡片预设参数；点击上方预设或 CLI 参数即可一键填入。
                     </p>
                   </div>
                 )}

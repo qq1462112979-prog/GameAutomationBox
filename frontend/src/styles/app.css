@@ -7,6 +7,19 @@
   #root {
     min-height: 100dvh;
   }
+
+  :root {
+    --gab-work-pad-x: 16px;
+    --gab-work-pad-y: 16px;
+    --gab-work-gap: 16px;
+    --gab-terminal-font-size: 13px;
+  }
+
+  html[data-ui-density="compact"] {
+    --gab-work-pad-x: 10px;
+    --gab-work-pad-y: 10px;
+    --gab-work-gap: 10px;
+  }
 }
 
 @layer components {
@@ -19,4 +32,72 @@
     text-transform: uppercase;
     color: var(--opt-text-muted);
   }
+
+  /* Full-height flush sidebar: legacy 204px <-> 60px width transition. */
+  .gab-sidebar {
+    transition:
+      width 0.22s var(--opt-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+      padding 0.22s var(--opt-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  }
+
+  .gab-workspace-main {
+    padding: var(--gab-work-pad-y) var(--gab-work-pad-x);
+    overflow-x: hidden;
+    scrollbar-gutter: stable;
+    user-select: text;
+  }
+
+  .gab-rail-pane {
+    padding: var(--gab-work-pad-y) var(--gab-work-pad-x);
+  }
+
+  html[data-ui-density="compact"] .gab-workspace-main,
+  html[data-ui-density="compact"] .gab-rail-pane {
+    padding: var(--gab-work-pad-y) var(--gab-work-pad-x);
+  }
+}
+
+/* These refinements intentionally sit unlayered so they can win over Tailwind
+   utility declarations (e.g. `.space-y-4`, `.text-[12px]`) in the utilities layer. */
+html[data-ui-density="compact"] .gab-tab-fade-enter .space-y-4 > :not([hidden]) ~ :not([hidden]) {
+  margin-top: 10px;
+}
+
+html[data-ui-density="compact"] .gab-tab-fade-enter .space-y-5 > :not([hidden]) ~ :not([hidden]) {
+  margin-top: 12px;
+}
+
+/* Terminal log typography consumes the runtime --gab-terminal-font-size variable. */
+[aria-label="终端日志"] .optical-scroll-viewport,
+[aria-label^="运行历史日志"] .optical-scroll-viewport {
+  font-size: var(--gab-terminal-font-size, 13px);
+}
+
+.gab-tab-fade-enter {
+  animation: gab-tab-fade-enter 180ms var(--opt-ease, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+@keyframes gab-tab-fade-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gab-tab-fade-enter {
+    animation: none;
+  }
+
+  .gab-sidebar {
+    transition: none;
+  }
+}
+
+html[data-optical-reduced="true"] .gab-tab-fade-enter {
+  animation: none;
 }

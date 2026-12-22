@@ -6,6 +6,7 @@ import type {
   WatchdogRetryGameAction,
   WatchdogStuckPolicy,
 } from "../../api/types.js";
+import { useCollapseMemory } from "../../lib/uiMemory.js";
 import {
   OpticalCollapse,
   OpticalSelect,
@@ -19,6 +20,7 @@ import {
 } from "./toolsConstants.js";
 
 export interface ToolWatchdogSectionProps {
+  toolId?: string;
   value: WatchdogConfig;
   externalLogPath?: string;
   disabled?: boolean;
@@ -327,12 +329,16 @@ function CommaListField<T extends string | number>({
  * body separated by hairlines only (no nested card frames).
  */
 export function ToolWatchdogSection({
+  toolId,
   value,
   externalLogPath,
   disabled = false,
   onChange,
 }: ToolWatchdogSectionProps) {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useCollapseMemory(
+    `tool_watchdog_inner_${(toolId ?? "").trim() || "default"}`,
+    true
+  );
 
   const summary = formatWatchdogSummary(value);
   const controlsDisabled = disabled || !value.enabled;

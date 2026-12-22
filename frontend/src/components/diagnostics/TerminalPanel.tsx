@@ -1,19 +1,46 @@
-import { ArrowDownToLine, Send, Square, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowDownToLine,
+  ChevronDown,
+  Copy,
+  FileText,
+  Send,
+  Square,
+  Terminal as TerminalIcon,
+  Trash2,
+} from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { MouseEvent as ReactMouseEvent } from "react";
+import { createPortal } from "react-dom";
 import {
   ApiError,
   clearTerminalLogs,
   sendToolStdin,
+  stopActiveQueue,
+  stopActiveSchedule,
   stopToolTask,
+  stopToolWebService,
 } from "../../api/client.js";
 import type { RunningToolSnapshot } from "../../api/types.js";
 import { classifyLogSeverity, matchesLogFilter } from "../../lib/logFormat.js";
+import { useCollapseMemory } from "../../lib/uiMemory.js";
 import {
   OpticalScrollArea,
   OpticalSelect,
   type OpticalSelectOption,
 } from "../../optical/react/index.js";
 import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
+import {
+  isEditableContextTarget,
+  useContextMenu,
+  type ContextMenuContextValue,
+  type ContextMenuItem,
+} from "../common/ContextMenu.js";
 import type { ConfirmRequest } from "./DiagnosticsRail.js";
 
 export interface TerminalPanelProps {
@@ -21,6 +48,24 @@ export interface TerminalPanelProps {
 }
 
 const MAX_VISIBLE_LINES = 500;
+const MENU_ICON_CLASS = "h-3.5 w-3.5 shrink-0";
+
+interface FallbackMenuState {
+  x: number;
+  y: number;
+  title: string;
+  subtitle: string;
+  items: ContextMenuItem[];
+}
+
+function useOptionalContextMenu(): ContextMenuContextValue | null {
+  try {
+    return useContextMenu();
+  } catch {
+    // ContextMenuProvider is optional for isolated renders of this panel.
+    return null;
+  }
+}
 
 function describeError(error: unknown, fallback: string): string {
   if (error instanceof ApiError) {
@@ -47,18 +92,58 @@ function severityClass(line: string): string {
   }
 }
 
+async function writeClipboardText(text: string): Promise<boolean> {
+  const content = String(text ?? "");
+  if (
+    typeof navigator !== "undefined" &&
+    navigator.clipboard &&
+    typeof navigator.clipboard.writeText === "function"
+  ) {
+    try {
+      await navigator.clipboard.writeText(content);
+      return true;
+    } catch {
+      // Fall through to the legacy textarea copy fallback.
+    }
+  }
+  if (typeof document === "undefined") return false;
+  try {
+    const tmp = document.createElement("textarea");
+    tmp.value = content;
+    tmp.setAttribute("readonly", "");
+    tmp.style.position = "fixed";
+    tmp.style.opacity = "0";
+    document.body.appendChild(tmp);
+    tmp.select();
+    const ok = document.execCommand("copy");
+    tmp.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 export function TerminalPanel({ onRequestConfirm }: TerminalPanelProps) {
   const { state, refreshState } = useGabStore();
   const toast = useGabToast();
+  const contextMenu = useOptionalContextMenu();
+  const [fallbackMenu, setFallbackMenu] = useState<FallbackMenuState | null>(null);
+  const [open, setIsOpen] = useCollapseMemory("terminal", true);
 
   const [filter, setFilter] = useState("all");
-  const [autoScroll, setAutoScroll] = useState(true);
+  const [autoScrollOverride, setAutoScrollOverride] = useState<boolean | null>(null);
   const [clearing, setClearing] = useState(false);
   const [stdinTarget, setStdinTarget] = useState("");
   const [stdinText, setStdinText] = useState("");
   const [sending, setSending] = useState(false);
 
   const scrollWrapRef = useRef<HTMLDivElement | null>(null);
+
+  const settingAutoScroll = state.config?.settings?.auto_scroll_terminal;
+  const autoScroll = autoScrollOverride ?? (settingAutoScroll !== false);
+  const toggleAutoScroll = useCallback(() => {
+    setAutoScrollOverride((prev) => !(prev ?? (settingAutoScroll !== false)));
+  }, [settingAutoScroll]);
 
   const runningTools = useMemo<RunningToolSnapshot[]>(
     () => Object.values(state.running_tools),
@@ -68,6 +153,26 @@ export function TerminalPanel({ onRequestConfirm }: TerminalPanelProps) {
     () => runningTools.filter((tool) => tool.run_kind !== "service"),
     [runningTools]
   );
+  const serviceTools = useMemo(
+    () =>
+      runningTools.filter(
+        (tool) =>
+          tool.run_kind === "service" ||
+          (typeof tool.web_port === "number" && tool.web_port > 0)
+      ),
+    [runningTools]
+  );
+  const queue = state.queue_state;
+  const queueActive = Boolean(queue.running) || (queue.wait_remaining_seconds ?? 0) > 0;
+  const activeSchedules = useMemo(
+    () => Object.values(state.schedule_states).filter((schedule) => schedule.running !== false),
+    [state.schedule_states]
+  );
+  const hasStoppable =
+    taskTools.length > 0 ||
+    queueActive ||
+    activeSchedules.length > 0 ||
+    serviceTools.length > 0;
 
   const filterOptions = useMemo<readonly OpticalSelectOption[]>(() => {
     const names: string[] = [];
@@ -135,53 +240,193 @@ export function TerminalPanel({ onRequestConfirm }: TerminalPanelProps) {
   }, [refreshState, toast]);
 
   const handleQuickStop = useCallback(() => {
-    if (taskTools.length === 0) return;
-    const matched = taskTools.filter(
-      (tool) => tool.tool_name === effectiveFilter || tool.tool_id === effectiveFilter
-    );
-    const targets = matched.length > 0 ? matched : taskTools;
-    const singleName = targets.length === 1 ? targets[0]?.tool_name || targets[0]?.tool_id || "任务" : null;
-    onRequestConfirm({
-      title: singleName ? `终止任务 ${singleName}？` : `终止全部运行中任务（${targets.length}）？`,
-      message: "将强制停止正在运行的任务并结束其关联的游戏进程，未保存的进度可能丢失。",
-      confirmText: "终止运行",
-      isDanger: true,
-      onConfirm: async () => {
-        let failed = 0;
-        for (const tool of targets) {
-          try {
-            const res = await stopToolTask(tool.tool_id, true);
-            if (res.success === false) failed += 1;
-          } catch {
-            failed += 1;
+    if (taskTools.length > 0) {
+      const matched = taskTools.filter(
+        (tool) => tool.tool_name === effectiveFilter || tool.tool_id === effectiveFilter
+      );
+      const targets = matched.length > 0 ? matched : taskTools;
+      const singleName =
+        targets.length === 1 ? targets[0]?.tool_name || targets[0]?.tool_id || "任务" : null;
+      onRequestConfirm({
+        title: singleName ? `终止任务 ${singleName}？` : `终止全部运行中任务（${targets.length}）？`,
+        message: "将强制停止正在运行的任务并结束其关联的游戏进程，未保存的进度可能丢失。",
+        confirmText: "终止运行",
+        isDanger: true,
+        onConfirm: async () => {
+          let failed = 0;
+          for (const tool of targets) {
+            try {
+              const res = await stopToolTask(tool.tool_id, true);
+              if (res.success === false) failed += 1;
+            } catch {
+              failed += 1;
+            }
           }
-        }
-        if (failed > 0) {
-          toast({
-            type: "error",
-            title: "部分任务终止失败",
-            description: `${failed}/${targets.length} 个任务未能停止`,
-          });
-        } else {
-          toast({
-            type: "success",
-            title: "已请求终止运行中任务",
-            description: singleName ?? `${targets.length} 个任务`,
-          });
-        }
-        await refreshState();
-      },
-    });
-  }, [effectiveFilter, onRequestConfirm, refreshState, taskTools, toast]);
+          if (failed > 0) {
+            toast({
+              type: "error",
+              title: "部分任务终止失败",
+              description: `${failed}/${targets.length} 个任务未能停止`,
+            });
+          } else {
+            toast({
+              type: "success",
+              title: "已请求终止运行中任务",
+              description: singleName ?? `${targets.length} 个任务`,
+            });
+          }
+          await refreshState();
+        },
+      });
+      return;
+    }
 
-  const targetOptions = useMemo<readonly OpticalSelectOption[]>(
-    () =>
-      runningTools.map((tool) => ({
-        value: tool.tool_id,
-        label: tool.tool_name || tool.tool_id,
-      })),
-    [runningTools]
-  );
+    if (queueActive) {
+      const queueName = queue.queue_name || "当前队列";
+      onRequestConfirm({
+        title: `终止队列 ${queueName}？`,
+        message: "将中止当前队列的后续步骤，正在执行的子任务也会被终止。",
+        confirmText: "终止运行",
+        isDanger: true,
+        onConfirm: async () => {
+          try {
+            const res = await stopActiveQueue();
+            if (res.success === false) {
+              toast({
+                type: "error",
+                title: "终止队列失败",
+                description: res.error || res.message || queueName,
+              });
+            } else {
+              toast({ type: "success", title: "已请求终止队列", description: queueName });
+            }
+          } catch (error) {
+            toast({
+              type: "error",
+              title: "终止队列失败",
+              description: describeError(error, queueName),
+            });
+          }
+          await refreshState();
+        },
+      });
+      return;
+    }
+
+    if (activeSchedules.length > 0) {
+      const singleName =
+        activeSchedules.length === 1
+          ? activeSchedules[0]?.schedule_name || activeSchedules[0]?.schedule_id || "计划任务"
+          : null;
+      onRequestConfirm({
+        title: singleName
+          ? `终止计划任务 ${singleName}？`
+          : `终止全部活动计划任务（${activeSchedules.length}）？`,
+        message: "将中止本次定时调度执行，后续触发不受影响。",
+        confirmText: "终止运行",
+        isDanger: true,
+        onConfirm: async () => {
+          let failed = 0;
+          for (const schedule of activeSchedules) {
+            try {
+              const res = await stopActiveSchedule(schedule.schedule_id);
+              if (res.success === false) failed += 1;
+            } catch {
+              failed += 1;
+            }
+          }
+          if (failed > 0) {
+            toast({
+              type: "error",
+              title: "部分计划任务终止失败",
+              description: `${failed}/${activeSchedules.length} 个计划任务未能停止`,
+            });
+          } else {
+            toast({
+              type: "success",
+              title: "已请求终止计划任务",
+              description: singleName ?? `${activeSchedules.length} 个计划任务`,
+            });
+          }
+          await refreshState();
+        },
+      });
+      return;
+    }
+
+    if (serviceTools.length > 0) {
+      const matched = serviceTools.filter(
+        (tool) => tool.tool_name === effectiveFilter || tool.tool_id === effectiveFilter
+      );
+      const targets = matched.length > 0 ? matched : serviceTools;
+      const singleName =
+        targets.length === 1 ? targets[0]?.tool_name || targets[0]?.tool_id || "Web 服务" : null;
+      onRequestConfirm({
+        title: singleName
+          ? `停止 Web 服务 ${singleName}？`
+          : `停止全部运行中 Web 服务（${targets.length}）？`,
+        message: "将停止正在运行的 Web 服务进程，WebUI 接管面板将离线。",
+        confirmText: "终止运行",
+        isDanger: true,
+        onConfirm: async () => {
+          let failed = 0;
+          for (const tool of targets) {
+            try {
+              const res = await stopToolWebService(tool.tool_id);
+              if (res.success === false) failed += 1;
+            } catch {
+              failed += 1;
+            }
+          }
+          if (failed > 0) {
+            toast({
+              type: "error",
+              title: "部分 Web 服务停止失败",
+              description: `${failed}/${targets.length} 个 Web 服务未能停止`,
+            });
+          } else {
+            toast({
+              type: "success",
+              title: "已请求停止 Web 服务",
+              description: singleName ?? `${targets.length} 个 Web 服务`,
+            });
+          }
+          await refreshState();
+        },
+      });
+      return;
+    }
+
+    toast({ type: "info", title: "当前没有正在运行的自动化任务" });
+  }, [
+    activeSchedules,
+    effectiveFilter,
+    onRequestConfirm,
+    queue.queue_name,
+    queueActive,
+    refreshState,
+    serviceTools,
+    taskTools,
+    toast,
+  ]);
+
+  const targetOptions = useMemo<readonly OpticalSelectOption[]>(() => {
+    const options: OpticalSelectOption[] = [];
+    const seen = new Set<string>();
+    for (const tool of state.config.tools ?? []) {
+      const id = (tool.id || "").trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      options.push({ value: id, label: (tool.name || id).trim() || id });
+    }
+    for (const tool of runningTools) {
+      const id = (tool.tool_id || "").trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      options.push({ value: id, label: (tool.tool_name || id).trim() || id });
+    }
+    return options;
+  }, [runningTools, state.config.tools]);
 
   const effectiveTarget = targetOptions.some((opt) => opt.value === stdinTarget)
     ? stdinTarget
@@ -212,15 +457,115 @@ export function TerminalPanel({ onRequestConfirm }: TerminalPanelProps) {
     }
   }, [effectiveTarget, sending, stdinText, toast]);
 
+  const handleTerminalContextMenu = useCallback(
+    (event: ReactMouseEvent<HTMLElement>) => {
+      if (isEditableContextTarget(event.target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const selectedText = (
+        (typeof window !== "undefined" ? window.getSelection()?.toString() : "") || ""
+      ).trim();
+      const logs = state.logs ?? [];
+      const items: ContextMenuItem[] = [];
+      if (selectedText) {
+        items.push({
+          id: "terminal-copy-selected",
+          label: "复制选中文本",
+          hint: "Ctrl+C",
+          icon: <Copy className={MENU_ICON_CLASS} aria-hidden="true" />,
+          onSelect: () => {
+            void (async () => {
+              const ok = await writeClipboardText(selectedText);
+              if (ok) {
+                toast({ type: "success", title: "已复制选中日志" });
+              }
+            })();
+          },
+        });
+      }
+      items.push({
+        id: "terminal-copy-all",
+        label: "复制全部日志",
+        icon: <FileText className={MENU_ICON_CLASS} aria-hidden="true" />,
+        disabled: logs.length === 0,
+        onSelect: () => {
+          void (async () => {
+            const ok = await writeClipboardText(logs.join("\n"));
+            if (ok) {
+              toast({ type: "success", title: `已复制 ${logs.length} 条日志` });
+            }
+          })();
+        },
+      });
+      items.push({ id: "terminal-divider", type: "divider" });
+      items.push({
+        id: "terminal-auto-scroll",
+        label: "自动滚屏",
+        checked: autoScroll,
+        onSelect: toggleAutoScroll,
+      });
+      items.push({
+        id: "terminal-clear",
+        label: "清空终端日志",
+        icon: <Trash2 className={MENU_ICON_CLASS} aria-hidden="true" />,
+        danger: true,
+        disabled: logs.length === 0 || clearing,
+        onSelect: () => {
+          void handleClear();
+        },
+      });
+      const meta = {
+        key: "terminal",
+        targetId: "rcard_terminal",
+        title: "终端实时日志",
+        subtitle: `共 ${logs.length} 条记录`,
+        icon: <TerminalIcon className={MENU_ICON_CLASS} aria-hidden="true" />,
+      };
+      if (contextMenu) {
+        contextMenu.openMenu(
+          { clientX: event.clientX, clientY: event.clientY },
+          items,
+          meta
+        );
+      } else {
+        setFallbackMenu({
+          x: event.clientX,
+          y: event.clientY,
+          title: meta.title,
+          subtitle: meta.subtitle,
+          items,
+        });
+      }
+    },
+    [autoScroll, clearing, contextMenu, handleClear, state.logs, toast, toggleAutoScroll]
+  );
+
   return (
-    <section className="rounded-2xl bg-surface-1 p-4" aria-label="终端日志">
+    <section
+      className="rounded-2xl bg-surface-1 p-4"
+      aria-label="终端日志"
+      onContextMenu={handleTerminalContextMenu}
+    >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="gab-eyebrow">Terminal</p>
           <h2 className="mt-1 text-sm font-medium text-ink-primary">终端日志</h2>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-1.5">
-          {taskTools.length > 0 ? (
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setIsOpen((prev) => !prev)}
+            className="optical-btn-ghost inline-flex h-7 w-7 items-center justify-center rounded-full"
+            aria-label={open ? "收起终端日志" : "展开终端日志"}
+            title={open ? "收起终端日志" : "展开终端日志"}
+          >
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+              aria-hidden="true"
+            />
+          </button>
+          {hasStoppable ? (
             <button
               type="button"
               onClick={handleQuickStop}
@@ -234,7 +579,7 @@ export function TerminalPanel({ onRequestConfirm }: TerminalPanelProps) {
           <button
             type="button"
             aria-pressed={autoScroll}
-            onClick={() => setAutoScroll((prev) => !prev)}
+            onClick={toggleAutoScroll}
             className="optical-btn-tonal inline-flex h-7 min-w-[76px] items-center justify-center gap-1 rounded-full px-2.5 text-[11px] font-medium"
             title="新日志自动滚动到底部"
           >
@@ -265,68 +610,168 @@ export function TerminalPanel({ onRequestConfirm }: TerminalPanelProps) {
         </div>
       </div>
 
-      <div ref={scrollWrapRef} className="mt-3">
-        <OpticalScrollArea
-          className="rounded-xl bg-surface-2"
-          viewportClassName="h-[280px] p-3 font-mono text-[12px] leading-relaxed"
-        >
-          {visibleLines.length === 0 ? (
-            <p className="text-[11px] text-ink-subtle">暂无日志输出</p>
-          ) : (
-            visibleLines.map((line, index) => (
-              <div
-                key={`${index}-${line.slice(0, 16)}`}
-                className={`whitespace-pre-wrap break-words ${severityClass(line)}`}
-              >
-                {line}
-              </div>
-            ))
-          )}
-        </OpticalScrollArea>
-      </div>
+      {open ? (
+        <>
+          <div
+            ref={scrollWrapRef}
+            className="mt-3"
+            style={{ fontSize: "var(--gab-terminal-font-size, 12px)" }}
+          >
+            <OpticalScrollArea
+              className="rounded-xl bg-surface-2"
+              viewportClassName="h-[280px] p-3 font-mono leading-relaxed"
+            >
+              {visibleLines.length === 0 ? (
+                <p className="text-[11px] text-ink-subtle">暂无日志输出</p>
+              ) : (
+                visibleLines.map((line, index) => (
+                  <div
+                    key={`${index}-${line.slice(0, 16)}`}
+                    className={`whitespace-pre-wrap break-words ${severityClass(line)}`}
+                  >
+                    {line}
+                  </div>
+                ))
+              )}
+            </OpticalScrollArea>
+          </div>
 
-      <div className="mt-2 flex items-center gap-1.5">
-        <OpticalSelect
-          options={targetOptions}
-          value={effectiveTarget}
-          onChange={setStdinTarget}
-          ariaLabel="交互指令目标工具"
-          placeholder="无可交互目标"
-          disabled={targetOptions.length === 0}
-          size="xs"
-          className="min-w-0 shrink-0"
-          triggerClassName="max-w-[120px]"
-        />
-        <div className="optical-prism prism-focus-within min-w-0 flex-1 rounded-opt-md bg-surface-2 transition-colors duration-150 focus-within:bg-surface-3">
-          <input
-            type="text"
-            value={stdinText}
-            onChange={(event) => setStdinText(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                event.preventDefault();
+          <div className="mt-2 flex items-center gap-1.5">
+            <OpticalSelect
+              options={targetOptions}
+              value={effectiveTarget}
+              onChange={setStdinTarget}
+              ariaLabel="交互指令目标工具"
+              placeholder="无可交互目标"
+              disabled={targetOptions.length === 0}
+              size="xs"
+              className="min-w-0 shrink-0"
+              triggerClassName="max-w-[120px]"
+            />
+            <div className="optical-prism prism-focus-within min-w-0 flex-1 rounded-opt-md bg-surface-2 transition-colors duration-150 focus-within:bg-surface-3">
+              <input
+                type="text"
+                value={stdinText}
+                onChange={(event) => setStdinText(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    void submitStdin();
+                  }
+                }}
+                placeholder="交互指令 (回车发送)..."
+                aria-label="交互指令"
+                className="w-full bg-surface-2 px-2.5 py-1.5 text-xs text-ink-primary placeholder:text-ink-subtle focus:bg-surface-3"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => {
                 void submitStdin();
-              }
-            }}
-            placeholder="交互指令 (回车发送)..."
-            aria-label="交互指令"
-            className="w-full bg-surface-2 px-2.5 py-1.5 text-xs text-ink-primary placeholder:text-ink-subtle focus:bg-surface-3"
-          />
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            void submitStdin();
-          }}
-          disabled={!effectiveTarget || stdinText.length === 0 || sending}
-          className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full px-2.5 text-[11px] font-medium disabled:opacity-50"
-          aria-label="发送指令"
-          title="发送指令"
-        >
-          <Send className="h-3 w-3" aria-hidden="true" />
-          发送
-        </button>
-      </div>
+              }}
+              disabled={!effectiveTarget || stdinText.length === 0 || sending}
+              className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full px-2.5 text-[11px] font-medium disabled:opacity-50"
+              aria-label="发送指令"
+              title="发送指令"
+            >
+              <Send className="h-3 w-3" aria-hidden="true" />
+              发送
+            </button>
+          </div>
+        </>
+      ) : null}
+
+      {fallbackMenu && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              className="fixed inset-0 z-[9990]"
+              onPointerDown={() => setFallbackMenu(null)}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                setFallbackMenu(null);
+              }}
+            >
+              <div
+                role="menu"
+                aria-label={fallbackMenu.title}
+                data-context-menu="true"
+                data-context-menu-key="terminal"
+                style={{ left: fallbackMenu.x, top: fallbackMenu.y }}
+                className="fixed min-w-[188px] max-w-[280px] overflow-y-auto rounded-xl border border-border-subtle bg-surface-2 p-1 text-ink-primary shadow-2xl"
+                onPointerDown={(event) => event.stopPropagation()}
+              >
+                <div className="border-b border-divider/60 px-2.5 py-1.5">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-primary">
+                    <TerminalIcon className={MENU_ICON_CLASS} aria-hidden="true" />
+                    <span className="truncate">{fallbackMenu.title}</span>
+                  </div>
+                  <div className="mt-0.5 truncate text-[10px] text-ink-muted">
+                    {fallbackMenu.subtitle}
+                  </div>
+                </div>
+                {fallbackMenu.items.map((item, index) => {
+                  const itemType = item.type ?? "item";
+                  const key = item.id ?? `${itemType}-${index}`;
+                  if (itemType === "divider") {
+                    return <div key={key} role="separator" className="my-1 h-px bg-divider" />;
+                  }
+                  if (itemType === "label") {
+                    return (
+                      <div
+                        key={key}
+                        role="presentation"
+                        className="px-2.5 py-1 text-[10px] font-medium uppercase tracking-wider text-ink-muted"
+                      >
+                        {item.label ?? ""}
+                      </div>
+                    );
+                  }
+                  const disabled = item.disabled === true;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      role="menuitem"
+                      disabled={disabled}
+                      aria-label={item.label ?? ""}
+                      aria-checked={item.checked === undefined ? undefined : item.checked}
+                      data-context-menu-item={item.id ?? String(index)}
+                      onClick={() => {
+                        if (disabled) return;
+                        setFallbackMenu(null);
+                        item.onSelect?.();
+                      }}
+                      className={`flex w-full items-center gap-2 rounded-opt-sm px-2.5 py-1.5 text-left text-xs transition-colors duration-100 select-none ${
+                        disabled
+                          ? "cursor-not-allowed text-ink-subtle opacity-50"
+                          : item.danger
+                            ? "cursor-pointer text-status-danger hover:bg-status-danger/10"
+                            : "cursor-pointer text-ink-secondary hover:bg-surface-3 hover:text-ink-primary"
+                      }`}
+                    >
+                      {item.icon ? (
+                        <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                          {item.icon}
+                        </span>
+                      ) : (
+                        <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center font-mono text-[10px]">
+                          {item.checked ? "✓" : ""}
+                        </span>
+                      )}
+                      <span className="min-w-0 flex-1 truncate">{item.label ?? ""}</span>
+                      {item.hint ? (
+                        <span className="ml-auto shrink-0 font-mono text-[10px] text-ink-muted">
+                          {item.hint}
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>,
+            document.body
+          )
+        : null}
     </section>
   );
 }

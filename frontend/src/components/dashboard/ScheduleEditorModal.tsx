@@ -28,6 +28,13 @@ import {
 } from "../../optical/react/index.js";
 import { useOpticalContext } from "../../optical/react/OpticalProvider.js";
 import {
+  FlowPicker,
+  type FlowPickerAdapter,
+  type FlowPickerGame,
+  type FlowPickerSelection,
+} from "../common/FlowPicker.js";
+import { TimePicker, normalizeTimeStr } from "../common/TimePicker.js";
+import {
   ACTION_CONDITION_OPTIONS,
   POST_ACTION_OPTIONS,
   SCHEDULE_MODE_OPTIONS,
@@ -42,6 +49,10 @@ export interface ScheduleEditorModalProps {
   initialSchedule: ScheduleItem | null;
   queues: readonly TaskQueueConfig[];
   tools: readonly ScheduleToolSummary[];
+  games?: readonly FlowPickerGame[];
+  adapters?: readonly FlowPickerAdapter[];
+  gameIconRevision?: number | string;
+  toolIconRevisions?: Readonly<Record<string, number | string>>;
   saving?: boolean;
   onSave: (schedule: ScheduleItem) => Promise<void> | void;
   onClose: () => void;
@@ -63,7 +74,8 @@ interface ScheduleDraft {
   weekdays: number[];
   month_days: number[];
   monthly_last_day: boolean;
-  once_datetime: string;
+  once_date: string;
+  once_time: string;
   post_action: PostAction;
   action_condition: ActionCondition;
   enabled: boolean;
@@ -75,6 +87,21 @@ const HHMM_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 const DAILY_TIME_PRESETS: readonly string[] = ["04:00", "04:30", "08:00", "20:00"];
 const MONTH_DAYS: readonly number[] = Array.from({ length: 31 }, (_, index) => index + 1);
+const EMPTY_GAMES: readonly FlowPickerGame[] = [];
+const EMPTY_ADAPTERS: readonly FlowPickerAdapter[] = [];
+const EMPTY_TOOL_REVISIONS: Readonly<Record<string, number | string>> = {};
+
+const WEEKLY_PRESETS: readonly { label: string; days: readonly number[] }[] = [
+  { label: "每天", days: [0, 1, 2, 3, 4, 5, 6] },
+  { label: "工作日", days: [0, 1, 2, 3, 4] },
+  { label: "周末", days: [5, 6] },
+  { label: "每周一", days: [0] },
+];
+
+const MONTHLY_PRESETS: readonly { label: string; days: readonly number[] }[] = [
+  { label: "每月1日", days: [1] },
+  { label: "1日与16日", days: [1, 16] },
+];
 
 const TARGET_TYPE_OPTIONS: readonly OpticalSegmentedOption<ScheduleTargetType>[] = [
   { value: "queue", label: "流水线队列" },
@@ -105,24 +132,33 @@ const INPUT_CLASS =
   "h-9 w-full rounded-opt-md bg-surface-3 px-3 text-xs text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-subtle focus:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-60";
 const INPUT_MONO_CLASS = `${INPUT_CLASS} optical-tabular font-mono`;
 
-function toTimeValue(value: string | undefined, fallback: string): string {
-  const trimmed = (value ?? "").trim();
-  return HHMM_PATTERN.test(trimmed) ? trimmed : fallback;
+function pad2(value: number): string {
+  return String(value).padStart(2, "0");
 }
 
-function toDateTimeLocalValue(value: string | undefined): string {
-  const trimmed = (value ?? "").trim();
+function getNextDayDateString(): string {
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  return `${tomorrow.getFullYear()}-${pad2(tomorrow.getMonth() + 1)}-${pad2(tomorrow.getDate())}`;
+}
+
+function splitOnceDateTime(value: string | undefined): { date: string; time: string } | null {
   const match = /^(\d{4}-\d{2}-\d{2})[T ]((?:[01]\d|2[0-3]):[0-5]\d)(?::[0-5]\d)?$/.exec(
-    trimmed
+    (value ?? "").trim()
   );
-  return match ? `${match[1]}T${match[2]}` : "";
+  if (!match) return null;
+  return { date: match[1] ?? "", time: match[2] ?? "" };
 }
 
 function normalizeOnceDateTime(value: string): string | null {
-  const match = /^(\d{4}-\d{2}-\d{2})[T ]((?:[01]\d|2[0-3]):[0-5]\d)(?::[0-5]\d)?$/.exec(
-    value.trim()
-  );
-  return match ? `${match[1]} ${match[2]}` : null;
+  const parts = splitOnceDateTime(value);
+  return parts ? `${parts.date} ${parts.time}` : null;
+}
+
+function sameDaySet(left: readonly number[], right: readonly number[]): boolean {
+  const a = [...new Set(left)].sort((x, y) => x - y);
+  const b = [...new Set(right)].sort((x, y) => x - y);
+  return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
 function buildDraft(source: ScheduleItem): ScheduleDraft {
@@ -139,22 +175,24 @@ function buildDraft(source: ScheduleItem): ScheduleDraft {
     ? [...new Set(source.month_days.filter((day) => Number.isInteger(day) && day >= 1 && day <= 31))]
         .sort((a, b) => a - b)
     : [];
+  const onceParts = splitOnceDateTime(source.once_datetime);
 
   return {
     name: source.name ?? "",
     target_type: source.target_type === "tool" ? "tool" : "queue",
     target_id: source.target_id ?? "",
     schedule_mode: source.schedule_mode ?? "daily",
-    daily_time: toTimeValue(source.daily_time, "04:30"),
+    daily_time: normalizeTimeStr(source.daily_time, "04:30"),
     interval_value: useHours ? String(rawInterval / 60) : String(rawInterval),
     interval_unit: useHours ? "hours" : "minutes",
     interval_window_enabled: Boolean(source.interval_window_enabled),
-    interval_window_start: toTimeValue(source.interval_window_start, "08:00"),
-    interval_window_end: toTimeValue(source.interval_window_end, "23:00"),
+    interval_window_start: normalizeTimeStr(source.interval_window_start, "08:00"),
+    interval_window_end: normalizeTimeStr(source.interval_window_end, "23:00"),
     weekdays,
     month_days: monthDays,
     monthly_last_day: Boolean(source.monthly_last_day),
-    once_datetime: toDateTimeLocalValue(source.once_datetime),
+    once_date: onceParts?.date ?? getNextDayDateString(),
+    once_time: onceParts?.time ?? "08:00",
     post_action: source.post_action ?? "none",
     action_condition: source.action_condition ?? "always",
     enabled: Boolean(source.enabled),
@@ -217,6 +255,51 @@ function ToggleSwitch({
   );
 }
 
+function TimeField({
+  id,
+  value,
+  onChange,
+  disabled = false,
+  className = "w-full",
+}: {
+  id?: string;
+  value: string;
+  onChange: (next: string) => void;
+  disabled?: boolean;
+  className?: string;
+}) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const node = wrapRef.current;
+    if (!node) return;
+    const handleInput = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLInputElement)) return;
+      const next = target.value.trim();
+      if (HHMM_PATTERN.test(next)) onChange(next);
+    };
+    node.addEventListener("input", handleInput, true);
+    node.addEventListener("change", handleInput, true);
+    return () => {
+      node.removeEventListener("input", handleInput, true);
+      node.removeEventListener("change", handleInput, true);
+    };
+  }, [onChange]);
+
+  return (
+    <div ref={wrapRef} className={className}>
+      <TimePicker
+        id={id}
+        value={value}
+        onChange={onChange}
+        disabled={disabled}
+        className="w-full"
+      />
+    </div>
+  );
+}
+
 /**
  * Schedule editor modal rendered as a Z3.5 frosted backdrop + Z2 solid surface dialog portal.
  * Locks `#optical-viewport` through `setOverlayOpen` while open and covers 100% of the
@@ -227,6 +310,10 @@ export function ScheduleEditorModal({
   initialSchedule,
   queues,
   tools,
+  games = EMPTY_GAMES,
+  adapters = EMPTY_ADAPTERS,
+  gameIconRevision,
+  toolIconRevisions = EMPTY_TOOL_REVISIONS,
   saving = false,
   onSave,
   onClose,
@@ -237,7 +324,8 @@ export function ScheduleEditorModal({
   const intervalValueId = useId();
   const windowStartId = useId();
   const windowEndId = useId();
-  const onceId = useId();
+  const onceDateId = useId();
+  const onceTimeId = useId();
   const nameInputRef = useRef<HTMLInputElement | null>(null);
 
   const optical = useOpticalContext();
@@ -259,7 +347,6 @@ export function ScheduleEditorModal({
     () => tools.map((tool) => ({ value: tool.id, label: tool.name || tool.id })),
     [tools]
   );
-  const targetOptions = draft.target_type === "queue" ? queueOptions : toolOptions;
 
   useEffect(() => {
     if (!open) return;
@@ -322,11 +409,37 @@ export function ScheduleEditorModal({
   };
 
   const handleTargetTypeChange = (nextType: ScheduleTargetType) => {
+    if (nextType === draft.target_type) return;
     const nextOptions = nextType === "queue" ? queueOptions : toolOptions;
     patchDraft({
       target_type: nextType,
       target_id: nextOptions[0]?.value ?? "",
     });
+  };
+
+  const handleTargetChange = (next: FlowPickerSelection) => {
+    patchDraft({
+      target_type: next.targetType === "tool" ? "tool" : "queue",
+      target_id: next.targetId,
+    });
+  };
+
+  const handleModeChange = (nextMode: ScheduleMode) => {
+    if (nextMode === draft.schedule_mode) return;
+    const patch: Partial<ScheduleDraft> = { schedule_mode: nextMode };
+    if (nextMode === "weekly") {
+      if (draft.weekdays.length === 0) patch.weekdays = [0, 1, 2, 3, 4];
+    } else if (nextMode === "daily") {
+      patch.weekdays = [0, 1, 2, 3, 4, 5, 6];
+    } else if (nextMode === "monthly") {
+      if (draft.month_days.length === 0 && !draft.monthly_last_day) patch.month_days = [1];
+    } else if (nextMode === "once") {
+      if (!draft.once_date || !draft.once_time) {
+        patch.once_date = getNextDayDateString();
+        patch.once_time = "08:00";
+      }
+    }
+    patchDraft(patch);
   };
 
   const handleIntervalUnitChange = (nextUnit: IntervalUnit) => {
@@ -381,6 +494,13 @@ export function ScheduleEditorModal({
     patchDraft({ monthly_last_day: next });
   };
 
+  const windowIsOvernight = Boolean(
+    draft.interval_window_enabled &&
+      HHMM_PATTERN.test(draft.interval_window_start) &&
+      HHMM_PATTERN.test(draft.interval_window_end) &&
+      draft.interval_window_end < draft.interval_window_start
+  );
+
   const buildSchedulePayload = (): ScheduleItem | string => {
     const name = draft.name.trim();
     if (!name) return "请输入定时计划名称";
@@ -431,7 +551,10 @@ export function ScheduleEditorModal({
         break;
       }
       case "once": {
-        const normalized = normalizeOnceDateTime(draft.once_datetime);
+        const combined = draft.once_date.trim() && draft.once_time.trim()
+          ? `${draft.once_date.trim()} ${draft.once_time.trim()}`
+          : "";
+        const normalized = normalizeOnceDateTime(combined);
         if (!normalized) return "请选择单次执行的日期与时间";
         onceDateTime = normalized;
         break;
@@ -440,14 +563,14 @@ export function ScheduleEditorModal({
         return "不支持的周期模式";
     }
 
-    const baseDailyTime = toTimeValue(baseSchedule.daily_time, "04:30");
+    const baseDailyTime = normalizeTimeStr(baseSchedule.daily_time, "04:30");
     const dailyTime = HHMM_PATTERN.test(dailyTimeRaw) ? dailyTimeRaw : baseDailyTime;
     const windowStart = HHMM_PATTERN.test(windowStartRaw)
       ? windowStartRaw
-      : toTimeValue(baseSchedule.interval_window_start, "08:00");
+      : normalizeTimeStr(baseSchedule.interval_window_start, "08:00");
     const windowEnd = HHMM_PATTERN.test(windowEndRaw)
       ? windowEndRaw
-      : toTimeValue(baseSchedule.interval_window_end, "23:00");
+      : normalizeTimeStr(baseSchedule.interval_window_end, "23:00");
     const fallbackInterval =
       Number.isFinite(baseSchedule.interval_minutes) && baseSchedule.interval_minutes > 0
         ? Math.round(baseSchedule.interval_minutes)
@@ -456,7 +579,7 @@ export function ScheduleEditorModal({
     const finalOnce =
       draft.schedule_mode === "once"
         ? onceDateTime
-        : (normalizeOnceDateTime(draft.once_datetime) ?? "");
+        : (baseSchedule.once_datetime ?? "");
 
     const weekdays = [...new Set(draft.weekdays)]
       .filter((day) => Number.isInteger(day) && day >= 0 && day <= 6)
@@ -575,35 +698,33 @@ export function ScheduleEditorModal({
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
-                <div>
+                <div className="min-w-0">
                   <FieldLabel>执行目标</FieldLabel>
+                  <FlowPicker
+                    games={games}
+                    tools={tools}
+                    queues={queues}
+                    includeQueues={true}
+                    value={{ targetType: draft.target_type, targetId: draft.target_id }}
+                    onChange={handleTargetChange}
+                    gameIconRevision={gameIconRevision}
+                    toolIconRevisions={toolIconRevisions}
+                    adapters={adapters}
+                    disabled={saving}
+                    placeholder={
+                      draft.target_type === "queue" ? "选择流水线队列" : "选择单个脚本"
+                    }
+                    ariaLabel={draft.target_type === "queue" ? "选择流水线队列" : "选择单个脚本"}
+                    className="w-full"
+                  />
+                </div>
+                <div>
+                  <FieldLabel>执行目标类型</FieldLabel>
                   <OpticalSegmentedControl<ScheduleTargetType>
                     options={TARGET_TYPE_OPTIONS}
                     value={draft.target_type}
                     onChange={handleTargetTypeChange}
                     ariaLabel="执行目标类型"
-                  />
-                </div>
-                <div>
-                  <FieldLabel>{draft.target_type === "queue" ? "流水线队列" : "单个脚本"}</FieldLabel>
-                  <OpticalSelect
-                    options={targetOptions}
-                    value={draft.target_id}
-                    onChange={(value) => patchDraft({ target_id: value })}
-                    ariaLabel={draft.target_type === "queue" ? "选择流水线队列" : "选择单个脚本"}
-                    placeholder={
-                      draft.target_type === "queue"
-                        ? targetOptions.length > 0
-                          ? "选择流水线队列"
-                          : "暂无可选流水线队列"
-                        : targetOptions.length > 0
-                          ? "选择单个脚本"
-                          : "暂无可选脚本"
-                    }
-                    disabled={saving || targetOptions.length === 0}
-                    size="md"
-                    className="flex w-full"
-                    triggerClassName="w-full"
                   />
                 </div>
               </div>
@@ -613,7 +734,7 @@ export function ScheduleEditorModal({
                 <OpticalSegmentedControl<ScheduleMode>
                   options={MODE_OPTIONS}
                   value={draft.schedule_mode}
-                  onChange={(mode) => patchDraft({ schedule_mode: mode })}
+                  onChange={handleModeChange}
                   ariaLabel="周期模式"
                 />
               </div>
@@ -622,13 +743,12 @@ export function ScheduleEditorModal({
                 <div className="flex flex-wrap items-end gap-3 rounded-xl bg-surface-3 px-3.5 py-3">
                   <div>
                     <FieldLabel htmlFor={dailyTimeId}>每日触发时间</FieldLabel>
-                    <input
+                    <TimeField
                       id={dailyTimeId}
-                      type="time"
                       value={draft.daily_time}
+                      onChange={(next) => patchDraft({ daily_time: next })}
                       disabled={saving}
-                      onChange={(event) => patchDraft({ daily_time: event.target.value })}
-                      className={`${INPUT_MONO_CLASS} w-[132px]`}
+                      className="w-[132px]"
                     />
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
@@ -654,7 +774,32 @@ export function ScheduleEditorModal({
 
               {draft.schedule_mode === "weekly" ? (
                 <div className="rounded-xl bg-surface-3 px-3.5 py-3">
-                  <FieldLabel>每周触发日（至少选择 1 天）</FieldLabel>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <FieldLabel>每周触发日（至少选择 1 天）</FieldLabel>
+                    <div
+                      role="group"
+                      aria-label="每周快捷预设"
+                      className="mb-1.5 flex flex-wrap items-center gap-1.5"
+                    >
+                      {WEEKLY_PRESETS.map((preset) => {
+                        const active = sameDaySet(draft.weekdays, preset.days);
+                        return (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            aria-pressed={active}
+                            disabled={saving}
+                            onClick={() => patchDraft({ weekdays: [...preset.days] })}
+                            className={`inline-flex h-7 items-center justify-center whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
+                              active ? "bg-accent-bg text-ink-primary" : "optical-btn-tonal"
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                   <div role="group" aria-label="每周触发日" className="flex flex-wrap gap-1.5">
                     {WEEKDAY_OPTIONS.map((day) => {
                       const active = draft.weekdays.includes(day.value);
@@ -678,13 +823,12 @@ export function ScheduleEditorModal({
                   </div>
                   <div className="mt-3">
                     <FieldLabel htmlFor={dailyTimeId}>触发时间</FieldLabel>
-                    <input
+                    <TimeField
                       id={dailyTimeId}
-                      type="time"
                       value={draft.daily_time}
+                      onChange={(next) => patchDraft({ daily_time: next })}
                       disabled={saving}
-                      onChange={(event) => patchDraft({ daily_time: event.target.value })}
-                      className={`${INPUT_MONO_CLASS} w-[132px]`}
+                      className="w-[132px]"
                     />
                   </div>
                 </div>
@@ -738,41 +882,71 @@ export function ScheduleEditorModal({
                     />
                   </div>
                   {draft.interval_window_enabled ? (
-                    <div className="mt-3 grid grid-cols-2 gap-3">
-                      <div>
-                        <FieldLabel htmlFor={windowStartId}>时段开始</FieldLabel>
-                        <input
-                          id={windowStartId}
-                          type="time"
-                          value={draft.interval_window_start}
-                          disabled={saving}
-                          onChange={(event) =>
-                            patchDraft({ interval_window_start: event.target.value })
-                          }
-                          className={`${INPUT_MONO_CLASS} w-full`}
-                        />
+                    <>
+                      <div className="mt-3 grid grid-cols-2 gap-3">
+                        <div>
+                          <FieldLabel htmlFor={windowStartId}>时段开始</FieldLabel>
+                          <TimeField
+                            id={windowStartId}
+                            value={draft.interval_window_start}
+                            onChange={(next) => patchDraft({ interval_window_start: next })}
+                            disabled={saving}
+                          />
+                        </div>
+                        <div>
+                          <FieldLabel htmlFor={windowEndId}>时段结束</FieldLabel>
+                          <TimeField
+                            id={windowEndId}
+                            value={draft.interval_window_end}
+                            onChange={(next) => patchDraft({ interval_window_end: next })}
+                            disabled={saving}
+                          />
+                        </div>
                       </div>
-                      <div>
-                        <FieldLabel htmlFor={windowEndId}>时段结束</FieldLabel>
-                        <input
-                          id={windowEndId}
-                          type="time"
-                          value={draft.interval_window_end}
-                          disabled={saving}
-                          onChange={(event) =>
-                            patchDraft({ interval_window_end: event.target.value })
-                          }
-                          className={`${INPUT_MONO_CLASS} w-full`}
-                        />
-                      </div>
-                    </div>
+                      {windowIsOvernight ? (
+                        <p className="mt-2 text-[10px] leading-4 text-status-warning">
+                          跨夜窗口（次日 {draft.interval_window_end} 结束）
+                        </p>
+                      ) : null}
+                    </>
                   ) : null}
                 </div>
               ) : null}
 
               {draft.schedule_mode === "monthly" ? (
                 <div className="rounded-xl bg-surface-3 px-3.5 py-3">
-                  <FieldLabel>每月触发日期（至少选择 1 日或启用月末）</FieldLabel>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <FieldLabel>每月触发日期（至少选择 1 日或启用月末）</FieldLabel>
+                    <div
+                      role="group"
+                      aria-label="每月快捷预设"
+                      className="mb-1.5 flex flex-wrap items-center gap-1.5"
+                    >
+                      {MONTHLY_PRESETS.map((preset) => {
+                        const active =
+                          !draft.monthly_last_day && sameDaySet(draft.month_days, preset.days);
+                        return (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            aria-pressed={active}
+                            disabled={saving}
+                            onClick={() =>
+                              patchDraft({
+                                month_days: [...preset.days],
+                                monthly_last_day: false,
+                              })
+                            }
+                            className={`inline-flex h-7 items-center justify-center whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
+                              active ? "bg-accent-bg text-ink-primary" : "optical-btn-tonal"
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                   <div role="group" aria-label="每月触发日期" className="grid grid-cols-7 gap-1.5">
                     {MONTH_DAYS.map((day) => {
                       const active = draft.month_days.includes(day);
@@ -809,13 +983,12 @@ export function ScheduleEditorModal({
                   </div>
                   <div className="mt-3">
                     <FieldLabel htmlFor={dailyTimeId}>触发时间</FieldLabel>
-                    <input
+                    <TimeField
                       id={dailyTimeId}
-                      type="time"
                       value={draft.daily_time}
+                      onChange={(next) => patchDraft({ daily_time: next })}
                       disabled={saving}
-                      onChange={(event) => patchDraft({ daily_time: event.target.value })}
-                      className={`${INPUT_MONO_CLASS} w-[132px]`}
+                      className="w-[132px]"
                     />
                   </div>
                 </div>
@@ -823,15 +996,29 @@ export function ScheduleEditorModal({
 
               {draft.schedule_mode === "once" ? (
                 <div className="rounded-xl bg-surface-3 px-3.5 py-3">
-                  <FieldLabel htmlFor={onceId}>单次执行时间</FieldLabel>
-                  <input
-                    id={onceId}
-                    type="datetime-local"
-                    value={draft.once_datetime}
-                    disabled={saving}
-                    onChange={(event) => patchDraft({ once_datetime: event.target.value })}
-                    className={`${INPUT_MONO_CLASS} w-[220px]`}
-                  />
+                  <div className="flex flex-wrap items-end gap-3">
+                    <div>
+                      <FieldLabel htmlFor={onceDateId}>单次执行日期</FieldLabel>
+                      <input
+                        id={onceDateId}
+                        type="date"
+                        value={draft.once_date}
+                        disabled={saving}
+                        onChange={(event) => patchDraft({ once_date: event.target.value })}
+                        className={`${INPUT_MONO_CLASS} w-[180px]`}
+                      />
+                    </div>
+                    <div>
+                      <FieldLabel htmlFor={onceTimeId}>单次执行时间</FieldLabel>
+                      <TimeField
+                        id={onceTimeId}
+                        value={draft.once_time}
+                        onChange={(next) => patchDraft({ once_time: next })}
+                        disabled={saving}
+                        className="w-[132px]"
+                      />
+                    </div>
+                  </div>
                   <p className="mt-1.5 text-[10px] text-ink-subtle">
                     按本机本地时间执行一次，保存后将转换为 YYYY-MM-DD HH:MM。
                   </p>
@@ -904,6 +1091,23 @@ export function ScheduleEditorModal({
                       ariaLabel="同步至 Windows 任务计划程序"
                       disabled={saving}
                     />
+                  </div>
+                  <div className="mt-2 flex items-center gap-1.5 text-[10px]">
+                    <span
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                        draft.sync_to_windows ? "bg-status-success" : "bg-ink-subtle"
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span
+                      className={
+                        draft.sync_to_windows ? "text-status-success" : "text-ink-subtle"
+                      }
+                    >
+                      {draft.sync_to_windows
+                        ? "已托管至 Windows 计划任务"
+                        : "仅 GAB 运行时触发"}
+                    </span>
                   </div>
                   <OpticalCollapse open={draft.sync_to_windows}>
                     <div className="pt-3">

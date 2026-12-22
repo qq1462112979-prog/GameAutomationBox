@@ -15,6 +15,7 @@ import {
   fetchRemoteAuthStatus,
   fetchSelfUpdateStatus,
   fetchSystemInstanceInfo,
+  getLocalDiscoverySummary,
   getRemoteAuthToken,
   loginRemotePin,
   pollRealtimeEvents,
@@ -24,6 +25,7 @@ import {
 import type {
   AppStatePayload,
   AnomalyReport,
+  NavView,
   QueueState,
   RealtimeConnectionState,
   RemoteAuthStatus,
@@ -32,6 +34,15 @@ import type {
   SystemInstanceInfo,
   WsEventMessage,
 } from "../api/types.js";
+import {
+  readStorageBool,
+  readStorageString,
+  STORAGE_RIGHT_COLLAPSED,
+  STORAGE_RIGHT_TAB,
+  STORAGE_RIGHT_WIDE,
+  writeStorageBool,
+  writeStorageString,
+} from "../lib/uiMemory.js";
 import {
   createToastStackController,
   type OpticalToastController,
@@ -47,6 +58,17 @@ export interface UnlockResult {
   error?: string;
 }
 
+export type SettingsSubTab = "general" | "remote" | "adapters";
+export type RightRailTab = "all" | "processes" | "terminal" | "diagnostics";
+
+export interface LocalDiscoverySummaryState {
+  unmanaged_count: number;
+  total_count: number;
+  dir_name?: string;
+  tools_dir?: string;
+  unmanaged_names?: string[];
+}
+
 export interface GabStoreValue {
   authStatus: RemoteAuthStatus | null;
   authLocked: boolean;
@@ -59,6 +81,29 @@ export interface GabStoreValue {
   processRefreshSeq: number;
   shutdownRemaining: number;
   refreshState: () => Promise<void>;
+  gameIconRevision: number;
+  toolIconRevisions: Record<string, number>;
+  globalToolIconRevision: number;
+  bumpGameIconRevision: () => void;
+  bumpToolIconRevision: (toolId?: string) => void;
+  activeView: NavView;
+  setActiveView: (view: NavView) => void;
+  settingsSubTab: SettingsSubTab;
+  setSettingsSubTab: (tab: SettingsSubTab) => void;
+  openSettingsTab: (tab: SettingsSubTab) => void;
+  requestedWebuiToolId: string | null;
+  openWebuiForTool: (toolId: string) => void;
+  clearRequestedWebuiTool: () => void;
+  rightRailTab: RightRailTab;
+  rightRailCollapsed: boolean;
+  rightRailWide: boolean;
+  setRightRailTab: (tab: RightRailTab) => void;
+  setRightRailCollapsed: (collapsed: boolean) => void;
+  setRightRailWide: (wide: boolean) => void;
+  focusRightSection: (tab: RightRailTab) => void;
+  localDiscoveryCount: number;
+  localDiscoverySummary: LocalDiscoverySummaryState | null;
+  refreshLocalDiscovery: () => Promise<void>;
 }
 
 const EMPTY_QUEUE_STATE: QueueState = { running: false };
@@ -76,11 +121,87 @@ const EMPTY_STATE: AppStatePayload = {
   tray_status: { supported: false, active: false },
 };
 
-const MAX_LOG_LINES = 500;
+const DEFAULT_MAX_LOG_LINES = 500;
+const MIN_MAX_LOG_LINES = 100;
+const MAX_MAX_LOG_LINES = 5000;
 const MAX_ANOMALIES = 30;
 const RECONNECT_DELAY_MS = 2500;
 const POLL_INTERVAL_MS = 3000;
 const STATUS_REFRESH_DEBOUNCE_MS = 300;
+const ACTIVE_VIEW_STORAGE_KEY = "gab_next_active_view";
+const DEFAULT_TERMINAL_FONT_SIZE = 13;
+const MIN_TERMINAL_FONT_SIZE = 10;
+const MAX_TERMINAL_FONT_SIZE = 20;
+
+function normalizeMaxLogLines(value: unknown): number {
+  if (value === undefined || value === null || value === "") {
+    return DEFAULT_MAX_LOG_LINES;
+  }
+  const parsed = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(parsed)) return DEFAULT_MAX_LOG_LINES;
+  return Math.min(
+    MAX_MAX_LOG_LINES,
+    Math.max(MIN_MAX_LOG_LINES, Math.trunc(parsed)),
+  );
+}
+
+function isNavView(value: string | null): value is NavView {
+  return (
+    value === "dashboard" ||
+    value === "tools" ||
+    value === "webui" ||
+    value === "settings"
+  );
+}
+
+function readActiveView(): NavView {
+  if (typeof window === "undefined") return "dashboard";
+  const saved = readStorageString(ACTIVE_VIEW_STORAGE_KEY);
+  return isNavView(saved) ? saved : "dashboard";
+}
+
+function isRightRailTab(value: string | null): value is RightRailTab {
+  return (
+    value === "all" ||
+    value === "processes" ||
+    value === "terminal" ||
+    value === "diagnostics"
+  );
+}
+
+function normalizeRightRailTab(value: string | null): RightRailTab {
+  if (value === "procs") return "processes";
+  if (value === "monitor") return "terminal";
+  return isRightRailTab(value) ? value : "all";
+}
+
+function normalizeUiDensity(value: unknown): "compact" | "comfortable" | "standard" {
+  const raw = typeof value === "string" ? value.trim().toLowerCase() : "";
+  if (raw === "compact") return "compact";
+  if (raw === "comfortable") return "comfortable";
+  if (raw === "standard") return "standard";
+  return "comfortable";
+}
+
+function normalizeTerminalFontSize(value: unknown): number {
+  const parsed =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && value.trim()
+        ? Number(value)
+        : Number.NaN;
+  if (!Number.isFinite(parsed)) return DEFAULT_TERMINAL_FONT_SIZE;
+  return Math.min(
+    MAX_TERMINAL_FONT_SIZE,
+    Math.max(MIN_TERMINAL_FONT_SIZE, Math.round(parsed)),
+  );
+}
+
+function basenameFromPath(path: string): string {
+  const trimmed = path.replace(/[\\/]+$/, "");
+  const segments = trimmed.split(/[\\/]/);
+  return segments[segments.length - 1] || "";
+}
 
 const GabStoreContext = createContext<GabStoreValue | null>(null);
 const GabToastContext = createContext<GabToastFn | null>(null);
@@ -101,12 +222,145 @@ export function GabRealtimeProvider({ children }: GabRealtimeProviderProps) {
   const [processRefreshSeq, setProcessRefreshSeq] = useState(0);
   const [shutdownRemaining, setShutdownRemaining] = useState(0);
   const [connectNonce, setConnectNonce] = useState(0);
+  const [gameIconRevision, setGameIconRevision] = useState(0);
+  const [toolIconRevisions, setToolIconRevisions] = useState<
+    Record<string, number>
+  >({});
+  const [globalToolIconRevision, setGlobalToolIconRevision] = useState(0);
+  const [activeView, setActiveViewState] = useState<NavView>(readActiveView);
+  const [settingsSubTab, setSettingsSubTabState] =
+    useState<SettingsSubTab>("general");
+  const [requestedWebuiToolId, setRequestedWebuiToolId] = useState<string | null>(
+    null,
+  );
+  const [rightRailTab, setRightRailTabState] = useState<RightRailTab>(() =>
+    normalizeRightRailTab(readStorageString(STORAGE_RIGHT_TAB)),
+  );
+  const [rightRailCollapsed, setRightRailCollapsedState] = useState<boolean>(
+    () => readStorageBool(STORAGE_RIGHT_COLLAPSED, false),
+  );
+  const [rightRailWide, setRightRailWideState] = useState<boolean>(() =>
+    readStorageBool(STORAGE_RIGHT_WIDE, false),
+  );
+  const [localDiscoveryCount, setLocalDiscoveryCount] = useState(0);
+  const [localDiscoverySummary, setLocalDiscoverySummary] =
+    useState<LocalDiscoverySummaryState | null>(null);
 
   const toastStackRef = useRef<HTMLDivElement | null>(null);
   const toastControllerRef = useRef<OpticalToastController | null>(null);
+  const maxLogLines = normalizeMaxLogLines(
+    state.config?.settings?.max_log_lines,
+  );
+  const maxLogLinesRef = useRef(maxLogLines);
+  maxLogLinesRef.current = maxLogLines;
+
+  const bumpGameIconRevision = useCallback(() => {
+    setGameIconRevision((prev) => prev + 1);
+  }, []);
+
+  const bumpToolIconRevision = useCallback((toolId?: string) => {
+    const trimmed = typeof toolId === "string" ? toolId.trim() : "";
+    if (trimmed) {
+      setToolIconRevisions((prev) => ({
+        ...prev,
+        [trimmed]: (prev[trimmed] ?? 0) + 1,
+      }));
+      return;
+    }
+    setGlobalToolIconRevision((prev) => prev + 1);
+  }, []);
+
+  const setActiveView = useCallback((view: NavView) => {
+    setActiveViewState(view);
+    writeStorageString(ACTIVE_VIEW_STORAGE_KEY, view);
+  }, []);
+
+  const setSettingsSubTab = useCallback((tab: SettingsSubTab) => {
+    setSettingsSubTabState(tab);
+  }, []);
+
+  const openSettingsTab = useCallback(
+    (tab: SettingsSubTab) => {
+      setSettingsSubTabState(tab);
+      setActiveView("settings");
+    },
+    [setActiveView],
+  );
+
+  const openWebuiForTool = useCallback(
+    (toolId: string) => {
+      setRequestedWebuiToolId(toolId);
+      setActiveView("webui");
+    },
+    [setActiveView],
+  );
+
+  const clearRequestedWebuiTool = useCallback(() => {
+    setRequestedWebuiToolId(null);
+  }, []);
+
+  const setRightRailTab = useCallback((tab: RightRailTab) => {
+    const normalized = normalizeRightRailTab(tab);
+    setRightRailTabState(normalized);
+    writeStorageString(STORAGE_RIGHT_TAB, normalized);
+  }, []);
+
+  const setRightRailCollapsed = useCallback((collapsed: boolean) => {
+    setRightRailCollapsedState(collapsed);
+    writeStorageBool(STORAGE_RIGHT_COLLAPSED, collapsed);
+  }, []);
+
+  const setRightRailWide = useCallback((wide: boolean) => {
+    setRightRailWideState(wide);
+    writeStorageBool(STORAGE_RIGHT_WIDE, wide);
+  }, []);
+
+  const focusRightSection = useCallback(
+    (tab: RightRailTab) => {
+      setRightRailTab(tab);
+      setRightRailCollapsed(false);
+    },
+    [setRightRailTab, setRightRailCollapsed],
+  );
+
+  const refreshLocalDiscovery = useCallback(async (): Promise<void> => {
+    try {
+      const res = await getLocalDiscoverySummary();
+      const unmanaged = Number.isFinite(res.unmanaged_count)
+        ? Math.max(0, Math.trunc(res.unmanaged_count))
+        : 0;
+      const total = Number.isFinite(res.total_count)
+        ? Math.max(0, Math.trunc(res.total_count))
+        : 0;
+      const toolsDir = typeof res.tools_dir === "string" ? res.tools_dir : "";
+      const unmanagedNames = Array.isArray(res.unmanaged_folders)
+        ? res.unmanaged_folders.filter(
+            (item): item is string => typeof item === "string",
+          )
+        : [];
+      setLocalDiscoveryCount(unmanaged);
+      setLocalDiscoverySummary({
+        unmanaged_count: unmanaged,
+        total_count: total,
+        dir_name: toolsDir ? basenameFromPath(toolsDir) : undefined,
+        tools_dir: toolsDir,
+        unmanaged_names: unmanagedNames,
+      });
+    } catch {
+      // Non-blocking background probe; keep the last known discovery summary.
+    }
+  }, []);
 
   const applyAppState = useCallback((next: AppStatePayload) => {
-    setState(next);
+    const limit = normalizeMaxLogLines(next.config?.settings?.max_log_lines);
+    maxLogLinesRef.current = limit;
+    const trimmedLogs =
+      Array.isArray(next.logs) && next.logs.length > limit
+        ? next.logs.slice(-limit)
+        : next.logs;
+    const normalized =
+      trimmedLogs === next.logs ? next : { ...next, logs: trimmedLogs };
+    setState(normalized);
     setStateLoaded(true);
     setShutdownRemaining(
       typeof next.shutdown_remaining_seconds === "number"
@@ -186,6 +440,17 @@ export function GabRealtimeProvider({ children }: GabRealtimeProviderProps) {
     });
   }, []);
 
+  const settingsUiDensity = state.config?.settings?.ui_density;
+  const settingsTerminalFontSize = state.config?.settings?.terminal_font_size;
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const root = document.documentElement;
+    root.dataset.uiDensity = normalizeUiDensity(settingsUiDensity);
+    const fontSize = normalizeTerminalFontSize(settingsTerminalFontSize);
+    root.style.setProperty("--gab-terminal-font-size", `${fontSize}px`);
+    root.style.setProperty("--terminal-font-size", `${fontSize}px`);
+  }, [settingsUiDensity, settingsTerminalFontSize]);
+
   useEffect(() => {
     let disposed = false;
     let ws: WebSocket | null = null;
@@ -242,7 +507,7 @@ export function GabRealtimeProvider({ children }: GabRealtimeProviderProps) {
         setState((prev) => ({
           ...prev,
           logs: Array.isArray(payload.logs)
-            ? payload.logs.slice(-MAX_LOG_LINES)
+            ? payload.logs.slice(-maxLogLinesRef.current)
             : prev.logs,
           running_tools: payload.running_tools ?? prev.running_tools,
           queue_state: payload.queue_state ?? prev.queue_state,
@@ -290,7 +555,10 @@ export function GabRealtimeProvider({ children }: GabRealtimeProviderProps) {
         case "init_logs": {
           const data = msg.data;
           if (!data) break;
-          const logs = Array.isArray(data.logs) ? data.logs.slice(-MAX_LOG_LINES) : [];
+          const limit = maxLogLinesRef.current;
+          const logs = Array.isArray(data.logs)
+            ? data.logs.slice(-limit)
+            : [];
           setState((prev) => ({
             ...prev,
             logs,
@@ -309,9 +577,10 @@ export function GabRealtimeProvider({ children }: GabRealtimeProviderProps) {
           const line = msg.data?.line;
           if (typeof line !== "string") break;
           setState((prev) => {
+            const limit = maxLogLinesRef.current;
             const nextLogs =
-              prev.logs.length >= MAX_LOG_LINES
-                ? [...prev.logs.slice(prev.logs.length - (MAX_LOG_LINES - 1)), line]
+              prev.logs.length >= limit
+                ? [...prev.logs.slice(prev.logs.length - (limit - 1)), line]
                 : [...prev.logs, line];
             return { ...prev, logs: nextLogs };
           });
@@ -327,9 +596,68 @@ export function GabRealtimeProvider({ children }: GabRealtimeProviderProps) {
           break;
         }
         case "status_change": {
-          if (!msg.data?.tool_id) {
-            scheduleStatusRefresh();
+          const data = msg.data;
+          if (data && data.tool_id) {
+            const toolId = data.tool_id;
+            const nextStatus =
+              typeof data.status === "string" ? data.status : undefined;
+            const nextWebUiUrl =
+              typeof data.web_ui_url === "string" ? data.web_ui_url : undefined;
+            const record = data.record;
+            setState((prev) => {
+              const prevTools = Array.isArray(prev.config?.tools)
+                ? prev.config.tools
+                : [];
+              let toolsChanged = false;
+              const nextTools = prevTools.map((tool) => {
+                if (tool.id !== toolId) return tool;
+                let toolChanged = false;
+                const updated: typeof tool = { ...tool };
+                if (
+                  nextStatus !== undefined &&
+                  updated.last_status !== nextStatus
+                ) {
+                  updated.last_status = nextStatus;
+                  toolChanged = true;
+                }
+                if (
+                  nextWebUiUrl !== undefined &&
+                  updated.web_ui_url !== nextWebUiUrl
+                ) {
+                  updated.web_ui_url = nextWebUiUrl;
+                  toolChanged = true;
+                }
+                if (toolChanged) toolsChanged = true;
+                return toolChanged ? updated : tool;
+              });
+
+              let historyChanged = false;
+              let nextHistory = prev.history;
+              if (record && typeof record.run_id === "string" && record.run_id) {
+                const history = Array.isArray(prev.history) ? prev.history : [];
+                const existingIndex = history.findIndex(
+                  (item) => item.run_id === record.run_id,
+                );
+                if (existingIndex >= 0) {
+                  nextHistory = history.slice();
+                  nextHistory[existingIndex] = record;
+                } else {
+                  nextHistory = [record, ...history].slice(0, 40);
+                }
+                historyChanged = true;
+              }
+
+              if (!toolsChanged && !historyChanged) return prev;
+              return {
+                ...prev,
+                config: toolsChanged
+                  ? { ...prev.config, tools: nextTools }
+                  : prev.config,
+                history: historyChanged ? nextHistory : prev.history,
+              };
+            });
           }
+          scheduleStatusRefresh();
           break;
         }
         case "queue_update": {
@@ -481,6 +809,8 @@ export function GabRealtimeProvider({ children }: GabRealtimeProviderProps) {
         })
         .catch(() => {});
 
+      void refreshLocalDiscovery();
+
       connectWs();
     };
 
@@ -497,7 +827,7 @@ export function GabRealtimeProvider({ children }: GabRealtimeProviderProps) {
         statusRefreshTimer = null;
       }
     };
-  }, [connectNonce, applyAppState, refreshState]);
+  }, [connectNonce, applyAppState, refreshState, refreshLocalDiscovery]);
 
   const storeValue = useMemo<GabStoreValue>(
     () => ({
@@ -512,6 +842,29 @@ export function GabRealtimeProvider({ children }: GabRealtimeProviderProps) {
       processRefreshSeq,
       shutdownRemaining,
       refreshState,
+      gameIconRevision,
+      toolIconRevisions,
+      globalToolIconRevision,
+      bumpGameIconRevision,
+      bumpToolIconRevision,
+      activeView,
+      setActiveView,
+      settingsSubTab,
+      setSettingsSubTab,
+      openSettingsTab,
+      requestedWebuiToolId,
+      openWebuiForTool,
+      clearRequestedWebuiTool,
+      rightRailTab,
+      rightRailCollapsed,
+      rightRailWide,
+      setRightRailTab,
+      setRightRailCollapsed,
+      setRightRailWide,
+      focusRightSection,
+      localDiscoveryCount,
+      localDiscoverySummary,
+      refreshLocalDiscovery,
     }),
     [
       authStatus,
@@ -525,6 +878,29 @@ export function GabRealtimeProvider({ children }: GabRealtimeProviderProps) {
       processRefreshSeq,
       shutdownRemaining,
       refreshState,
+      gameIconRevision,
+      toolIconRevisions,
+      globalToolIconRevision,
+      bumpGameIconRevision,
+      bumpToolIconRevision,
+      activeView,
+      setActiveView,
+      settingsSubTab,
+      setSettingsSubTab,
+      openSettingsTab,
+      requestedWebuiToolId,
+      openWebuiForTool,
+      clearRequestedWebuiTool,
+      rightRailTab,
+      rightRailCollapsed,
+      rightRailWide,
+      setRightRailTab,
+      setRightRailCollapsed,
+      setRightRailWide,
+      focusRightSection,
+      localDiscoveryCount,
+      localDiscoverySummary,
+      refreshLocalDiscovery,
     ]
   );
 

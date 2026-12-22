@@ -1,28 +1,41 @@
 import type { ReactNode } from "react";
-import { LayoutDashboard, Monitor, Settings, Terminal } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  LayoutDashboard,
+  Monitor,
+  Settings,
+  Terminal,
+} from "lucide-react";
 import type { NavView, RunningToolSnapshot } from "../../api/types.js";
+import {
+  STORAGE_SIDEBAR_COLLAPSED,
+  usePersistedBoolean,
+} from "../../lib/uiMemory.js";
 import { useGabStore } from "../../store/realtimeStore.js";
 
 export interface LeftNavProps {
   activeView?: NavView;
   onNavigate?: (view: NavView) => void;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 }
 
 interface NavItemDef {
   id: NavView;
   label: string;
+  tooltip: string;
   icon: ReactNode;
   badge?: number;
   showUpdateDot?: boolean;
+  showDiscoveryDot?: boolean;
 }
 
 function NavBadge({ value, active }: { value: number; active: boolean }) {
   return (
     <span
-      className={`optical-tabular ml-auto inline-flex h-5 min-w-[22px] shrink-0 items-center justify-center whitespace-nowrap rounded-full px-1.5 font-mono text-[10px] ${
-        active
-          ? "bg-surface-3 text-ink-secondary"
-          : "bg-surface-2 text-ink-muted"
+      className={`optical-tabular inline-flex h-5 min-w-[22px] shrink-0 items-center justify-center whitespace-nowrap rounded-full px-1.5 font-mono text-[10px] ${
+        active ? "bg-surface-3 text-ink-secondary" : "bg-surface-2 text-ink-muted"
       }`}
     >
       {value}
@@ -31,14 +44,25 @@ function NavBadge({ value, active }: { value: number; active: boolean }) {
 }
 
 /**
- * Solid Z1 inset navigation rail (`rounded-2xl bg-surface-1 p-2.5`).
- * Collapses into a horizontal compact strip below the `lg` breakpoint.
+ * Full-height flush collapsible sidebar (`204px` expanded <-> `60px` icon-only).
+ * Collapse state persists through `STORAGE_SIDEBAR_COLLAPSED`.
  */
 export function LeftNav({
-  activeView = "dashboard",
+  activeView,
   onNavigate,
+  collapsed: collapsedProp,
+  onToggleCollapse,
 }: LeftNavProps) {
-  const { state, selfUpdate } = useGabStore();
+  const store = useGabStore();
+  const { state, selfUpdate, localDiscoveryCount } = store;
+  const [persistedCollapsed, setPersistedCollapsed] = usePersistedBoolean(
+    STORAGE_SIDEBAR_COLLAPSED,
+    false
+  );
+
+  const resolvedActiveView = activeView ?? store.activeView;
+  const handleNavigate = onNavigate ?? store.setActiveView;
+  const collapsed = collapsedProp ?? persistedCollapsed;
 
   const runningMap: Record<string, RunningToolSnapshot> =
     state.running_tools ?? ({} as Record<string, RunningToolSnapshot>);
@@ -52,52 +76,114 @@ export function LeftNav({
   ).length;
   const hasUpdate = Boolean(selfUpdate?.last_check?.has_update);
 
+  const handleToggleCollapse = () => {
+    if (onToggleCollapse) {
+      onToggleCollapse();
+      return;
+    }
+    setPersistedCollapsed((prev) => !prev);
+  };
+
   const primaryItems: NavItemDef[] = [
     {
       id: "dashboard",
       label: "任务序列",
+      tooltip: "任务序列与定时",
       icon: <LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden="true" />,
       badge: runningTasks,
     },
     {
       id: "tools",
       label: "脚本库",
+      tooltip: "脚本库管理",
       icon: <Terminal className="h-4 w-4 shrink-0" aria-hidden="true" />,
       badge: toolCount,
+      showDiscoveryDot: localDiscoveryCount > 0,
     },
     {
       id: "webui",
       label: "WebUI 接管",
+      tooltip: "WebUI 内嵌窗口",
       icon: <Monitor className="h-4 w-4 shrink-0" aria-hidden="true" />,
       badge: webServiceCount,
     },
   ];
 
   const renderItem = (item: NavItemDef) => {
-    const active = item.id === activeView;
+    const active = item.id === resolvedActiveView;
+    const hasBadge = item.badge !== undefined;
     return (
       <button
         key={item.id}
         type="button"
+        id={
+          item.id === "tools" ? "navToolsDiscoveryButton" : undefined
+        }
         aria-current={active ? "page" : undefined}
-        onClick={() => onNavigate?.(item.id)}
-        className={`inline-flex h-9 min-w-0 shrink-0 items-center gap-2 whitespace-nowrap rounded-opt-md px-2.5 text-xs font-medium transition-colors duration-150 cursor-pointer lg:w-full ${
+        aria-label={collapsed ? item.label : undefined}
+        title={item.tooltip}
+        onClick={() => handleNavigate(item.id)}
+        className={`group relative flex h-9 w-full min-w-0 shrink-0 cursor-pointer items-center whitespace-nowrap rounded-opt-md text-xs font-medium transition-colors duration-150 ${
+          collapsed ? "justify-center gap-0 px-0" : "gap-2.5 px-2.5"
+        } ${
           active
             ? "bg-surface-2 text-ink-primary"
             : "text-ink-muted hover:bg-surface-hover hover:text-ink-primary"
         }`}
       >
-        {item.icon}
-        <span className="truncate">{item.label}</span>
-        {item.badge !== undefined ? (
-          <NavBadge value={item.badge} active={active} />
-        ) : null}
-        {item.showUpdateDot ? (
+        {active ? (
           <span
-            className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-accent-fg"
-            title="有可用更新"
-            aria-label="有可用更新"
+            className="absolute left-0 top-1.5 bottom-1.5 w-[2px] rounded-full bg-accent-fg"
+            aria-hidden="true"
           />
+        ) : null}
+        <span className="relative inline-flex h-4 w-4 shrink-0 items-center justify-center">
+          {item.icon}
+          {collapsed && item.showDiscoveryDot ? (
+            <span
+              id="navToolsDiscoveryDot"
+              className="absolute -right-1.5 -top-1.5 h-2 w-2 rounded-full bg-status-info ring-2 ring-surface-1 motion-safe:animate-pulse"
+              title={`本地 tools/ 目录发现 ${localDiscoveryCount} 个未纳管脚本`}
+              aria-hidden="true"
+            />
+          ) : null}
+          {collapsed && !item.showDiscoveryDot && hasBadge && (item.badge ?? 0) > 0 ? (
+            <span className="optical-tabular absolute -right-2 -top-1.5 inline-flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-surface-3 px-0.5 font-mono text-[9px] leading-none text-ink-secondary">
+              {(item.badge ?? 0) > 99 ? "99+" : item.badge}
+            </span>
+          ) : null}
+          {collapsed && item.showUpdateDot ? (
+            <span
+              className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-accent-fg ring-2 ring-surface-1"
+              title="有可用更新"
+              aria-label="有可用更新"
+            />
+          ) : null}
+        </span>
+        {!collapsed ? (
+          <span className="truncate">{item.label}</span>
+        ) : null}
+        {!collapsed ? (
+          <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
+            {item.showDiscoveryDot ? (
+              <span
+                id="navToolsDiscoveryDot"
+                className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-info motion-safe:animate-pulse"
+                title={`本地 tools/ 目录发现 ${localDiscoveryCount} 个未纳管脚本`}
+                aria-label="本地发现未纳管脚本"
+              />
+            ) : null}
+            {hasBadge ? (
+              <NavBadge value={item.badge ?? 0} active={active} />
+            ) : null}
+            {item.showUpdateDot ? (
+              <span
+                className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent-fg"
+                title="有可用更新"
+                aria-label="有可用更新"
+              />
+            ) : null}
+          </span>
         ) : null}
       </button>
     );
@@ -106,6 +192,7 @@ export function LeftNav({
   const settingsItem: NavItemDef = {
     id: "settings",
     label: "全局设置",
+    tooltip: "全局设置",
     icon: <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />,
     showUpdateDot: hasUpdate,
   };
@@ -113,15 +200,42 @@ export function LeftNav({
   return (
     <nav
       aria-label="主导航"
-      className="flex w-full shrink-0 flex-row items-center gap-1 rounded-2xl bg-surface-1 p-2 lg:sticky lg:top-[60px] lg:h-[calc(100dvh_-_72px)] lg:w-[212px] lg:flex-col lg:items-stretch lg:gap-0 lg:p-2.5"
       data-testid="gab-left-nav"
+      data-collapsed={collapsed ? "true" : "false"}
+      className={`gab-sidebar sticky top-12 flex h-[calc(100dvh_-_3rem)] shrink-0 flex-col overflow-hidden border-r border-divider bg-surface-1 py-3 ${
+        collapsed ? "w-[60px] px-1.5" : "w-[204px] px-2.5"
+      }`}
     >
-      <div className="flex min-w-0 flex-1 flex-row items-center gap-1 overflow-x-auto lg:flex-none lg:flex-col lg:items-stretch lg:gap-1 lg:overflow-visible">
+      <div
+        className={`flex min-h-7 shrink-0 items-center pb-2 ${
+          collapsed ? "justify-center" : "justify-between px-1"
+        }`}
+      >
+        {!collapsed ? (
+          <span className="gab-eyebrow truncate">工作台</span>
+        ) : null}
+        <button
+          type="button"
+          aria-label={collapsed ? "展开侧边栏" : "折叠侧边栏"}
+          aria-expanded={!collapsed}
+          title={collapsed ? "展开左侧导航" : "折叠左侧导航"}
+          onClick={handleToggleCollapse}
+          className="optical-btn-ghost inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full"
+        >
+          {collapsed ? (
+            <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+          ) : (
+            <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          )}
+        </button>
+      </div>
+
+      <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden">
         {primaryItems.map(renderItem)}
       </div>
-      <div className="flex shrink-0 items-center lg:mt-auto lg:pt-2">
-        {renderItem(settingsItem)}
-      </div>
+
+      <div className="my-2 h-px shrink-0 bg-divider" />
+      <div className="shrink-0">{renderItem(settingsItem)}</div>
     </nav>
   );
 }

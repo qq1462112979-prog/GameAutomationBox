@@ -34,11 +34,19 @@ const apiMock = vi.hoisted(() => {
     applySelfUpdate: vi.fn(),
     checkSelfUpdate: vi.fn(),
     exitApp: vi.fn(),
+    exitGab: vi.fn(),
+    fetchGameProcesses: vi.fn(),
     fetchSelfUpdateStatus: vi.fn(),
     openExternalUrl: vi.fn(),
     pickDialogPath: vi.fn(),
     saveGlobalSettings: vi.fn(),
     getTrayStatus: vi.fn(),
+    notifyTray: vi.fn(),
+    restartGabBackend: vi.fn(),
+    getWindowMonitors: vi.fn(),
+    getGameIconUrl: vi.fn(),
+    getToolIconUrl: vi.fn(),
+    openLocalToolsFolder: vi.fn(),
     allowRemoteFirewall: vi.fn(),
     createRemotePairingQr: vi.fn(),
     generateRemotePin: vi.fn(),
@@ -86,11 +94,19 @@ vi.mock("../api/client.js", () => ({
   applySelfUpdate: apiMock.applySelfUpdate,
   checkSelfUpdate: apiMock.checkSelfUpdate,
   exitApp: apiMock.exitApp,
+  exitGab: apiMock.exitGab,
+  fetchGameProcesses: apiMock.fetchGameProcesses,
   fetchSelfUpdateStatus: apiMock.fetchSelfUpdateStatus,
   openExternalUrl: apiMock.openExternalUrl,
   pickDialogPath: apiMock.pickDialogPath,
   saveGlobalSettings: apiMock.saveGlobalSettings,
   getTrayStatus: apiMock.getTrayStatus,
+  notifyTray: apiMock.notifyTray,
+  restartGabBackend: apiMock.restartGabBackend,
+  getWindowMonitors: apiMock.getWindowMonitors,
+  getGameIconUrl: apiMock.getGameIconUrl,
+  getToolIconUrl: apiMock.getToolIconUrl,
+  openLocalToolsFolder: apiMock.openLocalToolsFolder,
   allowRemoteFirewall: apiMock.allowRemoteFirewall,
   createRemotePairingQr: apiMock.createRemotePairingQr,
   generateRemotePin: apiMock.generateRemotePin,
@@ -106,13 +122,17 @@ vi.mock("../api/client.js", () => ({
   testAdapter: apiMock.testAdapter,
 }));
 
-vi.mock("../lib/tauri.js", () => ({
-  canUseNativeChildWebview: tauriMock.canUseNativeChildWebview,
-  mountChildWebview: tauriMock.mountChildWebview,
-  resizeChildWebview: tauriMock.resizeChildWebview,
-  setChildWebviewVisible: tauriMock.setChildWebviewVisible,
-  closeChildWebview: tauriMock.closeChildWebview,
-}));
+vi.mock("../lib/tauri.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/tauri.js")>();
+  return {
+    ...actual,
+    canUseNativeChildWebview: tauriMock.canUseNativeChildWebview,
+    mountChildWebview: tauriMock.mountChildWebview,
+    resizeChildWebview: tauriMock.resizeChildWebview,
+    setChildWebviewVisible: tauriMock.setChildWebviewVisible,
+    closeChildWebview: tauriMock.closeChildWebview,
+  };
+});
 
 vi.mock("../store/realtimeStore.js", () => ({
   useGabStore: () => ({
@@ -302,7 +322,17 @@ beforeEach(() => {
     autostart: { available: true, registered: false },
   });
   apiMock.saveGlobalSettings.mockResolvedValue({ success: true });
+  apiMock.getGameIconUrl.mockReturnValue("/api/games/icon");
+  apiMock.getToolIconUrl.mockImplementation((toolId: unknown) =>
+    `/api/tools/${encodeURIComponent(String(toolId))}/icon`,
+  );
+  apiMock.getWindowMonitors.mockResolvedValue({ monitors: [] });
+  apiMock.notifyTray.mockResolvedValue({ success: true });
+  apiMock.restartGabBackend.mockResolvedValue({ success: true });
+  apiMock.openLocalToolsFolder.mockResolvedValue({ success: true });
   apiMock.exitApp.mockResolvedValue({ success: true, message: "exiting" });
+  apiMock.exitGab.mockResolvedValue({ success: true, message: "exiting" });
+  apiMock.fetchGameProcesses.mockResolvedValue({ tool_presence: {} });
   apiMock.applySelfUpdate.mockResolvedValue({ success: true, message: "updating" });
   apiMock.openExternalUrl.mockResolvedValue({ success: true });
 
@@ -674,6 +704,7 @@ describe("GeneralSettingsTab", () => {
   });
 
   it("checks for self-updates and confirms before exiting the app", async () => {
+    const closeSpy = vi.spyOn(window, "close").mockImplementation(() => undefined);
     storeMock.state = makeState({
       settings: { close_to_tray_behavior: "ask" },
     });
@@ -711,12 +742,16 @@ describe("GeneralSettingsTab", () => {
       within(dialog).getByRole("heading", { name: "彻底退出 GAB？" }),
     ).toBeInTheDocument();
     expect(apiMock.exitApp).not.toHaveBeenCalled();
+    expect(apiMock.exitGab).not.toHaveBeenCalled();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "彻底退出" }));
 
     await waitFor(() => {
-      expect(apiMock.exitApp).toHaveBeenCalledWith(true);
+      expect(apiMock.exitGab).toHaveBeenCalledTimes(1);
+      expect(apiMock.exitGab).toHaveBeenCalledWith(false);
     });
+    expect(apiMock.exitApp).not.toHaveBeenCalled();
+    expect(closeSpy).toHaveBeenCalled();
     await waitFor(() => {
       expect(storeMock.toast).toHaveBeenCalledWith(
         expect.objectContaining({ type: "info", title: "正在彻底退出 GAB" }),

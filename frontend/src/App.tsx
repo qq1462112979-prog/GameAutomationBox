@@ -1,10 +1,39 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
-import { exitGab } from "./api/client.js";
-import type { NavView } from "./api/types.js";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  Activity,
+  Cpu,
+  LayoutDashboard,
+  ListChecks,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightOpen,
+  RefreshCw,
+  Settings,
+  SlidersHorizontal,
+  Smartphone,
+  Terminal,
+  Zap,
+} from "lucide-react";
+import { exitGab, notifyTray } from "./api/client.js";
+import {
+  ContextMenuProvider,
+  buildEditableContextMenuItems,
+  isEditableContextTarget,
+  useContextMenu,
+  type ContextMenuItem,
+} from "./components/common/ContextMenu.js";
+import { DashboardView } from "./components/dashboard/DashboardView.js";
 import {
   DiagnosticsRail,
   type ConfirmRequest,
 } from "./components/diagnostics/DiagnosticsRail.js";
+import { SettingsView } from "./components/settings/SettingsView.js";
 import {
   ConfirmDialog,
   type ConfirmDialogSecondaryAction,
@@ -14,28 +43,17 @@ import { LeftNav } from "./components/shell/LeftNav.js";
 import { RemoteAuthModal } from "./components/shell/RemoteAuthModal.js";
 import { ShutdownBanner } from "./components/shell/ShutdownBanner.js";
 import { TopBar } from "./components/shell/TopBar.js";
+import { ToolsWorkspaceView } from "./components/tools/ToolsWorkspaceView.js";
+import { WebuiView } from "./components/webui/WebuiView.js";
 import { closeTauriWindow } from "./lib/tauri.js";
-
-const DashboardView = lazy(() =>
-  import("./components/dashboard/DashboardView.js").then((m) => ({
-    default: m.DashboardView,
-  }))
-);
-const ToolsWorkspaceView = lazy(() =>
-  import("./components/tools/ToolsWorkspaceView.js").then((m) => ({
-    default: m.ToolsWorkspaceView,
-  }))
-);
-const WebuiView = lazy(() =>
-  import("./components/webui/WebuiView.js").then((m) => ({
-    default: m.WebuiView,
-  }))
-);
-const SettingsView = lazy(() =>
-  import("./components/settings/SettingsView.js").then((m) => ({
-    default: m.SettingsView,
-  }))
-);
+import {
+  STORAGE_SIDEBAR_COLLAPSED,
+  usePersistedBoolean,
+} from "./lib/uiMemory.js";
+import {
+  useGabStore,
+  type RightRailTab,
+} from "./store/realtimeStore.js";
 
 export const ACTIVE_VIEW_STORAGE_KEY = "gab_next_active_view";
 export const RAIL_OPEN_STORAGE_KEY = "gab_next_rail_open";
@@ -50,64 +68,212 @@ interface AppConfirmRequest {
   onConfirm: () => void | Promise<void>;
 }
 
-function isNavView(value: string | null): value is NavView {
-  return (
-    value === "dashboard" ||
-    value === "tools" ||
-    value === "webui" ||
-    value === "settings"
+interface RailQuickAction {
+  tab: RightRailTab;
+  label: string;
+  icon: ReactNode;
+}
+
+const RAIL_QUICK_ACTIONS: readonly RailQuickAction[] = [
+  {
+    tab: "all",
+    label: "全部监控",
+    icon: <ListChecks className="h-4 w-4" aria-hidden="true" />,
+  },
+  {
+    tab: "processes",
+    label: "进程监控",
+    icon: <Cpu className="h-4 w-4" aria-hidden="true" />,
+  },
+  {
+    tab: "terminal",
+    label: "终端日志",
+    icon: <Terminal className="h-4 w-4" aria-hidden="true" />,
+  },
+  {
+    tab: "diagnostics",
+    label: "异常诊断",
+    icon: <Activity className="h-4 w-4" aria-hidden="true" />,
+  },
+];
+
+const LEGACY_RAIL_TAB: Record<RightRailTab, string> = {
+  all: "all",
+  processes: "procs",
+  terminal: "monitor",
+  diagnostics: "diagnostics",
+};
+
+function AppShell() {
+  const {
+    state,
+    activeView,
+    setActiveView,
+    settingsSubTab,
+    openSettingsTab,
+    refreshState,
+    rightRailTab,
+    rightRailCollapsed,
+    rightRailWide,
+    setRightRailCollapsed,
+    focusRightSection,
+  } = useGabStore();
+  const { openMenu } = useContextMenu();
+  const mainRef = useRef<HTMLElement | null>(null);
+
+  const [sidebarCollapsed, setSidebarCollapsed] = usePersistedBoolean(
+    STORAGE_SIDEBAR_COLLAPSED,
+    false
   );
-}
-
-function readActiveView(): NavView {
-  if (typeof window === "undefined") return "dashboard";
-  try {
-    const saved = window.localStorage.getItem(ACTIVE_VIEW_STORAGE_KEY);
-    return isNavView(saved) ? saved : "dashboard";
-  } catch {
-    return "dashboard";
-  }
-}
-
-function readRailOpen(): boolean {
-  if (typeof window === "undefined") return true;
-  try {
-    const saved = window.localStorage.getItem(RAIL_OPEN_STORAGE_KEY);
-    if (saved === "false" || saved === "0") return false;
-    if (saved === "true" || saved === "1") return true;
-    return true;
-  } catch {
-    return true;
-  }
-}
-
-export default function App() {
-  const [activeView, setActiveView] = useState<NavView>(readActiveView);
-  const [railOpen, setRailOpen] = useState<boolean>(readRailOpen);
   const [confirmRequest, setConfirmRequest] = useState<AppConfirmRequest | null>(
     null
   );
   const [confirmBusy, setConfirmBusy] = useState(false);
 
+  // Preserve the legacy rail-open storage flag consumed by older shells.
   useEffect(() => {
     try {
-      window.localStorage.setItem(ACTIVE_VIEW_STORAGE_KEY, activeView);
-    } catch {
-      // localStorage unavailable: keep in-memory view state only.
-    }
-  }, [activeView]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(RAIL_OPEN_STORAGE_KEY, String(railOpen));
+      window.localStorage.setItem(
+        RAIL_OPEN_STORAGE_KEY,
+        String(!rightRailCollapsed)
+      );
     } catch {
       // localStorage unavailable: keep in-memory rail state only.
     }
-  }, [railOpen]);
+  }, [rightRailCollapsed]);
+
+  // Reset the scroll container whenever the active view changes to avoid
+  // carrying the previous view's scroll offset into a newly opened view.
+  useEffect(() => {
+    try {
+      mainRef.current?.scrollTo?.({ top: 0 });
+    } catch {
+      if (mainRef.current) mainRef.current.scrollTop = 0;
+    }
+    if (typeof window !== "undefined" && typeof window.scrollTo === "function") {
+      try {
+        window.scrollTo(0, 0);
+      } catch {
+        // Ignore environments that do not implement window scrolling.
+      }
+    }
+  }, [activeView]);
+
+  // Global context-menu dispatcher. Specific workspace cards/steps can call
+  // `event.preventDefault()` in their own handlers to take priority.
+  useEffect(() => {
+    const handleContextMenu = (event: MouseEvent) => {
+      if (event.defaultPrevented) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest("[data-context-menu='true']")) {
+        event.preventDefault();
+        return;
+      }
+
+      // 100% takeover: suppress native WebView/browser context menu everywhere.
+      event.preventDefault();
+
+      const editable = isEditableContextTarget(event.target);
+      if (editable) {
+        openMenu(event, buildEditableContextMenuItems(editable), {
+          key: "editable",
+          targetId: editable.id || undefined,
+        });
+        return;
+      }
+
+      const iconClass = "h-3.5 w-3.5 shrink-0";
+      const items: ContextMenuItem[] = [
+        {
+          id: "workspace-refresh",
+          label: "刷新全量状态",
+          hint: "同步",
+          icon: <RefreshCw className={iconClass} aria-hidden="true" />,
+          onSelect: () => {
+            void refreshState();
+          },
+        },
+        {
+          id: "workspace-dashboard",
+          label: "前往控制台",
+          icon: <LayoutDashboard className={iconClass} aria-hidden="true" />,
+          onSelect: () => setActiveView("dashboard"),
+        },
+        {
+          id: "workspace-tools",
+          label: "前往脚本库",
+          icon: <Terminal className={iconClass} aria-hidden="true" />,
+          onSelect: () => setActiveView("tools"),
+        },
+        {
+          id: "workspace-adapters",
+          label: "打开脚本适配器中心",
+          icon: <SlidersHorizontal className={iconClass} aria-hidden="true" />,
+          onSelect: () => openSettingsTab("adapters"),
+        },
+        {
+          id: "workspace-settings",
+          label: "打开全局系统设置",
+          icon: <Settings className={iconClass} aria-hidden="true" />,
+          onSelect: () => openSettingsTab("general"),
+        },
+        {
+          id: "workspace-remote",
+          label: "配置安卓远程入口",
+          icon: <Smartphone className={iconClass} aria-hidden="true" />,
+          onSelect: () => openSettingsTab("remote"),
+        },
+        {
+          id: "workspace-sidebar",
+          label: sidebarCollapsed ? "展开左侧导航栏" : "收起左侧导航栏",
+          icon: sidebarCollapsed ? (
+            <PanelLeftOpen className={iconClass} aria-hidden="true" />
+          ) : (
+            <PanelLeftClose className={iconClass} aria-hidden="true" />
+          ),
+          onSelect: () => setSidebarCollapsed((prev) => !prev),
+        },
+      ];
+
+      openMenu(event, items, {
+        key: "workspace",
+        targetId: "global",
+        title: "GameAutomationBox",
+        subtitle: "工作台快捷菜单",
+        icon: <Zap className="h-3.5 w-3.5" aria-hidden="true" />,
+      });
+    };
+
+    document.addEventListener("contextmenu", handleContextMenu);
+    return () => document.removeEventListener("contextmenu", handleContextMenu);
+  }, [
+    openMenu,
+    refreshState,
+    setActiveView,
+    openSettingsTab,
+    setSidebarCollapsed,
+    sidebarCollapsed,
+  ]);
 
   const handleToggleRail = useCallback(() => {
-    setRailOpen((prev) => !prev);
-  }, []);
+    setRightRailCollapsed(!rightRailCollapsed);
+  }, [rightRailCollapsed, setRightRailCollapsed]);
+
+  const handleToggleSidebar = useCallback(() => {
+    setSidebarCollapsed((prev) => !prev);
+  }, [setSidebarCollapsed]);
+
+  const handleQuickRailAction = useCallback(
+    (tab: RightRailTab) => {
+      try {
+        window.localStorage.setItem("gab_next_right_tab", LEGACY_RAIL_TAB[tab]);
+      } catch {
+        // localStorage unavailable: tab switches in-memory only.
+      }
+      focusRightSection(tab);
+    },
+    [focusRightSection]
+  );
 
   const handleRequestConfirm = useCallback((request: ConfirmRequest) => {
     setConfirmRequest({
@@ -120,6 +286,28 @@ export default function App() {
   }, []);
 
   const handleAskClose = useCallback(() => {
+    const behavior = state.config?.settings?.close_to_tray_behavior;
+    const trayActive = Boolean(state.tray_status?.active);
+
+    if (behavior === "exit") {
+      setConfirmRequest({
+        title: "确认彻底退出 GAB",
+        message:
+          "当前仍有自动化任务或序列正在运行。确定要中止任务并彻底退出 GameAutomationBox 吗？",
+        confirmLabel: "停止任务并退出",
+        tone: "danger",
+        onConfirm: async () => {
+          try {
+            await exitGab(true);
+          } catch {
+            // Backend may close before responding; still close the desktop window.
+          }
+          await closeTauriWindow();
+        },
+      });
+      return;
+    }
+
     setConfirmRequest({
       title: "退出 GAB 控制台？",
       message:
@@ -127,9 +315,12 @@ export default function App() {
       confirmLabel: "彻底退出 GAB",
       tone: "warning",
       secondaryAction: {
-        label: "仅关闭窗口",
+        label: trayActive ? "最小化到托盘" : "仅关闭窗口",
         onClick: () => {
           setConfirmRequest(null);
+          if (trayActive) {
+            void notifyTray("minimized_to_tray").catch(() => {});
+          }
           void closeTauriWindow();
         },
       },
@@ -142,7 +333,10 @@ export default function App() {
         await closeTauriWindow();
       },
     });
-  }, []);
+  }, [
+    state.config?.settings?.close_to_tray_behavior,
+    state.tray_status?.active,
+  ]);
 
   const handleCancelConfirm = useCallback(() => {
     if (confirmBusy) return;
@@ -166,26 +360,34 @@ export default function App() {
     <>
       <TopBar
         onNavigate={setActiveView}
-        diagnosticsOpen={railOpen}
+        onOpenRemote={() => openSettingsTab("remote")}
+        diagnosticsOpen={!rightRailCollapsed}
         onToggleDiagnostics={handleToggleRail}
         onAskClose={handleAskClose}
       />
 
-      <div id="optical-viewport">
-        <div className="mx-auto max-w-[1680px] px-4 sm:px-6">
-          <ShutdownBanner />
-        </div>
+      <div
+        id="optical-viewport"
+        className="flex min-h-[calc(100dvh_-_3rem)] flex-col"
+      >
+        <ShutdownBanner />
 
-        <div className="mx-auto flex max-w-[1680px] flex-col items-start gap-4 px-4 py-4 sm:px-6 lg:flex-row">
-          <LeftNav activeView={activeView} onNavigate={setActiveView} />
+        <div className="flex min-h-0 flex-1 flex-col lg:flex-row lg:items-stretch">
+          <LeftNav
+            activeView={activeView}
+            onNavigate={setActiveView}
+            collapsed={sidebarCollapsed}
+            onToggleCollapse={handleToggleSidebar}
+          />
 
-          <main className="w-full min-w-0 flex-1">
-            <Suspense
-              fallback={
-                <div className="rounded-2xl bg-surface-1 p-6 text-sm text-ink-muted">
-                  正在加载视图...
-                </div>
-              }
+          <main
+            ref={mainRef}
+            className="gab-workspace-main min-w-0 flex-1 lg:h-[calc(100dvh_-_3rem)] lg:overflow-y-auto"
+          >
+            <div
+              key={activeView}
+              className="gab-tab-fade-enter min-w-0"
+              data-active-view={activeView}
             >
               {activeView === "dashboard" ? (
                 <DashboardView onNavigate={setActiveView} />
@@ -194,19 +396,82 @@ export default function App() {
               ) : activeView === "webui" ? (
                 <WebuiView />
               ) : (
-                <SettingsView />
+                <SettingsView
+                  key={settingsSubTab}
+                  initialTab={settingsSubTab}
+                />
               )}
-            </Suspense>
+            </div>
           </main>
 
-          {railOpen ? (
+          <div
+            className={`shrink-0 ${
+              rightRailCollapsed
+                ? "w-full lg:w-[44px]"
+                : rightRailWide
+                  ? "w-full lg:w-[620px] xl:w-[660px]"
+                  : "w-full lg:w-[440px] xl:w-[480px]"
+            }`}
+            data-rail-collapsed={rightRailCollapsed ? "true" : "false"}
+            data-rail-wide={rightRailWide ? "true" : "false"}
+          >
+            {rightRailCollapsed ? (
+              <aside
+                aria-label="折叠的右侧诊断栏"
+                className="flex w-full shrink-0 flex-row items-center gap-1 border-t border-divider bg-surface-1 px-2 py-2 lg:h-[calc(100dvh_-_3rem)] lg:w-[44px] lg:flex-col lg:border-l lg:border-t-0 lg:px-0 lg:py-3"
+              >
+                <button
+                  type="button"
+                  aria-label="展开右侧诊断栏"
+                  title="展开右侧诊断栏"
+                  onClick={() => setRightRailCollapsed(false)}
+                  className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full"
+                >
+                  <PanelRightOpen className="h-4 w-4" aria-hidden="true" />
+                </button>
+                <div
+                  className="mx-1 h-5 w-px shrink-0 bg-divider lg:mx-0 lg:my-1 lg:h-px lg:w-5"
+                  aria-hidden="true"
+                />
+                {RAIL_QUICK_ACTIONS.map((action) => {
+                  const active = rightRailTab === action.tab;
+                  return (
+                    <button
+                      key={action.tab}
+                      type="button"
+                      aria-label={action.label}
+                      title={action.label}
+                      aria-pressed={active}
+                      onClick={() => handleQuickRailAction(action.tab)}
+                      className={`inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-opt-sm transition-colors duration-150 ${
+                        active
+                          ? "bg-accent-bg text-ink-primary"
+                          : "text-ink-muted hover:bg-surface-hover hover:text-ink-primary"
+                      }`}
+                    >
+                      {action.icon}
+                    </button>
+                  );
+                })}
+              </aside>
+            ) : null}
+
             <div
-              className="w-full shrink-0 xl:w-[448px]"
-              data-testid="gab-diagnostics-rail"
+              className={
+                rightRailCollapsed
+                  ? "hidden"
+                  : "gab-rail-pane lg:sticky lg:top-12 lg:h-[calc(100dvh_-_3rem)] lg:overflow-y-auto"
+              }
+              data-testid={
+                rightRailCollapsed ? undefined : "gab-diagnostics-rail"
+              }
             >
-              <DiagnosticsRail onRequestConfirm={handleRequestConfirm} />
+              <DiagnosticsRail
+                key={rightRailTab}
+                onRequestConfirm={handleRequestConfirm}
+              />
             </div>
-          ) : null}
+          </div>
         </div>
       </div>
 
@@ -226,5 +491,13 @@ export default function App() {
       />
       <RemoteAuthModal />
     </>
+  );
+}
+
+export default function App() {
+  return (
+    <ContextMenuProvider>
+      <AppShell />
+    </ContextMenuProvider>
   );
 }

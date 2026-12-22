@@ -43,6 +43,9 @@ interface CandidateDraft {
   adapterId: string;
 }
 
+const AUTO_ADAPTER_VALUE = "__auto__";
+const AUTO_ADAPTER_LABEL = "自动识别适配器";
+
 function describeError(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim()) return error.message.trim();
   if (typeof error === "string" && error.trim()) return error.trim();
@@ -132,6 +135,21 @@ export function ToolDiscoveryModal({
       setToolsDir(scan.tools_dir || "");
       const items = Array.isArray(scan.items) ? scan.items : [];
       setCandidates(items);
+      const computedUnmanaged = items.reduce(
+        (count, item) => count + (item.already_managed ? 0 : 1),
+        0
+      );
+      const unmanaged =
+        typeof scan.unmanaged_count === "number"
+          ? scan.unmanaged_count
+          : computedUnmanaged;
+      const managed =
+        typeof scan.managed_count === "number"
+          ? scan.managed_count
+          : items.length - computedUnmanaged;
+      if (unmanaged === 0 && managed > 0) {
+        setShowManaged(true);
+      }
       setDrafts((prev) => {
         const next: Record<string, CandidateDraft> = {};
         for (const item of items) {
@@ -222,8 +240,12 @@ export function ToolDiscoveryModal({
       const seq = (adapterInspectSeqRef.current[folder] ?? 0) + 1;
       adapterInspectSeqRef.current[folder] = seq;
       setInspecting((prev) => ({ ...prev, [folder]: true }));
+      const explicitAdapterId =
+        nextAdapterId && nextAdapterId !== AUTO_ADAPTER_VALUE
+          ? nextAdapterId
+          : undefined;
       try {
-        const res = await inspectDiscoveryCandidate(folder, nextAdapterId || undefined);
+        const res = await inspectDiscoveryCandidate(folder, explicitAdapterId);
         if (adapterInspectSeqRef.current[folder] !== seq) return;
         if (!res.success || !res.item) {
           toast({
@@ -252,7 +274,10 @@ export function ToolDiscoveryModal({
             [folder]: {
               ...current,
               name: shouldRefreshName ? nextSuggested : current.name,
-              adapterId: refreshed.adapter_id || nextAdapterId || current.adapterId,
+              adapterId:
+                refreshed.adapter_id ||
+                (nextAdapterId === AUTO_ADAPTER_VALUE ? "" : nextAdapterId) ||
+                current.adapterId,
             },
           };
         });
@@ -315,7 +340,9 @@ export function ToolDiscoveryModal({
   );
 
   const adapterBaseOptions = useMemo<readonly OpticalSelectOption[]>(() => {
-    const options: OpticalSelectOption[] = [];
+    const options: OpticalSelectOption[] = [
+      { value: AUTO_ADAPTER_VALUE, label: AUTO_ADAPTER_LABEL },
+    ];
     for (const adapter of adapters) {
       const id = (adapter.adapter_id || "").trim();
       if (!id) continue;
@@ -334,7 +361,10 @@ export function ToolDiscoveryModal({
       if (!trimmed || adapterBaseOptions.some((option) => option.value === trimmed)) {
         return adapterBaseOptions;
       }
-      return [{ value: trimmed, label: trimmed }, ...adapterBaseOptions];
+      const [first, ...rest] = adapterBaseOptions;
+      return first
+        ? [first, { value: trimmed, label: trimmed }, ...rest]
+        : [{ value: trimmed, label: trimmed }];
     },
     [adapterBaseOptions]
   );
@@ -657,10 +687,7 @@ export function ToolDiscoveryModal({
                   const gameValue = draft?.gameId ?? "";
                   const adapterValue = draft?.adapterId ?? "";
                   const adapterDisabled =
-                    loading ||
-                    importing ||
-                    inspectingFolder ||
-                    adapterBaseOptions.length === 0;
+                    loading || importing || inspectingFolder;
 
                   return (
                     <div
@@ -802,11 +829,7 @@ export function ToolDiscoveryModal({
                                     void handleAdapterChange(candidate, value);
                                   }}
                                   ariaLabel={`${candidate.folder_name} 适配器`}
-                                  placeholder={
-                                    adapterBaseOptions.length > 0
-                                      ? "选择适配器"
-                                      : "暂无可用适配器"
-                                  }
+                                  placeholder="选择适配器"
                                   disabled={adapterDisabled}
                                   size="md"
                                   className="mt-1.5 w-full"

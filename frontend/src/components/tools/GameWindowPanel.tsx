@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { Check, Loader2, Save, Search, X } from "lucide-react";
+import * as apiClient from "../../api/client.js";
 import {
   probeEmulatorWindow,
   probePcLaunch,
@@ -18,7 +19,11 @@ import type {
   GameEntry,
   ProbeEmulatorWindowResponse,
   ProbePcLaunchResponse,
+  TestEmulatorWindowResponse,
+  TestPcWindowResponse,
   WindowControlConfig,
+  WindowInfo,
+  WindowMonitorInfo,
 } from "../../api/types.js";
 import {
   OpticalCollapse,
@@ -49,7 +54,83 @@ type ProbeResult =
   | { kind: "pc"; data: ProbePcLaunchResponse }
   | { kind: "emulator"; data: ProbeEmulatorWindowResponse };
 
+type TestResult =
+  | { kind: "pc"; data: TestPcWindowResponse }
+  | { kind: "emulator"; data: TestEmulatorWindowResponse };
+
 type BusyAction = "probe" | "test" | "save" | null;
+
+type WindowGeometryLike = Partial<WindowInfo> & {
+  left?: number;
+  top?: number;
+  client_width?: number;
+  client_height?: number;
+};
+
+async function fetchWindowMonitorsSafe(): Promise<WindowMonitorInfo[]> {
+  try {
+    const mutable = apiClient as unknown as Record<string, unknown>;
+    const fn = mutable.getWindowMonitors;
+    if (typeof fn !== "function") return [];
+    const res = await (fn as unknown as () => Promise<{ monitors?: WindowMonitorInfo[] }>)();
+    return Array.isArray(res?.monitors) ? res.monitors : [];
+  } catch {
+    // Isolated tests may mock api/client with a partial object.
+    return [];
+  }
+}
+
+function buildMonitorSelectOptions(
+  monitors: readonly WindowMonitorInfo[],
+  selectedIndex: number
+): OpticalSelectOption<string>[] {
+  const options: OpticalSelectOption<string>[] = [];
+  const seen = new Set<string>();
+  for (const monitor of monitors) {
+    const idx = Number.isFinite(monitor.index)
+      ? Math.max(0, Math.trunc(monitor.index))
+      : 0;
+    const key = String(idx);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const prefix = monitor.is_primary || idx === 0 ? "主显示器" : `显示器 ${idx}`;
+    const label =
+      monitor.width > 0 && monitor.height > 0
+        ? `${prefix} (${monitor.width}x${monitor.height})`
+        : prefix;
+    options.push({ value: key, label });
+  }
+  if (!seen.has("0")) {
+    options.unshift({ value: "0", label: "主显示器 (跟随系统默认)" });
+  }
+  const selected = String(Math.max(0, Math.trunc(selectedIndex || 0)));
+  if (!seen.has(selected) && selected !== "0") {
+    options.push({ value: selected, label: `显示器 ${selected}` });
+  }
+  return options;
+}
+
+function finiteNumberOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function formatWindowGeometry(win: Partial<WindowInfo> | undefined): string {
+  if (!win) return "";
+  const geo = win as WindowGeometryLike;
+  const parts: string[] = [];
+  const winW = finiteNumberOrNull(geo.window_w);
+  const winH = finiteNumberOrNull(geo.window_h);
+  if (winW !== null && winH !== null) parts.push(`外框 ${winW}×${winH}`);
+  const left = finiteNumberOrNull(geo.window_x) ?? finiteNumberOrNull(geo.left);
+  const top = finiteNumberOrNull(geo.window_y) ?? finiteNumberOrNull(geo.top);
+  if (left !== null && top !== null) parts.push(`坐标 (${left}, ${top})`);
+  const clientW = finiteNumberOrNull(geo.client_w) ?? finiteNumberOrNull(geo.client_width);
+  const clientH = finiteNumberOrNull(geo.client_h) ?? finiteNumberOrNull(geo.client_height);
+  if (clientW !== null && clientH !== null) {
+    parts.push(`客户区 ${clientW}×${clientH}`);
+  }
+  return parts.join(" · ");
+}
 
 function toSelectOptions<T extends string>(
   options: readonly ToolOption<T>[]
@@ -220,8 +301,16 @@ function buildPcProbeLines(data: ProbePcLaunchResponse): string[] {
       lines.push(`快捷方式参数：${fp.shortcut_args || "(无)"}`);
     }
     if (fp.has_launcher_risk) lines.push("风险：检测到启动器/壳进程接管风险");
-    if (fp.warnings.length > 0) lines.push(`警告：${fp.warnings.join("；")}`);
-    if (fp.suggestions.length > 0) lines.push(`建议：${fp.suggestions.join("；")}`);
+    const evidence = fp.evidence ?? [];
+    if (evidence.length > 0) {
+      lines.push(`依据：${evidence.join(", ")}`);
+    } else {
+      lines.push("依据：未命中引擎目录特征");
+    }
+    const warnings = fp.warnings ?? [];
+    if (warnings.length > 0) lines.push(`警告：${warnings.join("；")}`);
+    const suggestions = fp.suggestions ?? [];
+    if (suggestions.length > 0) lines.push(`建议：${suggestions.join("；")}`);
   }
   const live = data.live_processes ?? [];
   if (live.length > 0) {
@@ -267,12 +356,8 @@ function buildEmulatorProbeLines(data: ProbeEmulatorWindowResponse): string[] {
   }
   const inst = data.instance;
   if (inst) {
-    const winW = inst.window.window_w;
-    const winH = inst.window.window_h;
-    const hostSize =
-      typeof winW === "number" && typeof winH === "number"
-        ? ` · 宿主窗口 ${winW}×${winH}`
-        : "";
+    const geometry = formatWindowGeometry(inst.window);
+    const hostSize = geometry ? ` · ${geometry}` : "";
     lines.push(
       `实例：#${inst.index} ${inst.instance_name || "(未命名)"} · ${
         inst.is_running ? `运行中(PID ${inst.pid})` : "未运行"
@@ -282,6 +367,48 @@ function buildEmulatorProbeLines(data: ProbeEmulatorWindowResponse): string[] {
   if (lines.length === 0) {
     lines.push("未探测到模拟器控制台能力或实例信息。");
   }
+  return lines;
+}
+
+function buildPcTestLines(data: TestPcWindowResponse): string[] {
+  if (data.success === false) {
+    return [`测试失败：${data.error || "未能完成测试"}`];
+  }
+  const lines: string[] = [];
+  if (data.message) lines.push(data.message);
+  if (data.reason) lines.push(`原因：${data.reason}`);
+  if (typeof data.found === "boolean") {
+    lines.push(data.found ? "已定位窗口" : "未定位到窗口");
+  }
+  if (typeof data.client_w === "number" && typeof data.client_h === "number") {
+    lines.push(`客户区 ${data.client_w}×${data.client_h}`);
+  }
+  if (typeof data.borderless === "boolean") {
+    lines.push(data.borderless ? "无边框状态：是" : "无边框状态：否");
+  }
+  if (typeof data.degraded === "boolean" && data.degraded) {
+    lines.push("已降级处理");
+  }
+  if (lines.length === 0) lines.push("已完成窗口定位测试。");
+  return lines;
+}
+
+function buildEmulatorTestLines(data: TestEmulatorWindowResponse): string[] {
+  if (data.success === false) {
+    return [`测试失败：${data.error || "未能完成测试"}`];
+  }
+  const lines: string[] = [];
+  if (data.message) lines.push(data.message);
+  if (data.prelaunch?.reason) lines.push(`预启动：${data.prelaunch.reason}`);
+  if (typeof data.found === "boolean") {
+    lines.push(data.found ? "已定位窗口" : "未定位到窗口");
+  }
+  const geometry = formatWindowGeometry(data.window ?? data.instance?.window);
+  if (geometry) lines.push(`宿主窗口：${geometry}`);
+  if (typeof data.degraded === "boolean" && data.degraded) {
+    lines.push("已降级处理");
+  }
+  if (lines.length === 0) lines.push("已完成模拟器窗口测试。");
   return lines;
 }
 
@@ -298,7 +425,9 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
   );
   const [isDirty, setIsDirty] = useState(false);
   const [probeResult, setProbeResult] = useState<ProbeResult | null>(null);
+  const [testResult, setTestResult] = useState<TestResult | null>(null);
   const [busyAction, setBusyAction] = useState<BusyAction>(null);
+  const [monitors, setMonitors] = useState<WindowMonitorInfo[]>([]);
 
   const platform = game.platform ?? "emulator";
   const isPc = platform === "pc";
@@ -325,6 +454,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
       setDraft(buildWindowControlDraft(game));
       setIsDirty(false);
       setProbeResult(null);
+      setTestResult(null);
       return;
     }
     if (prev.key !== windowControlKey && !isDirty) {
@@ -332,6 +462,18 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
       setDraft(buildWindowControlDraft(game));
     }
   }, [game, windowControlKey, isDirty]);
+
+  // Load real monitor topology whenever the panel opens.
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void fetchWindowMonitorsSafe().then((list) => {
+      if (!cancelled) setMonitors(list);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
 
   const patchDraft = useCallback((patch: Partial<WindowControlConfig>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
@@ -392,6 +534,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
           game_process_names: game.game_process_names ?? [],
           window_control: draft,
         });
+        setTestResult({ kind: "pc", data: res });
         if (res.success === false) {
           toast({
             type: "error",
@@ -425,6 +568,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
           game_process_names: game.game_process_names ?? [],
           window_control: draft,
         });
+        setTestResult({ kind: "emulator", data: res });
         if (res.success === false) {
           toast({
             type: "error",
@@ -502,7 +646,34 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
       : buildEmulatorProbeLines(probeResult.data);
   }, [probeResult]);
 
+  const testLines = useMemo(() => {
+    if (!testResult) return [];
+    return testResult.kind === "pc"
+      ? buildPcTestLines(testResult.data)
+      : buildEmulatorTestLines(testResult.data);
+  }, [testResult]);
+
+  const monitorSelectOptions = useMemo(
+    () => buildMonitorSelectOptions(monitors, draft.target_monitor),
+    [monitors, draft.target_monitor]
+  );
+
   const probeFailed = probeResult ? probeResult.data.success === false : false;
+  const testFailed = testResult ? testResult.data.success === false : false;
+
+  const pcProbeFingerprint =
+    probeResult?.kind === "pc" && probeResult.data.success !== false
+      ? probeResult.data.fingerprint
+      : undefined;
+  const pcSafeLive =
+    probeResult?.kind === "pc" && probeResult.data.success !== false
+      ? (probeResult.data.live_processes ?? []).find(
+          (proc) => proc.has_safe_args && proc.safe_args.length > 0
+        )
+      : undefined;
+  const pcProbeEngine = pcProbeFingerprint?.engine ?? "";
+  const showPcEnginePresets =
+    pcProbeEngine === "unity" || pcProbeEngine === "unreal";
 
   return (
     <OpticalCollapse open={open} allowOverflowWhenSettled>
@@ -614,6 +785,102 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                   <X className="h-3 w-3" aria-hidden="true" />
                 </button>
               </div>
+              {probeResult.kind === "pc" && !probeFailed && (pcSafeLive || showPcEnginePresets) ? (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-divider/60 pt-2 font-sans">
+                  {pcSafeLive ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        patchDraft({
+                          custom_launch_args: pcSafeLive.safe_args.join(" "),
+                        });
+                        toast({
+                          type: "success",
+                          title: "已填入安全窗口参数",
+                          description: pcSafeLive.name,
+                        });
+                      }}
+                      disabled={busy}
+                      className={ACTION_BTN_CLASS}
+                    >
+                      填入安全窗口参数
+                    </button>
+                  ) : null}
+                  {showPcEnginePresets ? (
+                    <>
+                      <button
+                        type="button"
+                        title="套用推荐预设"
+                        aria-label="套用推荐预设：套用 1280×720 无边框"
+                        onClick={() => {
+                          patchDraft({
+                            window_mode: "borderless",
+                            target_width: 1280,
+                            target_height: 720,
+                          });
+                          toast({
+                            type: "success",
+                            title: "已套用推荐预设",
+                            description: "1280×720 无边框",
+                          });
+                        }}
+                        disabled={busy}
+                        className={ACTION_BTN_CLASS}
+                      >
+                        套用 1280×720 无边框
+                      </button>
+                      <button
+                        type="button"
+                        title="套用推荐预设"
+                        aria-label="套用推荐预设：套用 1920×1080 无边框"
+                        onClick={() => {
+                          patchDraft({
+                            window_mode: "borderless",
+                            target_width: 1920,
+                            target_height: 1080,
+                          });
+                          toast({
+                            type: "success",
+                            title: "已套用推荐预设",
+                            description: "1920×1080 无边框",
+                          });
+                        }}
+                        disabled={busy}
+                        className={ACTION_BTN_CLASS}
+                      >
+                        套用 1920×1080 无边框
+                      </button>
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {testResult ? (
+            <div className="mt-3 rounded-xl bg-surface-2 p-3 font-mono text-xs text-ink-secondary">
+              <div className="flex items-start justify-between gap-2">
+                <div
+                  className={`min-w-0 flex-1 space-y-1 break-all ${
+                    testFailed ? "text-status-warning" : ""
+                  }`}
+                >
+                  {testLines.map((line, index) => (
+                    <p key={`${index}-${line}`} className="leading-5">
+                      {line}
+                    </p>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTestResult(null)}
+                  aria-label="关闭测试结果"
+                  title="关闭测试结果"
+                  className="optical-btn-ghost inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
+                >
+                  <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              </div>
             </div>
           ) : null}
 
@@ -632,6 +899,23 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                   triggerClassName="w-full"
                 />
               </div>
+              {!isPc ? (
+                <div>
+                  <FieldLabel>目标显示器 (target_monitor)</FieldLabel>
+                  <OpticalSelect<string>
+                    options={monitorSelectOptions}
+                    value={String(draft.target_monitor)}
+                    onChange={(value) =>
+                      patchDraft({ target_monitor: parseNonNegativeInt(value) })
+                    }
+                    ariaLabel="目标显示器 (target_monitor)"
+                    disabled={busy}
+                    size="md"
+                    className="mt-1.5 w-full"
+                    triggerClassName="w-full"
+                  />
+                </div>
+              ) : null}
             </div>
           </PanelSection>
 
@@ -651,7 +935,13 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                         disabled={busy}
                         onClick={() => {
                           const { width, height } = parsePcResolutionPreset(preset.value);
-                          patchDraft({ target_width: width, target_height: height });
+                          patchDraft({
+                            target_width: width,
+                            target_height: height,
+                            ...(width > 0 && draft.window_mode === "keep"
+                              ? { window_mode: "borderless" as const }
+                              : {}),
+                          });
                         }}
                       />
                     );
@@ -696,20 +986,17 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                   </div>
                   <div>
                     <FieldLabel>目标显示器 (target_monitor)</FieldLabel>
-                    <input
-                      type="number"
-                      min={0}
-                      step={1}
-                      inputMode="numeric"
-                      value={draft.target_monitor}
-                      disabled={busy}
-                      onChange={(event) =>
-                        patchDraft({
-                          target_monitor: parseNonNegativeInt(event.target.value),
-                        })
+                    <OpticalSelect<string>
+                      options={monitorSelectOptions}
+                      value={String(draft.target_monitor)}
+                      onChange={(value) =>
+                        patchDraft({ target_monitor: parseNonNegativeInt(value) })
                       }
-                      aria-label="目标显示器索引"
-                      className={`${INPUT_NUM_CLASS} mt-1.5`}
+                      ariaLabel="目标显示器 (target_monitor)"
+                      disabled={busy}
+                      size="md"
+                      className="mt-1.5 w-full"
+                      triggerClassName="w-full"
                     />
                   </div>
                 </div>
@@ -748,7 +1035,16 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                     <OpticalSelect<WindowControlConfig["engine_hint"]>
                       options={WINDOW_ENGINE_SELECT_OPTIONS}
                       value={draft.engine_hint}
-                      onChange={(value) => patchDraft({ engine_hint: value })}
+                      onChange={(value) =>
+                        patchDraft({
+                          engine_hint: value,
+                          ...(value !== "auto" &&
+                          value !== "custom" &&
+                          draft.window_mode === "keep"
+                            ? { window_mode: "borderless" as const }
+                            : {}),
+                        })
+                      }
                       ariaLabel="引擎识别提示"
                       disabled={busy}
                       size="md"
@@ -771,24 +1067,24 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                   </div>
                 </div>
 
-                {draft.launch_args_mode === "custom" ? (
-                  <div className="mt-3">
-                    <FieldLabel>自定义启动参数 (custom_launch_args)</FieldLabel>
-                    <input
-                      type="text"
-                      value={draft.custom_launch_args}
-                      disabled={busy}
-                      spellCheck={false}
-                      autoComplete="off"
-                      placeholder="例如 -screen-width 1920 -screen-height 1080"
-                      onChange={(event) =>
-                        patchDraft({ custom_launch_args: event.target.value })
-                      }
-                      aria-label="自定义启动参数"
-                      className={`${INPUT_MONO_CLASS} mt-1.5`}
-                    />
-                  </div>
-                ) : null}
+                <div className="mt-3">
+                  <FieldLabel>
+                    附加 / 自定义 CLI 参数 (custom_launch_args)
+                  </FieldLabel>
+                  <input
+                    type="text"
+                    value={draft.custom_launch_args}
+                    disabled={busy}
+                    spellCheck={false}
+                    autoComplete="off"
+                    placeholder="例如 -popupwindow -nolog"
+                    onChange={(event) =>
+                      patchDraft({ custom_launch_args: event.target.value })
+                    }
+                    aria-label="自定义启动参数"
+                    className={`${INPUT_MONO_CLASS} mt-1.5`}
+                  />
+                </div>
               </PanelSection>
 
               <PanelSection>
@@ -807,7 +1103,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                       step={1}
                       inputMode="numeric"
                       value={draft.pos_x ?? ""}
-                      disabled={busy}
+                      disabled={busy || !draft.win32_enforce}
                       placeholder="自动"
                       onChange={(event) =>
                         patchDraft({ pos_x: parseNullableInt(event.target.value) })
@@ -823,7 +1119,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                       step={1}
                       inputMode="numeric"
                       value={draft.pos_y ?? ""}
-                      disabled={busy}
+                      disabled={busy || !draft.win32_enforce}
                       placeholder="自动"
                       onChange={(event) =>
                         patchDraft({ pos_y: parseNullableInt(event.target.value) })
@@ -858,7 +1154,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                           active={active}
                           label={preset.label}
                           title={preset.description}
-                          disabled={busy}
+                          disabled={busy || !draft.emu_sync_resolution}
                           onClick={() => {
                             const { width, height, dpi } = parseEmuResolutionPreset(
                               preset.value
@@ -882,7 +1178,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                         step={1}
                         inputMode="numeric"
                         value={draft.emu_android_width}
-                        disabled={busy}
+                        disabled={busy || !draft.emu_sync_resolution}
                         onChange={(event) =>
                           patchDraft({
                             emu_android_width: parseNonNegativeInt(event.target.value),
@@ -900,7 +1196,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                         step={1}
                         inputMode="numeric"
                         value={draft.emu_android_height}
-                        disabled={busy}
+                        disabled={busy || !draft.emu_sync_resolution}
                         onChange={(event) =>
                           patchDraft({
                             emu_android_height: parseNonNegativeInt(event.target.value),
@@ -918,7 +1214,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                         step={1}
                         inputMode="numeric"
                         value={draft.emu_android_dpi}
-                        disabled={busy}
+                        disabled={busy || !draft.emu_sync_resolution}
                         onChange={(event) =>
                           patchDraft({
                             emu_android_dpi: parseNonNegativeInt(event.target.value),
@@ -941,7 +1237,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                       value={draft.emu_lock_window}
                       onChange={(value) => patchDraft({ emu_lock_window: value })}
                       ariaLabel="模拟器宿主窗口锁定模式"
-                      disabled={busy}
+                      disabled={busy || !draft.emu_sync_resolution}
                       size="md"
                       className="mt-1.5 w-full"
                       triggerClassName="w-full"
@@ -980,7 +1276,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                       step={1}
                       inputMode="numeric"
                       value={draft.target_width}
-                      disabled={busy}
+                      disabled={busy || !draft.win32_enforce}
                       onChange={(event) =>
                         patchDraft({
                           target_width: parseNonNegativeInt(event.target.value),
@@ -998,7 +1294,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                       step={1}
                       inputMode="numeric"
                       value={draft.target_height}
-                      disabled={busy}
+                      disabled={busy || !draft.win32_enforce}
                       onChange={(event) =>
                         patchDraft({
                           target_height: parseNonNegativeInt(event.target.value),
@@ -1015,7 +1311,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                       step={1}
                       inputMode="numeric"
                       value={draft.pos_x ?? ""}
-                      disabled={busy}
+                      disabled={busy || !draft.win32_enforce}
                       placeholder="自动"
                       onChange={(event) =>
                         patchDraft({ pos_x: parseNullableInt(event.target.value) })
@@ -1031,7 +1327,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                       step={1}
                       inputMode="numeric"
                       value={draft.pos_y ?? ""}
-                      disabled={busy}
+                      disabled={busy || !draft.win32_enforce}
                       placeholder="自动"
                       onChange={(event) =>
                         patchDraft({ pos_y: parseNullableInt(event.target.value) })
