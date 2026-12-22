@@ -10,8 +10,13 @@ interface TauriWindowModule {
   getCurrentWindow?: () => TauriCurrentWindow;
 }
 
+interface TauriCoreModule {
+  invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+}
+
 interface TauriGlobal {
   window?: TauriWindowModule;
+  core?: TauriCoreModule;
 }
 
 interface TauriInternals {
@@ -129,4 +134,69 @@ export async function executeTauriCloseFlow(
   }
 
   await onAsk();
+}
+
+export interface ChildWebviewRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+type TauriInvokeFn = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+
+function getTauriInvoke(): TauriInvokeFn | null {
+  if (typeof window === "undefined") return null;
+  const coreInvoke = window.__TAURI__?.core?.invoke;
+  if (typeof coreInvoke === "function") return coreInvoke;
+  const internalsInvoke = window.__TAURI_INTERNALS__?.invoke;
+  if (typeof internalsInvoke === "function") return internalsInvoke;
+  return null;
+}
+
+/** Returns true when native child webview commands can be invoked in this environment. */
+export function canUseNativeChildWebview(): boolean {
+  return isTauriShell() && getTauriInvoke() !== null;
+}
+
+async function invokeChildWebviewCommand(
+  command: string,
+  args: Record<string, unknown>
+): Promise<boolean> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return false;
+  try {
+    await invoke(command, args);
+    return true;
+  } catch (error) {
+    console.warn(`Tauri command "${command}" failed`, error);
+    return false;
+  }
+}
+
+export async function mountChildWebview(
+  params: ChildWebviewRect & { url: string; forceReload?: boolean }
+): Promise<boolean> {
+  const { url, x, y, width, height, forceReload } = params;
+  return invokeChildWebviewCommand("mount_child_webview", {
+    url,
+    x,
+    y,
+    width,
+    height,
+    forceReload,
+  });
+}
+
+export async function resizeChildWebview(rect: ChildWebviewRect): Promise<boolean> {
+  const { x, y, width, height } = rect;
+  return invokeChildWebviewCommand("resize_child_webview", { x, y, width, height });
+}
+
+export async function setChildWebviewVisible(visible: boolean): Promise<boolean> {
+  return invokeChildWebviewCommand("set_child_webview_visible", { visible });
+}
+
+export async function closeChildWebview(): Promise<boolean> {
+  return invokeChildWebviewCommand("close_child_webview", {});
 }

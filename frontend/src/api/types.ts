@@ -817,19 +817,8 @@ export interface ToolLaunchGuiResponse {
   status_code?: number;
 }
 
-export interface ToolWebTakeoverResponse {
-  success: boolean;
-  ready?: boolean;
+export interface ToolWebTakeoverResponse extends WebTakeoverResponse {
   already_running?: boolean;
-  managed_by_gab?: boolean;
-  launch_mode?: string;
-  url?: string;
-  port?: number | null;
-  pid?: number | null;
-  embeddable?: boolean;
-  block_reason?: string;
-  message?: string;
-  error?: string;
   status_code?: number;
 }
 
@@ -977,6 +966,169 @@ export interface SelfUpdateStatus {
   } | null;
 }
 
+// ---------------------------------------------------------------------------
+// Phase 2C: WebUI Takeover, Global Settings, Self-Update, Remote & Adapters
+// ---------------------------------------------------------------------------
+
+export interface WebTakeoverResponse {
+  success: boolean;
+  ready?: boolean;
+  url?: string;
+  port?: number | null;
+  pid?: number | null;
+  embeddable?: boolean;
+  block_reason?: string;
+  managed_by_gab?: boolean;
+  launch_mode?: string;
+  message?: string;
+  error?: string;
+}
+
+export type CloseToTrayBehavior = "minimize_to_tray" | "ask" | "exit";
+
+export interface GlobalPresetSettings {
+  ui_density?: string;
+  terminal_font_size?: number;
+  max_log_lines?: number;
+  confirm_before_delete?: boolean;
+  auto_scroll_terminal?: boolean;
+  default_emulator_dir?: string;
+  check_updates_on_startup?: boolean;
+  auto_clear_logs_on_run?: boolean;
+  auto_minimize_on_run?: boolean;
+  github_proxy_prefix?: string;
+  http_proxy?: string;
+  close_to_tray_behavior?: CloseToTrayBehavior;
+  start_minimized_to_tray?: boolean;
+  silent_schedule_wakeup?: boolean;
+  tray_notifications_enabled?: boolean;
+  auto_start_on_boot?: boolean;
+}
+
+export interface SaveSettingsResponse {
+  success: boolean;
+  settings?: GlobalPresetSettings;
+  autostart_sync?: {
+    success: boolean;
+    error?: string;
+    message?: string;
+  } | null;
+  schedules_resynced?: number;
+  error?: string;
+}
+
+export interface SelfUpdateCheckResponse {
+  success: boolean;
+  current_version?: string;
+  latest_version?: string;
+  has_update?: boolean;
+  is_portable?: boolean;
+  is_git_source?: boolean;
+  install_mode?: string;
+  can_self_update?: boolean;
+  release_url?: string;
+  release_notes?: string;
+  published_at?: string;
+  recommended_asset?: Record<string, unknown> | null;
+  last_check_time?: string | null;
+  error?: string;
+  git_info?: Record<string, unknown> | null;
+}
+
+export interface RemoteEndpointItem {
+  id: string;
+  label: string;
+  base_url: string;
+  mobile_url: string;
+  kind: "ip" | "custom" | "local" | string;
+}
+
+export interface RemoteInfoResponse {
+  success: boolean;
+  is_local?: boolean;
+  enabled: boolean;
+  require_pin: boolean;
+  has_pin?: boolean;
+  pin_code?: string;
+  custom_remote_url?: string;
+  token_ttl_hours?: number;
+  runtime_listen_host?: string;
+  runtime_port?: number;
+  needs_restart?: boolean;
+  is_admin?: boolean;
+  firewall?: {
+    allowed?: boolean;
+    message?: string;
+  };
+  endpoints?: RemoteEndpointItem[];
+  error?: string;
+}
+
+export interface RemoteConfigPayload {
+  enabled: boolean;
+  require_pin: boolean;
+  pin_code?: string;
+  custom_remote_url: string;
+  token_ttl_hours: number;
+}
+
+export interface RemotePairingQrResponse {
+  success: boolean;
+  url?: string;
+  svg?: string;
+  ttl_seconds?: number;
+  error?: string;
+}
+
+export interface AdapterDetailPayload {
+  adapter_id: string;
+  name?: string;
+  version?: string;
+  author?: string;
+  description?: string;
+  is_builtin?: boolean;
+  execution_mode?: string;
+  takeover_mode?: string;
+  _raw_yaml?: string;
+  _file_path?: string;
+  [key: string]: unknown;
+}
+
+export interface AdapterDetailResponse {
+  success: boolean;
+  adapter?: AdapterDetailPayload;
+  error?: string;
+}
+
+export interface AdapterDraftResponse {
+  success: boolean;
+  adapter_id?: string;
+  adapter?: AdapterDetailPayload;
+  raw_yaml?: string;
+  probe_summary?: {
+    probed?: boolean;
+    execution_mode?: string;
+    flags_count?: number;
+    github_repo?: string;
+    current_version?: string;
+    manual_todo?: string[];
+    root_dir?: string;
+  };
+  error?: string;
+}
+
+export interface AdapterTestResponse {
+  success?: boolean;
+  matched?: boolean;
+  root_dir?: string;
+  diagnostics?: string[];
+  matched_signatures?: string[];
+  total_signatures?: string[];
+  found_cli_executables?: string[];
+  found_gui_executables?: string[];
+  error?: string;
+}
+
 export interface AppConfigSummary {
   games?: GameEntry[];
   tools?: Array<{
@@ -994,10 +1146,7 @@ export interface AppConfigSummary {
   queues?: Array<Partial<TaskQueueConfig> & Pick<TaskQueueConfig, "id" | "name">>;
   schedules?: Array<{ id: string; name: string; enabled?: boolean }>;
   remote?: { enabled?: boolean; require_pin?: boolean };
-  settings?: {
-    close_to_tray_behavior?: "minimize_to_tray" | "exit" | "ask" | string;
-    [key: string]: unknown;
-  };
+  settings?: GlobalPresetSettings;
 }
 
 export interface AppStatePayload {

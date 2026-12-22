@@ -177,6 +177,13 @@ function installFetchMock() {
     if (url.includes("/api/system/instance-info")) {
       return okJson(INSTANCE_INFO);
     }
+    if (url.includes("/api/system/tray-status")) {
+      return okJson({
+        success: true,
+        tray: { supported: true, active: false, state: "idle", tooltip: "GAB" },
+        autostart: { available: true, registered: true, enabled: true },
+      });
+    }
     if (url.includes("/api/system/self-update/status")) {
       return okJson(SELF_UPDATE_STATUS);
     }
@@ -281,9 +288,12 @@ describe("GAB Phase 1 Optical Console Shell", () => {
     fireEvent.click(within(nav).getByRole("button", { name: /全局设置/ }));
 
     expect(await screen.findByTestId("view-settings")).toBeInTheDocument();
-    expect(screen.getByText("4D OPTICAL LAB")).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "光学主题与字体实验室" })
+      await screen.findByRole("heading", { name: "系统设置与扩展中心" })
+    ).toBeInTheDocument();
+    expect(await screen.findByTestId("general-settings-tab")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "4D 光学主题实验室" })
     ).toBeInTheDocument();
     expect(window.localStorage.getItem("gab_next_active_view")).toBe("settings");
     expect(within(nav).getByRole("button", { name: /全局设置/ })).toHaveAttribute(

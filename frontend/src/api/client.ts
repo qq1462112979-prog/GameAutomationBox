@@ -1,6 +1,9 @@
 import type { paths } from "./schema.js";
 import type {
+  AdapterDetailResponse,
+  AdapterDraftResponse,
   AdaptersListResponse,
+  AdapterTestResponse,
   AppStatePayload,
   DeleteGameResponse,
   DeleteScheduleResponse,
@@ -10,6 +13,7 @@ import type {
   GamePlatform,
   GameProcessItem,
   GameProcessesPayload,
+  GlobalPresetSettings,
   HistoryLogResponse,
   LaunchGameResponse,
   LocalDiscoveryImportItem,
@@ -22,13 +26,18 @@ import type {
   ProbePcLaunchResponse,
   ProbeProcessesResponse,
   RemoteAuthStatus,
+  RemoteConfigPayload,
+  RemoteInfoResponse,
+  RemotePairingQrResponse,
   RestoreConfigSnapshotResponse,
   SaveGameResponse,
   SaveQueueResponse,
   SaveScheduleResponse,
+  SaveSettingsResponse,
   SaveToolBlackboxProfileResponse,
   SaveToolResponse,
   ScheduleItem,
+  SelfUpdateCheckResponse,
   SelfUpdateStatus,
   SystemInstanceInfo,
   TaskOverrideItem,
@@ -45,14 +54,19 @@ import type {
   ToolUpdateCheckResponse,
   ToolUpdateExecuteResponse,
   ToolUpdateProgressResponse,
-  ToolWebTakeoverResponse,
   ToolWindowTakeoverResponse,
+  WebTakeoverResponse,
   WindowControlConfig,
 } from "./types.js";
 
 export type {
+  AdapterDetailPayload,
+  AdapterDetailResponse,
+  AdapterDraftResponse,
   AdaptersListResponse,
+  AdapterTestResponse,
   AppStatePayload,
+  CloseToTrayBehavior,
   ConfigSchemaBlackboxStatus,
   DeleteGameResponse,
   DeleteScheduleResponse,
@@ -62,6 +76,7 @@ export type {
   GamePlatform,
   GameProcessItem,
   GameProcessesPayload,
+  GlobalPresetSettings,
   HistoryLogResponse,
   LaunchGameResponse,
   LocalDiscoveryImportItem,
@@ -74,13 +89,19 @@ export type {
   ProbePcLaunchResponse,
   ProbeProcessesResponse,
   RemoteAuthStatus,
+  RemoteConfigPayload,
+  RemoteEndpointItem,
+  RemoteInfoResponse,
+  RemotePairingQrResponse,
   RestoreConfigSnapshotResponse,
   SaveGameResponse,
   SaveQueueResponse,
   SaveScheduleResponse,
+  SaveSettingsResponse,
   SaveToolBlackboxProfileResponse,
   SaveToolResponse,
   ScheduleItem,
+  SelfUpdateCheckResponse,
   SelfUpdateStatus,
   SystemInstanceInfo,
   TaskOverrideItem,
@@ -100,6 +121,7 @@ export type {
   ToolUpdateProgressResponse,
   ToolWebTakeoverResponse,
   ToolWindowTakeoverResponse,
+  WebTakeoverResponse,
   WindowControlConfig,
 } from "./types.js";
 
@@ -382,6 +404,14 @@ export function stopToolTask(
   return apiPost<SimpleActionResponse>(path);
 }
 
+export function stopToolWebService(
+  toolId: string
+): Promise<SimpleActionResponse> {
+  const path =
+    `/api/tools/${encodeURIComponent(toolId)}/stop-web-service` as PostApiPath;
+  return apiPost<SimpleActionResponse>(path);
+}
+
 export function stopActiveQueue(): Promise<SimpleActionResponse> {
   return apiPost<SimpleActionResponse>("/api/queues/stop");
 }
@@ -623,11 +653,11 @@ export function launchToolGui(
 export function takeoverToolWeb(
   toolId: string,
   autoStart = true
-): Promise<ToolWebTakeoverResponse> {
+): Promise<WebTakeoverResponse> {
   const qs = buildQueryString([["auto_start", autoStart]]);
   const path =
     `/api/tools/${encodeURIComponent(toolId)}/web-takeover${qs}` as PostApiPathWithQuery;
-  return apiPost<ToolWebTakeoverResponse>(path);
+  return apiPost<WebTakeoverResponse>(path);
 }
 
 export function takeoverToolWindow(
@@ -808,4 +838,114 @@ export function pickDialogPath(payload: {
   filetypes?: Array<[string, string]>;
 }): Promise<DialogPickResponse> {
   return apiPost<DialogPickResponse>("/api/dialog/pick", payload);
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2C: Global Settings, Self-Update, Remote Access & Adapter Center
+// ---------------------------------------------------------------------------
+
+export function saveGlobalSettings(
+  settings: GlobalPresetSettings
+): Promise<SaveSettingsResponse> {
+  return apiPost<SaveSettingsResponse>("/api/settings", settings);
+}
+
+export function checkSelfUpdate(
+  force = true
+): Promise<SelfUpdateCheckResponse> {
+  const qs = buildQueryString([["force", force]]);
+  const path =
+    `/api/system/self-update/check${qs}` as GetApiPathWithQuery;
+  return apiGet<SelfUpdateCheckResponse>(path);
+}
+
+export function applySelfUpdate(): Promise<SimpleActionResponse> {
+  return apiPost<SimpleActionResponse>("/api/system/self-update/apply");
+}
+
+export function exitApp(
+  stopRunningTools = false
+): Promise<SimpleActionResponse> {
+  const path =
+    `/api/system/exit?stop_running_tools=${stopRunningTools ? "true" : "false"}` as PostApiPathWithQuery;
+  return apiPost<SimpleActionResponse>(path);
+}
+
+export function openExternalUrl(url: string): Promise<SimpleActionResponse> {
+  return apiPost<SimpleActionResponse>("/api/system/open-url", { url });
+}
+
+export function getRemoteInfo(): Promise<RemoteInfoResponse> {
+  return apiGet<RemoteInfoResponse>("/api/remote/info");
+}
+
+export function saveRemoteConfig(
+  payload: RemoteConfigPayload
+): Promise<RemoteInfoResponse> {
+  return apiPost<RemoteInfoResponse>("/api/remote/config", payload);
+}
+
+export function generateRemotePin(): Promise<RemoteInfoResponse> {
+  return apiPost<RemoteInfoResponse>("/api/remote/generate-pin");
+}
+
+export function createRemotePairingQr(payload: {
+  base_url: string;
+  with_pairing_code: boolean;
+}): Promise<RemotePairingQrResponse> {
+  return apiPost<RemotePairingQrResponse>(
+    "/api/remote/pairing-qr",
+    payload
+  );
+}
+
+export function allowRemoteFirewall(): Promise<SimpleActionResponse> {
+  return apiPost<SimpleActionResponse>("/api/remote/firewall-allow");
+}
+
+export function restartRemoteServer(): Promise<SimpleActionResponse> {
+  return apiPost<SimpleActionResponse>("/api/remote/restart-server");
+}
+
+export function getAdapterDetail(
+  adapterId: string
+): Promise<AdapterDetailResponse> {
+  const path =
+    `/api/adapters/${encodeURIComponent(adapterId)}` as GetApiPath;
+  return apiGet<AdapterDetailResponse>(path);
+}
+
+export function saveAdapterYaml(
+  adapterId: string,
+  rawYaml: string
+): Promise<SimpleActionResponse> {
+  const path =
+    `/api/adapters/${encodeURIComponent(adapterId)}` as PostApiPath;
+  return apiPost<SimpleActionResponse>(path, { raw_yaml: rawYaml });
+}
+
+export function deleteAdapter(
+  adapterId: string
+): Promise<SimpleActionResponse> {
+  const path =
+    `/api/adapters/${encodeURIComponent(adapterId)}` as DeleteApiPath;
+  return apiDelete<SimpleActionResponse>(path);
+}
+
+export function createAdapterDraft(payload: {
+  adapter_id: string;
+  name?: string;
+  description?: string;
+  root_dir?: string;
+}): Promise<AdapterDraftResponse> {
+  return apiPost<AdapterDraftResponse>("/api/adapters/draft", payload);
+}
+
+export function testAdapter(
+  adapterId: string,
+  payload: { root_dir: string; raw_yaml?: string }
+): Promise<AdapterTestResponse> {
+  const path =
+    `/api/adapters/${encodeURIComponent(adapterId)}/test` as PostApiPath;
+  return apiPost<AdapterTestResponse>(path, payload);
 }

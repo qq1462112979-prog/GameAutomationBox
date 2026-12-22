@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { exitGab } from "./api/client.js";
 import type { NavView } from "./api/types.js";
 import {
@@ -14,10 +14,28 @@ import { LeftNav } from "./components/shell/LeftNav.js";
 import { RemoteAuthModal } from "./components/shell/RemoteAuthModal.js";
 import { ShutdownBanner } from "./components/shell/ShutdownBanner.js";
 import { TopBar } from "./components/shell/TopBar.js";
-import { DashboardView } from "./components/dashboard/DashboardView.js";
-import { ToolsWorkspaceView } from "./components/tools/ToolsWorkspaceView.js";
-import { PhasePlaceholderView } from "./components/views/PhasePlaceholderView.js";
 import { closeTauriWindow } from "./lib/tauri.js";
+
+const DashboardView = lazy(() =>
+  import("./components/dashboard/DashboardView.js").then((m) => ({
+    default: m.DashboardView,
+  }))
+);
+const ToolsWorkspaceView = lazy(() =>
+  import("./components/tools/ToolsWorkspaceView.js").then((m) => ({
+    default: m.ToolsWorkspaceView,
+  }))
+);
+const WebuiView = lazy(() =>
+  import("./components/webui/WebuiView.js").then((m) => ({
+    default: m.WebuiView,
+  }))
+);
+const SettingsView = lazy(() =>
+  import("./components/settings/SettingsView.js").then((m) => ({
+    default: m.SettingsView,
+  }))
+);
 
 export const ACTIVE_VIEW_STORAGE_KEY = "gab_next_active_view";
 export const RAIL_OPEN_STORAGE_KEY = "gab_next_rail_open";
@@ -162,13 +180,23 @@ export default function App() {
           <LeftNav activeView={activeView} onNavigate={setActiveView} />
 
           <main className="w-full min-w-0 flex-1">
-            {activeView === "dashboard" ? (
-              <DashboardView onNavigate={setActiveView} />
-            ) : activeView === "tools" ? (
-              <ToolsWorkspaceView />
-            ) : (
-              <PhasePlaceholderView view={activeView} />
-            )}
+            <Suspense
+              fallback={
+                <div className="rounded-2xl bg-surface-1 p-6 text-sm text-ink-muted">
+                  正在加载视图...
+                </div>
+              }
+            >
+              {activeView === "dashboard" ? (
+                <DashboardView onNavigate={setActiveView} />
+              ) : activeView === "tools" ? (
+                <ToolsWorkspaceView />
+              ) : activeView === "webui" ? (
+                <WebuiView />
+              ) : (
+                <SettingsView />
+              )}
+            </Suspense>
           </main>
 
           {railOpen ? (
