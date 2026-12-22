@@ -7,16 +7,47 @@ GameAutomationBox (GAB) - 原生 Tauri 一体化桌面客户端编译工具
 3. 产出原生无框可执行文件，彻底消除浏览器原生顶栏与黑边
 """
 
+import argparse
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Optional
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 TAURI_DIR = BASE_DIR / "src-tauri"
 LAUNCHER_DIR = BASE_DIR / "src-launcher"
+
+
+def _find_npm_executable() -> Optional[str]:
+    """跨平台定位 npm 可执行文件（Windows 优先 npm.cmd）"""
+    return shutil.which("npm.cmd") or shutil.which("npm")
+
+
+def build_frontend_dist(root_dir: Path) -> None:
+    """构建 React 前端产物至 gab/web/dist/，供 Tauri WebView 与便携发布包消费"""
+    frontend_dir = root_dir / "frontend"
+    package_json = frontend_dir / "package.json"
+    if not package_json.is_file():
+        raise RuntimeError(f"未找到前端工程清单: {package_json}")
+
+    npm_exe = _find_npm_executable()
+    if not npm_exe:
+        raise RuntimeError("未找到 npm 可执行文件，请先安装 Node.js 并确保 npm 在 PATH 中。")
+
+    print(f"[构建] 正在构建 React 前端产物 (工作区: {frontend_dir})...")
+    subprocess.run(
+        [npm_exe, "--prefix", str(frontend_dir), "run", "build"],
+        cwd=str(root_dir),
+        check=True,
+    )
+
+    dist_index = root_dir / "gab" / "web" / "dist" / "index.html"
+    if not dist_index.is_file():
+        raise RuntimeError(f"前端构建未产出预期入口文件: {dist_index}")
+    print(f"[成功] React 前端产物已就绪: {dist_index.parent}")
 
 
 def _is_ascii_path(path: Path) -> bool:
@@ -190,7 +221,25 @@ def build_tauri(release: bool = True):
     return False
 
 
+def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="GameAutomationBox 原生桌面壳与启动器构建")
+    parser.add_argument("--debug", action="store_true", help="以 debug 配置构建（默认 release）")
+    parser.add_argument(
+        "--skip-frontend-build",
+        action="store_true",
+        help="跳过 React 前端产物构建（复用现有 gab/web/dist/）",
+    )
+    parsed: argparse.Namespace = parser.parse_args(argv)
+    return parsed
+
+
 if __name__ == "__main__":
-    is_rel = "--debug" not in sys.argv
-    ok = build_tauri(release=is_rel)
+    args = _parse_args()
+    if not args.skip_frontend_build:
+        try:
+            build_frontend_dist(BASE_DIR)
+        except (RuntimeError, subprocess.CalledProcessError) as exc:
+            print(f"[错误] 前端产物构建失败: {exc}")
+            sys.exit(1)
+    ok = build_tauri(release=not args.debug)
     sys.exit(0 if ok else 1)

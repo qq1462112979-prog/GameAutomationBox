@@ -3,8 +3,8 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-export default defineConfig({
-  base: "/next/",
+export default defineConfig(({ command }) => ({
+  base: command === "build" ? "/static/dist/" : "/",
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
@@ -24,6 +24,7 @@ export default defineConfig({
       "/api": "http://127.0.0.1:8765",
       "/ws": { target: "ws://127.0.0.1:8765", ws: true },
       "/static": "http://127.0.0.1:8765",
+      "/manifest.webmanifest": "http://127.0.0.1:8765",
     },
   },
-});
+}));

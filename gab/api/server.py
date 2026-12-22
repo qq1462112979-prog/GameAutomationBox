@@ -10,6 +10,7 @@ import os
 import threading
 import webbrowser  # noqa: F401 - 由 routers/system.py 复用，保留导出供单测 monkeypatch
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, List, Optional, Tuple
 from urllib.parse import urlparse
 
@@ -310,7 +311,7 @@ async def remote_auth_and_cache_middleware(request: Request, call_next):
 
     response = await call_next(request)
     # 静态资源与前端入口保持防缓存响应头
-    if path in ("/", "/m", "/m/", "/mobile", "/sw.js", "/manifest.webmanifest", "/next", "/next/") or path.startswith("/static"):
+    if path in ("/", "/m", "/m/", "/mobile", "/legacy", "/legacy/m", "/sw.js", "/manifest.webmanifest", "/next", "/next/") or path.startswith("/static"):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
@@ -383,16 +384,37 @@ if WEB_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
 
 
+def _dist_index_path() -> Path:
+    return WEB_DIR / "dist" / "index.html"
+
+
+_NO_STORE_HEADERS = {"Cache-Control": "no-store"}
+
+
 @app.get("/")
 def serve_index():
-    return FileResponse(str(WEB_DIR / "index.html"))
+    dist_index = _dist_index_path()
+    target = dist_index if dist_index.is_file() else WEB_DIR / "index.html"
+    return FileResponse(str(target), headers=_NO_STORE_HEADERS)
 
 
 @app.get("/m")
 @app.get("/m/")
 @app.get("/mobile")
 def serve_mobile_portal():
-    return FileResponse(str(WEB_DIR / "mobile.html"))
+    dist_index = _dist_index_path()
+    target = dist_index if dist_index.is_file() else WEB_DIR / "mobile.html"
+    return FileResponse(str(target), headers=_NO_STORE_HEADERS)
+
+
+@app.get("/legacy")
+def serve_legacy_index():
+    return FileResponse(str(WEB_DIR / "index.html"), headers=_NO_STORE_HEADERS)
+
+
+@app.get("/legacy/m")
+def serve_legacy_mobile():
+    return FileResponse(str(WEB_DIR / "mobile.html"), headers=_NO_STORE_HEADERS)
 
 
 @app.get("/manifest.webmanifest")

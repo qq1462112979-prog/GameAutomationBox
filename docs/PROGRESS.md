@@ -15,16 +15,31 @@
 | 版本根启动器与自更新 | 已稳定 | `versions/vX.Y.Z/` + `current.txt` 无锁切换、校验摘要、旧版本自动清理 |
 | 本地 `tools/` 发现导入 | 已稳定 | 启动摘要探测、批量导入弹窗重做、便携相对路径规范化 |
 | 开源仓库与文档卫生 | 已稳定 | 根目录文档白名单、LICENSE、个人路径禁令与 `audit_repo.py` 自动守卫 |
+| 新前端重构（Frontend Refactor） | 已完成 | `frontend/`（Vercel × Optical Lens v3.0）默认接管 `/` 与 `/m`；旧 `gab/web/` 仅作 `/legacy` 应急回退；详见第 2 节里程碑 |
 
-## 2. 活跃优先级（下一迭代候选）
+## 2. 前端重构里程碑（Frontend Refactor，已完成）
 
-1. **Frontend Refactor Phase 0（Vercel × Optical Lens v3.0）**：搭建 `frontend/`（Vite 6 + React 19 + TypeScript + Tailwind v4）+ 内置底座 `frontend/src/optical/`（上游 `@optical-lens/template v3.0.0`）+ OpenAPI TS codegen + FastAPI `/next` 预览路由；旧原生前端 `gab/web/` 冻结为 bugfix-only；Issue `#45` / `#46` / `#47` 并入新前端里程碑实施，不再在旧 DOM 栈重复投入。
+| 阶段 | 状态 | 范围与产出 |
+| :--- | :--- | :--- |
+| Phase 0 | 已完成 | 搭建 `frontend/`（Vite 6 + React 19 + TS + Tailwind v4）、内置底座 `frontend/src/optical/`（`@optical-lens/template v3.0.0`）、OpenAPI TS codegen、FastAPI `/next` 预览路由；旧 `gab/web/` 冻结为 bugfix-only |
+| Phase 1 | 已完成 | 设计契约与 Token 映射（`frontend/DESIGN_MAPPING.md`）、API 客户端与实时同步 Store、共享 UI 原语 |
+| Phase 2A | 已完成 | Dashboard 视图（流水线/调度 + 共享 `SortableList` 拖拽排序） |
+| Phase 2B | 已完成 | Games & Tools 工作区（Watchdog、非破坏性沙盒配置、本地 `tools/` 发现与批量纳管；整合 `#45` / `#46` / `#47`） |
+| Phase 2C | 已完成 | WebUI 接管（Tauri 原生子 WebView + iframe 回退）、设置 / 4D Theme Lab / 远程配对 / 适配器中心、`MobileApp.tsx` 移动端与 `?pair=` 自动配对 |
+| Phase 3 | 已完成 | 默认切换：`/` 与 `/m` 由 `frontend/` 构建产物（`gab/web/dist/`，`base: "/static/dist/"`）承载；`/next` 保留别名，`/legacy` 与 `/legacy/m` 保留应急回退；接入 `build_desktop.py`、`build_release.py` 与 CI |
+
+* **验证覆盖**：Vitest 85/85、Python unittest 172/172、Playwright E2E 4/4、Pyrefly 0 告警、全局架构审计 0 error / 0 warning。
+* **下一候选**：v0.8 发版；推送后关闭 `#45` / `#46` / `#47`；P0 Notification Hook 与适配器生态扩展。
+
+## 3. 活跃优先级（下一迭代候选）
+
+1. **v0.8 发版与 Issue 收口**：推送后关闭 `#45` / `#46` / `#47`，按发版流程完成 v0.8 打包。
 2. **P0 Notification Hook & Adapter Ecosystem**：在调度终局与 Watchdog 节点补齐通用通知推送出口；扩展经实测核实的 `specs/*.yml` 适配器生态，保持内核零特判。
 3. **可观测性与诊断**：持续增强日志脱敏、异常归因与运行历史追溯体验。
 4. **测试覆盖**：围绕新服务 / 新路由补充隔离型单元测试与 Playwright 冒烟用例，保持 CI 全绿。
 5. **文档同步**：模块增删、拆分或目录调整时同步更新根目录 `AGENTS.md` 第 1 节代码地图与相关文档。
 
-## 3. 不可逆工程铁律
+## 4. 不可逆工程铁律
 
 | # | 红线 | 强制校验 |
 | :--- | :--- | :--- |
@@ -37,4 +52,4 @@
 | 7 | Python 静态类型 Pyrefly `--min-severity warn` 零告警；依赖声明版本上界 | CI `pyrefly`、`audit_repo.py` 依赖检查 |
 | 8 | 发版同步 5 处版本号文件及 `CHANGELOG.md` | `bump_version.py`、`audit_repo.py` 版本一致性检查 |
 | 9 | 根目录仅保留 `README.md`、`AGENTS.md`、`CHANGELOG.md` 与 `LICENSE` 等基础文件；文档禁止个人机器绝对路径 | `audit_repo.py --scope global --ci` |
-| 10 | 前端双轨过渡：旧 `gab/web/` 冻结维护（仅 bugfix，继续遵守原生 ES Modules + `tokens.css`、禁止静态内联样式与 Tailwind）；新 `frontend/` 采用 `Vercel × Optical Lens v3.0` + React + TS + Tailwind v4，构建产物输出至 `gab/web/dist/`（`/next` 预览） | 旧 `gab/web/` 由 `check_frontend.py --strict` 强制校验；新 `frontend/` 遵循 `frontend/DESIGN_MAPPING.md` |
+| 10 | 前端默认由 `frontend/`（`Vercel × Optical Lens v3.0` + React + TS + Tailwind v4）接管 `/` 与 `/m`，构建产物输出至 `gab/web/dist/`（`base: "/static/dist/"`）；旧 `gab/web/` 冻结维护，仅作 `/legacy` 与 `/legacy/m` 应急回退（仅 bugfix，继续遵守原生 ES Modules + `tokens.css`、禁止静态内联样式与 Tailwind） | 旧 `gab/web/` 由 `check_frontend.py --strict` 强制校验；新 `frontend/` 遵循 `frontend/DESIGN_MAPPING.md` |

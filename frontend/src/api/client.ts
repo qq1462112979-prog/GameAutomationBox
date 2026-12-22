@@ -352,6 +352,25 @@ export async function loginRemotePin(
   return res;
 }
 
+export async function pairRemoteWithCode(
+  code: string,
+  remember = true
+): Promise<{
+  success: boolean;
+  token?: string;
+  expires_at?: number;
+  message?: string;
+  error?: string;
+}> {
+  return apiPost<{
+    success: boolean;
+    token?: string;
+    expires_at?: number;
+    message?: string;
+    error?: string;
+  }>("/api/remote/pair", { code, remember });
+}
+
 export async function logoutRemote(): Promise<SimpleActionResponse> {
   try {
     return await apiPost<SimpleActionResponse>("/api/remote/logout");

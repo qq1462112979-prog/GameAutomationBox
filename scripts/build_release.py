@@ -8,12 +8,14 @@ GameAutomationBox (GAB) - 绿色便携发布版一键打包工具
 4. 组装完全独立、数据隔离、开箱即用的发布目录 dist/GameAutomationBox_v{version}/
 """
 
+import argparse
 import hashlib
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Optional
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 if str(BASE_DIR) not in sys.path:
@@ -25,6 +27,35 @@ DIST_ROOT = BASE_DIR / "dist"
 BUILD_WORK_DIR = BASE_DIR / "build" / "pyinstaller"
 APP_EXE_NAME = "GameAutomationBox_Server"
 ROOT_LAUNCHER_NAME = "GameAutomationBox.exe"
+
+
+def _find_npm_executable() -> Optional[str]:
+    """跨平台定位 npm 可执行文件（Windows 优先 npm.cmd）"""
+    return shutil.which("npm.cmd") or shutil.which("npm")
+
+
+def build_frontend_dist(root_dir: Path) -> None:
+    """构建 React 前端产物至 gab/web/dist/，确保随 gab/web 一并打入便携版"""
+    frontend_dir = root_dir / "frontend"
+    package_json = frontend_dir / "package.json"
+    if not package_json.is_file():
+        raise RuntimeError(f"未找到前端工程清单: {package_json}")
+
+    npm_exe = _find_npm_executable()
+    if not npm_exe:
+        raise RuntimeError("未找到 npm 可执行文件，请先安装 Node.js 并确保 npm 在 PATH 中。")
+
+    print(f"[打包] 正在构建 React 前端产物 (工作区: {frontend_dir})...")
+    subprocess.run(
+        [npm_exe, "--prefix", str(frontend_dir), "run", "build"],
+        cwd=str(root_dir),
+        check=True,
+    )
+
+    dist_index = root_dir / "gab" / "web" / "dist" / "index.html"
+    if not dist_index.is_file():
+        raise RuntimeError(f"前端构建未产出预期入口文件: {dist_index}")
+    print(f"[成功] React 前端产物已就绪: {dist_index.parent}")
 
 
 def read_project_version() -> str:
@@ -58,7 +89,7 @@ def ensure_tauri_shell_ready():
         sys.exit(1)
 
 
-def build_release(make_zip: bool = False):
+def build_release(make_zip: bool = False, skip_frontend_build: bool = False):
     version = read_project_version()
     release_name = f"GameAutomationBox_v{version}"
     pyinstaller_out_dir = DIST_ROOT / "_staging"
@@ -69,6 +100,12 @@ def build_release(make_zip: bool = False):
     print("=" * 68)
 
     ensure_pyinstaller_ready()
+    if not skip_frontend_build:
+        try:
+            build_frontend_dist(BASE_DIR)
+        except (RuntimeError, subprocess.CalledProcessError) as exc:
+            print(f"[错误] 前端产物构建失败: {exc}")
+            sys.exit(1)
     ensure_tauri_shell_ready()
 
     if pyinstaller_out_dir.exists():
@@ -203,6 +240,19 @@ def build_release(make_zip: bool = False):
     print("=" * 68)
 
 
+def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="GameAutomationBox 绿色便携发布版打包")
+    parser.add_argument("--zip", action="store_true", help="同时生成便携压缩包与 SHA256 校验文件")
+    parser.add_argument(
+        "--skip-frontend-build",
+        action="store_true",
+        help="跳过 React 前端产物构建（复用现有 gab/web/dist/）",
+    )
+    parsed: argparse.Namespace = parser.parse_args(argv)
+    return parsed
+
+
 if __name__ == "__main__":
-    build_release(make_zip="--zip" in sys.argv)
+    args = _parse_args()
+    build_release(make_zip=bool(args.zip), skip_frontend_build=bool(args.skip_frontend_build))
 

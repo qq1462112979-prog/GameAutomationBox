@@ -262,7 +262,7 @@ export function TopBar({
             </div>
           ) : (
             <a
-              href="/"
+              href="/legacy"
               data-tauri-drag-region="false"
               className="optical-btn-tonal inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium"
             >

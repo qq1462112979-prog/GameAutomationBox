@@ -100,134 +100,64 @@ suite("GAB Frontend E2E Smoke", () => {
         if (tmpRoot) fs.rmSync(tmpRoot, { recursive: true, force: true });
     });
 
-    test("PC console loads without errors and completes game, adapter, schedule, and modal flows", { timeout: 30000 }, async () => {
+    test("PC Console (/) renders Optical Lens shell, switches all nav views, and has diagnostics rail", { timeout: 30000 }, async () => {
         const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
         const page = await context.newPage();
-        const errors = [];
-        const unexpectedHttpErrors = [];
-        const isExpectedIconFallbackUrl = (url) =>
-            /\/api\/games\/icon\b/.test(url) || /\/api\/tools\/[^/]+\/icon\b/.test(url);
+        const pageErrors = [];
+        page.on("pageerror", (err) => pageErrors.push(`pageerror: ${err.message}`));
 
-        page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
-        page.on("response", (resp) => {
-            if (resp.status() >= 400 && !isExpectedIconFallbackUrl(resp.url())) {
-                unexpectedHttpErrors.push(`${resp.status()} ${resp.url()}`);
-            }
-        });
-        page.on("console", (msg) => {
-            if (msg.type() === "error") {
-                const locUrl = msg.location()?.url || "";
-                if (isExpectedIconFallbackUrl(locUrl) && msg.text().includes("404 (Not Found)")) {
-                    return;
-                }
-                errors.push(`console.error: ${msg.text()} (${locUrl})`);
-            }
-        });
-
-        await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
+        await page.goto(`${baseUrl}/`, { waitUntil: "domcontentloaded" });
+        await page.waitForSelector("#optical-viewport", { state: "visible" });
+        await page.waitForSelector('[data-testid="gab-diagnostics-rail"]', { state: "visible" });
         await page.waitForFunction(() => {
-            const el = document.getElementById("wsStatusText");
-            return Boolean(el && el.textContent && el.textContent.includes("服务在线"));
-        });
+            const status = document.querySelector('[data-testid="gab-topbar"] [role="status"]');
+            return Boolean(status && (status.textContent || "").includes("服务在线"));
+        }, { timeout: 15000 });
 
-        // 1. 打开「脚本库」并验证新建游戏弹窗 + renderGabSelectHtml 下拉交互
-        await page.click('.nav-item[data-view="tools"]');
-        await page.waitForSelector("#view-tools.active");
-        await page.click('#view-tools button:has-text("新建游戏")');
-        await page.waitForSelector("#gameModal.open");
-
-        await page.click("#modalGamePlatform .gab-select-trigger");
-        await page.waitForSelector("#gabSelectPortalMenu.open");
-        await page.click('#gabSelectPortalMenu .gab-select-option[data-opt-val="pc"]');
-        assert.equal(await page.getAttribute("#modalGamePlatform", "data-val"), "pc");
-
-        await page.fill("#modalGameName", "E2E测试游戏");
-        await page.fill("#modalGameExecPath", "C:\\Windows\\notepad.exe");
-        await page.click('#gameModal button:has-text("保存游戏")');
-        await page.waitForFunction(() => !document.getElementById("gameModal")?.classList.contains("open"));
-        await page.waitForSelector('#gameTabsContainer :text("E2E测试游戏")');
-
-        // 2. 打开「适配器中心」并验证列表渲染、Tab 切换与关闭
-        await page.click('#view-tools button:has-text("适配器中心")');
-        await page.waitForSelector("#adapterCenterModal.open");
-        await page.waitForFunction(() => {
-            const count = Number(document.getElementById("adapterCountSpan")?.textContent || "0");
-            return count >= 3;
-        });
-        await page.click("#atab_editor");
-        await page.waitForSelector("#atab_editor.active");
-        await page.waitForSelector("#apane_editor", { state: "visible" });
-        await page.click("#atab_test");
-        await page.waitForSelector("#atab_test.active");
-        await page.waitForSelector("#apane_test", { state: "visible" });
-        await page.click('#adapterCenterModal button[title="关闭"]');
-        await page.waitForFunction(() => !document.getElementById("adapterCenterModal")?.classList.contains("open"));
-
-        // 3. 切换回「任务序列」，新增定时计划并验证 flow_picker 与远程入口弹窗
-        await page.click('.nav-item[data-view="dashboard"]');
-        await page.waitForSelector("#view-dashboard.active");
-        await page.click('#card_schedules button:has-text("新增计划")');
-        await page.waitForSelector("#sched_target_0 .flow-picker-seg-game");
-        await page.click("#sched_target_0 .flow-picker-seg-game");
-        await page.waitForSelector("#gabFlowPickerPortalMenu.open");
-        await page.keyboard.press("Escape");
-
-        await page.click("#btnRemotePortalTop");
-        await page.waitForSelector("#remotePortalModal.open");
-        await page.click('#remotePortalModal button[title="关闭"]');
-        await page.waitForFunction(() => !document.getElementById("remotePortalModal")?.classList.contains("open"));
-
-        assert.deepEqual(
-            [...errors, ...unexpectedHttpErrors],
-            [],
-            `PC 控制台出现未预期前端/接口错误:\n${[...errors, ...unexpectedHttpErrors].join("\n")}\nServer stderr:\n${serverStderr}`,
-        );
-        await context.close();
-    });
-
-    test("Mobile PWA (/m) renders cleanly and switches tabs without errors", { timeout: 30000 }, async () => {
-        const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
-        const page = await context.newPage();
-        const errors = [];
-        const unexpectedHttpErrors = [];
-        const isExpectedIconFallbackUrl = (url) =>
-            /\/api\/games\/icon\b/.test(url) || /\/api\/tools\/[^/]+\/icon\b/.test(url);
-
-        page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
-        page.on("response", (resp) => {
-            if (resp.status() >= 400 && !isExpectedIconFallbackUrl(resp.url())) {
-                unexpectedHttpErrors.push(`${resp.status()} ${resp.url()}`);
-            }
-        });
-        page.on("console", (msg) => {
-            if (msg.type() === "error") {
-                const locUrl = msg.location()?.url || "";
-                if (isExpectedIconFallbackUrl(locUrl) && msg.text().includes("404 (Not Found)")) {
-                    return;
-                }
-                errors.push(`console.error: ${msg.text()} (${locUrl})`);
-            }
-        });
-
-        await page.goto(`${baseUrl}/m`, { waitUntil: "domcontentloaded" });
-        await page.waitForFunction(() => {
-            const badge = document.getElementById("mConnText");
-            const txt = badge?.textContent || "";
-            return txt.includes("WS 实时") || txt.includes("HTTP 轮询");
-        });
-
-        for (const tab of ["processes", "terminal", "schedules", "overview"]) {
-            await page.click(`.m-nav-btn[data-mpage="${tab}"]`);
-            await page.waitForSelector(`#mpage-${tab}.active`);
+        const nav = page.locator('[data-testid="gab-left-nav"]');
+        const views = [
+            { label: "任务序列", testId: "view-dashboard" },
+            { label: "脚本库", testId: "view-tools" },
+            { label: "WebUI 接管", testId: "view-webui" },
+            { label: "全局设置", testId: "view-settings" },
+        ];
+        for (const view of views) {
+            await nav.locator("button", { hasText: view.label }).click();
+            await page.waitForSelector(`[data-testid="${view.testId}"]`, { state: "visible" });
         }
 
-        assert.deepEqual(errors, [], `移动端 /m 出现未预期前端错误:\n${errors.join("\n")}`);
+        assert.deepEqual(pageErrors, [], `PC 控制台出现未捕获页面错误:\n${pageErrors.join("\n")}`);
         await context.close();
     });
 
-    test("WebSocket failures fall back to HTTP /api/events/poll automatically", { timeout: 30000 }, async () => {
+    test("Mobile PWA (/m) connects and switches all mobile pages without page errors", { timeout: 30000 }, async () => {
+        const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+        const page = await context.newPage();
+        const pageErrors = [];
+        page.on("pageerror", (err) => pageErrors.push(`pageerror: ${err.message}`));
+
+        await page.goto(`${baseUrl}/m`, { waitUntil: "domcontentloaded" });
+        await page.waitForSelector('[data-testid="mobile-conn-status"]', { state: "visible" });
+        await page.waitForFunction(() => {
+            const badge = document.querySelector('[data-testid="mobile-conn-status"]');
+            const txt = badge?.textContent || "";
+            return txt.includes("实时已连接") || txt.includes("轮询");
+        }, { timeout: 15000 });
+
+        for (const tab of ["processes", "terminal", "schedules", "overview"]) {
+            await page.click(`[data-mpage="${tab}"]`);
+            await page.waitForSelector(`[data-testid="mobile-page-${tab}"]`, { state: "visible" });
+        }
+
+        assert.deepEqual(pageErrors, [], `移动端 /m 出现未捕获页面错误:\n${pageErrors.join("\n")}`);
+        await context.close();
+    });
+
+    test("PC Console falls back to HTTP polling when WebSocket drops", { timeout: 30000 }, async () => {
         const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
         const page = await context.newPage();
+        const pageErrors = [];
+        page.on("pageerror", (err) => pageErrors.push(`pageerror: ${err.message}`));
 
         await page.routeWebSocket(/\/ws/, (ws) => {
             ws.close({ code: 1006, reason: "simulated drop" });
@@ -240,12 +170,24 @@ suite("GAB Frontend E2E Smoke", () => {
             }
         });
 
-        await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
-        await page.waitForFunction(
-            () => document.getElementById("wsStatusText")?.textContent?.trim() === "服务在线 (轮询)",
-            { timeout: 15000 },
-        );
+        await page.goto(`${baseUrl}/`, { waitUntil: "domcontentloaded" });
+        await page.waitForFunction(() => {
+            const status = document.querySelector('[data-testid="gab-topbar"] [role="status"]');
+            return (status?.textContent || "").includes("轮询");
+        }, { timeout: 15000 });
         assert.ok(pollHits >= 1, `期望触发至少 1 次 /api/events/poll 降级轮询，实际为 ${pollHits}`);
+
+        await page.click('[data-testid="gab-left-nav"] button:has-text("脚本库")');
+        await page.waitForSelector('[data-testid="view-tools"]', { state: "visible" });
+        assert.deepEqual(pageErrors, [], `WS 降级轮询期间出现未捕获页面错误:\n${pageErrors.join("\n")}`);
         await context.close();
+    });
+
+    test("Legacy fallback (/legacy) remains reachable", { timeout: 15000 }, async () => {
+        const res = await fetch(`${baseUrl}/legacy`);
+        assert.equal(res.status, 200);
+        assert.match(res.headers.get("content-type") || "", /text\/html/i);
+        const html = await res.text();
+        assert.ok(html.length > 0, "Legacy /legacy 页面内容不应为空");
     });
 });

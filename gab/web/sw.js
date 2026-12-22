@@ -1,22 +1,20 @@
 // GameAutomationBox (GAB) Mobile PWA Service Worker
-const CACHE_NAME = "gab-mobile-shell-v39";
+const CACHE_NAME = "gab-mobile-shell-v40";
 const SHELL_ASSETS = [
     "/m",
-    "/static/tokens.css",
-    "/static/mobile.css",
-    "/static/mobile_panels.css",
-    "/static/mobile.js",
-    "/static/mobile_views.js",
-    "/static/mobile_panels.js",
-    "/static/js/mobile_state.js",
-    "/static/js/shared/formatters.js",
-    "/static/js/shared/api_client.js",
-    "/static/js/shared/realtime_sync.js",
-    "/static/js/shared/input_guard.js",
-    "/static/js/shared/ui_helpers.js",
+    "/manifest.webmanifest",
     "/static/assets/pwa-192.png",
     "/static/assets/pwa-512.png"
 ];
+
+function isNetworkFirstPath(pathname) {
+    return (
+        pathname === "/m" ||
+        pathname === "/manifest.webmanifest" ||
+        pathname.startsWith("/static/dist/") ||
+        pathname.startsWith("/static/assets/")
+    );
+}
 
 self.addEventListener("install", (event) => {
     self.skipWaiting();
@@ -38,7 +36,12 @@ self.addEventListener("fetch", (event) => {
     const url = new URL(req.url);
 
     // API、WebSocket 与非 GET 请求绝不缓存，始终直连实时服务
-    if (req.method !== "GET" || url.pathname.startsWith("/api/") || url.pathname === "/ws") {
+    if (
+        req.method !== "GET" ||
+        url.pathname.startsWith("/api/") ||
+        url.pathname === "/ws" ||
+        url.pathname.startsWith("/ws/")
+    ) {
         return;
     }
 
@@ -46,7 +49,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
         fetch(req)
             .then((resp) => {
-                if (resp && resp.ok && (url.pathname === "/m" || url.pathname.startsWith("/static/"))) {
+                if (resp && resp.ok && isNetworkFirstPath(url.pathname)) {
                     const cloned = resp.clone();
                     caches.open(CACHE_NAME).then((cache) => cache.put(url.pathname, cloned)).catch(() => {});
                 }
@@ -63,4 +66,3 @@ self.addEventListener("fetch", (event) => {
             )
     );
 });
-

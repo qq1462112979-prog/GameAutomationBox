@@ -535,6 +535,64 @@ class TestNextPreviewRouting(unittest.TestCase):
                     self.assertNotIn("TOP-SECRET", resp.text)
                     self.assertNotIn("TOP-SECRET", str(dict(resp.headers)))
 
+    def test_root_and_mobile_serve_built_dist_when_present(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            web_dir = Path(tmp) / "web"
+            dist_dir = web_dir / "dist"
+            dist_dir.mkdir(parents=True)
+            (dist_dir / "index.html").write_text("<!doctype html><div id=\"app\">built-react</div>", encoding="utf-8")
+            (web_dir / "index.html").write_text("<!doctype html><div id=\"legacy\">legacy-pc</div>", encoding="utf-8")
+            (web_dir / "mobile.html").write_text("<!doctype html><div id=\"legacy-m\">legacy-mobile</div>", encoding="utf-8")
+
+            with patch.object(server_module, "WEB_DIR", web_dir):
+                client = self._client()
+
+                for url in ("/", "/m", "/m/", "/mobile"):
+                    resp = client.get(url, follow_redirects=False)
+                    self.assertEqual(resp.status_code, 200, f"Expected 200 for {url}")
+                    self.assertIn("built-react", resp.text, f"Expected built dist for {url}")
+                    self.assertIn("no-store", resp.headers.get("cache-control", ""), f"Expected no-store for {url}")
+
+                r_legacy = client.get("/legacy")
+                self.assertEqual(r_legacy.status_code, 200)
+                self.assertIn("legacy-pc", r_legacy.text)
+                self.assertNotIn("built-react", r_legacy.text)
+                self.assertIn("no-store", r_legacy.headers.get("cache-control", ""))
+
+                r_legacy_m = client.get("/legacy/m")
+                self.assertEqual(r_legacy_m.status_code, 200)
+                self.assertIn("legacy-mobile", r_legacy_m.text)
+                self.assertNotIn("built-react", r_legacy_m.text)
+                self.assertIn("no-store", r_legacy_m.headers.get("cache-control", ""))
+
+    def test_root_and_mobile_fallback_to_legacy_when_dist_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            web_dir = Path(tmp) / "web"
+            web_dir.mkdir(parents=True)
+            (web_dir / "index.html").write_text("<!doctype html><div id=\"legacy\">legacy-pc</div>", encoding="utf-8")
+            (web_dir / "mobile.html").write_text("<!doctype html><div id=\"legacy-m\">legacy-mobile</div>", encoding="utf-8")
+
+            with patch.object(server_module, "WEB_DIR", web_dir):
+                client = self._client()
+
+                r_root = client.get("/")
+                self.assertEqual(r_root.status_code, 200)
+                self.assertIn("legacy-pc", r_root.text)
+                self.assertIn("no-store", r_root.headers.get("cache-control", ""))
+
+                r_m = client.get("/m", follow_redirects=False)
+                self.assertEqual(r_m.status_code, 200)
+                self.assertIn("legacy-mobile", r_m.text)
+                self.assertIn("no-store", r_m.headers.get("cache-control", ""))
+
+                r_legacy = client.get("/legacy")
+                self.assertEqual(r_legacy.status_code, 200)
+                self.assertIn("legacy-pc", r_legacy.text)
+
+                r_legacy_m = client.get("/legacy/m")
+                self.assertEqual(r_legacy_m.status_code, 200)
+                self.assertIn("legacy-mobile", r_legacy_m.text)
+
 
 if __name__ == "__main__":
     unittest.main()
