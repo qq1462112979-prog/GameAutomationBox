@@ -1,8 +1,10 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App.js";
+import type { AppStatePayload, GameProcessesPayload } from "../api/types.js";
 import { OpticalProvider, type OpticalConfig } from "../optical/react/index.js";
+import { GabRealtimeProvider } from "../store/realtimeStore.js";
 
 const GAB_DEFAULTS: OpticalConfig = {
   theme: "oled",
@@ -11,58 +13,204 @@ const GAB_DEFAULTS: OpticalConfig = {
   font: "geist",
 };
 
+const AUTH_STATUS = {
+  is_local: true,
+  auth_required: false,
+  authenticated: true,
+  remote_enabled: true,
+};
+
+const INSTANCE_INFO = {
+  pid: 4242,
+  base_dir: "/srv/gab",
+  is_admin: true,
+  web_exists: true,
+  running_tools_count: 2,
+  queue_running: true,
+};
+
+const SELF_UPDATE_STATUS = {
+  current_version: "v0.7.3-next",
+  is_portable: true,
+  is_git_source: false,
+  last_check: {
+    success: true,
+    has_update: false,
+    latest_version: "v0.7.3-next",
+  },
+};
+
+const GAME_PROCESSES: GameProcessesPayload = {
+  summary: { total_running: 2, total_memory_mb: 512 },
+  emulators: [],
+  games: [
+    {
+      pid: 9001,
+      name: "game.exe",
+      display_name: "测试游戏",
+      memory_mb: 512,
+      uptime_str: "00:05:00",
+    },
+  ],
+  tools: [],
+  others: [],
+};
+
+const APP_STATE: AppStatePayload = {
+  config: {
+    games: [{ id: "g1", name: "测试游戏", platform: "pc" }],
+    tools: [
+      { id: "t1", name: "每日签到", game_id: "g1", adapter_id: "demo", execution_mode: "preset" },
+      { id: "t2", name: "素材采集", game_id: "g1", adapter_id: "demo", execution_mode: "custom" },
+    ],
+    queues: [{ id: "q1", name: "默认队列" }],
+    schedules: [{ id: "s1", name: "每日计划", enabled: true }],
+    remote: { enabled: true },
+    settings: { close_to_tray_behavior: "ask" },
+  },
+  adapters: { demo: { id: "demo" } },
+  running_tools: {
+    t1: {
+      tool_id: "t1",
+      tool_name: "每日签到",
+      run_kind: "task",
+      elapsed_seconds: 65,
+      pid: 9001,
+    },
+    svc: {
+      tool_id: "svc",
+      tool_name: "Web 服务",
+      run_kind: "service",
+      web_port: 8899,
+      pid: 9002,
+    },
+  },
+  queue_state: {
+    running: true,
+    queue_name: "默认队列",
+    current_step_index: 0,
+    total_steps: 2,
+    current_tool_name: "每日签到",
+  },
+  schedule_states: {},
+  shutdown_remaining_seconds: 0,
+  history: [
+    {
+      run_id: "run-1",
+      tool_name: "每日签到",
+      status: "成功",
+      duration_seconds: 12,
+    },
+  ],
+  anomalies: [],
+  logs: ["[GAB系统] 启动完成", "[t1] 正在执行每日签到"],
+  tray_status: { supported: true, active: false, state: "idle", tooltip: "GAB" },
+};
+
+class MockWebSocket {
+  onopen: ((event: Event) => void) | null = null;
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
+  onclose: ((event: CloseEvent) => void) | null = null;
+  readonly url: string;
+
+  constructor(url: string) {
+    this.url = url;
+  }
+
+  close(): void {}
+
+  send(_data: string): void {}
+}
+
+function ensureInertSupport(): void {
+  if ("inert" in HTMLElement.prototype) return;
+  Object.defineProperty(HTMLElement.prototype, "inert", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.hasAttribute("inert");
+    },
+    set(this: HTMLElement, value: boolean) {
+      if (value) {
+        this.setAttribute("inert", "");
+      } else {
+        this.removeAttribute("inert");
+      }
+    },
+  });
+}
+
 function renderShell() {
   return render(
     <OpticalProvider defaults={GAB_DEFAULTS} storageKey="optical-lens-config-v3">
-      <App />
+      <GabRealtimeProvider>
+        <App />
+      </GabRealtimeProvider>
     </OpticalProvider>
   );
 }
 
+function okJson(payload: unknown): Response {
+  return {
+    ok: true,
+    status: 200,
+    statusText: "OK",
+    json: async () => payload,
+  } as Response;
+}
+
+function errorJson(status: number, payload: unknown): Response {
+  return {
+    ok: false,
+    status,
+    statusText: "Error",
+    json: async () => payload,
+  } as Response;
+}
+
 function installFetchMock() {
-  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (url.includes("/api/remote/auth-status")) {
-      return {
-        ok: true,
-        status: 200,
-        statusText: "OK",
-        json: async () => ({
-          is_local: true,
-          auth_required: false,
-          authenticated: true,
-          remote_enabled: false,
-        }),
-      } as Response;
+      return okJson(AUTH_STATUS);
     }
     if (url.includes("/api/system/instance-info")) {
-      return {
-        ok: true,
-        status: 200,
-        statusText: "OK",
-        json: async () => ({
-          pid: 4242,
-          base_dir: "/srv/gab",
-          is_admin: true,
-          web_exists: true,
-          running_tools_count: 3,
-          queue_running: true,
-        }),
-      } as Response;
+      return okJson(INSTANCE_INFO);
     }
-    return {
-      ok: false,
-      status: 404,
-      statusText: "Not Found",
-      json: async () => ({ detail: "Not found" }),
-    } as Response;
+    if (url.includes("/api/system/self-update/status")) {
+      return okJson(SELF_UPDATE_STATUS);
+    }
+    if (url.includes("/api/system/game-processes")) {
+      return okJson({ success: true, data: GAME_PROCESSES });
+    }
+    if (url.includes("/api/state")) {
+      return okJson(APP_STATE);
+    }
+    if (url.includes("/api/system/kill-all-games")) {
+      return okJson({ success: true, message: "已清理残留进程" });
+    }
+    if (url.includes("/api/system/exit")) {
+      return okJson({ success: true, message: "exiting" });
+    }
+    if (url.includes("/api/events/poll")) {
+      return okJson({
+        logs: [],
+        running_tools: {},
+        queue_state: { running: false },
+        schedule_states: {},
+        shutdown_remaining_seconds: 0,
+      });
+    }
+    return errorJson(404, { detail: "Not found" });
   });
   vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("WebSocket", MockWebSocket);
   return fetchMock;
 }
 
-describe("GAB Phase 0 Optical Foundation Shell", () => {
+describe("GAB Phase 1 Optical Console Shell", () => {
   beforeEach(() => {
+    ensureInertSupport();
     window.localStorage.clear();
     for (const attr of [
       "data-theme",
@@ -80,102 +228,158 @@ describe("GAB Phase 0 Optical Foundation Shell", () => {
     cleanup();
     vi.unstubAllGlobals();
     window.localStorage.clear();
+    delete window.__TAURI_INTERNALS__;
+    delete window.__TAURI__;
   });
 
-  it("renders the Phase 0 shell and loads backend telemetry", async () => {
-    const fetchMock = installFetchMock();
+  it("renders TopBar outside #optical-viewport with live shell, nav, main view and diagnostics rail", async () => {
+    installFetchMock();
     renderShell();
 
-    expect(screen.getByText("PHASE 0 · OPTICAL LENS v3.0")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Phase 0 光学基座验证台" })).toBeInTheDocument();
-    expect(screen.getByText("折叠即摘要，展开即工作台")).toBeInTheDocument();
+    const topbar = screen.getByTestId("gab-topbar");
+    const viewport = document.getElementById("optical-viewport");
+    expect(viewport).not.toBeNull();
+    expect(topbar).toHaveClass("optical-flat-nav");
+    expect(topbar.parentElement).not.toBe(viewport);
+    expect(viewport?.contains(topbar)).toBe(false);
+
+    const nav = screen.getByTestId("gab-left-nav");
+    expect(await screen.findByTestId("view-dashboard")).toBeInTheDocument();
 
     await waitFor(() => {
-      expect(screen.getByText("4242")).toBeInTheDocument();
+      expect(within(nav).getByRole("button", { name: /脚本库/ })).toHaveTextContent("2");
+    });
+    expect(within(nav).getByRole("button", { name: /任务序列/ })).toHaveAttribute(
+      "aria-current",
+      "page"
+    );
+
+    expect(await screen.findByRole("heading", { name: "运行驾驶舱" })).toBeInTheDocument();
+    expect(await screen.findByText(/GAB系统.*启动完成/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText(/2 个进程/)).toHaveTextContent("512 MB");
     });
 
-    expect(screen.getByText("4242")).toHaveClass("optical-tabular");
-    expect(screen.getByText("/srv/gab")).toBeInTheDocument();
+    const railToggle = within(topbar).getByRole("button", { name: "切换诊断侧栏" });
+    expect(railToggle).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(railToggle);
+    await waitFor(() => {
+      expect(screen.queryByTestId("gab-diagnostics-rail")).not.toBeInTheDocument();
+    });
+    expect(window.localStorage.getItem("gab_next_rail_open")).toBe("false");
 
-    const runningToolsValue = screen.getByText("running_tools_count").previousElementSibling;
-    expect(runningToolsValue).toHaveTextContent("3");
-    expect(runningToolsValue).toHaveClass("optical-tabular");
+    fireEvent.click(railToggle);
+    expect(await screen.findByTestId("gab-diagnostics-rail")).toBeInTheDocument();
+    expect(window.localStorage.getItem("gab_next_rail_open")).toBe("true");
+  });
 
-    const queueRunningValue = screen.getByText("queue_running").previousElementSibling;
-    expect(queueRunningValue).toHaveTextContent("true");
-    expect(queueRunningValue).toHaveClass("optical-tabular");
+  it("switches active views from LeftNav and persists selection", async () => {
+    installFetchMock();
+    renderShell();
 
-    const adminValue = screen.getByText("is_admin").previousElementSibling;
-    expect(adminValue).toHaveTextContent("true");
-    expect(adminValue).toHaveClass("optical-tabular");
+    const nav = screen.getByTestId("gab-left-nav");
+    fireEvent.click(within(nav).getByRole("button", { name: /全局设置/ }));
 
-    const authValue = screen.getByText(/remote_enabled=false/).previousElementSibling;
-    expect(authValue).toHaveTextContent("authenticated");
-    expect(authValue).toHaveClass("optical-tabular");
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/system/instance-info",
-      expect.objectContaining({ credentials: "same-origin" })
-    );
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/remote/auth-status",
-      expect.objectContaining({ credentials: "same-origin" })
+    expect(await screen.findByTestId("view-settings")).toBeInTheDocument();
+    expect(screen.getByText("4D OPTICAL LAB")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "光学主题与字体实验室" })
+    ).toBeInTheDocument();
+    expect(window.localStorage.getItem("gab_next_active_view")).toBe("settings");
+    expect(within(nav).getByRole("button", { name: /全局设置/ })).toHaveAttribute(
+      "aria-current",
+      "page"
     );
   });
 
-  it("updates data-theme when switching via OpticalSegmentedControl", async () => {
+  it("updates data-theme when switching via the TopBar OpticalSegmentedControl", async () => {
     installFetchMock();
     renderShell();
 
     expect(document.documentElement.dataset.theme).toBe("oled");
 
-    fireEvent.click(screen.getByRole("radio", { name: "White" }));
+    const topbar = screen.getByTestId("gab-topbar");
+    fireEvent.click(within(topbar).getByRole("radio", { name: "White" }));
 
     await waitFor(() => {
       expect(document.documentElement.dataset.theme).toBe("white");
     });
   });
 
-  it("expands and collapses the OpticalCollapse workbench card", async () => {
-    installFetchMock();
+  it("opens the frosted ConfirmDialog for destructive rail actions, applies inert, and executes on confirm", async () => {
+    const fetchMock = installFetchMock();
     renderShell();
 
-    const toggle = screen.getByRole("button", { name: "切换工具卡片详情" });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByTestId("tool-card-detail")).not.toBeInTheDocument();
+    await screen.findByRole("heading", { name: "运行驾驶舱" });
+    fireEvent.click(screen.getByRole("button", { name: "清理残留" }));
 
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(await screen.findByTestId("tool-card-detail")).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "执行模式" })).toBeInTheDocument();
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("heading", { name: "清理全部残留进程？" })
+    ).toBeInTheDocument();
 
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await waitFor(
-      () => {
-        expect(screen.queryByTestId("tool-card-detail")).not.toBeInTheDocument();
-      },
-      { timeout: 1500 }
-    );
-  });
-
-  it("applies overlay inert state when the confirmation dialog opens", async () => {
-    installFetchMock();
-    renderShell();
-
-    fireEvent.click(screen.getByRole("button", { name: "打开确认弹窗" }));
+    const viewport = document.getElementById("optical-viewport") as (HTMLElement & {
+      inert?: boolean;
+    }) | null;
+    expect(viewport).not.toBeNull();
 
     await waitFor(() => {
       expect(document.documentElement).toHaveAttribute("data-overlay-open", "true");
     });
-    const viewport = document.getElementById("optical-viewport");
-    expect(viewport).not.toBeNull();
+    expect(viewport?.inert).toBe(true);
     expect(viewport?.getAttribute("aria-hidden")).toBe("true");
     expect(document.querySelector(".optical-flat-nav")?.getAttribute("aria-hidden")).toBe("true");
 
-    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "清理残留" }));
+
     await waitFor(() => {
-      expect(document.documentElement).not.toHaveAttribute("data-overlay-open");
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/system/kill-all-games",
+        expect.objectContaining({ method: "POST" })
+      );
+    });
+    await waitFor(() => {
+      expect(document.querySelector(".optical-dialog-layer")?.getAttribute("data-open")).toBe(
+        "false"
+      );
+    });
+    await waitFor(() => {
+      expect(viewport?.inert).toBe(false);
+    });
+    expect(document.documentElement).not.toHaveAttribute("data-overlay-open");
+  });
+
+  it("routes the Tauri close request through ConfirmDialog with exit and window-only actions", async () => {
+    const fetchMock = installFetchMock();
+    const invokeMock = vi.fn(async () => undefined);
+    window.__TAURI_INTERNALS__ = { invoke: invokeMock };
+    renderShell();
+
+    expect(await screen.findByText("已同步 /api/state")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "关闭窗口" }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("heading", { name: "退出 GAB 控制台？" })
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "仅关闭窗口" })).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "彻底退出 GAB" }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/system/exit?stop_running_tools=true",
+        expect.objectContaining({ method: "POST" })
+      );
+    });
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("plugin:window|close", { label: "main" });
+    });
+    await waitFor(() => {
+      expect(document.querySelector(".optical-dialog-layer")?.getAttribute("data-open")).toBe(
+        "false"
+      );
     });
   });
 });
