@@ -255,6 +255,708 @@ export interface GameProcessesPayload {
   tool_presence?: Record<string, unknown>;
 }
 
+// ---------------------------------------------------------------------------
+// Phase 2B: Games & Tools Workspace contracts
+// ---------------------------------------------------------------------------
+
+export type GamePlatform = "emulator" | "pc";
+
+export type ProcessControlPolicy =
+  | "standard"
+  | "pipeline"
+  | "keep_alive"
+  | "custom";
+
+export type WindowApplyScope = "off" | "automation_only" | "always";
+
+export type WindowEngineHint = "auto" | "unity" | "unreal" | "custom";
+
+export type WindowLaunchArgsMode = "preset" | "custom" | "none";
+
+export type WindowMode = "keep" | "borderless" | "windowed" | "fullscreen";
+
+export type PostLaunchWindowState =
+  | "normal"
+  | "focus"
+  | "no_activate"
+  | "minimize";
+
+export type EmuLockWindowMode = "keep" | "lock" | "unlock";
+
+export type ExecutionModeOverride =
+  | ""
+  | "cli"
+  | "config_driven"
+  | "gui_observe";
+
+export type WatchdogStuckPolicy =
+  | "terminate_and_next"
+  | "ignore"
+  | "abort_queue";
+
+export type WatchdogRetryGameAction = "keep_game" | "restart_game";
+
+export type WatchdogBlockActionMode = "soft_alert" | "idle_confirm";
+
+export type ConfigOverrideMode = "sequence" | "blackbox";
+
+export type UpdateMethod = "github_release" | "builtin" | "git_pull";
+
+export interface WindowControlConfig {
+  apply_scope: WindowApplyScope;
+  engine_hint: WindowEngineHint;
+  launch_args_mode: WindowLaunchArgsMode;
+  window_mode: WindowMode;
+  target_width: number;
+  target_height: number;
+  target_monitor: number;
+  custom_launch_args: string;
+  win32_enforce: boolean;
+  post_launch_state: PostLaunchWindowState;
+  pos_x?: number | null;
+  pos_y?: number | null;
+  emu_sync_resolution: boolean;
+  emu_android_width: number;
+  emu_android_height: number;
+  emu_android_dpi: number;
+  emu_lock_window: EmuLockWindowMode;
+}
+
+export interface GameEntry {
+  id: string;
+  name: string;
+  platform?: GamePlatform;
+  icon_key?: string;
+  game_exec_path?: string;
+  emulator_dir?: string;
+  emulator_index?: number;
+  android_package?: string;
+  adb_address?: string;
+  game_process_names?: string[];
+  process_policy?: ProcessControlPolicy;
+  policy_custom_config?: Record<string, unknown>;
+  window_control?: WindowControlConfig;
+  enabled?: boolean;
+}
+
+export interface WatchdogConfig {
+  enabled: boolean;
+  max_duration_minutes: number;
+  log_idle_minutes: number;
+  min_runtime_seconds: number;
+  on_stuck_policy: WatchdogStuckPolicy;
+  max_retries: number;
+  on_retry_game_action: WatchdogRetryGameAction;
+  monitor_game_process: boolean;
+  enable_log_events: boolean;
+  block_action_mode: WatchdogBlockActionMode;
+  game_restart_grace_seconds: number;
+  game_crash_confirm_seconds: number;
+  resident_mode: boolean;
+  treat_game_exit_as_done: boolean;
+  done_grace_seconds: number;
+  success_exit_codes: number[];
+  log_complete_keywords: string[];
+  log_blocked_keywords: string[];
+}
+
+export interface ToolUpdateConfig {
+  method: UpdateMethod;
+  github_repo: string;
+  builtin_updater_cmd: string;
+  branch: string;
+  current_version: string;
+  latest_version: string;
+  last_check_time?: string | null;
+}
+
+export interface TaskOverrideItem {
+  id: string;
+  name?: string;
+  label?: string;
+  enabled: boolean;
+}
+
+export interface ToolCliOption {
+  kind?: string;
+  flag: string;
+  short?: string;
+  long?: string;
+  takes_value?: boolean;
+  value_hint?: string;
+  display?: string;
+  desc?: string;
+  recommended?: boolean;
+  source?: string;
+}
+
+export interface ToolCliPreset {
+  name?: string;
+  label?: string;
+  args?: string;
+  desc?: string;
+  description?: string;
+}
+
+export interface ToolConfigSummary {
+  id: string;
+  name: string;
+  game_id?: string;
+  game_name?: string;
+  adapter_id?: string;
+  execution_mode?: string;
+  effective_execution_mode?: string;
+  execution_mode_override?: ExecutionModeOverride;
+  args?: string;
+  root_dir?: string;
+  cli_exec_path?: string;
+  cli_args?: string;
+  gui_exec_path?: string;
+  gui_args?: string;
+  web_ui_url?: string;
+  external_log_path?: string;
+  emulator_dir?: string;
+  emulator_index?: number;
+  emulator_index_override?: number | null;
+  auto_start_emulator?: boolean;
+  close_emulator_after?: boolean;
+  process_policy?: ProcessControlPolicy;
+  config_override_enabled?: boolean;
+  config_override_mode?: ConfigOverrideMode;
+  config_sequence_key?: string;
+  config_instance_id?: string;
+  task_overrides?: TaskOverrideItem[];
+  cli_presets?: ToolCliPreset[];
+  supported_modes?: string[];
+  blackbox_profile_files?: string[];
+  watchdog?: Partial<WatchdogConfig>;
+  update?: Partial<ToolUpdateConfig>;
+  enabled?: boolean;
+  require_admin?: boolean;
+  notes?: string;
+  last_run_time?: string | null;
+  last_status?: string;
+}
+
+export type ToolConfig = ToolConfigSummary;
+
+export interface SaveGameResponse {
+  success: boolean;
+  game?: GameEntry;
+}
+
+export interface SaveToolResponse {
+  success: boolean;
+  tool?: ToolConfig & { effective_execution_mode?: string };
+  error?: string;
+}
+
+export interface SaveToolBlackboxProfileResponse extends SaveToolResponse {
+  blackbox_status?: ConfigSchemaBlackboxStatus[];
+}
+
+export interface DeleteGameResponse {
+  success: boolean;
+  error?: string;
+}
+
+export interface LaunchGameResponse {
+  success: boolean;
+  already_running?: boolean;
+  mode?: string;
+  message?: string;
+  error?: string;
+  pid?: number;
+  target_exe?: string;
+  merged_args?: string[];
+}
+
+export interface EmulatorPackagesResponse {
+  success: boolean;
+  error?: string;
+  adb_address?: string;
+  foreground?: string;
+  packages?: string[];
+}
+
+export interface ProcessProbeCandidate {
+  name: string;
+  label: string;
+  source: string;
+  running: boolean;
+  pid: number;
+  memory_mb: number;
+}
+
+export interface ProbeProcessesResponse {
+  success: boolean;
+  platform?: GamePlatform;
+  driver?: string;
+  recommended?: string[];
+  candidates?: ProcessProbeCandidate[];
+  error?: string;
+}
+
+export interface PcEngineFingerprint {
+  engine: string;
+  engine_label: string;
+  target_exe: string;
+  working_dir: string;
+  is_shortcut: boolean;
+  shortcut_args: string;
+  has_launcher_risk: boolean;
+  warnings: string[];
+  evidence: string[];
+  suggestions: string[];
+}
+
+export interface PcLiveProcessProbe {
+  pid: number;
+  name: string;
+  has_safe_args: boolean;
+  safe_args: string[];
+  has_redacted: boolean;
+}
+
+export interface ProbePcLaunchResponse {
+  success: boolean;
+  error?: string;
+  fingerprint?: PcEngineFingerprint;
+  live_processes?: PcLiveProcessProbe[];
+}
+
+export interface WindowInfo {
+  hwnd: number;
+  title: string;
+  window_x: number;
+  window_y: number;
+  window_w: number;
+  window_h: number;
+  client_w: number;
+  client_h: number;
+  borderless: boolean;
+  is_minimized: boolean;
+  is_maximized: boolean;
+}
+
+export interface TestPcWindowResponse {
+  success: boolean;
+  error?: string;
+  already_running?: boolean;
+  pid?: number;
+  engine?: string;
+  cli_args?: string[];
+  found?: boolean;
+  hwnd?: number;
+  title?: string;
+  client_w?: number;
+  client_h?: number;
+  borderless?: boolean;
+  applied?: boolean;
+  degraded?: boolean;
+  reason?: string;
+  message?: string;
+}
+
+export interface EmulatorConsoleCapabilities {
+  detected: boolean;
+  driver_name: string;
+  driver_label: string;
+  console_exe: string;
+  console_verified: boolean;
+  supports_android_resolution: boolean;
+  supports_read_resolution: boolean;
+  supports_lock_window: boolean;
+  supports_host_win32: boolean;
+  warnings: string[];
+}
+
+export interface EmulatorInstanceWindowInfo {
+  driver_name: string;
+  index: number;
+  instance_name: string;
+  is_running: boolean;
+  pid: number;
+  top_hwnd: number;
+  android_width: number;
+  android_height: number;
+  android_dpi: number;
+  window: Partial<WindowInfo>;
+}
+
+export interface EmulatorPrelaunchResult {
+  applied?: boolean;
+  skipped?: boolean;
+  skipped_running?: boolean;
+  supported?: boolean;
+  already_matched?: boolean;
+  reason?: string;
+}
+
+export interface ProbeEmulatorWindowResponse {
+  success: boolean;
+  error?: string;
+  capabilities?: EmulatorConsoleCapabilities;
+  instance?: EmulatorInstanceWindowInfo;
+}
+
+export interface TestEmulatorWindowResponse {
+  success: boolean;
+  error?: string;
+  already_running?: boolean;
+  prelaunch?: EmulatorPrelaunchResult;
+  found?: boolean;
+  pid?: number;
+  hwnd?: number;
+  instance?: EmulatorInstanceWindowInfo;
+  window?: Partial<WindowInfo>;
+  applied?: boolean;
+  degraded?: boolean;
+  message?: string;
+}
+
+export interface ToolInspectResponse {
+  valid: boolean;
+  error?: string;
+  adapter_id?: string;
+  adapter_name?: string;
+  execution_mode?: string;
+  root_dir?: string;
+  resolved_root_dir?: string;
+  is_portable?: boolean;
+  name?: string;
+  cli_exec_path?: string;
+  cli_args?: string;
+  gui_exec_path?: string;
+  gui_args?: string;
+  web_ui_url?: string;
+  takeover_mode?: string;
+  external_log_path?: string;
+  github_repo?: string;
+  update_method?: string;
+  current_version?: string;
+  require_admin?: boolean;
+  default_watchdog?: Partial<WatchdogConfig> | null;
+  detected_features?: string[];
+  cli_presets?: ToolCliPreset[];
+  cli_options?: ToolCliOption[];
+  cli_subcommands?: ToolCliOption[];
+  cli_probe_status?: string;
+  cli_probe_message?: string;
+}
+
+export interface ToolInspectCliResponse {
+  success: boolean;
+  error?: string;
+  adapter_id?: string;
+  adapter_name?: string;
+  execution_mode?: string;
+  supports_help_probe?: boolean;
+  probe_status?: string;
+  probe_message?: string;
+  exec_path?: string;
+  presets?: ToolCliPreset[];
+  options?: ToolCliOption[];
+  subcommands?: ToolCliOption[];
+  raw_help?: string;
+}
+
+export interface ConfigSchemaInstance {
+  id: string;
+  dir?: string;
+  label?: string;
+  active?: boolean;
+}
+
+export interface ConfigSchemaTask {
+  id: string;
+  name?: string;
+  label?: string;
+  enabled: boolean;
+  order?: number;
+  meta?: string;
+}
+
+export interface ConfigSchemaSlot {
+  key: string;
+  label?: string;
+  path: string;
+  format?: string;
+  exists: boolean;
+  valid: boolean;
+  size_bytes: number;
+  error?: string;
+}
+
+export interface ConfigSchemaBlackboxStatus {
+  rel_path: string;
+  size_bytes: number;
+  captured_at: string;
+  status: string;
+}
+
+export interface ConfigSchemaTaskSequence {
+  supported: boolean;
+  found: boolean;
+  error?: string;
+  sequence_key?: string;
+  sequence_label?: string;
+  instance_mode?: string;
+  storage_mode?: string;
+  instances?: ConfigSchemaInstance[];
+  instance_id?: string;
+  instance_label?: string;
+  cli_instance_hint?: string;
+  source_path?: string;
+  format?: string;
+  tasks?: ConfigSchemaTask[];
+  available_sequences?: Array<{ key: string; label: string }>;
+}
+
+export interface ToolConfigSchemaData {
+  adapter_id: string;
+  adapter_name: string;
+  adapter_version?: string;
+  schema_supported: boolean;
+  has_task_sequence: boolean;
+  description?: string;
+  config_files?: ConfigSchemaSlot[];
+  task_sequence?: ConfigSchemaTaskSequence;
+  observation?: Record<string, unknown>;
+  cli_parameters?: Record<string, unknown>;
+  active_pids?: number[];
+  process_active?: boolean;
+  blackbox_status?: ConfigSchemaBlackboxStatus[];
+}
+
+export interface ToolConfigSchemaResponse {
+  success: boolean;
+  data?: ToolConfigSchemaData;
+  error?: string;
+}
+
+export interface ToolConfigFileResponse {
+  success: boolean;
+  error?: string;
+  key?: string;
+  label?: string;
+  path?: string;
+  format?: string;
+  content?: unknown;
+  raw_text?: string;
+}
+
+export interface ConfigSnapshotItem {
+  snapshot_id: string;
+  tool_id: string;
+  kind: string;
+  status: string;
+  note: string;
+  created_at: string;
+  restored_at: string;
+  files: string[];
+}
+
+export interface ToolSnapshotsResponse {
+  success: boolean;
+  snapshots: ConfigSnapshotItem[];
+}
+
+export interface RestoreConfigSnapshotResponse {
+  success: boolean;
+  error?: string;
+  snapshot_id?: string;
+  tool_id?: string;
+  restored_files?: string[];
+}
+
+export interface ToolUpdateProgressResponse {
+  status: string;
+  percent: number;
+  speed_str?: string;
+  message?: string;
+  error?: string | null;
+}
+
+export interface ToolUpdateCheckResponse {
+  success: boolean;
+  error?: string;
+  tool_id?: string;
+  tool_name?: string;
+  has_update?: boolean;
+  current_version?: string;
+  latest_version?: string;
+  release_url?: string;
+  release_notes?: string;
+  download_assets?: Array<{
+    name?: string;
+    url?: string;
+    size_mb?: number;
+  }>;
+  recommended_asset?: {
+    name?: string;
+    url?: string;
+    size_mb?: number;
+  } | null;
+}
+
+export interface ToolUpdateExecuteResponse {
+  success: boolean;
+  status?: string;
+  message?: string;
+  error?: string;
+}
+
+export interface ToolLaunchGuiResponse {
+  success: boolean;
+  already_running?: boolean;
+  pid?: number;
+  window?: ToolWindowTakeoverResponse | null;
+  message?: string;
+  error?: string;
+  status_code?: number;
+}
+
+export interface ToolWebTakeoverResponse {
+  success: boolean;
+  ready?: boolean;
+  already_running?: boolean;
+  managed_by_gab?: boolean;
+  launch_mode?: string;
+  url?: string;
+  port?: number | null;
+  pid?: number | null;
+  embeddable?: boolean;
+  block_reason?: string;
+  message?: string;
+  error?: string;
+  status_code?: number;
+}
+
+export interface ToolWindowTakeoverResponse {
+  success: boolean;
+  ready?: boolean;
+  found?: boolean;
+  supported?: boolean;
+  already_running?: boolean;
+  action?: string;
+  hwnd?: number;
+  pid?: number;
+  title?: string;
+  is_minimized?: boolean;
+  is_maximized?: boolean;
+  is_foreground?: boolean;
+  windows_count?: number;
+  message?: string;
+  error?: string;
+  status_code?: number;
+}
+
+export interface AdapterSummaryItem {
+  adapter_id: string;
+  name: string;
+  version: string;
+  author: string;
+  description: string;
+  has_cli_flags: boolean;
+  supports_help_probe: boolean;
+  supports_schema_edit: boolean;
+  has_config_files: boolean;
+  has_task_sequence: boolean;
+  execution_mode: string;
+  takeover_mode: string;
+  web_enabled: boolean;
+  web_launch_mode: string;
+  web_single_instance: boolean;
+  is_builtin: boolean;
+}
+
+export interface AdaptersListResponse {
+  success: boolean;
+  adapters: AdapterSummaryItem[];
+}
+
+export interface LocalDiscoveryManagedTool {
+  id: string;
+  name: string;
+  game_id?: string;
+  adapter_id?: string;
+}
+
+export interface LocalDiscoverySummary {
+  success: boolean;
+  tools_dir: string;
+  total_count: number;
+  managed_count: number;
+  unmanaged_count: number;
+  unmanaged_folders: string[];
+}
+
+export interface LocalDiscoveryCandidate {
+  folder_name: string;
+  portable_root_dir: string;
+  resolved_root_dir: string;
+  already_managed: boolean;
+  managed_tools: LocalDiscoveryManagedTool[];
+  suggested_name: string;
+  suggested_game_id: string;
+  adapter_id: string;
+  adapter_name: string;
+  execution_mode: string;
+  cli_exec_path: string;
+  cli_args: string;
+  gui_exec_path: string;
+  gui_args: string;
+  external_log_path: string;
+  web_ui_url: string;
+  require_admin: boolean;
+  current_version: string;
+  github_repo: string;
+  update_method: string;
+  detected_features: string[];
+  has_detected_entry: boolean;
+}
+
+export interface LocalDiscoveryScanResponse {
+  success: boolean;
+  tools_dir: string;
+  total_count: number;
+  managed_count: number;
+  unmanaged_count: number;
+  items: LocalDiscoveryCandidate[];
+}
+
+export interface LocalDiscoveryInspectCandidateResponse {
+  success: boolean;
+  item: LocalDiscoveryCandidate;
+}
+
+export interface LocalDiscoveryImportItem {
+  folder_name: string;
+  name?: string;
+  game_id?: string;
+  adapter_id?: string;
+}
+
+export interface LocalDiscoveryImportError {
+  folder_name: string;
+  error: string;
+}
+
+export interface LocalDiscoveryImportResponse {
+  success: boolean;
+  imported: ToolConfig[];
+  imported_count: number;
+  errors: LocalDiscoveryImportError[];
+  summary: LocalDiscoverySummary;
+}
+
+export interface DialogPickResponse {
+  success: boolean;
+  path: string;
+  error?: string | null;
+}
+
 export interface SelfUpdateStatus {
   current_version: string;
   is_portable: boolean;
@@ -276,7 +978,7 @@ export interface SelfUpdateStatus {
 }
 
 export interface AppConfigSummary {
-  games?: Array<{ id: string; name: string; platform?: string }>;
+  games?: GameEntry[];
   tools?: Array<{
     id: string;
     name: string;

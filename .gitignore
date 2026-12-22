@@ -13,7 +13,7 @@ __pycache__/
 
 # ===== 运行时数据（随软件运行不断变化，不入库）=====
 data/
-tools/
+/tools/
 
 # ===== 前端构建产物与依赖（由 frontend/ Vite 构建生成，不入库）=====
 gab/web/dist/

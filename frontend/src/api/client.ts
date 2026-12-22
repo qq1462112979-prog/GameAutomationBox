@@ -1,34 +1,106 @@
 import type { paths } from "./schema.js";
 import type {
+  AdaptersListResponse,
   AppStatePayload,
+  DeleteGameResponse,
   DeleteScheduleResponse,
+  DialogPickResponse,
+  EmulatorPackagesResponse,
+  GameEntry,
+  GamePlatform,
   GameProcessItem,
   GameProcessesPayload,
   HistoryLogResponse,
+  LaunchGameResponse,
+  LocalDiscoveryImportItem,
+  LocalDiscoveryImportResponse,
+  LocalDiscoveryInspectCandidateResponse,
+  LocalDiscoveryScanResponse,
+  LocalDiscoverySummary,
   PollEventsPayload,
+  ProbeEmulatorWindowResponse,
+  ProbePcLaunchResponse,
+  ProbeProcessesResponse,
   RemoteAuthStatus,
+  RestoreConfigSnapshotResponse,
+  SaveGameResponse,
   SaveQueueResponse,
   SaveScheduleResponse,
+  SaveToolBlackboxProfileResponse,
+  SaveToolResponse,
   ScheduleItem,
   SelfUpdateStatus,
   SystemInstanceInfo,
+  TaskOverrideItem,
   TaskQueueConfig,
+  TestEmulatorWindowResponse,
+  TestPcWindowResponse,
+  ToolConfig,
+  ToolConfigFileResponse,
+  ToolConfigSchemaResponse,
+  ToolInspectCliResponse,
+  ToolInspectResponse,
+  ToolLaunchGuiResponse,
+  ToolSnapshotsResponse,
+  ToolUpdateCheckResponse,
+  ToolUpdateExecuteResponse,
+  ToolUpdateProgressResponse,
+  ToolWebTakeoverResponse,
+  ToolWindowTakeoverResponse,
+  WindowControlConfig,
 } from "./types.js";
 
 export type {
+  AdaptersListResponse,
   AppStatePayload,
+  ConfigSchemaBlackboxStatus,
+  DeleteGameResponse,
   DeleteScheduleResponse,
+  DialogPickResponse,
+  EmulatorPackagesResponse,
+  GameEntry,
+  GamePlatform,
   GameProcessItem,
   GameProcessesPayload,
   HistoryLogResponse,
+  LaunchGameResponse,
+  LocalDiscoveryImportItem,
+  LocalDiscoveryImportResponse,
+  LocalDiscoveryInspectCandidateResponse,
+  LocalDiscoveryScanResponse,
+  LocalDiscoverySummary,
   PollEventsPayload,
+  ProbeEmulatorWindowResponse,
+  ProbePcLaunchResponse,
+  ProbeProcessesResponse,
   RemoteAuthStatus,
+  RestoreConfigSnapshotResponse,
+  SaveGameResponse,
   SaveQueueResponse,
   SaveScheduleResponse,
+  SaveToolBlackboxProfileResponse,
+  SaveToolResponse,
   ScheduleItem,
   SelfUpdateStatus,
   SystemInstanceInfo,
+  TaskOverrideItem,
   TaskQueueConfig,
+  TestEmulatorWindowResponse,
+  TestPcWindowResponse,
+  ToolCliOption,
+  ToolConfig,
+  ToolConfigFileResponse,
+  ToolConfigSchemaResponse,
+  ToolInspectCliResponse,
+  ToolInspectResponse,
+  ToolLaunchGuiResponse,
+  ToolSnapshotsResponse,
+  ToolUpdateCheckResponse,
+  ToolUpdateExecuteResponse,
+  ToolUpdateProgressResponse,
+  ToolWebTakeoverResponse,
+  ToolWindowTakeoverResponse,
+  WindowControlConfig,
 } from "./types.js";
 
 export class ApiError extends Error {
@@ -158,6 +230,8 @@ export type GetApiPath = {
   [K in keyof paths]: paths[K] extends { get: unknown } ? K : never;
 }[keyof paths];
 
+export type GetApiPathWithQuery = GetApiPath | `${GetApiPath}?${string}`;
+
 /** Compile-time guard: only POST paths present in the generated OpenAPI schema are accepted. */
 export type PostApiPath = {
   [K in keyof paths]: paths[K] extends { post: infer T }
@@ -178,12 +252,14 @@ export type DeleteApiPath = {
     : never;
 }[keyof paths];
 
-export function apiGet<T>(path: GetApiPath, init?: ApiFetchInit): Promise<T> {
+export type DeleteApiPathWithQuery = DeleteApiPath | `${DeleteApiPath}?${string}`;
+
+export function apiGet<T>(path: GetApiPathWithQuery, init?: ApiFetchInit): Promise<T> {
   return apiFetch<T>(path, init);
 }
 
 export function apiDelete<T>(
-  path: DeleteApiPath,
+  path: DeleteApiPathWithQuery,
   body?: unknown,
   init?: ApiFetchInit
 ): Promise<T> {
@@ -380,4 +456,356 @@ export function killManagedProcess(item: GameProcessItem): Promise<SimpleActionR
 
 export function killAllGameProcesses(): Promise<SimpleActionResponse> {
   return apiPost<SimpleActionResponse>("/api/system/kill-all-games", {});
+}
+
+type QueryValue = string | number | boolean | null | undefined;
+
+function buildQueryString(entries: Array<[string, QueryValue]>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of entries) {
+    if (value === undefined || value === null) continue;
+    const text = String(value);
+    if (text.length === 0) continue;
+    search.set(key, text);
+  }
+  const query = search.toString();
+  return query ? `?${query}` : "";
+}
+
+// ---------------------------------------------------------------------------
+// Games workspace
+// ---------------------------------------------------------------------------
+
+export function saveGame(game: GameEntry): Promise<SaveGameResponse> {
+  return apiPost<SaveGameResponse>("/api/games", game);
+}
+
+export function deleteGame(
+  gameId: string,
+  deleteTools = false
+): Promise<DeleteGameResponse> {
+  const qs = buildQueryString([["delete_tools", deleteTools]]);
+  const path = `/api/games/${encodeURIComponent(gameId)}${qs}` as DeleteApiPathWithQuery;
+  return apiDelete<DeleteGameResponse>(path);
+}
+
+export function launchGame(gameId: string): Promise<LaunchGameResponse> {
+  const path = `/api/games/${encodeURIComponent(gameId)}/launch` as PostApiPath;
+  return apiPost<LaunchGameResponse>(path);
+}
+
+export function getEmulatorPackages(params: {
+  emu_dir?: string;
+  index?: number;
+  adb_address?: string;
+}): Promise<EmulatorPackagesResponse> {
+  const qs = buildQueryString([
+    ["emu_dir", params.emu_dir],
+    ["index", params.index],
+    ["adb_address", params.adb_address],
+  ]);
+  const path = `/api/emulators/packages${qs}` as GetApiPathWithQuery;
+  return apiGet<EmulatorPackagesResponse>(path);
+}
+
+export function probeGameProcesses(params: {
+  platform: GamePlatform;
+  exec_path?: string;
+  emu_dir?: string;
+}): Promise<ProbeProcessesResponse> {
+  const qs = buildQueryString([
+    ["platform", params.platform],
+    ["exec_path", params.exec_path],
+    ["emu_dir", params.emu_dir],
+  ]);
+  const path = `/api/games/probe-processes${qs}` as GetApiPathWithQuery;
+  return apiGet<ProbeProcessesResponse>(path);
+}
+
+export function probePcLaunch(params: {
+  exec_path: string;
+  process_names?: string;
+}): Promise<ProbePcLaunchResponse> {
+  const qs = buildQueryString([
+    ["exec_path", params.exec_path],
+    ["process_names", params.process_names],
+  ]);
+  const path = `/api/games/probe-pc-launch${qs}` as GetApiPathWithQuery;
+  return apiGet<ProbePcLaunchResponse>(path);
+}
+
+export function testPcWindow(payload: {
+  name?: string;
+  game_exec_path: string;
+  game_process_names: string[];
+  window_control: WindowControlConfig;
+}): Promise<TestPcWindowResponse> {
+  return apiPost<TestPcWindowResponse>("/api/games/test-pc-window", payload);
+}
+
+export function probeEmulatorWindow(params: {
+  emu_dir: string;
+  index?: number;
+  process_names?: string;
+}): Promise<ProbeEmulatorWindowResponse> {
+  const qs = buildQueryString([
+    ["emu_dir", params.emu_dir],
+    ["index", params.index],
+    ["process_names", params.process_names],
+  ]);
+  const path = `/api/games/probe-emulator-window${qs}` as GetApiPathWithQuery;
+  return apiGet<ProbeEmulatorWindowResponse>(path);
+}
+
+export function testEmulatorWindow(payload: {
+  name?: string;
+  emulator_dir: string;
+  emulator_index: number;
+  game_process_names: string[];
+  window_control: WindowControlConfig;
+}): Promise<TestEmulatorWindowResponse> {
+  return apiPost<TestEmulatorWindowResponse>(
+    "/api/games/test-emulator-window",
+    payload
+  );
+}
+
+export function getGameIconUrl(params: {
+  path?: string;
+  package?: string;
+  emu_dir?: string;
+  size?: number;
+}): string {
+  const qs = buildQueryString([
+    ["path", params.path],
+    ["package", params.package],
+    ["emu_dir", params.emu_dir],
+    ["size", params.size],
+  ]);
+  return `/api/games/icon${qs}`;
+}
+
+// ---------------------------------------------------------------------------
+// Tools workspace
+// ---------------------------------------------------------------------------
+
+export function saveTool(tool: ToolConfig): Promise<SaveToolResponse> {
+  return apiPost<SaveToolResponse>("/api/tools", tool);
+}
+
+export function deleteTool(toolId: string): Promise<SimpleActionResponse> {
+  const path = `/api/tools/${encodeURIComponent(toolId)}` as DeleteApiPath;
+  return apiDelete<SimpleActionResponse>(path);
+}
+
+export function runTool(
+  toolId: string,
+  body?: {
+    override_args?: string;
+    use_gui?: boolean;
+    force_override_args?: boolean;
+  }
+): Promise<SimpleActionResponse> {
+  const path = `/api/tools/${encodeURIComponent(toolId)}/run` as PostApiPath;
+  return apiPost<SimpleActionResponse>(path, body ?? {});
+}
+
+export function launchToolGui(
+  toolId: string,
+  background = false
+): Promise<ToolLaunchGuiResponse> {
+  const qs = buildQueryString([["background", background]]);
+  const path =
+    `/api/tools/${encodeURIComponent(toolId)}/launch-gui${qs}` as PostApiPathWithQuery;
+  return apiPost<ToolLaunchGuiResponse>(path);
+}
+
+export function takeoverToolWeb(
+  toolId: string,
+  autoStart = true
+): Promise<ToolWebTakeoverResponse> {
+  const qs = buildQueryString([["auto_start", autoStart]]);
+  const path =
+    `/api/tools/${encodeURIComponent(toolId)}/web-takeover${qs}` as PostApiPathWithQuery;
+  return apiPost<ToolWebTakeoverResponse>(path);
+}
+
+export function takeoverToolWindow(
+  toolId: string,
+  action = "focus",
+  autoStart = true
+): Promise<ToolWindowTakeoverResponse> {
+  const qs = buildQueryString([
+    ["action", action],
+    ["auto_start", autoStart],
+  ]);
+  const path =
+    `/api/tools/${encodeURIComponent(toolId)}/window-takeover${qs}` as PostApiPathWithQuery;
+  return apiPost<ToolWindowTakeoverResponse>(path);
+}
+
+export function inspectToolDir(
+  path: string,
+  adapterId?: string
+): Promise<ToolInspectResponse> {
+  const body: { path: string; adapter_id?: string } = { path };
+  if (adapterId !== undefined) body.adapter_id = adapterId;
+  return apiPost<ToolInspectResponse>("/api/tools/inspect", body);
+}
+
+export function inspectToolCli(payload: {
+  exec_path?: string;
+  adapter_id?: string;
+  root_dir?: string;
+  run_probe?: boolean;
+  execution_mode_override?: string;
+}): Promise<ToolInspectCliResponse> {
+  return apiPost<ToolInspectCliResponse>("/api/tools/inspect-cli", payload);
+}
+
+export function getToolConfigSchema(
+  toolId: string,
+  params?: { instance_id?: string; sequence_key?: string }
+): Promise<ToolConfigSchemaResponse> {
+  const qs = buildQueryString([
+    ["instance_id", params?.instance_id],
+    ["sequence_key", params?.sequence_key],
+  ]);
+  const path =
+    `/api/tools/${encodeURIComponent(toolId)}/config-schema${qs}` as GetApiPathWithQuery;
+  return apiGet<ToolConfigSchemaResponse>(path);
+}
+
+export function saveToolPresetSequence(
+  toolId: string,
+  body: {
+    config_override_enabled: boolean;
+    instance_id?: string;
+    sequence_key?: string;
+    tasks: TaskOverrideItem[];
+    cli_args?: string;
+    gui_args?: string;
+  }
+): Promise<SaveToolResponse> {
+  const path = `/api/tools/${encodeURIComponent(toolId)}/preset-sequence` as PostApiPath;
+  return apiPost<SaveToolResponse>(path, body);
+}
+
+export function saveToolBlackboxProfile(
+  toolId: string,
+  relPaths: string[]
+): Promise<SaveToolBlackboxProfileResponse> {
+  const path = `/api/tools/${encodeURIComponent(toolId)}/blackbox-profile` as PostApiPath;
+  return apiPost<SaveToolBlackboxProfileResponse>(path, { rel_paths: relPaths });
+}
+
+export function deleteToolBlackboxProfile(
+  toolId: string
+): Promise<SaveToolBlackboxProfileResponse> {
+  const path =
+    `/api/tools/${encodeURIComponent(toolId)}/blackbox-profile` as DeleteApiPath;
+  return apiDelete<SaveToolBlackboxProfileResponse>(path);
+}
+
+export function getToolConfigFile(
+  toolId: string,
+  key: string
+): Promise<ToolConfigFileResponse> {
+  const qs = buildQueryString([["key", key]]);
+  const path =
+    `/api/tools/${encodeURIComponent(toolId)}/config-file${qs}` as GetApiPathWithQuery;
+  return apiGet<ToolConfigFileResponse>(path);
+}
+
+export function getToolConfigSnapshots(
+  toolId: string
+): Promise<ToolSnapshotsResponse> {
+  const path =
+    `/api/tools/${encodeURIComponent(toolId)}/config-snapshots` as GetApiPath;
+  return apiGet<ToolSnapshotsResponse>(path);
+}
+
+export function restoreToolConfigSnapshot(
+  toolId: string,
+  snapshotId: string
+): Promise<RestoreConfigSnapshotResponse> {
+  const path =
+    `/api/tools/${encodeURIComponent(toolId)}/config-snapshots/${encodeURIComponent(snapshotId)}/restore` as PostApiPath;
+  return apiPost<RestoreConfigSnapshotResponse>(path);
+}
+
+export function checkToolUpdate(toolId: string): Promise<ToolUpdateCheckResponse> {
+  const path = `/api/tools/${encodeURIComponent(toolId)}/check-update` as PostApiPath;
+  return apiPost<ToolUpdateCheckResponse>(path);
+}
+
+export function executeToolUpdate(
+  toolId: string
+): Promise<ToolUpdateExecuteResponse> {
+  const path = `/api/tools/${encodeURIComponent(toolId)}/execute-update` as PostApiPath;
+  return apiPost<ToolUpdateExecuteResponse>(path);
+}
+
+export function getToolUpdateProgress(
+  toolId: string
+): Promise<ToolUpdateProgressResponse> {
+  const path =
+    `/api/tools/${encodeURIComponent(toolId)}/update-progress` as GetApiPath;
+  return apiGet<ToolUpdateProgressResponse>(path);
+}
+
+export function getLocalDiscoverySummary(): Promise<LocalDiscoverySummary> {
+  return apiGet<LocalDiscoverySummary>("/api/tools/local-discovery/summary");
+}
+
+export function scanLocalDiscovery(): Promise<LocalDiscoveryScanResponse> {
+  return apiGet<LocalDiscoveryScanResponse>("/api/tools/local-discovery/scan");
+}
+
+export function inspectDiscoveryCandidate(
+  folderName: string,
+  adapterId?: string
+): Promise<LocalDiscoveryInspectCandidateResponse> {
+  const body: { folder_name: string; adapter_id?: string } = {
+    folder_name: folderName,
+  };
+  if (adapterId !== undefined) body.adapter_id = adapterId;
+  return apiPost<LocalDiscoveryInspectCandidateResponse>(
+    "/api/tools/local-discovery/inspect-candidate",
+    body
+  );
+}
+
+export function importLocalDiscovery(
+  items: LocalDiscoveryImportItem[]
+): Promise<LocalDiscoveryImportResponse> {
+  return apiPost<LocalDiscoveryImportResponse>(
+    "/api/tools/local-discovery/import",
+    { items }
+  );
+}
+
+export function openLocalToolsDir(): Promise<
+  SimpleActionResponse & { tools_dir?: string }
+> {
+  return apiPost<SimpleActionResponse & { tools_dir?: string }>(
+    "/api/tools/local-discovery/open-dir"
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Adapters & native dialog
+// ---------------------------------------------------------------------------
+
+export function getAdapters(): Promise<AdaptersListResponse> {
+  return apiGet<AdaptersListResponse>("/api/adapters");
+}
+
+export function pickDialogPath(payload: {
+  mode: "folder" | "file";
+  initial_dir?: string;
+  title?: string;
+  filetypes?: Array<[string, string]>;
+}): Promise<DialogPickResponse> {
+  return apiPost<DialogPickResponse>("/api/dialog/pick", payload);
 }

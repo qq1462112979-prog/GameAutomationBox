@@ -1,0 +1,410 @@
+import type {
+  EmuLockWindowMode,
+  ExecutionModeOverride,
+  GameEntry,
+  GamePlatform,
+  PostLaunchWindowState,
+  ProcessControlPolicy,
+  ToolConfig,
+  ToolUpdateConfig,
+  UpdateMethod,
+  WatchdogBlockActionMode,
+  WatchdogConfig,
+  WatchdogRetryGameAction,
+  WatchdogStuckPolicy,
+  WindowApplyScope,
+  WindowControlConfig,
+  WindowEngineHint,
+  WindowLaunchArgsMode,
+  WindowMode,
+} from "../../api/types";
+
+export interface ToolOption<T extends string = string> {
+  value: T;
+  label: string;
+  description?: string;
+}
+
+export const GAME_PLATFORM_OPTIONS: ToolOption<GamePlatform>[] = [
+  { value: "emulator", label: "安卓模拟器", description: "通过模拟器与 ADB 运行手游脚本" },
+  { value: "pc", label: "PC 桌面客户端", description: "直接运行 PC 游戏客户端" },
+];
+
+export const PROCESS_POLICY_OPTIONS: ToolOption<ProcessControlPolicy>[] = [
+  {
+    value: "standard",
+    label: "标准日常",
+    description: "启动模拟器/游戏 -> 执行脚本 -> 完成后关闭模拟器与游戏释放内存",
+  },
+  {
+    value: "pipeline",
+    label: "流水线串联",
+    description: "启动模拟器/游戏 -> 执行脚本 -> 仅关闭游戏并保持模拟器待命",
+  },
+  {
+    value: "keep_alive",
+    label: "前台常驻保活",
+    description: "不自动开关模拟器与游戏，保持前台运行调试",
+  },
+  { value: "custom", label: "自定义管控", description: "自定义启动与终止触发条件" },
+];
+
+export const EXECUTION_MODE_OPTIONS: ToolOption<ExecutionModeOverride>[] = [
+  { value: "", label: "跟随适配器默认", description: "使用适配器契约声明的默认执行模式" },
+  { value: "cli", label: "CLI 执行", description: "调用无头命令行程序执行任务" },
+  { value: "config_driven", label: "配置驱动", description: "通过临时覆写任务序列或黑盒配置驱动工具" },
+  { value: "gui_observe", label: "GUI 观测", description: "拉起图形界面并观察其运行状态" },
+];
+
+export const WINDOW_SCOPE_OPTIONS: ToolOption<WindowApplyScope>[] = [
+  { value: "off", label: "关闭", description: "不应用任何窗口控制" },
+  { value: "automation_only", label: "仅任务自动拉起时", description: "只在任务自动启动游戏时生效" },
+  { value: "always", label: "总是生效", description: "包括手动点击启动游戏时也生效" },
+];
+
+export const WINDOW_MODE_OPTIONS: ToolOption<WindowMode>[] = [
+  { value: "keep", label: "不干预", description: "保持游戏默认窗口模式" },
+  { value: "windowed", label: "窗口化", description: "调整为指定尺寸的带边框窗口" },
+  { value: "borderless", label: "无边框窗口", description: "去除标题栏与边框并调整客户区尺寸" },
+  { value: "fullscreen", label: "全屏", description: "以全屏模式运行" },
+];
+
+export const WINDOW_ENGINE_OPTIONS: ToolOption<WindowEngineHint>[] = [
+  { value: "auto", label: "自动识别", description: "根据目录与进程自动推断游戏引擎" },
+  { value: "unity", label: "Unity", description: "按 Unity 引擎参数与窗口行为处理" },
+  { value: "unreal", label: "Unreal", description: "按 Unreal 引擎参数与窗口行为处理" },
+  { value: "custom", label: "自定义", description: "仅使用自定义启动参数，不注入引擎参数" },
+];
+
+export const WINDOW_LAUNCH_ARGS_MODE_OPTIONS: ToolOption<WindowLaunchArgsMode>[] = [
+  { value: "preset", label: "按预设生成", description: "根据窗口模式与分辨率生成启动参数" },
+  { value: "custom", label: "仅自定义参数", description: "仅使用自定义追加或覆写的启动参数" },
+  { value: "none", label: "不注入参数", description: "不附加任何窗口控制启动参数" },
+];
+
+export const POST_LAUNCH_STATE_OPTIONS: ToolOption<PostLaunchWindowState>[] = [
+  { value: "normal", label: "保持正常", description: "启动后保持窗口默认状态" },
+  { value: "focus", label: "保持焦点", description: "启动后确保游戏窗口在前台获得焦点" },
+  { value: "no_activate", label: "不抢焦点", description: "启动后不激活游戏窗口" },
+  { value: "minimize", label: "最小化游戏", description: "启动后将游戏窗口最小化" },
+];
+
+export const EMU_LOCK_WINDOW_OPTIONS: ToolOption<EmuLockWindowMode>[] = [
+  { value: "keep", label: "不干预", description: "保持模拟器默认窗口缩放行为" },
+  { value: "lock", label: "锁定大小", description: "锁定模拟器窗口尺寸，禁止缩放" },
+  { value: "unlock", label: "允许缩放", description: "解除锁定，允许自由缩放窗口" },
+];
+
+export const PC_RESOLUTION_PRESETS: ToolOption[] = [
+  { value: "0x0", label: "不限制", description: "不修改游戏窗口分辨率" },
+  { value: "1280x720", label: "1280 × 720 (HD)", description: "720p 窗口化" },
+  { value: "1600x900", label: "1600 × 900 (HD+)", description: "900p 窗口化" },
+  { value: "1920x1080", label: "1920 × 1080 (FHD)", description: "1080p 窗口化" },
+  { value: "2560x1440", label: "2560 × 1440 (QHD)", description: "2K 窗口化" },
+];
+
+export const EMU_RESOLUTION_PRESETS: ToolOption[] = [
+  { value: "0x0@0", label: "不修改", description: "不修改模拟器安卓内部分辨率与 DPI" },
+  { value: "1280x720@240", label: "1280 × 720 @ 240 DPI", description: "常用 720p 模拟器分辨率" },
+  { value: "1600x900@240", label: "1600 × 900 @ 240 DPI", description: "常用 900p 模拟器分辨率" },
+  { value: "1920x1080@320", label: "1920 × 1080 @ 320 DPI", description: "常用 1080p 模拟器分辨率" },
+];
+
+export const WATCHDOG_STUCK_POLICY_OPTIONS: ToolOption<WatchdogStuckPolicy>[] = [
+  {
+    value: "terminate_and_next",
+    label: "终止并继续下一个任务",
+    description: "终止当前任务，清理后继续序列中的下一个任务",
+  },
+  { value: "abort_queue", label: "终止并中止整个队列", description: "终止当前任务并中止整个任务队列" },
+  { value: "ignore", label: "仅生成异常报告", description: "忽略异常，不强行终止任务" },
+];
+
+export const WATCHDOG_RETRY_GAME_OPTIONS: ToolOption<WatchdogRetryGameAction>[] = [
+  { value: "keep_game", label: "保持游戏运行", description: "仅重启脚本，维持游戏/模拟器运行" },
+  { value: "restart_game", label: "重启游戏后重试", description: "清理并重启游戏/模拟器后再重启脚本" },
+];
+
+export const WATCHDOG_BLOCK_MODE_OPTIONS: ToolOption<WatchdogBlockActionMode>[] = [
+  { value: "soft_alert", label: "仅事后提示", description: "命中阻塞关键词时仅生成异常提示，不抢杀进程" },
+  { value: "idle_confirm", label: "停滞确认后提前介入", description: "命中阻塞关键词且停滞 12 秒后提前介入" },
+];
+
+export const UPDATE_METHOD_OPTIONS: ToolOption<UpdateMethod>[] = [
+  { value: "github_release", label: "GitHub Releases", description: "检测 GitHub Releases 最新版本并下载更新" },
+  { value: "git_pull", label: "Git 拉取更新", description: "通过 Git 仓库拉取更新，适合 Git 源码版脚本" },
+  { value: "builtin", label: "工具内置更新器", description: "调用第三方工具自带的更新程序或命令参数" },
+];
+
+function findOptionLabel<T extends string>(
+  options: readonly ToolOption<T>[],
+  value: string | undefined,
+  fallback: string
+): string {
+  if (!value) return fallback;
+  const normalized = value.trim().toLowerCase();
+  const match = options.find((option) => option.value.toLowerCase() === normalized);
+  if (match) return match.label;
+  return normalized ? value.trim() : fallback;
+}
+
+export function getPlatformLabel(platform?: string): string {
+  return findOptionLabel(GAME_PLATFORM_OPTIONS, platform, "安卓模拟器");
+}
+
+export function getProcessPolicyLabel(policy?: string): string {
+  return findOptionLabel(PROCESS_POLICY_OPTIONS, policy, "标准日常");
+}
+
+export function getExecutionModeLabel(mode?: string): string {
+  return findOptionLabel(EXECUTION_MODE_OPTIONS, mode, "跟随适配器默认");
+}
+
+const SHORT_ID_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789";
+
+function randomShortToken(length = 8): string {
+  let token = "";
+  for (let i = 0; i < length; i += 1) {
+    token += SHORT_ID_CHARS[Math.floor(Math.random() * SHORT_ID_CHARS.length)];
+  }
+  return token;
+}
+
+export function generateToolShortId(prefix = "tool_"): string {
+  return `${prefix}${randomShortToken(8)}`;
+}
+
+export function createDefaultWindowControl(): WindowControlConfig {
+  return {
+    apply_scope: "automation_only",
+    engine_hint: "auto",
+    launch_args_mode: "preset",
+    window_mode: "keep",
+    target_width: 0,
+    target_height: 0,
+    target_monitor: 0,
+    custom_launch_args: "",
+    win32_enforce: false,
+    post_launch_state: "normal",
+    pos_x: null,
+    pos_y: null,
+    emu_sync_resolution: false,
+    emu_android_width: 0,
+    emu_android_height: 0,
+    emu_android_dpi: 0,
+    emu_lock_window: "keep",
+  };
+}
+
+export function createDefaultWatchdog(): WatchdogConfig {
+  return {
+    enabled: true,
+    max_duration_minutes: 45,
+    log_idle_minutes: 10,
+    min_runtime_seconds: 5,
+    on_stuck_policy: "terminate_and_next",
+    max_retries: 1,
+    on_retry_game_action: "keep_game",
+    monitor_game_process: true,
+    enable_log_events: true,
+    block_action_mode: "soft_alert",
+    game_restart_grace_seconds: 90,
+    game_crash_confirm_seconds: 15,
+    resident_mode: false,
+    treat_game_exit_as_done: false,
+    done_grace_seconds: 12,
+    success_exit_codes: [0],
+    log_complete_keywords: [],
+    log_blocked_keywords: [],
+  };
+}
+
+export function createDefaultToolUpdate(): ToolUpdateConfig {
+  return {
+    method: "github_release",
+    github_repo: "",
+    builtin_updater_cmd: "",
+    branch: "main",
+    current_version: "未知",
+    latest_version: "未知",
+    last_check_time: null,
+  };
+}
+
+export function createEmptyGame(platform: GamePlatform = "emulator"): GameEntry {
+  return {
+    id: `game_${randomShortToken(8)}`,
+    name: "",
+    platform,
+    icon_key: "generic",
+    game_exec_path: "",
+    emulator_dir: "",
+    emulator_index: 0,
+    android_package: "",
+    adb_address: "",
+    game_process_names: [],
+    process_policy: "standard",
+    policy_custom_config: {},
+    window_control: createDefaultWindowControl(),
+    enabled: true,
+  };
+}
+
+function defaultToolName(gameName: string): string {
+  const trimmed = gameName.trim();
+  if (!trimmed) return "新脚本";
+  const shortGameName = trimmed.split(/[\s(（]/)[0] || trimmed;
+  return `${shortGameName}新脚本`;
+}
+
+export function createEmptyTool(gameId = "", gameName = ""): ToolConfig {
+  return {
+    id: generateToolShortId(),
+    name: defaultToolName(gameName),
+    game_id: gameId,
+    game_name: gameName,
+    adapter_id: "generic",
+    execution_mode_override: "",
+    root_dir: "",
+    cli_exec_path: "",
+    cli_args: "",
+    gui_exec_path: "",
+    gui_args: "",
+    web_ui_url: "",
+    external_log_path: "",
+    emulator_dir: "",
+    emulator_index: 0,
+    emulator_index_override: null,
+    auto_start_emulator: false,
+    close_emulator_after: false,
+    process_policy: "standard",
+    config_override_enabled: false,
+    config_override_mode: "sequence",
+    config_sequence_key: "",
+    config_instance_id: "",
+    task_overrides: [],
+    blackbox_profile_files: [],
+    watchdog: createDefaultWatchdog(),
+    update: createDefaultToolUpdate(),
+    enabled: true,
+    require_admin: false,
+    notes: "",
+    last_run_time: null,
+    last_status: "idle",
+  };
+}
+
+function buildUniqueCloneName(rawName: string, existingNames: readonly string[]): string {
+  const trimmed = rawName.trim() || "未命名脚本";
+  const match = trimmed.match(/^(.*?)(?:\s*(?:[（(]流程\s*(\d+)[)）]|流程\s*(\d+)))?$/);
+  const base = (match && match[1] ? match[1].trim() : trimmed) || "未命名脚本";
+  const digits = match ? (match[2] ?? match[3]) : undefined;
+  let index = digits ? Number.parseInt(digits, 10) + 1 : 2;
+  if (!Number.isFinite(index) || index < 2) index = 2;
+
+  const taken = new Set(existingNames);
+  let candidate = `${base} 流程 ${index}`;
+  while (taken.has(candidate)) {
+    index += 1;
+    candidate = `${base} 流程 ${index}`;
+  }
+  return candidate;
+}
+
+export function cloneSiblingTool(
+  source: ToolConfig,
+  existingNames: readonly string[]
+): ToolConfig {
+  const watchdog: Partial<WatchdogConfig> | undefined = source.watchdog
+    ? {
+        ...source.watchdog,
+        ...(source.watchdog.success_exit_codes
+          ? { success_exit_codes: [...source.watchdog.success_exit_codes] }
+          : {}),
+        ...(source.watchdog.log_complete_keywords
+          ? { log_complete_keywords: [...source.watchdog.log_complete_keywords] }
+          : {}),
+        ...(source.watchdog.log_blocked_keywords
+          ? { log_blocked_keywords: [...source.watchdog.log_blocked_keywords] }
+          : {}),
+      }
+    : undefined;
+
+  const update: Partial<ToolUpdateConfig> | undefined = source.update
+    ? { ...source.update }
+    : undefined;
+
+  return {
+    ...source,
+    id: generateToolShortId(),
+    name: buildUniqueCloneName(source.name, existingNames),
+    root_dir: source.root_dir ?? "",
+    ...(source.task_overrides
+      ? { task_overrides: source.task_overrides.map((item) => ({ ...item })) }
+      : {}),
+    ...(source.cli_presets
+      ? { cli_presets: source.cli_presets.map((preset) => ({ ...preset })) }
+      : {}),
+    ...(source.supported_modes
+      ? { supported_modes: [...source.supported_modes] }
+      : {}),
+    ...(source.blackbox_profile_files
+      ? { blackbox_profile_files: [...source.blackbox_profile_files] }
+      : {}),
+    watchdog,
+    update,
+    last_run_time: null,
+    last_status: "idle",
+  };
+}
+
+export function normalizeProcessNames(input: string | readonly string[]): string[] {
+  const rawItems = typeof input === "string" ? input.split(/[\r\n,，;；]+/) : input;
+  const seen = new Set<string>();
+  const result: string[] = [];
+
+  for (const item of rawItems) {
+    const cleaned = String(item)
+      .trim()
+      .replace(/^["']+|["']+$/g, "")
+      .trim();
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(cleaned);
+  }
+  return result;
+}
+
+export function formatWatchdogSummary(watchdog?: Partial<WatchdogConfig>): string {
+  if (!watchdog || watchdog.enabled === false) return "未启用看门狗";
+  const maxDuration = watchdog.max_duration_minutes ?? 45;
+  const logIdle = watchdog.log_idle_minutes ?? 10;
+  const retries = watchdog.max_retries ?? 1;
+  const policy = findOptionLabel(
+    WATCHDOG_STUCK_POLICY_OPTIONS,
+    watchdog.on_stuck_policy,
+    "终止并继续下一个任务"
+  );
+  return `超时 ${maxDuration}m / 静默 ${logIdle}m / 重试 ${retries} 次 / ${policy}`;
+}
+
+export function normalizeDirPath(path?: string): string {
+  if (!path) return "";
+  let normalized = path
+    .trim()
+    .replace(/^["']+|["']+$/g, "")
+    .trim();
+  if (!normalized) return "";
+
+  normalized = normalized.replace(/\//g, "\\");
+  const isUnc = normalized.startsWith("\\\\");
+  normalized = normalized.replace(/\\{2,}/g, "\\");
+  if (isUnc) normalized = `\\${normalized}`;
+
+  if (/^[A-Za-z]:\\$/.test(normalized)) return normalized;
+  const stripped = normalized.replace(/\\+$/, "");
+  if (/^[A-Za-z]:$/.test(stripped)) return `${stripped}\\`;
+  return stripped;
+}
