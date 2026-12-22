@@ -13,8 +13,8 @@ from contextlib import asynccontextmanager
 from typing import Any, List, Optional, Tuple
 from urllib.parse import urlparse
 
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from gab.api.routers import ALL_ROUTERS
@@ -310,7 +310,7 @@ async def remote_auth_and_cache_middleware(request: Request, call_next):
 
     response = await call_next(request)
     # 静态资源与前端入口保持防缓存响应头
-    if path in ("/", "/m", "/m/", "/mobile", "/sw.js", "/manifest.webmanifest") or path.startswith("/static"):
+    if path in ("/", "/m", "/m/", "/mobile", "/sw.js", "/manifest.webmanifest", "/next", "/next/") or path.startswith("/static"):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
@@ -403,3 +403,76 @@ def serve_pwa_manifest():
 @app.get("/sw.js")
 def serve_pwa_service_worker():
     return FileResponse(str(WEB_DIR / "sw.js"), media_type="application/javascript")
+
+
+_NEXT_STATIC_EXTENSIONS = {
+    ".js",
+    ".css",
+    ".map",
+    ".woff2",
+    ".woff",
+    ".svg",
+    ".png",
+    ".ico",
+    ".json",
+    ".webp",
+}
+
+_NEXT_UNBUILT_HTML = """<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GAB Next 前端尚未构建</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    background: #09090b; color: #fafafa; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 560px; padding: 32px; border: 1px solid #27272a; border-radius: 12px; background: #111113; }
+  h1 { margin: 0 0 12px; font-size: 20px; }
+  p { margin: 0 0 12px; color: #a1a1aa; line-height: 1.6; font-size: 14px; }
+  code { display: block; padding: 10px 12px; margin: 8px 0 16px; border-radius: 8px;
+    background: #18181b; color: #e4e4e7; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+  a { color: #60a5fa; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Phase 0 前端构建产物尚未生成</h1>
+  <p>未找到 <code>gab/web/dist/index.html</code>。请先构建前端，或启动 Vite 开发服务器预览：</p>
+  <code>npm --prefix frontend run build</code>
+  <p>开发预览地址：<code>http://127.0.0.1:5173/next/</code></p>
+  <a href="/">返回经典控制台</a>
+</main>
+</body>
+</html>
+"""
+
+
+def _serve_next_preview(subpath: str) -> Response:
+    dist_dir = (WEB_DIR / "dist").resolve()
+    if subpath:
+        candidate = (dist_dir / subpath).resolve()
+        if not candidate.is_relative_to(dist_dir):
+            raise HTTPException(status_code=404, detail="Not Found")
+        if candidate.is_file():
+            return FileResponse(str(candidate))
+        if subpath.startswith("assets/") or candidate.suffix.lower() in _NEXT_STATIC_EXTENSIONS:
+            raise HTTPException(status_code=404, detail="Not Found")
+    index_file = dist_dir / "index.html"
+    if not index_file.is_file():
+        return HTMLResponse(content=_NEXT_UNBUILT_HTML, status_code=503)
+    return FileResponse(
+        str(index_file),
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
+    )
+
+
+@app.get("/next")
+@app.get("/next/")
+def serve_next_index() -> Response:
+    return _serve_next_preview("")
+
+
+@app.get("/next/{subpath:path}")
+def serve_next_subpath(subpath: str) -> Response:
+    return _serve_next_preview(subpath)

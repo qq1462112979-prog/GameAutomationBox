@@ -15,8 +15,8 @@ __pycache__/
 data/
 tools/
 
-# ===== 废弃或临时前端试验目录 =====
-/frontend/
+# ===== 前端构建产物与依赖（由 frontend/ Vite 构建生成，不入库）=====
+gab/web/dist/
 
 # ===== 运行时动态库与二进制 =====
 WebView2Loader.dll

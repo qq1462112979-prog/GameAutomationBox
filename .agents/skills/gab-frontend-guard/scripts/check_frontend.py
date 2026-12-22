@@ -24,6 +24,12 @@ STATIC_STYLE_RE = re.compile(r'\bstyle\s*=\s*(?:"([^"]*)"|\'([^\']*)\')')
 FONT_FAMILY_RE = re.compile(r"font-family\s*:\s*([^;\"']+)", re.IGNORECASE)
 
 
+def _is_generated_dist(rel: str) -> bool:
+    """判断相对路径是否位于 Vite 构建产物目录 gab/web/dist/ 下"""
+    rel_posix = rel.replace("\\", "/")
+    return rel_posix == "gab/web/dist" or rel_posix.startswith("gab/web/dist/")
+
+
 def check_js_syntax(strict: bool = False) -> Tuple[bool, List[str]]:
     """使用 Node.js 对 gab/web/js/ (ES Module) 与移动端/SW 脚本执行语法校验"""
     node_exe = shutil.which("node")
@@ -34,6 +40,8 @@ def check_js_syntax(strict: bool = False) -> Tuple[bool, List[str]]:
     errors: List[str] = []
     js_dir = WEB_DIR / "js"
     for js_file in sorted(js_dir.rglob("*.js")):
+        if _is_generated_dist(js_file.relative_to(ROOT_DIR).as_posix()):
+            continue
         content = js_file.read_text(encoding="utf-8")
         proc = subprocess.run(
             [node_exe, "--input-type=module", "--check"],
@@ -129,6 +137,8 @@ def check_diff_rules() -> Tuple[List[str], List[str]]:
     mobile_manifest_touched = False
 
     for rel in changed:
+        if _is_generated_dist(rel):
+            continue
         if rel.endswith("/app.js") or rel == "gab/web/app.js":
             errors.append(f"[FORBIDDEN] 禁止修改或引入已废弃的旧文件: {rel}")
             continue
@@ -182,6 +192,8 @@ def check_strict_all() -> List[str]:
 
     for full_path in targets:
         rel = full_path.relative_to(ROOT_DIR).as_posix()
+        if _is_generated_dist(rel):
+            continue
         if rel.endswith("/sw.js"):
             continue
         if rel == "gab/web/app.js":

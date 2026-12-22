@@ -1,0 +1,22 @@
+@import "tailwindcss";
+@import "../optical/core/optical-tokens.css";
+@import "../optical/core/tailwind-theme.css";
+@import "./fonts.css";
+
+@layer base {
+  #root {
+    min-height: 100dvh;
+  }
+}
+
+@layer components {
+  /* GAB mono eyebrow: relies exclusively on Optical Lens semantic tokens. */
+  .gab-eyebrow {
+    font-family: var(--opt-font-mono);
+    font-size: 11px;
+    line-height: 1.4;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--opt-text-muted);
+  }
+}

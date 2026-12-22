@@ -383,6 +383,8 @@ def check_file_sizes(warnings: List[str], target_paths: List[Path] | None = None
         if not path.is_file():
             continue
         rel = path.relative_to(ROOT_DIR).as_posix()
+        if rel.startswith("gab/web/dist/"):
+            continue
         if any(seg in rel for seg in ("__pycache__", "node_modules", "assets/")):
             continue
         lines = len(path.read_text(encoding="utf-8", errors="replace").splitlines())
@@ -397,11 +399,14 @@ def check_file_sizes(warnings: List[str], target_paths: List[Path] | None = None
 def check_inline_style_debt(warnings: List[str]) -> None:
     pat = re.compile(r'\bstyle\s*=\s*(?:"([^"]*)"|\'([^\']*)\')')
     web_root = ROOT_DIR / "gab" / "web"
+    dist_root = web_root / "dist"
     targets = sorted(web_root.rglob("*.html")) + sorted(web_root.rglob("*.js"))
     total = 0
     breakdown: List[str] = []
     for path in targets:
         if not path.is_file() or path.name == "sw.js":
+            continue
+        if path.is_relative_to(dist_root):
             continue
         cnt = 0
         for m in pat.finditer(path.read_text(encoding="utf-8")):

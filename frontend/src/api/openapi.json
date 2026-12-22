@@ -1,0 +1,4650 @@
+{
+  "components": {
+    "schemas": {
+      "BlackboxProfileCaptureRequest": {
+        "properties": {
+          "rel_paths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rel Paths",
+            "type": "array"
+          }
+        },
+        "title": "BlackboxProfileCaptureRequest",
+        "type": "object"
+      },
+      "DialogPickRequest": {
+        "properties": {
+          "filetypes": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filetypes"
+          },
+          "initial_dir": {
+            "default": "",
+            "title": "Initial Dir",
+            "type": "string"
+          },
+          "mode": {
+            "default": "folder",
+            "title": "Mode",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "title": "DialogPickRequest",
+        "type": "object"
+      },
+      "DraftAdapterRequest": {
+        "properties": {
+          "adapter_id": {
+            "title": "Adapter Id",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          },
+          "root_dir": {
+            "default": "",
+            "title": "Root Dir",
+            "type": "string"
+          }
+        },
+        "required": [
+          "adapter_id"
+        ],
+        "title": "DraftAdapterRequest",
+        "type": "object"
+      },
+      "GameEntry": {
+        "description": "游戏一级条目 (支持脚本分级归集与游戏进程管控)",
+        "properties": {
+          "adb_address": {
+            "default": "",
+            "description": "自定义 ADB 连接地址 (如 127.0.0.1:5555，留空则由模拟器驱动自动推导)",
+            "title": "Adb Address",
+            "type": "string"
+          },
+          "android_package": {
+            "default": "",
+            "description": "模拟器内游戏 Android 包名 (如 com.bilibili.fatego)，用于 ADB 精准监控与单关游戏",
+            "title": "Android Package",
+            "type": "string"
+          },
+          "emulator_dir": {
+            "default": "",
+            "description": "关联模拟器路径 (若使用模拟器)",
+            "title": "Emulator Dir",
+            "type": "string"
+          },
+          "emulator_index": {
+            "default": 0,
+            "description": "模拟器多开索引",
+            "title": "Emulator Index",
+            "type": "integer"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "game_exec_path": {
+            "default": "",
+            "description": "游戏客户端或启动器可执行文件路径 (.exe / .lnk / .ico)，用于直读游戏图标",
+            "title": "Game Exec Path",
+            "type": "string"
+          },
+          "game_process_names": {
+            "description": "游戏进程名列表，如 ['ZenlessZoneZero.exe']",
+            "items": {
+              "type": "string"
+            },
+            "title": "Game Process Names",
+            "type": "array"
+          },
+          "icon_key": {
+            "default": "generic",
+            "description": "备用预设图标键值: fgo | zzz | generic",
+            "title": "Icon Key",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "游戏显示名称，如 命运-冠位指定 (FGO)",
+            "title": "Name",
+            "type": "string"
+          },
+          "platform": {
+            "default": "emulator",
+            "description": "运行平台: emulator(安卓模拟器) / pc(PC桌面客户端)",
+            "title": "Platform",
+            "type": "string"
+          },
+          "policy_custom_config": {
+            "additionalProperties": true,
+            "description": "自定义启动与终止触发条件配置",
+            "title": "Policy Custom Config",
+            "type": "object"
+          },
+          "process_policy": {
+            "$ref": "#/components/schemas/ProcessControlPolicy",
+            "default": "standard"
+          },
+          "window_control": {
+            "$ref": "#/components/schemas/WindowControlConfig",
+            "description": "游戏自启动参数与窗口控制预设"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "GameEntry",
+        "type": "object"
+      },
+      "GlobalPresetSettings": {
+        "description": "全局基本预设与界面自定义设置",
+        "properties": {
+          "auto_clear_logs_on_run": {
+            "default": false,
+            "title": "Auto Clear Logs On Run",
+            "type": "boolean"
+          },
+          "auto_minimize_on_run": {
+            "default": true,
+            "title": "Auto Minimize On Run",
+            "type": "boolean"
+          },
+          "auto_scroll_terminal": {
+            "default": true,
+            "title": "Auto Scroll Terminal",
+            "type": "boolean"
+          },
+          "auto_start_on_boot": {
+            "default": false,
+            "description": "登录 Windows 时自动静默启动 GAB 并驻留系统托盘（通过系统计划任务托管）",
+            "title": "Auto Start On Boot",
+            "type": "boolean"
+          },
+          "check_updates_on_startup": {
+            "default": false,
+            "title": "Check Updates On Startup",
+            "type": "boolean"
+          },
+          "close_to_tray_behavior": {
+            "default": "minimize_to_tray",
+            "description": "点击窗口关闭按钮时的默认行为: minimize_to_tray | ask | exit",
+            "title": "Close To Tray Behavior",
+            "type": "string"
+          },
+          "confirm_before_delete": {
+            "default": true,
+            "title": "Confirm Before Delete",
+            "type": "boolean"
+          },
+          "default_emulator_dir": {
+            "default": "",
+            "title": "Default Emulator Dir",
+            "type": "string"
+          },
+          "github_proxy_prefix": {
+            "default": "https://ghfast.top/",
+            "description": "GitHub Release 下载加速镜像前缀，留空则直连，常用如 https://ghfast.top/ 或 https://ghproxy.net/",
+            "title": "Github Proxy Prefix",
+            "type": "string"
+          },
+          "http_proxy": {
+            "default": "",
+            "description": "自定义 HTTP/SOCKS5 代理地址，例如 http://127.0.0.1:7890，留空则自动跟随系统环境代理",
+            "title": "Http Proxy",
+            "type": "string"
+          },
+          "max_log_lines": {
+            "default": 1500,
+            "title": "Max Log Lines",
+            "type": "integer"
+          },
+          "silent_schedule_wakeup": {
+            "default": true,
+            "description": "Windows 计划任务定时唤醒时附加 --no-browser，仅在托盘静默执行不弹出主窗口",
+            "title": "Silent Schedule Wakeup",
+            "type": "boolean"
+          },
+          "start_minimized_to_tray": {
+            "default": false,
+            "description": "手动启动 GAB 时直接静默驻留系统托盘，不自动弹出主窗口",
+            "title": "Start Minimized To Tray",
+            "type": "boolean"
+          },
+          "terminal_font_size": {
+            "default": 13,
+            "title": "Terminal Font Size",
+            "type": "integer"
+          },
+          "tray_notifications_enabled": {
+            "default": true,
+            "description": "启用系统托盘气泡通知（收起提示、异常拦截、队列完成、关机倒计时）",
+            "title": "Tray Notifications Enabled",
+            "type": "boolean"
+          },
+          "ui_density": {
+            "default": "standard",
+            "title": "Ui Density",
+            "type": "string"
+          }
+        },
+        "title": "GlobalPresetSettings",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "InspectCliRequest": {
+        "properties": {
+          "adapter_id": {
+            "default": "",
+            "title": "Adapter Id",
+            "type": "string"
+          },
+          "exec_path": {
+            "default": "",
+            "title": "Exec Path",
+            "type": "string"
+          },
+          "execution_mode_override": {
+            "default": "",
+            "title": "Execution Mode Override",
+            "type": "string"
+          },
+          "root_dir": {
+            "default": "",
+            "title": "Root Dir",
+            "type": "string"
+          },
+          "run_probe": {
+            "default": false,
+            "title": "Run Probe",
+            "type": "boolean"
+          }
+        },
+        "title": "InspectCliRequest",
+        "type": "object"
+      },
+      "InspectDirRequest": {
+        "properties": {
+          "adapter_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adapter Id"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "InspectDirRequest",
+        "type": "object"
+      },
+      "KillAllGamesRequest": {
+        "properties": {
+          "additional_names": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Additional Names"
+          }
+        },
+        "title": "KillAllGamesRequest",
+        "type": "object"
+      },
+      "KillProcessRequest": {
+        "properties": {
+          "adb_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adb Address"
+          },
+          "android_package": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Android Package"
+          },
+          "emu_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": "",
+            "title": "Emu Dir"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "pid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pid"
+          },
+          "process_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Process Name"
+          }
+        },
+        "title": "KillProcessRequest",
+        "type": "object"
+      },
+      "LocalDiscoveryImportItem": {
+        "properties": {
+          "adapter_id": {
+            "default": "",
+            "title": "Adapter Id",
+            "type": "string"
+          },
+          "folder_name": {
+            "title": "Folder Name",
+            "type": "string"
+          },
+          "game_id": {
+            "default": "",
+            "title": "Game Id",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder_name"
+        ],
+        "title": "LocalDiscoveryImportItem",
+        "type": "object"
+      },
+      "LocalDiscoveryImportRequest": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LocalDiscoveryImportItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "title": "LocalDiscoveryImportRequest",
+        "type": "object"
+      },
+      "LocalDiscoveryInspectCandidateRequest": {
+        "properties": {
+          "adapter_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adapter Id"
+          },
+          "folder_name": {
+            "title": "Folder Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder_name"
+        ],
+        "title": "LocalDiscoveryInspectCandidateRequest",
+        "type": "object"
+      },
+      "OnRetryGameAction": {
+        "description": "重试期间对关联游戏/模拟器的处置方式",
+        "enum": [
+          "keep_game",
+          "restart_game"
+        ],
+        "title": "OnRetryGameAction",
+        "type": "string"
+      },
+      "OnStuckPolicy": {
+        "enum": [
+          "terminate_and_next",
+          "ignore",
+          "abort_queue"
+        ],
+        "title": "OnStuckPolicy",
+        "type": "string"
+      },
+      "OpenExternalUrlRequest": {
+        "properties": {
+          "url": {
+            "default": "",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "title": "OpenExternalUrlRequest",
+        "type": "object"
+      },
+      "PairingQrRequest": {
+        "properties": {
+          "base_url": {
+            "title": "Base Url",
+            "type": "string"
+          },
+          "with_pairing_code": {
+            "default": false,
+            "title": "With Pairing Code",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "base_url"
+        ],
+        "title": "PairingQrRequest",
+        "type": "object"
+      },
+      "ProcessControlPolicy": {
+        "description": "游戏与模拟器进程管控策略预设",
+        "enum": [
+          "standard",
+          "pipeline",
+          "keep_alive",
+          "custom"
+        ],
+        "title": "ProcessControlPolicy",
+        "type": "string"
+      },
+      "RemoteAuthRequest": {
+        "properties": {
+          "pin": {
+            "default": "",
+            "title": "Pin",
+            "type": "string"
+          },
+          "remember": {
+            "default": true,
+            "title": "Remember",
+            "type": "boolean"
+          }
+        },
+        "title": "RemoteAuthRequest",
+        "type": "object"
+      },
+      "RemoteConfigRequest": {
+        "properties": {
+          "custom_remote_url": {
+            "default": "",
+            "title": "Custom Remote Url",
+            "type": "string"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "pin_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pin Code"
+          },
+          "require_pin": {
+            "default": true,
+            "title": "Require Pin",
+            "type": "boolean"
+          },
+          "token_ttl_hours": {
+            "default": 168,
+            "title": "Token Ttl Hours",
+            "type": "integer"
+          }
+        },
+        "title": "RemoteConfigRequest",
+        "type": "object"
+      },
+      "RemotePairRequest": {
+        "properties": {
+          "code": {
+            "default": "",
+            "title": "Code",
+            "type": "string"
+          },
+          "remember": {
+            "default": true,
+            "title": "Remember",
+            "type": "boolean"
+          }
+        },
+        "title": "RemotePairRequest",
+        "type": "object"
+      },
+      "RunToolRequest": {
+        "properties": {
+          "config_override": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config Override"
+          },
+          "force_override_args": {
+            "default": false,
+            "title": "Force Override Args",
+            "type": "boolean"
+          },
+          "override_args": {
+            "default": "",
+            "title": "Override Args",
+            "type": "string"
+          },
+          "use_gui": {
+            "default": false,
+            "title": "Use Gui",
+            "type": "boolean"
+          }
+        },
+        "title": "RunToolRequest",
+        "type": "object"
+      },
+      "SaveAdapterYamlRequest": {
+        "properties": {
+          "raw_yaml": {
+            "title": "Raw Yaml",
+            "type": "string"
+          }
+        },
+        "required": [
+          "raw_yaml"
+        ],
+        "title": "SaveAdapterYamlRequest",
+        "type": "object"
+      },
+      "ScheduleItem": {
+        "description": "定时与周期执行规则",
+        "properties": {
+          "action_condition": {
+            "default": "always",
+            "description": "终止行为的执行触发条件: 'always' (不论成功失败均执行) | 'on_success' (仅当全部成功完成时) | 'on_failure' (仅当任务异常或失败时)",
+            "title": "Action Condition",
+            "type": "string"
+          },
+          "daily_time": {
+            "default": "04:30",
+            "description": "HH:MM 格式的固定触发时间 (daily/weekly/monthly 通用)",
+            "title": "Daily Time",
+            "type": "string"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "interval_minutes": {
+            "default": 240,
+            "description": "间隔循环分钟数",
+            "title": "Interval Minutes",
+            "type": "integer"
+          },
+          "interval_window_enabled": {
+            "default": false,
+            "description": "间隔循环是否限定每日生效时段",
+            "title": "Interval Window Enabled",
+            "type": "boolean"
+          },
+          "interval_window_end": {
+            "default": "23:00",
+            "description": "间隔循环每日生效结束时间 (HH:MM)",
+            "title": "Interval Window End",
+            "type": "string"
+          },
+          "interval_window_start": {
+            "default": "08:00",
+            "description": "间隔循环每日生效起始时间 (HH:MM)",
+            "title": "Interval Window Start",
+            "type": "string"
+          },
+          "last_triggered_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Triggered Date"
+          },
+          "last_triggered_ts": {
+            "default": 0.0,
+            "title": "Last Triggered Ts",
+            "type": "number"
+          },
+          "month_days": {
+            "description": "每月触发日期列表 (1..31)",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Month Days",
+            "type": "array"
+          },
+          "monthly_last_day": {
+            "default": false,
+            "description": "每月最后一天是否触发",
+            "title": "Monthly Last Day",
+            "type": "boolean"
+          },
+          "name": {
+            "default": "每日定时清理",
+            "title": "Name",
+            "type": "string"
+          },
+          "once_datetime": {
+            "default": "",
+            "description": "单次执行目标日期时间 (YYYY-MM-DD HH:MM)",
+            "title": "Once Datetime",
+            "type": "string"
+          },
+          "post_action": {
+            "default": "none",
+            "description": "任务执行结束后的预设终止行为: 'none' (保持运行) | 'close_games' (关闭关联游戏与模拟器) | 'close_gab_window' (关闭GAB桌面窗口) | 'exit_gab' (退出GAB全部服务) | 'system_sleep' (电脑休眠) | 'system_shutdown' (电脑关机)",
+            "title": "Post Action",
+            "type": "string"
+          },
+          "schedule_mode": {
+            "default": "daily",
+            "description": "循环周期模式: 'daily' (每日) | 'weekly' (每周指定日) | 'interval' (间隔循环) | 'monthly' (每月固定日) | 'once' (仅执行一次)",
+            "title": "Schedule Mode",
+            "type": "string"
+          },
+          "sync_to_windows": {
+            "default": false,
+            "description": "是否注册托管至 Windows 任务计划程序 (即使彻底退出 GAB 进程也能由系统准时唤醒执行)",
+            "title": "Sync To Windows",
+            "type": "boolean"
+          },
+          "target_id": {
+            "default": "",
+            "description": "队列 ID 或工具 ID",
+            "title": "Target Id",
+            "type": "string"
+          },
+          "target_type": {
+            "default": "queue",
+            "description": "执行目标类型: 'queue' (任务序列) 或 'tool' (单个工具)",
+            "title": "Target Type",
+            "type": "string"
+          },
+          "wake_to_run": {
+            "default": true,
+            "description": "是否允许 Windows 在睡眠或休眠状态下自动唤醒计算机以执行计划",
+            "title": "Wake To Run",
+            "type": "boolean"
+          },
+          "weekdays": {
+            "description": "0=周一 ... 6=周日",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Weekdays",
+            "type": "array"
+          }
+        },
+        "title": "ScheduleItem",
+        "type": "object"
+      },
+      "SequenceStep": {
+        "description": "序列化执行的单个步骤",
+        "properties": {
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "override_args": {
+            "default": "",
+            "description": "自定义覆盖启动参数 (仅在 param_mode='custom' 时生效)",
+            "title": "Override Args",
+            "type": "string"
+          },
+          "param_mode": {
+            "default": "preset",
+            "description": "启动参数来源模式: 'preset' (跟随脚本库预设) 或 'custom' (使用自定义覆盖参数)",
+            "title": "Param Mode",
+            "type": "string"
+          },
+          "step_id": {
+            "title": "Step Id",
+            "type": "string"
+          },
+          "tool_id": {
+            "description": "关联的 ToolConfig ID",
+            "title": "Tool Id",
+            "type": "string"
+          },
+          "use_gui_mode": {
+            "default": false,
+            "description": "是否使用 GUI 程序配合自启动参数运行",
+            "title": "Use Gui Mode",
+            "type": "boolean"
+          },
+          "wait_after_seconds": {
+            "default": 10,
+            "description": "该任务完成后等待多少秒再启动下一个任务",
+            "title": "Wait After Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tool_id"
+        ],
+        "title": "SequenceStep",
+        "type": "object"
+      },
+      "StdinRequest": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "StdinRequest",
+        "type": "object"
+      },
+      "TaskQueueConfig": {
+        "description": "任务集中执行序列 (如：日常清理一条龙队列)",
+        "properties": {
+          "action_condition": {
+            "default": "on_success",
+            "description": "队列终局动作触发条件: always | on_success | on_failure",
+            "title": "Action Condition",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "default": "每日二游日常清理序列",
+            "title": "Name",
+            "type": "string"
+          },
+          "post_action": {
+            "default": "none",
+            "description": "队列完成后的终局动作: none | close_games | close_gab_window | exit_gab | system_sleep | system_shutdown",
+            "title": "Post Action",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/SequenceStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "title": "TaskQueueConfig",
+        "type": "object"
+      },
+      "TestAdapterRequest": {
+        "properties": {
+          "raw_yaml": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Yaml"
+          },
+          "root_dir": {
+            "title": "Root Dir",
+            "type": "string"
+          }
+        },
+        "required": [
+          "root_dir"
+        ],
+        "title": "TestAdapterRequest",
+        "type": "object"
+      },
+      "TestEmulatorWindowRequest": {
+        "properties": {
+          "emulator_dir": {
+            "default": "",
+            "title": "Emulator Dir",
+            "type": "string"
+          },
+          "emulator_index": {
+            "default": 0,
+            "title": "Emulator Index",
+            "type": "integer"
+          },
+          "game_process_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Game Process Names",
+            "type": "array"
+          },
+          "name": {
+            "default": "模拟器测试",
+            "title": "Name",
+            "type": "string"
+          },
+          "window_control": {
+            "$ref": "#/components/schemas/WindowControlConfig"
+          }
+        },
+        "title": "TestEmulatorWindowRequest",
+        "type": "object"
+      },
+      "TestPcWindowRequest": {
+        "properties": {
+          "game_exec_path": {
+            "default": "",
+            "title": "Game Exec Path",
+            "type": "string"
+          },
+          "game_process_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Game Process Names",
+            "type": "array"
+          },
+          "name": {
+            "default": "PC测试",
+            "title": "Name",
+            "type": "string"
+          },
+          "window_control": {
+            "$ref": "#/components/schemas/WindowControlConfig"
+          }
+        },
+        "title": "TestPcWindowRequest",
+        "type": "object"
+      },
+      "ToolConfig": {
+        "description": "单个第三方自动化工具配置 (二级条目，挂载于 GameEntry)",
+        "properties": {
+          "adapter_id": {
+            "default": "generic",
+            "description": "绑定的脚本适配器 ID (默认 generic 通用基准适配器)",
+            "title": "Adapter Id",
+            "type": "string"
+          },
+          "auto_start_emulator": {
+            "default": false,
+            "description": "任务启动前若模拟器未运行，是否自动启动并等待 ADB 就绪",
+            "title": "Auto Start Emulator",
+            "type": "boolean"
+          },
+          "blackbox_profile_files": {
+            "description": "黑盒配置模板文件快照 [{rel_path, content_b64, sha256, size_bytes, captured_at}]",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Blackbox Profile Files",
+            "type": "array"
+          },
+          "cli_args": {
+            "default": "",
+            "description": "自动化执行启动参数",
+            "title": "Cli Args",
+            "type": "string"
+          },
+          "cli_exec_path": {
+            "default": "",
+            "description": "自动化无头/任务执行程序路径",
+            "title": "Cli Exec Path",
+            "type": "string"
+          },
+          "close_emulator_after": {
+            "default": false,
+            "description": "任务完成后是否自动关闭模拟器释放内存",
+            "title": "Close Emulator After",
+            "type": "boolean"
+          },
+          "config_instance_id": {
+            "default": "",
+            "description": "目标账号/配置实例 ID (留空跟随工具默认)",
+            "title": "Config Instance Id",
+            "type": "string"
+          },
+          "config_override_enabled": {
+            "default": false,
+            "description": "是否启用卡片级配置沙盒预设（运行前临时覆写，跑完还原）",
+            "title": "Config Override Enabled",
+            "type": "boolean"
+          },
+          "config_override_mode": {
+            "default": "sequence",
+            "description": "沙盒预设模式: sequence (结构化序列) | blackbox (黑盒文件模板)",
+            "title": "Config Override Mode",
+            "type": "string"
+          },
+          "config_sequence_key": {
+            "default": "",
+            "description": "目标任务序列契约 key (留空使用默认)",
+            "title": "Config Sequence Key",
+            "type": "string"
+          },
+          "emulator_dir": {
+            "default": "",
+            "description": "关联模拟器目录，如 J:\\leidian\\LDPlayer14",
+            "title": "Emulator Dir",
+            "type": "string"
+          },
+          "emulator_index": {
+            "default": 0,
+            "description": "模拟器多开索引号，默认 0",
+            "title": "Emulator Index",
+            "type": "integer"
+          },
+          "emulator_index_override": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选：脚本卡片覆盖所属游戏默认模拟器实例索引",
+            "title": "Emulator Index Override"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "execution_mode_override": {
+            "default": "",
+            "description": "可选：单卡执行模式覆盖（为空则跟随适配器契约，支持 cli / config_driven / gui_observe）",
+            "title": "Execution Mode Override",
+            "type": "string"
+          },
+          "external_log_path": {
+            "default": "",
+            "description": "第三方工具自身的日志文件路径 (选填，留空则完全走控制台流)",
+            "title": "External Log Path",
+            "type": "string"
+          },
+          "game_id": {
+            "default": "",
+            "description": "所属游戏条目 ID",
+            "title": "Game Id",
+            "type": "string"
+          },
+          "game_name": {
+            "default": "",
+            "description": "对应游戏名称",
+            "title": "Game Name",
+            "type": "string"
+          },
+          "gui_args": {
+            "default": "",
+            "description": "图形界面启动参数",
+            "title": "Gui Args",
+            "type": "string"
+          },
+          "gui_exec_path": {
+            "default": "",
+            "description": "图形界面程序路径",
+            "title": "Gui Exec Path",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_run_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run Time"
+          },
+          "last_status": {
+            "default": "idle",
+            "title": "Last Status",
+            "type": "string"
+          },
+          "name": {
+            "description": "工具显示名称",
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "process_policy": {
+            "default": "standard",
+            "description": "进程管控策略预设 (standard/pipeline/keep_alive/night_idle/custom)",
+            "title": "Process Policy",
+            "type": "string"
+          },
+          "require_admin": {
+            "default": false,
+            "title": "Require Admin",
+            "type": "boolean"
+          },
+          "root_dir": {
+            "default": "",
+            "description": "工具根目录绝对路径",
+            "title": "Root Dir",
+            "type": "string"
+          },
+          "task_overrides": {
+            "description": "卡片预设的任务顺序与启用清单 [{id, name?, label?, enabled}]",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Task Overrides",
+            "type": "array"
+          },
+          "update": {
+            "$ref": "#/components/schemas/UpdateConfig"
+          },
+          "watchdog": {
+            "$ref": "#/components/schemas/WatchdogConfig"
+          },
+          "web_ui_url": {
+            "default": "",
+            "description": "若工具带有本地 Web 前端，可配置其 URL 直接内嵌到 GAB",
+            "title": "Web Ui Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ToolConfig",
+        "type": "object"
+      },
+      "ToolPresetSequenceRequest": {
+        "properties": {
+          "cli_args": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cli Args"
+          },
+          "config_override_enabled": {
+            "default": true,
+            "title": "Config Override Enabled",
+            "type": "boolean"
+          },
+          "gui_args": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gui Args"
+          },
+          "instance_id": {
+            "default": "",
+            "title": "Instance Id",
+            "type": "string"
+          },
+          "sequence_key": {
+            "default": "",
+            "title": "Sequence Key",
+            "type": "string"
+          },
+          "tasks": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "title": "ToolPresetSequenceRequest",
+        "type": "object"
+      },
+      "TrayNotifyRequest": {
+        "properties": {
+          "kind": {
+            "default": "minimized_to_tray",
+            "title": "Kind",
+            "type": "string"
+          },
+          "level": {
+            "default": "info",
+            "title": "Level",
+            "type": "string"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "title": "TrayNotifyRequest",
+        "type": "object"
+      },
+      "UpdateConfig": {
+        "description": "自动更新配置",
+        "properties": {
+          "branch": {
+            "default": "main",
+            "description": "Git 分支名称",
+            "title": "Branch",
+            "type": "string"
+          },
+          "builtin_updater_cmd": {
+            "default": "",
+            "description": "第三方工具内置更新器可执行文件或命令",
+            "title": "Builtin Updater Cmd",
+            "type": "string"
+          },
+          "current_version": {
+            "default": "未知",
+            "description": "当前本地版本",
+            "title": "Current Version",
+            "type": "string"
+          },
+          "github_repo": {
+            "default": "",
+            "description": "GitHub 仓库路径，格式为 owner/repo",
+            "title": "Github Repo",
+            "type": "string"
+          },
+          "last_check_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Check Time"
+          },
+          "latest_version": {
+            "default": "未知",
+            "description": "远端最新版本",
+            "title": "Latest Version",
+            "type": "string"
+          },
+          "method": {
+            "$ref": "#/components/schemas/UpdateMethod",
+            "default": "github_release"
+          }
+        },
+        "title": "UpdateConfig",
+        "type": "object"
+      },
+      "UpdateMethod": {
+        "enum": [
+          "builtin",
+          "git_pull",
+          "github_release"
+        ],
+        "title": "UpdateMethod",
+        "type": "string"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "WatchdogConfig": {
+        "description": "脚本运行看门狗配置 (专精于脚本监控、心跳兜底、游戏存活联锁与自愈重试)",
+        "properties": {
+          "block_action_mode": {
+            "default": "soft_alert",
+            "description": "阻塞关键词处置模式: soft_alert(仅事后提示,不抢杀) | idle_confirm(命中且停滞12秒后提前介入)",
+            "title": "Block Action Mode",
+            "type": "string"
+          },
+          "done_grace_seconds": {
+            "default": 12,
+            "description": "命中完成信号后等待脚本自行退出的宽限秒数",
+            "title": "Done Grace Seconds",
+            "type": "integer"
+          },
+          "enable_log_events": {
+            "default": true,
+            "description": "启用日志完成信号识别与事后异常自检",
+            "title": "Enable Log Events",
+            "type": "boolean"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "game_crash_confirm_seconds": {
+            "default": 15,
+            "description": "游戏消失且脚本同步停滞时判定崩溃的确认秒数",
+            "title": "Game Crash Confirm Seconds",
+            "type": "integer"
+          },
+          "game_process_names": {
+            "description": "[已废弃-仅迁移] 由所属 GameEntry 统一管控",
+            "items": {
+              "type": "string"
+            },
+            "title": "Game Process Names",
+            "type": "array"
+          },
+          "game_restart_grace_seconds": {
+            "default": 90,
+            "description": "脚本仍在输出日志时，允许游戏重启/切换的最大宽限秒数",
+            "title": "Game Restart Grace Seconds",
+            "type": "integer"
+          },
+          "kill_game_on_stuck": {
+            "default": false,
+            "description": "[已废弃-仅迁移] 由所属 GameEntry 统一管控",
+            "title": "Kill Game On Stuck",
+            "type": "boolean"
+          },
+          "log_blocked_keywords": {
+            "description": "自定义事后自检/阻塞关键词",
+            "items": {
+              "type": "string"
+            },
+            "title": "Log Blocked Keywords",
+            "type": "array"
+          },
+          "log_complete_keywords": {
+            "description": "自定义任务完成日志关键词",
+            "items": {
+              "type": "string"
+            },
+            "title": "Log Complete Keywords",
+            "type": "array"
+          },
+          "log_idle_minutes": {
+            "default": 10,
+            "description": "日志/终端输出无更新的最大静默时长(分钟)，超时判定为画面/逻辑卡死",
+            "title": "Log Idle Minutes",
+            "type": "integer"
+          },
+          "max_duration_minutes": {
+            "default": 45,
+            "description": "单次任务最大允许运行时长(分钟)，超时判定为卡死",
+            "title": "Max Duration Minutes",
+            "type": "integer"
+          },
+          "max_retries": {
+            "default": 1,
+            "description": "异常/卡死后自动重试次数 (0=不重试)",
+            "title": "Max Retries",
+            "type": "integer"
+          },
+          "min_runtime_seconds": {
+            "default": 5,
+            "description": "最小正常运行时长(秒，0=关闭)，若启动后瞬间退出且无成功标志则怀疑闪退",
+            "title": "Min Runtime Seconds",
+            "type": "integer"
+          },
+          "monitor_game_process": {
+            "default": true,
+            "description": "运行期结合脚本心跳联动探测所属游戏/模拟器进程存活性",
+            "title": "Monitor Game Process",
+            "type": "boolean"
+          },
+          "on_retry_game_action": {
+            "$ref": "#/components/schemas/OnRetryGameAction",
+            "default": "keep_game",
+            "description": "重试期间对游戏/模拟器的处置方式"
+          },
+          "on_stuck_policy": {
+            "$ref": "#/components/schemas/OnStuckPolicy",
+            "default": "terminate_and_next"
+          },
+          "resident_mode": {
+            "default": false,
+            "description": "常驻/等待确认型脚本：命中完成后若未自退则主动收尾或解绑",
+            "title": "Resident Mode",
+            "type": "boolean"
+          },
+          "success_exit_codes": {
+            "description": "视为成功或已妥善收尾的退出码列表",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Success Exit Codes",
+            "type": "array"
+          },
+          "treat_game_exit_as_done": {
+            "default": false,
+            "description": "黑盒兜底：游戏正常退出且脚本静默即视为完成",
+            "title": "Treat Game Exit As Done",
+            "type": "boolean"
+          }
+        },
+        "title": "WatchdogConfig",
+        "type": "object"
+      },
+      "WindowControlConfig": {
+        "description": "游戏/模拟器自启动参数与桌面窗口控制预设",
+        "properties": {
+          "apply_scope": {
+            "default": "automation_only",
+            "description": "生效范围: off(关闭) | automation_only(仅任务自动拉起时) | always(含手动点击启动)",
+            "title": "Apply Scope",
+            "type": "string"
+          },
+          "custom_launch_args": {
+            "default": "",
+            "description": "自定义追加或覆写 CLI 启动参数",
+            "title": "Custom Launch Args",
+            "type": "string"
+          },
+          "emu_android_dpi": {
+            "default": 0,
+            "description": "模拟器安卓 DPI (0=按分辨率自动匹配或保持原值)",
+            "maximum": 960.0,
+            "minimum": 0.0,
+            "title": "Emu Android Dpi",
+            "type": "integer"
+          },
+          "emu_android_height": {
+            "default": 0,
+            "description": "模拟器安卓内部分辨率高度 (0=不修改)",
+            "maximum": 4320.0,
+            "minimum": 0.0,
+            "title": "Emu Android Height",
+            "type": "integer"
+          },
+          "emu_android_width": {
+            "default": 0,
+            "description": "模拟器安卓内部分辨率宽度 (0=不修改)",
+            "maximum": 7680.0,
+            "minimum": 0.0,
+            "title": "Emu Android Width",
+            "type": "integer"
+          },
+          "emu_lock_window": {
+            "default": "keep",
+            "description": "模拟器锁定窗口大小策略: keep(不干预) | lock(锁定大小) | unlock(允许缩放)",
+            "title": "Emu Lock Window",
+            "type": "string"
+          },
+          "emu_sync_resolution": {
+            "default": false,
+            "description": "模拟器冷启动前是否通过控制台 CLI 同步安卓内部分辨率与 DPI",
+            "title": "Emu Sync Resolution",
+            "type": "boolean"
+          },
+          "engine_hint": {
+            "default": "auto",
+            "description": "PC 游戏引擎指纹: auto(自动识别) | unity | unreal | custom",
+            "title": "Engine Hint",
+            "type": "string"
+          },
+          "launch_args_mode": {
+            "default": "preset",
+            "description": "PC 启动参数模式: preset(按预设生成) | custom(仅自定义参数) | none(不注入参数)",
+            "title": "Launch Args Mode",
+            "type": "string"
+          },
+          "pos_x": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选：Win32 校准目标左上角 X 坐标",
+            "title": "Pos X"
+          },
+          "pos_y": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选：Win32 校准目标左上角 Y 坐标",
+            "title": "Pos Y"
+          },
+          "post_launch_state": {
+            "default": "normal",
+            "description": "游戏启动后窗口状态: normal(保持正常) | focus(保持焦点) | no_activate(不抢焦点) | minimize(最小化游戏)",
+            "title": "Post Launch State",
+            "type": "string"
+          },
+          "target_height": {
+            "default": 0,
+            "description": "目标画面客户区高度 (0=不限制)",
+            "maximum": 4320.0,
+            "minimum": 0.0,
+            "title": "Target Height",
+            "type": "integer"
+          },
+          "target_monitor": {
+            "default": 0,
+            "description": "目标显示器序号 (0=跟随系统默认，1..N=指定显示器)",
+            "maximum": 16.0,
+            "minimum": 0.0,
+            "title": "Target Monitor",
+            "type": "integer"
+          },
+          "target_width": {
+            "default": 0,
+            "description": "目标画面客户区宽度 (0=不限制)",
+            "maximum": 7680.0,
+            "minimum": 0.0,
+            "title": "Target Width",
+            "type": "integer"
+          },
+          "win32_enforce": {
+            "default": false,
+            "description": "启动后是否启用 Win32 句柄强制校准窗口尺寸与无边框样式",
+            "title": "Win32 Enforce",
+            "type": "boolean"
+          },
+          "window_mode": {
+            "default": "keep",
+            "description": "目标窗口模式: keep(不干预) | borderless(无边框窗口) | windowed(窗口化) | fullscreen(全屏)",
+            "title": "Window Mode",
+            "type": "string"
+          }
+        },
+        "title": "WindowControlConfig",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "GameAutomationBox (GAB)",
+    "version": "0.7.3"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/": {
+      "get": {
+        "operationId": "serve_index__get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Serve Index"
+      }
+    },
+    "/api/adapters": {
+      "get": {
+        "operationId": "list_registered_adapters_api_adapters_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Registered Adapters"
+      }
+    },
+    "/api/adapters/draft": {
+      "post": {
+        "operationId": "generate_adapter_draft_api_adapters_draft_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftAdapterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate Adapter Draft"
+      }
+    },
+    "/api/adapters/{adapter_id}": {
+      "delete": {
+        "operationId": "delete_adapter_spec_api_adapters__adapter_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "adapter_id",
+            "required": true,
+            "schema": {
+              "title": "Adapter Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Adapter Spec"
+      },
+      "get": {
+        "operationId": "get_adapter_detail_api_adapters__adapter_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "adapter_id",
+            "required": true,
+            "schema": {
+              "title": "Adapter Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Adapter Detail"
+      },
+      "post": {
+        "operationId": "save_adapter_definition_api_adapters__adapter_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "adapter_id",
+            "required": true,
+            "schema": {
+              "title": "Adapter Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveAdapterYamlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Adapter Definition"
+      }
+    },
+    "/api/adapters/{adapter_id}/test": {
+      "post": {
+        "operationId": "test_adapter_against_local_dir_api_adapters__adapter_id__test_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "adapter_id",
+            "required": true,
+            "schema": {
+              "title": "Adapter Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestAdapterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Adapter Against Local Dir"
+      }
+    },
+    "/api/anomalies/clear": {
+      "post": {
+        "operationId": "clear_anomaly_reports_api_anomalies_clear_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Clear Anomaly Reports"
+      }
+    },
+    "/api/dialog/pick": {
+      "post": {
+        "description": "调用 Windows 原生文件夹/文件选择对话框（异步线程池执行，避免阻塞事件循环）",
+        "operationId": "open_native_file_dialog_api_dialog_pick_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DialogPickRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Native File Dialog"
+      }
+    },
+    "/api/emulators/packages": {
+      "get": {
+        "description": "扫描指定模拟器实例内已安装的第三方 Android 应用包名，辅助快速关联游戏",
+        "operationId": "list_emulator_packages_api_emulators_packages_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "emu_dir",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Emu Dir",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "index",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Index",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "adb_address",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Adb Address",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Emulator Packages"
+      }
+    },
+    "/api/events/poll": {
+      "get": {
+        "description": "HTTP 增量轮询备份通道（当环境不支持 WebSocket 时自动无缝降级）",
+        "operationId": "poll_realtime_events_api_events_poll_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Poll Realtime Events"
+      }
+    },
+    "/api/games": {
+      "post": {
+        "operationId": "save_game_entry_api_games_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GameEntry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Game Entry"
+      }
+    },
+    "/api/games/icon": {
+      "get": {
+        "description": "从游戏路径或已缓存的 Android 包名提取并输出透明 PNG 图标",
+        "operationId": "get_game_executable_icon_api_games_icon_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Path",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "package",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Package",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "emu_dir",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Emu Dir",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 64,
+              "title": "Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "v",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "V",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Game Executable Icon"
+      }
+    },
+    "/api/games/probe-emulator-window": {
+      "get": {
+        "description": "探测模拟器控制台能力、当前实例安卓分辨率及宿主机窗口矩形",
+        "operationId": "probe_emulator_window_api_games_probe_emulator_window_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "emu_dir",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Emu Dir",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "index",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Index",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "process_names",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Process Names",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Probe Emulator Window"
+      }
+    },
+    "/api/games/probe-pc-launch": {
+      "get": {
+        "description": "自查 PC 游戏引擎指纹、快捷方式参数及运行态进程脱敏命令行",
+        "operationId": "probe_pc_launch_api_games_probe_pc_launch_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "exec_path",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Exec Path",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "process_names",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Process Names",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Probe Pc Launch"
+      }
+    },
+    "/api/games/probe-processes": {
+      "get": {
+        "description": "探测游戏或模拟器关联的宿主机进程候选（结合驱动原生查询、目录锚定与运行态扫描）",
+        "operationId": "probe_game_processes_api_games_probe_processes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "platform",
+            "required": false,
+            "schema": {
+              "default": "emulator",
+              "title": "Platform",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "exec_path",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Exec Path",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "emu_dir",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Emu Dir",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Probe Game Processes"
+      }
+    },
+    "/api/games/test-emulator-window": {
+      "post": {
+        "description": "使用当前模拟器参数与窗口预设测试启动并校准宿主 HWND 定位",
+        "operationId": "test_emulator_window_api_games_test_emulator_window_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestEmulatorWindowRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Emulator Window"
+      }
+    },
+    "/api/games/test-pc-window": {
+      "post": {
+        "description": "使用当前 PC 自启动与窗口预设测试拉起游戏，并返回真实 HWND 客户区尺寸",
+        "operationId": "test_pc_window_api_games_test_pc_window_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestPcWindowRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Pc Window"
+      }
+    },
+    "/api/games/{game_id}": {
+      "delete": {
+        "operationId": "remove_game_entry_api_games__game_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "delete_tools",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Delete Tools",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Game Entry"
+      }
+    },
+    "/api/games/{game_id}/launch": {
+      "post": {
+        "description": "直接从游戏一级条目启动游戏程序（PC 客户端或模拟器/安卓客户端）",
+        "operationId": "launch_game_entry_api_games__game_id__launch_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "game_id",
+            "required": true,
+            "schema": {
+              "title": "Game Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Launch Game Entry"
+      }
+    },
+    "/api/history/{run_id}/log": {
+      "get": {
+        "description": "获取指定运行记录留档的完整终端监控日志",
+        "operationId": "get_history_task_log_api_history__run_id__log_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get History Task Log"
+      }
+    },
+    "/api/history/{run_id}/open-file": {
+      "post": {
+        "description": "在 Windows 系统默认文本编辑器中直接打开该运行记录的留档日志文件",
+        "operationId": "open_history_log_in_editor_api_history__run_id__open_file_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open History Log In Editor"
+      }
+    },
+    "/api/logs/clear": {
+      "post": {
+        "operationId": "clear_global_logs_api_logs_clear_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Clear Global Logs"
+      }
+    },
+    "/api/queues": {
+      "post": {
+        "operationId": "save_task_queue_api_queues_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskQueueConfig"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Task Queue"
+      }
+    },
+    "/api/queues/stop": {
+      "post": {
+        "operationId": "stop_task_queue_api_queues_stop_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Stop Task Queue"
+      }
+    },
+    "/api/queues/{queue_id}/start": {
+      "post": {
+        "operationId": "start_task_queue_api_queues__queue_id__start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "queue_id",
+            "required": true,
+            "schema": {
+              "title": "Queue Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Task Queue"
+      }
+    },
+    "/api/remote/auth": {
+      "post": {
+        "operationId": "authenticate_remote_pin_api_remote_auth_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoteAuthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Authenticate Remote Pin"
+      }
+    },
+    "/api/remote/auth-status": {
+      "get": {
+        "operationId": "get_remote_auth_status_api_remote_auth_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Remote Auth Status"
+      }
+    },
+    "/api/remote/config": {
+      "post": {
+        "operationId": "save_remote_access_config_api_remote_config_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoteConfigRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Remote Access Config"
+      }
+    },
+    "/api/remote/firewall-allow": {
+      "post": {
+        "operationId": "allow_windows_firewall_for_remote_api_remote_firewall_allow_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Allow Windows Firewall For Remote"
+      }
+    },
+    "/api/remote/generate-pin": {
+      "post": {
+        "operationId": "regenerate_remote_pin_api_remote_generate_pin_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Regenerate Remote Pin"
+      }
+    },
+    "/api/remote/info": {
+      "get": {
+        "operationId": "get_remote_access_info_api_remote_info_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Remote Access Info"
+      }
+    },
+    "/api/remote/logout": {
+      "post": {
+        "operationId": "logout_remote_session_api_remote_logout_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Logout Remote Session"
+      }
+    },
+    "/api/remote/pair": {
+      "post": {
+        "operationId": "exchange_pairing_code_api_remote_pair_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemotePairRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Exchange Pairing Code"
+      }
+    },
+    "/api/remote/pairing-qr": {
+      "post": {
+        "operationId": "build_mobile_pairing_qr_api_remote_pairing_qr_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairingQrRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Build Mobile Pairing Qr"
+      }
+    },
+    "/api/remote/restart-server": {
+      "post": {
+        "operationId": "restart_gab_server_binding_api_remote_restart_server_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Restart Gab Server Binding"
+      }
+    },
+    "/api/schedules": {
+      "post": {
+        "operationId": "save_schedule_item_api_schedules_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleItem"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Schedule Item"
+      }
+    },
+    "/api/schedules/{sched_id}": {
+      "delete": {
+        "operationId": "delete_schedule_item_api_schedules__sched_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sched_id",
+            "required": true,
+            "schema": {
+              "title": "Sched Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Schedule Item"
+      }
+    },
+    "/api/schedules/{sched_id}/stop": {
+      "post": {
+        "operationId": "stop_running_schedule_api_schedules__sched_id__stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sched_id",
+            "required": true,
+            "schema": {
+              "title": "Sched Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop Running Schedule"
+      }
+    },
+    "/api/schedules/{sched_id}/trigger": {
+      "post": {
+        "operationId": "manually_trigger_schedule_api_schedules__sched_id__trigger_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sched_id",
+            "required": true,
+            "schema": {
+              "title": "Sched Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scheduled",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Scheduled",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Manually Trigger Schedule"
+      }
+    },
+    "/api/settings": {
+      "post": {
+        "description": "保存全局预设与前端自定义设置（若静默定时唤醒或开机自启开关变更，自动同步系统底层）",
+        "operationId": "save_global_settings_api_settings_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GlobalPresetSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Global Settings"
+      }
+    },
+    "/api/state": {
+      "get": {
+        "description": "获取 GAB 全局配置、已注册适配器、运行状态、队列进度、定时计划运行态、历史记录与异常报告",
+        "operationId": "get_full_state_api_state_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Full State"
+      }
+    },
+    "/api/system/cancel-shutdown": {
+      "post": {
+        "description": "取消已触发的 Windows 系统关机倒计时 (shutdown /a)",
+        "operationId": "cancel_system_shutdown_api_system_cancel_shutdown_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Cancel System Shutdown"
+      }
+    },
+    "/api/system/exit": {
+      "post": {
+        "description": "彻底退出 GAB 后台服务进程",
+        "operationId": "exit_gab_backend_api_system_exit_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "stop_running_tools",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Stop Running Tools",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Exit Gab Backend"
+      }
+    },
+    "/api/system/game-processes": {
+      "get": {
+        "description": "实时扫描检测模拟器、游戏客户端与自动化脚本进程的运行状态与内存消耗",
+        "operationId": "get_system_game_processes_api_system_game_processes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get System Game Processes"
+      }
+    },
+    "/api/system/instance-info": {
+      "get": {
+        "description": "返回当前 GAB 后端进程的身份与工作目录信息，用于单实例探测与残留进程识别",
+        "operationId": "get_instance_info_api_system_instance_info_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Instance Info"
+      }
+    },
+    "/api/system/kill-all-games": {
+      "post": {
+        "description": "一键清理并强行终止所有相关的游戏客户端与模拟器残余进程",
+        "operationId": "kill_all_game_processes_api_system_kill_all_games_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/KillAllGamesRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Req"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Kill All Game Processes"
+      }
+    },
+    "/api/system/kill-process": {
+      "post": {
+        "description": "强行终止指定的进程 (PID、进程名或 ADB 模拟器内包名)",
+        "operationId": "kill_single_process_api_system_kill_process_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KillProcessRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Kill Single Process"
+      }
+    },
+    "/api/system/open-url": {
+      "post": {
+        "description": "在本机系统默认浏览器中打开受信任的 GitHub 页面",
+        "operationId": "open_external_url_api_system_open_url_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenExternalUrlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open External Url"
+      }
+    },
+    "/api/system/self-update/apply": {
+      "post": {
+        "description": "在本机便携运行态下触发 GAB 下载校验并平滑覆盖升级",
+        "operationId": "apply_gab_self_update_api_system_self_update_apply_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Apply Gab Self Update"
+      }
+    },
+    "/api/system/self-update/check": {
+      "get": {
+        "description": "检查 GAB 自身在 GitHub Releases 上的最新版本",
+        "operationId": "check_gab_self_update_api_system_self_update_check_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "force",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Force",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Gab Self Update"
+      }
+    },
+    "/api/system/self-update/status": {
+      "get": {
+        "description": "读取 GAB 当前版本、是否便携态及最近一次自更新检查/下载进度",
+        "operationId": "get_gab_self_update_status_api_system_self_update_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Gab Self Update Status"
+      }
+    },
+    "/api/system/tray-notify": {
+      "post": {
+        "description": "由本机前端触发托盘气泡通知（如首次关闭窗口收起至托盘时的轻量提示）",
+        "operationId": "send_system_tray_notification_api_system_tray_notify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrayNotifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send System Tray Notification"
+      }
+    },
+    "/api/system/tray-status": {
+      "get": {
+        "description": "查询系统托盘运行态与 Windows 开机静默自启注册状态",
+        "operationId": "get_system_tray_status_api_system_tray_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get System Tray Status"
+      }
+    },
+    "/api/tools": {
+      "post": {
+        "operationId": "save_tool_config_api_tools_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolConfig"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Tool Config"
+      }
+    },
+    "/api/tools/inspect": {
+      "post": {
+        "operationId": "inspect_tool_directory_api_tools_inspect_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InspectDirRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Inspect Tool Directory"
+      }
+    },
+    "/api/tools/inspect-cli": {
+      "post": {
+        "operationId": "inspect_tool_cli_options_api_tools_inspect_cli_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InspectCliRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Inspect Tool Cli Options"
+      }
+    },
+    "/api/tools/local-discovery/import": {
+      "post": {
+        "operationId": "import_local_discovered_tools_api_tools_local_discovery_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalDiscoveryImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Local Discovered Tools"
+      }
+    },
+    "/api/tools/local-discovery/inspect-candidate": {
+      "post": {
+        "operationId": "inspect_local_candidate_api_tools_local_discovery_inspect_candidate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalDiscoveryInspectCandidateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Inspect Local Candidate"
+      }
+    },
+    "/api/tools/local-discovery/open-dir": {
+      "post": {
+        "operationId": "open_local_tools_directory_api_tools_local_discovery_open_dir_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Open Local Tools Directory"
+      }
+    },
+    "/api/tools/local-discovery/scan": {
+      "get": {
+        "operationId": "scan_local_tools_api_tools_local_discovery_scan_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Scan Local Tools"
+      }
+    },
+    "/api/tools/local-discovery/summary": {
+      "get": {
+        "operationId": "get_local_tools_summary_api_tools_local_discovery_summary_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Local Tools Summary"
+      }
+    },
+    "/api/tools/{tool_id}": {
+      "delete": {
+        "operationId": "remove_tool_config_api_tools__tool_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tool_id",
+            "required": true,
+            "schema": {
+              "title": "Tool Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Tool Config"
+      }
+    },
+    "/api/tools/{tool_id}/blackbox-profile": {
+      "delete": {
+        "description": "清除脚本卡片的黑盒配置模板（不动工具磁盘源文件）",
+        "operationId": "clear_tool_blackbox_profile_api_tools__tool_id__blackbox_profile_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tool_id",
+            "required": true,
+            "schema": {
+              "title": "Tool Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clear Tool Blackbox Profile"
+      },
+      "post": {
+        "description": "只读捕获工具当前磁盘配置文件为卡片黑盒模板（运行前快照替换，结束后无损还原）",
+        "operationId": "capture_tool_blackbox_profile_api_tools__tool_id__blackbox_profile_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tool_id",
+            "required": true,
+            "schema": {
+              "title": "Tool Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlackboxProfileCaptureRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Capture Tool Blackbox Profile"
+      }
+    },
+    "/api/tools/{tool_id}/check-update": {
+      "post": {
+        "operationId": "check_tool_update_api_tools__tool_id__check_update_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tool_id",
+            "required": true,
+            "schema": {
+              "title": "Tool Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Tool Update"
+      }
+    },
+    "/api/tools/{tool_id}/config-file": {
+      "get": {
+        "operationId": "read_tool_config_file_slot_api_tools__tool_id__config_file_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tool_id",
+            "required": true,
+            "schema": {
+              "title": "Tool Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Tool Config File Slot"
+      }
+    },
+    "/api/tools/{tool_id}/config-schema": {
+      "get": {
+        "operationId": "probe_tool_config_schema_api_tools__tool_id__config_schema_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tool_id",
+            "required": true,
+            "schema": {
+              "title": "Tool Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "instance_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Instance Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sequence_key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Sequence Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Probe Tool Config Schema"
+      }
+    },
+    "/api/tools/{tool_id}/config-snapshots": {
+      "get": {
+        "operationId": "list_tool_config_snapshots_api_tools__tool_id__config_snapshots_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tool_id",
+            "required": true,
+            "schema": {
+              "title": "Tool Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Tool Config Snapshots"
+      }
+    },
+    "/api/tools/{tool_id}/config-snapshots/{snapshot_id}/restore": {
+      "post": {
+        "operationId": "restore_tool_config_snapshot_api_tools__tool_id__config_snapshots__snapshot_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tool_id",
+            "required": true,
+            "schema": {
+              "title": "Tool Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Tool Config Snapshot"
+      }
+    },
+    "/api/tools/{tool_id}/execute-update": {
+      "post": {
+        "operationId": "execute_tool_update_api_tools__tool_id__execute_update_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tool_id",
+            "required": true,
+            "schema": {
+              "title": "Tool Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Execute Tool Update"
+      }
+    },
+    "/api/tools/{tool_id}/icon": {
+      "get": {
+        "operationId": "get_tool_executable_icon_api_tools__tool_id__icon_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tool_id",
+            "required": true,
+            "schema": {
+              "title": "Tool Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 48,
+              "title": "Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "v",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "V",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Tool Executable Icon"
+      }
+    },
+    "/api/tools/{tool_id}/launch-gui": {
+      "post": {
+        "operationId": "launch_tool_gui_api_tools__tool_id__launch_gui_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tool_id",
+            "required": true,
+            "schema": {
+              "title": "Tool Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "background",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Background",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Launch Tool Gui"
+      }
+    },
+    "/api/tools/{tool_id}/preset-sequence": {
+      "post": {
+        "description": "保存或清除脚本卡片的非破坏性任务序列预设（仅写入 GAB 配置，不动工具磁盘源文件）",
+        "operationId": "save_tool_preset_sequence_api_tools__tool_id__preset_sequence_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tool_id",
+            "required": true,
+            "schema": {
+              "title": "Tool Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolPresetSequenceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Tool Preset Sequence"
+      }
+    },
+    "/api/tools/{tool_id}/run": {
+      "post": {
+        "operationId": "run_single_tool_api_tools__tool_id__run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tool_id",
+            "required": true,
+            "schema": {
+              "title": "Tool Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunToolRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Single Tool"
+      }
+    },
+    "/api/tools/{tool_id}/stdin": {
+      "post": {
+        "operationId": "send_tool_stdin_api_tools__tool_id__stdin_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tool_id",
+            "required": true,
+            "schema": {
+              "title": "Tool Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StdinRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Tool Stdin"
+      }
+    },
+    "/api/tools/{tool_id}/stop": {
+      "post": {
+        "operationId": "stop_single_tool_api_tools__tool_id__stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tool_id",
+            "required": true,
+            "schema": {
+              "title": "Tool Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kill_game",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Kill Game",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop Single Tool"
+      }
+    },
+    "/api/tools/{tool_id}/stop-web-service": {
+      "post": {
+        "operationId": "stop_tool_web_service_api_tools__tool_id__stop_web_service_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tool_id",
+            "required": true,
+            "schema": {
+              "title": "Tool Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop Tool Web Service"
+      }
+    },
+    "/api/tools/{tool_id}/update-progress": {
+      "get": {
+        "operationId": "get_tool_update_progress_api_tools__tool_id__update_progress_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tool_id",
+            "required": true,
+            "schema": {
+              "title": "Tool Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Tool Update Progress"
+      }
+    },
+    "/api/tools/{tool_id}/web-takeover": {
+      "post": {
+        "operationId": "takeover_tool_web_service_api_tools__tool_id__web_takeover_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tool_id",
+            "required": true,
+            "schema": {
+              "title": "Tool Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "auto_start",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Auto Start",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Takeover Tool Web Service"
+      }
+    },
+    "/api/tools/{tool_id}/window-takeover": {
+      "post": {
+        "operationId": "takeover_tool_native_window_api_tools__tool_id__window_takeover_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tool_id",
+            "required": true,
+            "schema": {
+              "title": "Tool Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "default": "focus",
+              "title": "Action",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "auto_start",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Auto Start",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Takeover Tool Native Window"
+      }
+    },
+    "/api/window/monitors": {
+      "get": {
+        "description": "枚举当前主机所有可用显示器，供 PC 多显示器启动与窗口定位选择",
+        "operationId": "list_window_monitors_api_window_monitors_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Window Monitors"
+      }
+    },
+    "/m": {
+      "get": {
+        "operationId": "serve_mobile_portal_m_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Serve Mobile Portal"
+      }
+    },
+    "/m/": {
+      "get": {
+        "operationId": "serve_mobile_portal_m__get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Serve Mobile Portal"
+      }
+    },
+    "/manifest.webmanifest": {
+      "get": {
+        "operationId": "serve_pwa_manifest_manifest_webmanifest_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Serve Pwa Manifest"
+      }
+    },
+    "/mobile": {
+      "get": {
+        "operationId": "serve_mobile_portal_mobile_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Serve Mobile Portal"
+      }
+    },
+    "/next": {
+      "get": {
+        "operationId": "serve_next_index_next_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Serve Next Index"
+      }
+    },
+    "/next/": {
+      "get": {
+        "operationId": "serve_next_index_next__get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Serve Next Index"
+      }
+    },
+    "/next/{subpath}": {
+      "get": {
+        "operationId": "serve_next_subpath_next__subpath__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subpath",
+            "required": true,
+            "schema": {
+              "title": "Subpath",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Serve Next Subpath"
+      }
+    },
+    "/sw.js": {
+      "get": {
+        "operationId": "serve_pwa_service_worker_sw_js_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Serve Pwa Service Worker"
+      }
+    }
+  }
+}

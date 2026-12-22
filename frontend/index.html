@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>GAB · Optical Console</title>
+    <script>
+      (function () {
+        try {
+          var d = document.documentElement;
+          var f = { theme: "oled", prism: "on", ambient: "off", font: "geist" };
+          var k = "optical-lens-config-v3";
+          var p = {};
+          if (k) {
+            try {
+              var s = localStorage.getItem(k);
+              if (s) {
+                var o = JSON.parse(s);
+                if (o && typeof o === "object") p = o;
+              }
+            } catch (e) {}
+          }
+          var T = { oled: 1, white: 1, "deep-cyan": 1, "eclipse-red": 1 };
+          var P = { on: 1, apo: 1 };
+          var A = { on: 1, off: 1 };
+          var F = { geist: 1, inter: 1 };
+          d.setAttribute("data-theme", T[p.theme] === 1 ? p.theme : f.theme);
+          d.setAttribute("data-prism", P[p.prism] === 1 ? p.prism : f.prism);
+          d.setAttribute("data-ambient", A[p.ambient] === 1 ? p.ambient : f.ambient);
+          d.setAttribute("data-font", F[p.font] === 1 ? p.font : f.font);
+          var r =
+            typeof p.reduced === "boolean"
+              ? p.reduced
+              : typeof f.reduced === "boolean"
+                ? f.reduced
+                : !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+          d.setAttribute("data-optical-reduced", r ? "true" : "false");
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

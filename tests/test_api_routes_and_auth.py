@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from gab.adapters.registry import AdapterRegistry
+from gab.api import server as server_module
 from gab.api.server import app
 from gab.core.config import config_manager
 from gab.core.models import OnStuckPolicy, ScheduleItem, TaskQueueConfig, TaskRunRecord, ToolConfig, WatchdogConfig
@@ -463,6 +464,76 @@ class TestLauncherAndResidentWatchdog(unittest.TestCase):
         finally:
             config_manager.config.tools = orig_tools
             config_manager.config.games = orig_games
+
+
+class TestNextPreviewRouting(unittest.TestCase):
+    def _client(self) -> TestClient:
+        return TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
+
+    def test_unbuilt_dist_returns_503_with_build_hint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            web_dir = Path(tmp) / "web"
+            web_dir.mkdir(parents=True)
+            with patch.object(server_module, "WEB_DIR", web_dir):
+                resp = self._client().get("/next")
+                self.assertEqual(resp.status_code, 503)
+                self.assertIn("npm --prefix frontend run build", resp.text)
+                self.assertIn("http://127.0.0.1:5173/next/", resp.text)
+                self.assertIn('href="/"', resp.text)
+
+    def test_built_dist_spa_fallback_and_assets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            web_dir = Path(tmp) / "web"
+            dist_dir = web_dir / "dist"
+            assets_dir = dist_dir / "assets"
+            assets_dir.mkdir(parents=True)
+            (dist_dir / "index.html").write_text("<!doctype html><div id=\"app\">next</div>", encoding="utf-8")
+            (assets_dir / "app.js").write_text("console.log('next-preview');", encoding="utf-8")
+
+            with patch.object(server_module, "WEB_DIR", web_dir):
+                client = self._client()
+
+                r_root = client.get("/next")
+                self.assertEqual(r_root.status_code, 200)
+                self.assertIn('id="app"', r_root.text)
+                self.assertIn("no-store", r_root.headers.get("cache-control", ""))
+
+                r_slash = client.get("/next/")
+                self.assertEqual(r_slash.status_code, 200)
+                self.assertIn("no-store", r_slash.headers.get("cache-control", ""))
+
+                r_spa = client.get("/next/dashboard")
+                self.assertEqual(r_spa.status_code, 200)
+                self.assertIn('id="app"', r_spa.text)
+                self.assertIn("no-store", r_spa.headers.get("cache-control", ""))
+
+                r_asset = client.get("/next/assets/app.js")
+                self.assertEqual(r_asset.status_code, 200)
+                self.assertIn("next-preview", r_asset.text)
+                self.assertNotIn("no-store", r_asset.headers.get("cache-control", ""))
+
+                r_missing = client.get("/next/assets/missing.js")
+                self.assertEqual(r_missing.status_code, 404)
+
+    def test_path_traversal_never_leaks_files_outside_dist(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            web_dir = Path(tmp) / "web"
+            dist_dir = web_dir / "dist"
+            dist_dir.mkdir(parents=True)
+            (dist_dir / "index.html").write_text("<html>ok</html>", encoding="utf-8")
+            (Path(tmp) / "secret.txt").write_text("TOP-SECRET-PARENT", encoding="utf-8")
+            (web_dir / "secret.txt").write_text("TOP-SECRET-WEB", encoding="utf-8")
+
+            with patch.object(server_module, "WEB_DIR", web_dir):
+                client = self._client()
+                for url in (
+                    "/next/..%2Fsecret.txt",
+                    "/next/..%2F..%2Fsecret.txt",
+                ):
+                    resp = client.get(url)
+                    self.assertEqual(resp.status_code, 404, f"Expected 404 for {url}")
+                    self.assertNotIn("TOP-SECRET", resp.text)
+                    self.assertNotIn("TOP-SECRET", str(dict(resp.headers)))
 
 
 if __name__ == "__main__":

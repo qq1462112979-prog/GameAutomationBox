@@ -1,6 +1,6 @@
 # GameAutomationBox (GAB) 产品需求与架构边界 (PRD)
 
-> 版本基线：`v0.7.2`（与 `package.json` / `pyproject.toml` 保持一致）。竞品对比与路线图取舍见 [`COMPETITIVE_ANALYSIS_AND_ROADMAP.md`](./COMPETITIVE_ANALYSIS_AND_ROADMAP.md)。
+> 版本基线：`v0.7.3`（与 `package.json` / `pyproject.toml` 保持一致）。竞品对比与路线图取舍见 [`COMPETITIVE_ANALYSIS_AND_ROADMAP.md`](./COMPETITIVE_ANALYSIS_AND_ROADMAP.md)。
 
 ## 1. 产品目标
 

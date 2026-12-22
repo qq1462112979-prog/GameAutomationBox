@@ -84,16 +84,19 @@ Windows 自动化存在 **4 个物理互斥瓶颈**：单会话全局唯一键�
    * 沉淀社区适配器贡献指南与快速验证流程，让外部贡献者无需理解整个 Python/Rust 工程即可提交新的 YAML 适配器。
 
 ### P1：架构减负与差异化护城河深挖
-3. **现行前端视觉与字体全局调优（Issue `#45` 已立项，先行于 `tokens.css` 落地）**：
+3. **Frontend Refactor Phase 0：设计基准切换为 `Vercel × Optical Lens v3.0`（已启动，Issue `#45` 并入新架构）**：
    * **保留核心设计原则**：完整保留“折叠即摘要、展开即工作台”的高效紧凑布局与现有交互密度。
-   * **参考 `BBChannel+` 视觉分层**：在 [`tokens.css`](../gab/web/tokens.css) 层先行推进全局字体角色重构（UI 正文 / 英文 HUD 展示 / 等宽数值 `tabular-nums` 分层）、静态元数据 Badge 色彩降噪与高频/低频动作按钮收拢，该套 Token 规范后续可直接作为 React 迁移的设计基准。
-4. **前端向 `Vite + React + TypeScript + shadcn/ui` 渐进式重构（留待 `BBChannel+` 定型后作为参考推进）**：
-   * **止血红线（重构启动前立即生效）**：停止在现有原生前端中继续堆砌“整块 `innerHTML` 重绘 + `main.js` 全局 `onclick` 回调”新模块，过渡期新增交互一律采用事件委托或隔离边界。
-   * **目标技术栈**：待兄弟 React 项目 **BBChannel+** 完成自身动态样式与交互打磨后，将其组件化与交互模式作为参考基准，引入 **Vite + React + TypeScript + Tailwind CSS + shadcn/ui（Radix UI）**，淘汰手写基础 UI 控件与 DOM diff 补丁，并基于 FastAPI OpenAPI Schema 生成前后端强类型契约。
-   * **演进方式（严禁停工大重写）**：
-     1. 保持 **FastAPI 静态目录托管 + 单体/便携打包形态不变**，将构建产物输出至静态目录（如 `gab/web/dist/`），开发期通过 Vite dev server 代理 API/WebSocket；
-     2. 优先搭建新前端工程壳子，**按视图/功能域渐进迁移**（优先切入高交互复杂度的控制台、流水线编排与工具配置面板，复用已调优的视觉 Token 语义与 `/m` 移动端接口契约）；
-     3. 同步改造工程配套：在 [`scripts/build_desktop.py`](../scripts/build_desktop.py) 与 [`scripts/build_release.py`](../scripts/build_release.py) 中串联 `npm run build`；切换前端测试与校验体系（如 ESLint / TypeScript / Vitest + Playwright E2E），并同步修订 [`AGENTS.md`](../AGENTS.md) 第 2 节中关于原生 ES Modules 与禁用 Tailwind 的旧约束。
+   * **参考 `Vercel × Optical Lens (v3.0)` 设计体系**：以 Vercel 式高对比极简视觉与 Optical Lens v3.0 交互规范为唯一设计基准，作为内部基础层（vendored foundation）纳入 `frontend/src/optical/`，上游为 `@optical-lens/template v3.0.0`。Phase 0 即在新工程内落地全局字体角色重构（UI 正文 / 英文 HUD 展示 / 等宽数值 `tabular-nums` 分层）、静态元数据 Badge 色彩降噪与高频/低频动作按钮收拢。
+   * **旧前端冻结（`gab/web/` FROZEN）**：自 Phase 0 起，原生 ES Modules 前端 `gab/web/` 进入**冻结维护模式（仅接受 bugfix）**，不再承接新功能或大规模视觉改动；开放中的 UI Issue `#45`（字体角色 + Badge/动作层级）、`#46`（脚本卡片交互重构）与 `#47`（统一列表排序交互）统一收拢到新前端重构里程碑中实施，不再在旧 DOM 栈上重复投入。
+4. **前端向 `Vite 6 + React 19 + TypeScript + Tailwind v4` 渐进式重构（`Vercel × Optical Lens v3.0` 驱动，分 4 阶段推进）**：
+   * **止血红线（立即生效）**：`gab/web/` 仅接受缺陷修复；停止在旧原生前端中继续堆砌“整块 `innerHTML` 重绘 + `main.js` 全局 `onclick` 回调”新模块，所有新增 UI 能力一律进入新前端工程。
+   * **目标技术栈**：**Vite 6 + React 19 + TypeScript + Tailwind CSS v4**，内置 vendored **`Vercel × Optical Lens v3.0`**（`frontend/src/optical/`，上游 `@optical-lens/template v3.0.0`），淘汰手写基础 UI 控件与 DOM diff 补丁，并基于 FastAPI OpenAPI Schema 生成前后端强类型契约。
+   * **四阶段演进路线（严禁停工大重写）**：
+     - **Phase 0（工程底座）**：搭建 `frontend/`（Vite 6 + React 19 + TS + Tailwind v4）脚手架 + vendored Optical Lens v3.0 + OpenAPI TypeScript codegen + FastAPI `/next` 预览路由（构建产物输出至 `gab/web/dist/`）。
+     - **Phase 1（壳层与实时能力）**：迁移应用壳层、实时同步（WebSocket）与诊断视图，对齐鉴权与 `/ws` 契约。
+     - **Phase 2（核心业务视图）**：迁移 Dashboard、Tools、WebUI 接管与 Settings，并在新架构内闭环 Issue `#45`、`#46`、`#47`。
+     - **Phase 3（收尾切换）**：迁移 `/m` 移动端 PWA，切换构建与 CI 流水线至新前端，下线旧原生前端。
+   * **工程配套**：在 [`scripts/build_desktop.py`](../scripts/build_desktop.py) 与 [`scripts/build_release.py`](../scripts/build_release.py) 中串联 `npm run build`；逐步切换前端测试与校验体系（TypeScript / Vitest + Playwright E2E），并同步修订 [`AGENTS.md`](../AGENTS.md) 第 2 节的旧约束（过渡期双轨并存）。
 5. **优化“第一公里”与异常诊断可读性**：
    * 强化本地工具扫描与一键引导体验；为 Watchdog 的超时/关键词拦截提供更直观的摘要视图（而不仅仅是原始终端文本）。
 6. **打透内置 WebUI 接管与移动端 `/m` 远程控台**：

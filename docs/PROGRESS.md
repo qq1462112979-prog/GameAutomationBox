@@ -18,9 +18,9 @@
 
 ## 2. 活跃优先级（下一迭代候选）
 
-1. **适配器生态扩展**：优先补充经实测核实的第三方工具 YAML 契约与测试夹具，保持内核零特判。
-2. **可观测性与诊断**：持续增强日志脱敏、异常归因与运行历史追溯体验。
-3. **界面一致性与可访问性**：继续收敛 PC / 移动端 Design Tokens 与交互细节，零内联样式增量。
+1. **Frontend Refactor Phase 0（Vercel × Optical Lens v3.0）**：搭建 `frontend/`（Vite 6 + React 19 + TypeScript + Tailwind v4）+ 内置底座 `frontend/src/optical/`（上游 `@optical-lens/template v3.0.0`）+ OpenAPI TS codegen + FastAPI `/next` 预览路由；旧原生前端 `gab/web/` 冻结为 bugfix-only；Issue `#45` / `#46` / `#47` 并入新前端里程碑实施，不再在旧 DOM 栈重复投入。
+2. **P0 Notification Hook & Adapter Ecosystem**：在调度终局与 Watchdog 节点补齐通用通知推送出口；扩展经实测核实的 `specs/*.yml` 适配器生态，保持内核零特判。
+3. **可观测性与诊断**：持续增强日志脱敏、异常归因与运行历史追溯体验。
 4. **测试覆盖**：围绕新服务 / 新路由补充隔离型单元测试与 Playwright 冒烟用例，保持 CI 全绿。
 5. **文档同步**：模块增删、拆分或目录调整时同步更新根目录 `AGENTS.md` 第 1 节代码地图与相关文档。
 
@@ -37,4 +37,4 @@
 | 7 | Python 静态类型 Pyrefly `--min-severity warn` 零告警；依赖声明版本上界 | CI `pyrefly`、`audit_repo.py` 依赖检查 |
 | 8 | 发版同步 5 处版本号文件及 `CHANGELOG.md` | `bump_version.py`、`audit_repo.py` 版本一致性检查 |
 | 9 | 根目录仅保留 `README.md`、`AGENTS.md`、`CHANGELOG.md` 与 `LICENSE` 等基础文件；文档禁止个人机器绝对路径 | `audit_repo.py --scope global --ci` |
-| 10 | 前端原生 ES Modules + `tokens.css` Design Tokens，禁止静态内联样式与 Tailwind | `check_frontend.py --strict` |
+| 10 | 前端双轨过渡：旧 `gab/web/` 冻结维护（仅 bugfix，继续遵守原生 ES Modules + `tokens.css`、禁止静态内联样式与 Tailwind）；新 `frontend/` 采用 `Vercel × Optical Lens v3.0` + React + TS + Tailwind v4，构建产物输出至 `gab/web/dist/`（`/next` 预览） | 旧 `gab/web/` 由 `check_frontend.py --strict` 强制校验；新 `frontend/` 遵循 `frontend/DESIGN_MAPPING.md` |
