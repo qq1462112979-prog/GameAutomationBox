@@ -115,23 +115,62 @@ export function LeftNav({
   const renderItem = (item: NavItemDef) => {
     const active = item.id === resolvedActiveView;
     const hasBadge = item.badge !== undefined;
+    const badgeValue = item.badge ?? 0;
+    const commonProps = {
+      type: "button" as const,
+      id: item.id === "tools" ? "navToolsDiscoveryButton" : undefined,
+      "aria-current": active ? ("page" as const) : undefined,
+      "aria-label": collapsed ? item.label : undefined,
+      title: item.tooltip,
+      onClick: () => handleNavigate(item.id),
+    };
+
+    if (collapsed) {
+      return (
+        <button
+          key={item.id}
+          {...commonProps}
+          className={`group relative mx-auto flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl transition-colors duration-150 ${
+            active
+              ? "bg-surface-2 text-ink-primary"
+              : "text-ink-muted hover:bg-surface-2 hover:text-ink-primary"
+          }`}
+        >
+          <span className="relative inline-flex h-4 w-4 shrink-0 items-center justify-center">
+            {item.icon}
+            {item.showDiscoveryDot ? (
+              <span
+                id="navToolsDiscoveryDot"
+                className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-status-info ring-2 ring-surface-1 motion-safe:animate-pulse"
+                title={`本地 tools/ 目录发现 ${localDiscoveryCount} 个未纳管脚本`}
+                aria-hidden="true"
+              />
+            ) : null}
+            {!item.showDiscoveryDot && hasBadge && badgeValue > 0 ? (
+              <span className="optical-tabular absolute -right-2 -top-1.5 inline-flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-surface-3 px-0.5 font-mono text-[9px] leading-none text-ink-secondary">
+                {badgeValue > 99 ? "99+" : badgeValue}
+              </span>
+            ) : null}
+            {item.showUpdateDot ? (
+              <span
+                className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-accent-fg ring-2 ring-surface-1"
+                title="有可用更新"
+                aria-label="有可用更新"
+              />
+            ) : null}
+          </span>
+        </button>
+      );
+    }
+
     return (
       <button
         key={item.id}
-        type="button"
-        id={
-          item.id === "tools" ? "navToolsDiscoveryButton" : undefined
-        }
-        aria-current={active ? "page" : undefined}
-        aria-label={collapsed ? item.label : undefined}
-        title={item.tooltip}
-        onClick={() => handleNavigate(item.id)}
-        className={`group relative flex h-9 w-full min-w-0 shrink-0 cursor-pointer items-center whitespace-nowrap rounded-opt-md text-xs font-medium transition-colors duration-150 ${
-          collapsed ? "justify-center gap-0 px-0" : "gap-2.5 px-2.5"
-        } ${
+        {...commonProps}
+        className={`group relative flex w-full min-w-0 shrink-0 cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-medium transition-colors duration-150 ${
           active
             ? "bg-surface-2 text-ink-primary"
-            : "text-ink-muted hover:bg-surface-hover hover:text-ink-primary"
+            : "text-ink-muted hover:bg-surface-2 hover:text-ink-primary"
         }`}
       >
         {active ? (
@@ -142,41 +181,11 @@ export function LeftNav({
         ) : null}
         <span className="relative inline-flex h-4 w-4 shrink-0 items-center justify-center">
           {item.icon}
-          {collapsed && item.showDiscoveryDot ? (
-            <span
-              id="navToolsDiscoveryDot"
-              className="absolute -right-1.5 -top-1.5 h-2 w-2 rounded-full bg-status-info ring-2 ring-surface-1 motion-safe:animate-pulse"
-              title={`本地 tools/ 目录发现 ${localDiscoveryCount} 个未纳管脚本`}
-              aria-hidden="true"
-            />
-          ) : null}
-          {collapsed && !item.showDiscoveryDot && hasBadge && (item.badge ?? 0) > 0 ? (
-            <span className="optical-tabular absolute -right-2 -top-1.5 inline-flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-surface-3 px-0.5 font-mono text-[9px] leading-none text-ink-secondary">
-              {(item.badge ?? 0) > 99 ? "99+" : item.badge}
-            </span>
-          ) : null}
-          {collapsed && item.showUpdateDot ? (
-            <span
-              className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-accent-fg ring-2 ring-surface-1"
-              title="有可用更新"
-              aria-label="有可用更新"
-            />
-          ) : null}
         </span>
-        <span
-          className={`min-w-0 truncate overflow-hidden whitespace-nowrap ${COLLAPSE_MOTION_CLASS} ${
-            collapsed ? "max-w-0 opacity-0" : "max-w-[120px] opacity-100"
-          }`}
-          aria-hidden={collapsed || undefined}
-        >
+        <span className="min-w-0 truncate overflow-hidden whitespace-nowrap">
           {item.label}
         </span>
-        <span
-          className={`ml-auto inline-flex shrink-0 items-center gap-1.5 overflow-hidden whitespace-nowrap ${COLLAPSE_MOTION_CLASS} ${
-            collapsed ? "max-w-0 opacity-0" : "max-w-20 opacity-100"
-          }`}
-          aria-hidden={collapsed || undefined}
-        >
+        <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 overflow-hidden whitespace-nowrap">
           {item.showDiscoveryDot ? (
             <span
               id="navToolsDiscoveryDot"
@@ -185,9 +194,7 @@ export function LeftNav({
               aria-label="本地发现未纳管脚本"
             />
           ) : null}
-          {hasBadge ? (
-            <NavBadge value={item.badge ?? 0} active={active} />
-          ) : null}
+          {hasBadge ? <NavBadge value={badgeValue} active={active} /> : null}
           {item.showUpdateDot ? (
             <span
               className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent-fg"
@@ -199,7 +206,6 @@ export function LeftNav({
       </button>
     );
   };
-
   const settingsItem: NavItemDef = {
     id: "settings",
     label: "全局设置",
@@ -236,7 +242,11 @@ export function LeftNav({
           aria-expanded={!collapsed}
           title={collapsed ? "展开左侧导航" : "折叠左侧导航"}
           onClick={handleToggleCollapse}
-          className="optical-btn-ghost inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full"
+          className={`optical-btn-ghost inline-flex shrink-0 cursor-pointer items-center justify-center transition-colors duration-150 ${
+            collapsed
+              ? "mx-auto flex h-9 w-9 rounded-xl"
+              : "h-6 w-6 rounded-full"
+          }`}
         >
           {collapsed ? (
             <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />

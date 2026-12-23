@@ -237,7 +237,6 @@ export function HistoryLogDrawer({ record, onClose }: HistoryLogDrawerProps) {
                 <FileText className="h-4 w-4" />
               </span>
               <div className="min-w-0">
-                <p className="gab-eyebrow">Run History Log</p>
                 <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-2">
                   <h2 className="truncate text-base font-medium text-ink-primary">{displayName}</h2>
                   <span
@@ -291,7 +290,7 @@ export function HistoryLogDrawer({ record, onClose }: HistoryLogDrawerProps) {
             </div>
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-divider bg-surface-1/60 px-5 py-2 text-xs text-ink-muted">
+          <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-divider bg-surface-3/60 px-5 py-2 text-xs text-ink-muted">
             <span className="inline-flex min-w-0 items-center gap-1">
               <span className="text-ink-subtle">运行 ID</span>
               <span className="truncate font-mono text-ink-secondary">{runId}</span>
@@ -340,7 +339,7 @@ export function HistoryLogDrawer({ record, onClose }: HistoryLogDrawerProps) {
             ) : null}
           </div>
 
-          <div className="min-h-0 flex-1 overflow-hidden bg-surface-1/40 p-3.5">
+          <div className="min-h-0 flex-1 overflow-hidden bg-surface-3/40 p-3.5">
             <OpticalScrollArea
               className="h-full w-full overflow-hidden rounded-xl bg-canvas"
               viewportClassName="h-full overflow-y-auto p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words text-ink-primary"

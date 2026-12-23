@@ -614,7 +614,7 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
           event.preventDefault();
           event.stopPropagation();
         }}
-        className="fixed z-[9990] max-h-[min(420px,calc(100vh-16px))] min-w-[188px] max-w-[280px] overflow-y-auto rounded-xl border border-border-subtle border-divider bg-surface-2 p-1 text-ink-primary shadow-2xl"
+        className="fixed z-[9990] max-h-[min(420px,calc(100vh-16px))] min-w-[188px] max-w-[280px] overflow-y-auto rounded-xl border border-divider bg-surface-2 p-1 text-ink-primary shadow-2xl"
       >
         {hasHeader ? (
           <div className="border-b border-divider/60 px-2.5 py-1.5">

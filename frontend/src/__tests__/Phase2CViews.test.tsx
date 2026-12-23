@@ -289,6 +289,7 @@ function makeSelfUpdateStatus(
 beforeEach(() => {
   vi.restoreAllMocks();
   window.localStorage.clear();
+  window.localStorage.removeItem("gab_open_webui_tool_ids");
   clearOpticalAttrs();
   document.getElementById("optical-viewport")?.remove();
 
@@ -408,6 +409,35 @@ afterEach(() => {
 });
 
 describe("WebuiView", () => {
+  it("starts on the blank launcher tab with only WebUI-capable tool cards and no 显示全部脚本 button", () => {
+    storeMock.state = makeState({
+      tools: [
+        makeTool({
+          id: "t-web",
+          name: "WebUI 脚本",
+          web_ui_url: "http://127.0.0.1:8080",
+        }),
+        makeTool({ id: "t-plain", name: "普通脚本" }),
+      ],
+    });
+
+    render(<WebuiView />);
+
+    expect(screen.getByRole("tab", { name: "空白标签页" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByText("选择要接管的 WebUI 脚本")).toBeInTheDocument();
+    expect(screen.getByText("WebUI 脚本")).toBeInTheDocument();
+    expect(screen.queryByText("普通脚本")).not.toBeInTheDocument();
+    expect(screen.queryByText("显示全部脚本")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "打开页签" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "拉起并接管" })).toHaveLength(1);
+    expect(
+      screen.queryByRole("button", { name: "接管 / 启动 WebUI" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("takes over a WebUI-capable tool and renders an iframe in browser mode", async () => {
     storeMock.state = makeState({
       tools: [
@@ -431,14 +461,29 @@ describe("WebuiView", () => {
 
     render(<WebuiView />);
 
-    expect(
-      screen.getByRole("button", { name: /^WebUI 脚本/ }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: /普通脚本/ }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "空白标签页" })).toBeInTheDocument();
+    expect(screen.getByText("WebUI 脚本")).toBeInTheDocument();
+    expect(screen.queryByText("普通脚本")).not.toBeInTheDocument();
+    expect(screen.queryByText("显示全部脚本")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "接管 / 启动 WebUI" }));
+    fireEvent.click(screen.getByRole("button", { name: "打开页签" }));
+
+    const toolTab = await screen.findByRole("tab", { name: /WebUI 脚本/ });
+    expect(toolTab).toHaveAttribute("aria-selected", "true");
+    expect(
+      screen.getByRole("button", { name: "关闭 WebUI 脚本" }),
+    ).toBeInTheDocument();
+
+    const takeoverButton = await screen.findByRole("button", {
+      name: "接管 / 启动 WebUI",
+    });
+    expect(screen.getByRole("button", { name: "重新加载" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "在系统浏览器中打开" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "停止 Web 服务" })).toBeInTheDocument();
+
+    fireEvent.click(takeoverButton);
 
     await waitFor(() => {
       expect(apiMock.takeoverToolWeb).toHaveBeenCalledWith("t-web", true);
@@ -477,9 +522,10 @@ describe("WebuiView", () => {
     });
 
     render(<WebuiView />);
+    fireEvent.click(screen.getByRole("button", { name: "打开页签" }));
 
-    expect(screen.getByText("服务在线")).toBeInTheDocument();
-    const stopButton = screen.getByRole("button", { name: "停止 Web 服务" });
+    expect(await screen.findByText("服务在线")).toBeInTheDocument();
+    const stopButton = await screen.findByRole("button", { name: "停止 Web 服务" });
     expect(stopButton).toBeEnabled();
     fireEvent.click(stopButton);
 
@@ -518,7 +564,7 @@ describe("WebuiView", () => {
     });
 
     render(<WebuiView />);
-    fireEvent.click(screen.getByRole("button", { name: "接管 / 启动 WebUI" }));
+    fireEvent.click(screen.getByRole("button", { name: "拉起并接管" }));
 
     expect(await screen.findByText("目标服务禁止内嵌")).toBeInTheDocument();
     expect(screen.getByText("X-Frame-Options: DENY")).toBeInTheDocument();
@@ -526,6 +572,9 @@ describe("WebuiView", () => {
     expect(
       screen.getAllByRole("button", { name: "在系统浏览器中打开" }),
     ).toHaveLength(1);
+    expect(
+      screen.getByRole("button", { name: "关闭 WebUI 脚本" }),
+    ).toBeInTheDocument();
     expect(document.querySelector("iframe")).toBeNull();
   });
 
@@ -566,7 +615,7 @@ describe("WebuiView", () => {
     });
 
     const { unmount } = render(<WebuiView />);
-    fireEvent.click(screen.getByRole("button", { name: "接管 / 启动 WebUI" }));
+    fireEvent.click(screen.getByRole("button", { name: "拉起并接管" }));
 
     await waitFor(() => {
       expect(tauriMock.mountChildWebview).toHaveBeenCalledWith(

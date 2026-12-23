@@ -550,7 +550,7 @@ export function PipelineStepModal({
                             "inline-flex max-w-[220px] cursor-pointer items-center truncate rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors duration-150",
                             isActive
                               ? "bg-accent-bg text-ink-primary"
-                              : "bg-surface-3 text-ink-secondary hover:bg-surface-hover hover:text-ink-primary",
+                              : "bg-surface-3 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary",
                           ].join(" ")}
                         >
                           <span className="truncate">+ {chipLabel}</span>
@@ -577,7 +577,7 @@ export function PipelineStepModal({
                               : display
                           }
                           onClick={() => applyOptionArgs(flag)}
-                          className="inline-flex max-w-[240px] cursor-pointer items-center gap-1.5 truncate rounded-full bg-surface-3 px-2.5 py-1 text-[11px] text-ink-secondary transition-colors duration-150 hover:bg-surface-hover hover:text-ink-primary"
+                          className="inline-flex max-w-[240px] cursor-pointer items-center gap-1.5 truncate rounded-full bg-surface-3 px-2.5 py-1 text-[11px] text-ink-secondary transition-colors duration-150 hover:bg-surface-2 hover:text-ink-primary"
                         >
                           <code className="shrink-0 font-mono text-[10px] text-ink-primary">
                             {display}
@@ -627,7 +627,7 @@ export function PipelineStepModal({
                       自定义启动参数
                     </label>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                      <div className="optical-prism prism-focus-within min-w-0 flex-1 rounded-opt-md bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover">
+                      <div className="optical-prism prism-focus-within min-w-0 flex-1 rounded-opt-md bg-surface-3 transition-colors duration-150 focus-within:bg-surface-2">
                         <input
                           id={argsId}
                           type="text"
@@ -659,7 +659,7 @@ export function PipelineStepModal({
                     执行后等待
                   </label>
                   <div className="mt-1.5 flex items-center gap-2">
-                    <div className="optical-prism prism-focus-within w-[112px] rounded-opt-md bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover">
+                    <div className="optical-prism prism-focus-within w-[112px] rounded-opt-md bg-surface-3 transition-colors duration-150 focus-within:bg-surface-2">
                       <input
                         id={waitId}
                         type="number"

@@ -62,6 +62,7 @@ import {
   type ContextMenuMeta,
 } from "../common/ContextMenu.js";
 import { ConfirmDialog } from "../shell/ConfirmDialog.js";
+import { SectionHeader } from "../common/SectionHeader.js";
 import { GameModal } from "./GameModal.js";
 import { GameWindowPanel } from "./GameWindowPanel.js";
 import { ToolAdapterModal } from "./ToolAdapterModal.js";
@@ -90,9 +91,9 @@ const TONAL_BTN_CLASS =
 const ACTIVE_TAB_CLASS = "bg-accent-bg text-ink-primary";
 const MENU_ICON_CLASS = "h-3.5 w-3.5 shrink-0";
 const INPUT_FRAME_CLASS =
-  "optical-prism prism-focus-within mt-1.5 rounded-lg bg-surface-2 transition-colors duration-150 focus-within:bg-surface-hover";
+  "optical-prism prism-focus-within mt-1.5 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:ring-2 focus-within:ring-accent-fg/40";
 const INPUT_CLASS =
-  "w-full bg-transparent px-2.5 py-1.5 text-xs text-ink-primary outline-none placeholder:text-ink-subtle disabled:cursor-not-allowed disabled:opacity-60";
+  "w-full bg-transparent px-2.5 py-1.5 text-xs text-ink-primary outline-none placeholder:text-ink-muted disabled:cursor-not-allowed disabled:opacity-60";
 const INPUT_NUMBER_CLASS = `${INPUT_CLASS} optical-tabular font-mono`;
 
 const TOOL_CARD_COLLAPSE_PREFIXES = [
@@ -541,7 +542,7 @@ function FallbackGameContextMenu({
         data-context-menu="true"
         data-context-menu-key="game"
         style={{ left: menu.x, top: menu.y }}
-        className="gab-popover-enter fixed max-h-[min(420px,calc(100vh-16px))] min-w-[188px] max-w-[280px] overflow-y-auto rounded-xl border border-border-subtle border-divider bg-surface-2 p-1 text-ink-primary shadow-2xl"
+        className="gab-popover-enter fixed max-h-[min(420px,calc(100vh-16px))] min-w-[188px] max-w-[280px] overflow-y-auto rounded-xl border border-divider bg-surface-2 p-1 text-ink-primary shadow-2xl"
         onPointerDown={(event) => event.stopPropagation()}
       >
         <div className="border-b border-divider/60 px-2.5 py-1.5">
@@ -729,58 +730,46 @@ function GamePolicyBar({ game }: { game: GameEntry }) {
 
   return (
     <section
-      className="mt-3 border-t border-divider/60 pt-3"
+      className="border-t border-divider/60"
       data-policy-bar="true"
       data-policy-preset={form.preset}
     >
-      <div
-        role="button"
-        tabIndex={0}
-        aria-expanded={open}
-        title={open ? "收起起停规则" : "展开起停规则"}
-        onClick={() => setOpen((prev) => !prev)}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" && event.key !== " ") return;
-          event.preventDefault();
-          setOpen((prev) => !prev);
-        }}
-        className="flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-xl px-1 py-1 text-left transition-colors duration-150 hover:bg-surface-2/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40"
-      >
-        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <ChevronDown
-            className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
-              open ? "" : "-rotate-90"
-            }`.trim()}
-            aria-hidden="true"
-          />
-          <SlidersHorizontal
-            className="h-3.5 w-3.5 shrink-0 text-ink-muted"
-            aria-hidden="true"
-          />
-          <span className="text-xs font-semibold text-ink-primary">起停规则</span>
-          <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-secondary">
-            {presetMeta.name}
+      <SectionHeader
+        collapsible
+        density="compact"
+        ariaLabel={open ? "收起起停规则" : "展开起停规则"}
+        icon={<SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />}
+        title="起停规则"
+        badge={
+          <span className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-secondary">
+              {presetMeta.name}
+            </span>
+            <span
+              className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-secondary"
+              title={`${preLabel} · ${successLabel} · ${failureLabel}`}
+            >
+              {preLabel} · {successLabel}
+            </span>
+            <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-secondary">
+              失败 {failureLabel}
+            </span>
+            <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-secondary">
+              受控进程 {killProcessCount}
+            </span>
           </span>
-          <span
-            className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-muted"
-            title={`${preLabel} · ${successLabel} · ${failureLabel}`}
-          >
-            {preLabel} · {successLabel}
+        }
+        actions={
+          <span className="hidden whitespace-nowrap text-[10px] text-ink-muted 2xl:inline">
+            仅管游戏/模拟器；脚本重试与看门狗在脚本卡配置
           </span>
-          <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-muted">
-            失败 {failureLabel}
-          </span>
-          <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-muted">
-            受控进程 {killProcessCount}
-          </span>
-        </span>
-        <span className="text-[10px] text-ink-subtle">
-          仅管游戏/模拟器；脚本重试与看门狗在脚本卡配置
-        </span>
-      </div>
+        }
+        open={open}
+        onToggle={() => setOpen((prev) => !prev)}
+      />
 
       <OpticalCollapse open={open}>
-        <div className="pt-3">
+        <div className="px-4 pb-4 pt-2">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] font-medium text-ink-muted">
               游戏环境策略 (process_policy)
@@ -795,7 +784,7 @@ function GamePolicyBar({ game }: { game: GameEntry }) {
               className="w-[168px]"
               triggerClassName="w-full"
             />
-            <span className="text-[11px] text-ink-subtle">
+            <span className="text-[11px] text-ink-muted">
               {presetMeta.tag} · {presetMeta.desc}
             </span>
           </div>
@@ -1760,7 +1749,7 @@ export function ToolsWorkspaceView() {
               <div
                 role="menu"
                 aria-label="切换游戏标签"
-                className="gab-popover-enter absolute right-0 top-full z-30 mt-1 w-64 rounded-xl border border-border-subtle border-divider bg-surface-2 p-1 text-ink-primary shadow-2xl"
+                className="gab-popover-enter absolute right-0 top-full z-30 mt-1 w-64 rounded-xl border border-divider bg-surface-2 p-1 text-ink-primary shadow-2xl"
               >
                 <p className="px-2.5 py-1 text-[10px] font-medium uppercase tracking-wider text-ink-muted">
                   切换游戏标签 ({totalTabCount})
@@ -1850,7 +1839,7 @@ export function ToolsWorkspaceView() {
             ) : null}
             {summary.tools_dir ? (
               <span
-                className="ml-2 truncate font-mono text-[10px] text-ink-subtle"
+                className="ml-2 truncate font-mono text-[10px] text-ink-muted"
                 title={summary.tools_dir}
               >
                 {summary.tools_dir}
@@ -1893,13 +1882,12 @@ export function ToolsWorkspaceView() {
       ) : null}
 
       {activeGame ? (
-        <div>
-          <section className="rounded-2xl bg-surface-1 p-4">
-            <div
-              className="flex flex-wrap items-start justify-between gap-3"
-              data-game-id={activeGame.id}
-              onContextMenu={(event) => openGameContextMenu(event, activeGame)}
-            >
+        <section className="overflow-hidden rounded-2xl bg-surface-1">
+          <div
+            className="flex flex-wrap items-start justify-between gap-3 px-4 py-3.5"
+            data-game-id={activeGame.id}
+            onContextMenu={(event) => openGameContextMenu(event, activeGame)}
+          >
               <div className="flex min-w-0 flex-1 items-start gap-3">
                 <WorkspaceGameIcon
                   game={activeGame}
@@ -1970,73 +1958,59 @@ export function ToolsWorkspaceView() {
               </div>
             </div>
 
-            <GamePolicyBar key={activeGame.id} game={activeGame} />
+          <GamePolicyBar key={activeGame.id} game={activeGame} />
 
-            {activeWindowSummary ? (
-              <div
-                role="button"
-                tabIndex={0}
-                aria-expanded={windowPanelOpen}
-                aria-label={windowPanelOpen ? "收起窗口控制与校准" : "展开窗口控制与校准"}
-                title={windowPanelOpen ? "收起窗口控制与校准" : "展开窗口控制与校准"}
-                onClick={() => setWindowPanelOpen((prev) => !prev)}
-                onKeyDown={(event) => {
-                  if (event.key !== "Enter" && event.key !== " ") return;
-                  event.preventDefault();
-                  setWindowPanelOpen((prev) => !prev);
-                }}
-                className="mt-3 flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-xl border-t border-divider/60 px-1 py-1.5 pt-3 transition-colors duration-150 hover:bg-surface-2/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40"
-              >
-                <span className="inline-flex min-w-0 shrink-0 items-center gap-1.5">
-                  <ChevronDown
-                    className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
-                      windowPanelOpen ? "" : "-rotate-90"
-                    }`.trim()}
-                    aria-hidden="true"
-                  />
-                  <SlidersHorizontal
-                    className="h-3.5 w-3.5 shrink-0 text-ink-muted"
-                    aria-hidden="true"
-                  />
-                  <span className="text-xs font-semibold text-ink-primary">
-                    窗口控制与校准
+          {activeWindowSummary ? (
+            <div className="border-t border-divider/60">
+              <SectionHeader
+                collapsible
+                density="compact"
+                ariaLabel={
+                  windowPanelOpen
+                    ? "收起窗口控制与校准"
+                    : "展开窗口控制与校准"
+                }
+                icon={<SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />}
+                title="窗口控制与校准"
+                badge={
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-secondary"
+                      title={`目标分辨率：${activeWindowSummary.resolution}`}
+                    >
+                      分辨率 {activeWindowSummary.resolution}
+                    </span>
+                    <span
+                      className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-secondary"
+                      title={`窗口模式：${activeWindowSummary.mode}`}
+                    >
+                      模式 {activeWindowSummary.mode}
+                    </span>
+                    <span
+                      className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-secondary"
+                      title={`锁定状态：${activeWindowSummary.lock}`}
+                    >
+                      锁定 {activeWindowSummary.lock}
+                    </span>
+                    <span
+                      className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-secondary"
+                      title={`生效范围：${activeWindowSummary.scope}`}
+                    >
+                      范围 {activeWindowSummary.scope}
+                    </span>
                   </span>
-                </span>
-                <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-                  <span
-                    className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-muted"
-                    title={`目标分辨率：${activeWindowSummary.resolution}`}
-                  >
-                    分辨率 {activeWindowSummary.resolution}
-                  </span>
-                  <span
-                    className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-muted"
-                    title={`窗口模式：${activeWindowSummary.mode}`}
-                  >
-                    模式 {activeWindowSummary.mode}
-                  </span>
-                  <span
-                    className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-muted"
-                    title={`锁定状态：${activeWindowSummary.lock}`}
-                  >
-                    锁定 {activeWindowSummary.lock}
-                  </span>
-                  <span
-                    className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-muted"
-                    title={`生效范围：${activeWindowSummary.scope}`}
-                  >
-                    范围 {activeWindowSummary.scope}
-                  </span>
-                </span>
-              </div>
-            ) : null}
-          </section>
-          <GameWindowPanel
-            game={activeGame}
-            open={windowPanelOpen}
-            onClose={() => setWindowPanelOpen(false)}
-          />
-        </div>
+                }
+                open={windowPanelOpen}
+                onToggle={() => setWindowPanelOpen((prev) => !prev)}
+              />
+              <GameWindowPanel
+                game={activeGame}
+                open={windowPanelOpen}
+                onClose={() => setWindowPanelOpen(false)}
+              />
+            </div>
+          ) : null}
+        </section>
       ) : (
         <section className="rounded-2xl bg-surface-1 p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">

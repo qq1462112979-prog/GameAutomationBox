@@ -41,6 +41,7 @@ import {
   OpticalSegmentedControl,
   type OpticalSegmentedOption,
 } from "../../optical/react/index.js";
+import { SectionHeader } from "../common/SectionHeader.js";
 import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
 import { ConfirmDialog } from "../shell/ConfirmDialog.js";
 
@@ -58,7 +59,7 @@ const FILTER_OPTIONS: readonly OpticalSegmentedOption<AdapterFilter>[] = [
 ];
 
 const INPUT_CLASS =
-  "h-8 w-full rounded-lg bg-surface-3 px-2.5 text-xs text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-subtle focus:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-60";
+  "h-8 w-full rounded-lg bg-surface-3 px-2.5 text-xs text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-subtle focus:ring-1 focus:ring-accent-fg/50 disabled:cursor-not-allowed disabled:opacity-60";
 const INPUT_MONO_CLASS = `${INPUT_CLASS} font-mono`;
 const PRIMARY_BTN_CLASS =
   "optical-btn-primary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50";
@@ -176,7 +177,7 @@ function ContractChipList({
       {items.map((item, index) => (
         <code
           key={`${index}-${item}`}
-          className="rounded bg-surface-3 px-1.5 py-0.5 font-mono text-[10px] text-ink-secondary"
+          className="rounded bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-ink-secondary"
         >
           {item}
         </code>
@@ -812,44 +813,50 @@ export function AdapterCenterTab() {
     <>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[280px_1fr]">
         {/* Left Pane: adapter list */}
-        <aside className="flex min-w-0 flex-col gap-3 rounded-2xl bg-surface-1 p-3.5">
-          <div className="relative">
-            <Search
-              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-subtle"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="搜索适配器名称或 ID"
-              aria-label="搜索适配器"
-              className={`${INPUT_CLASS} pl-8`}
-            />
-          </div>
-
-          <OpticalSegmentedControl<AdapterFilter>
-            options={FILTER_OPTIONS}
-            value={filter}
-            onChange={setFilter}
-            ariaLabel="适配器来源筛选"
-            className="w-full"
+        <aside className="flex min-w-0 flex-col gap-3 overflow-hidden rounded-2xl bg-surface-1">
+          <SectionHeader
+            icon={<Boxes className="h-4 w-4" />}
+            title="适配器"
+            badge={
+              <span className="optical-tabular font-mono text-[11px] text-ink-muted">
+                {filteredAdapters.length} / {adapters.length}
+              </span>
+            }
           />
 
-          <button
-            type="button"
-            onClick={openBuilder}
-            className={`${TONAL_BTN_CLASS} w-full`}
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            + 生成新草稿
-          </button>
+          <div className="flex min-w-0 flex-col gap-3 px-3.5 pb-3.5">
+          <div className="space-y-2.5 rounded-xl bg-surface-2 p-3">
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-subtle"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="搜索适配器名称或 ID"
+                aria-label="搜索适配器"
+                className={`${INPUT_CLASS} pl-8`}
+              />
+            </div>
 
-          <div className="flex items-center justify-between px-1 text-[10px] text-ink-subtle">
-            <span className="font-mono uppercase tracking-wider">Adapters</span>
-            <span className="optical-tabular font-mono">
-              {filteredAdapters.length} / {adapters.length}
-            </span>
+            <OpticalSegmentedControl<AdapterFilter>
+              options={FILTER_OPTIONS}
+              value={filter}
+              onChange={setFilter}
+              ariaLabel="适配器来源筛选"
+              className="w-full"
+            />
+
+            <button
+              type="button"
+              onClick={openBuilder}
+              className={`${TONAL_BTN_CLASS} w-full`}
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              + 生成新草稿
+            </button>
           </div>
 
           {listError ? (
@@ -914,24 +921,20 @@ export function AdapterCenterTab() {
               </div>
             </OpticalScrollArea>
           )}
+          </div>
         </aside>
 
         {/* Right Pane: builder or detail/editor */}
-        <section className="min-w-0 rounded-2xl bg-surface-1 p-5">
+        <section className="min-w-0 overflow-hidden rounded-2xl bg-surface-1">
           {mode === "builder" ? (
-            <div className="space-y-4">
-              <div>
-                <p className="gab-eyebrow">Adapter Draft Builder</p>
-                <h2 className="mt-1 text-sm font-medium text-ink-primary">
-                  生成新适配器草稿
-                </h2>
-                <p className="mt-1 text-[11px] leading-5 text-ink-secondary">
-                  填写基础信息与可选本地目录，后端会探测可执行入口、CLI 参数与版本信息，
-                  生成待确认的 YAML 草稿（不会直接写入磁盘）。
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <>
+              <SectionHeader
+                icon={<FlaskConical className="h-4 w-4" />}
+                title="生成新适配器草稿"
+              />
+              <div className="px-4 pb-4">
+                <div className="space-y-4 rounded-xl bg-surface-2 p-4">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label htmlFor={draftIdInputId} className="block">
                   <span className="mb-1 block text-[11px] font-medium text-ink-secondary">
                     adapter_id <span className="text-status-danger">*</span>
@@ -976,7 +979,7 @@ export function AdapterCenterTab() {
                   onChange={(event) => setDraftDescription(event.target.value)}
                   rows={2}
                   placeholder="简要说明该适配器面向的脚本工具与识别特征"
-                  className="w-full resize-y rounded-lg bg-surface-3 px-2.5 py-2 text-xs leading-relaxed text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-subtle focus:bg-surface-hover"
+                  className="w-full resize-y rounded-lg bg-surface-3 px-2.5 py-2 text-xs leading-relaxed text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-subtle focus:ring-1 focus:ring-accent-fg/50"
                 />
               </label>
 
@@ -1042,14 +1045,16 @@ export function AdapterCenterTab() {
                   {draftBusy ? "正在扫描生成…" : "扫描目录并生成 YAML 草稿"}
                 </button>
               </div>
-            </div>
+                </div>
+              </div>
+            </>
           ) : detailLoading && !detail && !isDraft ? (
-            <div className="flex items-center gap-2 rounded-xl bg-surface-2 px-4 py-6 text-xs text-ink-muted">
+            <div className="m-4 flex items-center gap-2 rounded-xl bg-surface-2 px-4 py-6 text-xs text-ink-muted">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
               正在加载适配器详情…
             </div>
           ) : detailError && !detail && !isDraft ? (
-            <div className="rounded-xl bg-surface-2 px-4 py-5">
+            <div className="m-4 rounded-xl bg-surface-2 px-4 py-5">
               <p className="text-xs font-medium text-status-danger">
                 加载适配器详情失败
               </p>
@@ -1058,50 +1063,51 @@ export function AdapterCenterTab() {
               </p>
             </div>
           ) : !activeId && !isDraft ? (
-            <div className="rounded-xl bg-surface-2 px-4 py-6 text-xs leading-5 text-ink-muted">
+            <div className="m-4 rounded-xl bg-surface-2 px-4 py-6 text-xs leading-5 text-ink-muted">
               请从左侧选择一个适配器查看 YAML 规范，或点击「+ 生成新草稿」创建自定义适配器。
             </div>
           ) : (
-            <div className="space-y-4">
-              {/* Header */}
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="truncate text-sm font-medium text-ink-primary">
-                      {displayName}
-                    </h2>
-                    <span className="rounded-full bg-surface-3 px-2 py-0.5 text-[10px] text-ink-muted">
+            <>
+              <SectionHeader
+                icon={<Boxes className="h-4 w-4" />}
+                title={displayName}
+                badge={
+                  <>
+                    <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[10px] text-ink-muted">
                       {isBuiltin ? "内置" : "自定义"}
                     </span>
                     {isDraft ? (
-                      <span className="rounded-full bg-surface-3 px-2 py-0.5 text-[10px] font-medium text-status-warning">
+                      <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-status-warning">
                         草稿未保存
                       </span>
                     ) : null}
-                  </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[10px] text-ink-subtle">
-                    <span>{activeId}</span>
-                    {displayVersion ? (
-                      <span className="optical-tabular">
-                        v{displayVersion.replace(/^v/i, "")}
-                      </span>
-                    ) : null}
-                    {detail &&
-                    typeof detail._file_path === "string" &&
-                    detail._file_path ? (
-                      <span className="truncate">{detail._file_path}</span>
-                    ) : null}
-                  </div>
+                  </>
+                }
+                actions={
+                  <>
+                    <span className="rounded-full bg-surface-2 px-2.5 py-1 text-[10px] text-ink-secondary">
+                      执行模式 · {formatModeLabel(displayExecutionMode)}
+                    </span>
+                    <span className="rounded-full bg-surface-2 px-2.5 py-1 text-[10px] text-ink-secondary">
+                      接管模式 · {formatTakeoverMode(displayTakeoverMode)}
+                    </span>
+                  </>
+                }
+              />
+              <div className="space-y-4 px-4 pb-4">
+                <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-ink-subtle">
+                  <span>{activeId}</span>
+                  {displayVersion ? (
+                    <span className="optical-tabular">
+                      v{displayVersion.replace(/^v/i, "")}
+                    </span>
+                  ) : null}
+                  {detail &&
+                  typeof detail._file_path === "string" &&
+                  detail._file_path ? (
+                    <span className="truncate">{detail._file_path}</span>
+                  ) : null}
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-surface-2 px-2.5 py-1 text-[10px] text-ink-secondary">
-                    执行模式 · {formatModeLabel(displayExecutionMode)}
-                  </span>
-                  <span className="rounded-full bg-surface-2 px-2.5 py-1 text-[10px] text-ink-secondary">
-                    接管模式 · {formatTakeoverMode(displayTakeoverMode)}
-                  </span>
-                </div>
-              </div>
 
               {isProtected ? (
                 <div className="rounded-xl bg-surface-2 px-3.5 py-2.5 text-[11px] leading-5 text-ink-secondary">
@@ -1113,7 +1119,7 @@ export function AdapterCenterTab() {
               {/* Draft probe summary */}
               {isDraft && probeSummary ? (
                 <div className="rounded-xl bg-surface-2 p-3.5">
-                  <p className="gab-eyebrow">目录探测摘要</p>
+                  <p className="text-xs font-medium text-ink-primary">目录探测摘要</p>
                   <div className="mt-2.5 grid grid-cols-2 gap-3 sm:grid-cols-4">
                     <div className="min-w-0">
                       <p className="text-[10px] text-ink-subtle">执行模式</p>
@@ -1175,12 +1181,12 @@ export function AdapterCenterTab() {
               {/* 7-dimension adapter contract preview (renderAdapterContractHtml parity) */}
               {detail ? (
                 <div className="rounded-xl bg-surface-2 p-3.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="gab-eyebrow">ADAPTER CONTRACT · 7 DIMENSIONS</p>
-                    <p className="text-[11px] font-medium text-ink-secondary">
-                      7 维适配器契约预览
-                    </p>
-                  </div>
+                  <SectionHeader
+                    icon={<FileCode2 className="h-3.5 w-3.5" />}
+                    title="7 维适配器契约预览"
+                    density="compact"
+                    className="-mx-1.5 -mt-1.5"
+                  />
                   <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
                     <ContractCard title="[1] 基本信息">
                       <ContractRow label="adapter_id">
@@ -1272,7 +1278,7 @@ export function AdapterCenterTab() {
                                 key={`${index}-${file.path}`}
                                 className="flex flex-wrap items-center gap-1"
                               >
-                                <span className="rounded bg-surface-3 px-1.5 py-0.5 text-[10px]">
+                                <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px]">
                                   {file.format.toUpperCase()}
                                 </span>
                                 <span className="text-[11px]">
@@ -1296,10 +1302,10 @@ export function AdapterCenterTab() {
                                 key={`${index}-${seq.label}`}
                                 className="flex flex-wrap items-center gap-1"
                               >
-                                <span className="rounded bg-surface-3 px-1.5 py-0.5 text-[10px]">
+                                <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px]">
                                   {seq.instanceMode}
                                 </span>
-                                <span className="rounded bg-surface-3 px-1.5 py-0.5 text-[10px]">
+                                <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px]">
                                   {seq.storageMode}
                                 </span>
                                 <span className="text-[11px]">
@@ -1497,7 +1503,7 @@ export function AdapterCenterTab() {
               ) : null}
 
               {/* Raw YAML editor */}
-              <div>
+              <div className="rounded-xl bg-surface-2 p-3.5">
                 <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                   <label
                     htmlFor={yamlEditorId}
@@ -1521,7 +1527,7 @@ export function AdapterCenterTab() {
                   rows={18}
                   placeholder="在此编辑适配器 YAML 规范…"
                   aria-label="适配器 YAML 源码"
-                  className="min-h-[320px] w-full resize-y rounded-lg bg-surface-3 p-3 font-mono text-xs leading-relaxed text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-subtle focus:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-60"
+                  className="min-h-[320px] w-full resize-y rounded-lg bg-canvas p-3 font-mono text-xs leading-relaxed text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-subtle focus:ring-1 focus:ring-accent-fg/50 disabled:cursor-not-allowed disabled:opacity-60"
                 />
               </div>
 
@@ -1774,7 +1780,8 @@ export function AdapterCenterTab() {
                   </div>
                 ) : null}
               </div>
-            </div>
+              </div>
+            </>
           )}
         </section>
       </div>

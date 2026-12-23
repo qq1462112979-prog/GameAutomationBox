@@ -76,7 +76,7 @@ const BLACKBOX_STATUS_META: Record<
 };
 
 const INPUT_FRAME_CLASS =
-  "optical-prism prism-focus-within rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover";
+  "optical-prism prism-focus-within rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-2";
 
 function errorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim()) {

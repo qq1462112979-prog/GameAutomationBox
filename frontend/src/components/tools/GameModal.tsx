@@ -58,7 +58,7 @@ const POLICY_SELECT_OPTIONS: readonly OpticalSelectOption<ProcessControlPolicy>[
   }));
 
 const INPUT_WRAPPER_CLASS =
-  "optical-prism prism-focus-within min-w-0 flex-1 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover";
+  "optical-prism prism-focus-within min-w-0 flex-1 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-2";
 const INPUT_CLASS =
   "w-full bg-transparent px-2.5 py-1.5 text-xs text-ink-primary outline-none placeholder:text-ink-subtle disabled:cursor-not-allowed disabled:opacity-60";
 const INPUT_MONO_CLASS = `${INPUT_CLASS} font-mono`;
@@ -994,7 +994,7 @@ export function GameModal({
                                     "inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors duration-150 cursor-pointer",
                                     isSelected || isForeground
                                       ? "bg-accent-bg text-ink-primary"
-                                      : "bg-surface-3 text-ink-secondary hover:bg-surface-hover hover:text-ink-primary",
+                                      : "bg-surface-3 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary",
                                   ].join(" ")}
                                 >
                                   <span className="truncate font-mono">{pkg}</span>
@@ -1118,7 +1118,7 @@ export function GameModal({
                                 "inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors duration-150 cursor-pointer",
                                 isActive
                                   ? "bg-accent-bg text-ink-primary"
-                                  : "bg-surface-3 text-ink-secondary hover:bg-surface-hover hover:text-ink-primary",
+                                  : "bg-surface-3 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary",
                               ].join(" ")}
                             >
                               <span className="truncate font-mono">{candidate.name}</span>

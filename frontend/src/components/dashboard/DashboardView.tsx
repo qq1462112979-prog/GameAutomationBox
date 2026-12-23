@@ -2,8 +2,8 @@ import { useId, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
   Activity,
-  ChevronDown,
   ChevronRight,
+  History,
   RefreshCw,
 } from "lucide-react";
 import type { NavView, RunHistoryRecord } from "../../api/types.js";
@@ -12,6 +12,7 @@ import { useCollapseMemory } from "../../lib/uiMemory.js";
 import { OpticalCollapse } from "../../optical/react/index.js";
 import { useGabStore } from "../../store/realtimeStore.js";
 import { HistoryLogDrawer } from "../diagnostics/HistoryLogDrawer.js";
+import { SectionHeader } from "../common/SectionHeader.js";
 import { PipelineSection } from "./PipelineSection.js";
 import { SchedulesSection } from "./SchedulesSection.js";
 
@@ -53,7 +54,7 @@ function MetricTile({
         {value}
       </p>
       <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        <p className="min-w-0 break-words text-[11px] leading-4 text-ink-subtle">
+        <p className="min-w-0 break-words text-[11px] leading-4 text-ink-muted">
           {subtitle}
         </p>
         {action}
@@ -68,7 +69,7 @@ function MetricTile({
         onClick={onClick}
         aria-label={ariaLabel ?? label}
         title={title ?? ariaLabel ?? label}
-        className="min-w-0 cursor-pointer rounded-xl bg-surface-2 px-3.5 py-3 text-left transition-colors duration-150 hover:bg-surface-hover"
+        className="min-w-0 cursor-pointer rounded-xl bg-surface-2 px-3.5 py-3 text-left transition-colors duration-150 hover:bg-surface-3"
       >
         {body}
       </button>
@@ -140,13 +141,13 @@ function historyStatusMeta(record: RunHistoryRecord): HistoryStatusMeta {
     return {
       label: "手动终止",
       text: "text-ink-secondary",
-      dot: "bg-ink-subtle",
+      dot: "bg-ink-muted",
     };
   }
   return {
     label: record.status || "未知",
     text: "text-ink-secondary",
-    dot: "bg-ink-subtle",
+    dot: "bg-ink-muted",
   };
 }
 
@@ -197,7 +198,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
     ? waitSeconds > 0
       ? "bg-status-warning"
       : "bg-status-info"
-    : "bg-ink-subtle";
+    : "bg-ink-muted";
 
   const activeQueue =
     queues.find((queue) => {
@@ -243,39 +244,37 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
   return (
     <div className="space-y-5" data-testid="view-dashboard">
       <section
-        className="rounded-2xl bg-surface-1 p-4"
+        className="rounded-2xl bg-surface-1 overflow-hidden"
         aria-label="运行概览"
       >
-        <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0">
-            <p className="gab-eyebrow">OVERVIEW</p>
-            <h1 className="mt-1 text-base font-medium text-ink-primary">
-              运行总览
-            </h1>
-          </div>
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-            <span
-              data-testid="dashboard-queue-status"
-              title={
-                queueRunning && waitSeconds > 0
-                  ? `步间等待 (${waitSeconds}s)`
-                  : queueStatusLabel
-              }
-              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-surface-2 px-2.5 py-1 text-[11px] font-medium ${queueStatusTone}`}
-            >
+        <SectionHeader
+          icon={<Activity className="h-4 w-4" />}
+          title="运行总览"
+          actions={
+            <>
               <span
-                className={`h-1.5 w-1.5 shrink-0 rounded-full ${queueStatusDot}`}
-                aria-hidden="true"
-              />
-              {queueStatusLabel}
-            </span>
-            <span className="shrink-0 whitespace-nowrap font-mono text-[11px] text-ink-subtle">
-              {stateLoaded ? "已同步 /api/state" : "等待首次同步"}
-            </span>
-          </div>
-        </header>
+                data-testid="dashboard-queue-status"
+                title={
+                  queueRunning && waitSeconds > 0
+                    ? `步间等待 (${waitSeconds}s)`
+                    : queueStatusLabel
+                }
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-surface-2 px-2.5 py-1 text-[11px] font-medium ${queueStatusTone}`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${queueStatusDot}`}
+                  aria-hidden="true"
+                />
+                {queueStatusLabel}
+              </span>
+              <span className="shrink-0 whitespace-nowrap font-mono text-[11px] text-ink-muted">
+                {stateLoaded ? "已同步 /api/state" : "等待首次同步"}
+              </span>
+            </>
+          }
+        />
 
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 px-4 pb-4 lg:grid-cols-3 xl:grid-cols-5">
           <MetricTile
             label="运行中任务"
             value={String(runningCount)}
@@ -325,177 +324,167 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
       <SchedulesSection />
 
       <section
-        className="rounded-2xl bg-surface-1 p-4"
+        className="rounded-2xl bg-surface-1 overflow-hidden"
         aria-label="运行历史记录"
       >
-        <header className="flex items-start justify-between gap-2">
-          <button
-            type="button"
-            aria-expanded={historyOpen}
-            aria-controls={historyBodyId}
-            onClick={() => setHistoryOpen(!historyOpen)}
-            title={historyOpen ? "收起运行历史记录" : "展开运行历史记录"}
-            className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 text-left"
-          >
-            <span className="min-w-0 flex-1">
-              <span className="gab-eyebrow block">Run History</span>
-              <span className="mt-1 flex flex-wrap items-center gap-1.5 text-sm font-medium text-ink-primary">
-                <Activity className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
-                运行历史记录
-                <span className="optical-tabular rounded-full bg-surface-2 px-2 py-0.5 font-mono text-[10px] text-ink-muted">
-                  {history.length} 条记录
-                </span>
-              </span>
+        <SectionHeader
+          collapsible
+          open={historyOpen}
+          onToggle={() => setHistoryOpen(!historyOpen)}
+          icon={<History className="h-4 w-4" />}
+          title="运行历史记录"
+          ariaLabel={historyOpen ? "收起运行历史记录" : "展开运行历史记录"}
+          badge={
+            <span className="optical-tabular rounded-full bg-surface-2 px-2 py-0.5 font-mono text-[11px] text-ink-muted">
+              {history.length} 条记录
             </span>
-            <ChevronDown
-              className={`mt-1 h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
-                historyOpen ? "" : "-rotate-90"
-              }`}
-              aria-hidden="true"
-            />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              void refreshState?.();
-            }}
-            aria-label="刷新历史记录"
-            title="刷新历史记录"
-            className="optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full"
-          >
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        </header>
+          }
+          actions={
+            <button
+              type="button"
+              onClick={() => {
+                void refreshState?.();
+              }}
+              aria-label="刷新历史记录"
+              title="刷新历史记录"
+              className="optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          }
+        />
 
         <OpticalCollapse open={historyOpen}>
-          <div id={historyBodyId} className="pt-3">
-            <div className="overflow-x-auto gab-scroll-thin rounded-xl bg-surface-1/60">
-              <table className="optical-table w-full min-w-[720px] border-collapse text-left text-xs">
-                <thead className="bg-surface-2/60 text-[11px] font-medium tracking-wider text-text-muted">
-                  <tr>
-                    <th scope="col" className="px-3 py-2.5">
-                      脚本工具
-                    </th>
-                    <th scope="col" className="px-3 py-2.5">
-                      启动时间
-                    </th>
-                    <th scope="col" className="px-3 py-2.5">
-                      结束时间
-                    </th>
-                    <th scope="col" className="px-3 py-2.5">
-                      耗时
-                    </th>
-                    <th scope="col" className="px-3 py-2.5">
-                      命令 / 参数
-                    </th>
-                    <th scope="col" className="px-3 py-2.5">
-                      状态
-                    </th>
-                    <th
-                      scope="col"
-                      className="w-8 px-2 py-2.5"
-                      aria-label="日志"
-                    />
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleHistory.length === 0 ? (
+          <div id={historyBodyId} className="px-4 pb-4">
+            <div className="overflow-hidden rounded-xl bg-surface-2">
+              <div className="overflow-x-auto gab-scroll-thin">
+                <table className="optical-table w-full min-w-[720px] border-collapse text-left text-xs">
+                  <thead className="bg-surface-3/60 text-[11px] font-medium tracking-wider text-ink-muted">
                     <tr>
-                      <td
-                        colSpan={7}
-                        className="px-3 py-6 text-center text-xs text-ink-muted"
-                      >
-                        暂无运行记录，可点击顶部【一键启动日常序列】。
-                      </td>
+                      <th scope="col" className="px-3 py-2.5">
+                        脚本工具
+                      </th>
+                      <th scope="col" className="px-3 py-2.5">
+                        启动时间
+                      </th>
+                      <th scope="col" className="px-3 py-2.5">
+                        结束时间
+                      </th>
+                      <th scope="col" className="px-3 py-2.5">
+                        耗时
+                      </th>
+                      <th scope="col" className="px-3 py-2.5">
+                        命令 / 参数
+                      </th>
+                      <th scope="col" className="px-3 py-2.5">
+                        状态
+                      </th>
+                      <th
+                        scope="col"
+                        className="w-8 px-2 py-2.5"
+                        aria-label="日志"
+                      />
                     </tr>
-                  ) : (
-                    visibleHistory.map((record) => {
-                      const tool = record.tool_id
-                        ? toolMap.get(record.tool_id)
-                        : undefined;
-                      const avatarTool =
-                        tool ??
-                        (record.tool_id
-                          ? { id: record.tool_id, name: record.tool_name }
-                          : null);
-                      const revision =
-                        (record.tool_id
-                          ? toolIconRevisions?.[record.tool_id]
-                          : undefined) ??
-                        globalToolIconRevision ??
-                        0;
-                      const statusMeta = historyStatusMeta(record);
-                      const commandLine = historyCommandLine(record);
-                      return (
-                        <tr
-                          key={record.run_id}
-                          onClick={() => setSelectedHistory(record)}
-                          tabIndex={0}
-                          role="button"
-                          aria-label={`查看 ${record.tool_name || record.tool_id || "未知任务"} 运行日志`}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              setSelectedHistory(record);
-                            }
-                          }}
-                          className="group cursor-pointer border-t border-divider/60 focus-visible:outline-none focus-visible:bg-surface-hover"
+                  </thead>
+                  <tbody>
+                    {visibleHistory.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={7}
+                          className="px-3 py-6 text-center text-xs text-ink-muted"
                         >
-                          <td className="px-3 py-2.5 align-middle">
-                            <div className="flex min-w-0 items-center gap-2">
-                              <ToolAvatar
-                                tool={avatarTool}
-                                size={24}
-                                revision={revision}
-                              />
-                              <span
-                                className="truncate text-xs font-medium text-ink-primary"
-                                title={record.tool_name || record.tool_id || "未知任务"}
+                          暂无运行记录，可点击顶部【一键启动日常序列】。
+                        </td>
+                      </tr>
+                    ) : (
+                      visibleHistory.map((record) => {
+                        const tool = record.tool_id
+                          ? toolMap.get(record.tool_id)
+                          : undefined;
+                        const avatarTool =
+                          tool ??
+                          (record.tool_id
+                            ? { id: record.tool_id, name: record.tool_name }
+                            : null);
+                        const revision =
+                          (record.tool_id
+                            ? toolIconRevisions?.[record.tool_id]
+                            : undefined) ??
+                          globalToolIconRevision ??
+                          0;
+                        const statusMeta = historyStatusMeta(record);
+                        const commandLine = historyCommandLine(record);
+                        return (
+                          <tr
+                            key={record.run_id}
+                            onClick={() => setSelectedHistory(record)}
+                            tabIndex={0}
+                            role="button"
+                            aria-label={`查看 ${record.tool_name || record.tool_id || "未知任务"} 运行日志`}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                setSelectedHistory(record);
+                              }
+                            }}
+                            className="group cursor-pointer border-t border-divider/60 transition-colors duration-150 hover:bg-surface-3/60 focus-visible:outline-none focus-visible:bg-surface-3/60"
+                          >
+                            <td className="px-3 py-2.5 align-middle">
+                              <div className="flex min-w-0 items-center gap-2">
+                                <ToolAvatar
+                                  tool={avatarTool}
+                                  size={24}
+                                  revision={revision}
+                                />
+                                <span
+                                  className="truncate text-xs font-medium text-ink-primary"
+                                  title={record.tool_name || record.tool_id || "未知任务"}
+                                >
+                                  {record.tool_name || record.tool_id || "未知任务"}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="optical-tabular whitespace-nowrap px-3 py-2.5 align-middle font-mono text-[11px] tabular-nums text-ink-secondary">
+                              {record.start_time || "-"}
+                            </td>
+                            <td className="optical-tabular whitespace-nowrap px-3 py-2.5 align-middle font-mono text-[11px] tabular-nums text-ink-secondary">
+                              {record.end_time || "-"}
+                            </td>
+                            <td className="optical-tabular whitespace-nowrap px-3 py-2.5 align-middle font-mono text-[11px] tabular-nums text-ink-secondary">
+                              {formatHistoryDuration(record.duration_seconds)}
+                            </td>
+                            <td className="px-3 py-2.5 align-middle">
+                              <code
+                                className="block max-w-[220px] truncate rounded-opt-sm bg-surface-3 px-1.5 py-0.5 font-mono text-[10px] text-ink-secondary"
+                                title={commandLine || undefined}
                               >
-                                {record.tool_name || record.tool_id || "未知任务"}
-                              </span>
-                            </div>
-                          </td>
-                          <td className="optical-tabular whitespace-nowrap px-3 py-2.5 align-middle font-mono text-[11px] tabular-nums text-ink-secondary">
-                            {record.start_time || "-"}
-                          </td>
-                          <td className="optical-tabular whitespace-nowrap px-3 py-2.5 align-middle font-mono text-[11px] tabular-nums text-ink-secondary">
-                            {record.end_time || "-"}
-                          </td>
-                          <td className="optical-tabular whitespace-nowrap px-3 py-2.5 align-middle font-mono text-[11px] tabular-nums text-ink-secondary">
-                            {formatHistoryDuration(record.duration_seconds)}
-                          </td>
-                          <td className="px-3 py-2.5 align-middle">
-                            <code
-                              className="block max-w-[220px] truncate rounded-opt-sm bg-surface-3 px-1.5 py-0.5 font-mono text-[10px] text-ink-secondary"
-                              title={commandLine || undefined}
-                            >
-                              {commandLine || "-"}
-                            </code>
-                          </td>
-                          <td className="px-3 py-2.5 align-middle">
-                            <span
-                              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-surface-3 px-2 py-0.5 text-[10px] font-medium ${statusMeta.text}`}
-                            >
+                                {commandLine || "-"}
+                              </code>
+                            </td>
+                            <td className="px-3 py-2.5 align-middle">
                               <span
-                                className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusMeta.dot}`}
+                                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-surface-3 px-2 py-0.5 text-[10px] font-medium ${statusMeta.text}`}
+                              >
+                                <span
+                                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusMeta.dot}`}
+                                  aria-hidden="true"
+                                />
+                                {statusMeta.label}
+                              </span>
+                            </td>
+                            <td className="w-8 px-2 py-2.5 align-middle">
+                              <ChevronRight
+                                className="h-3.5 w-3.5 text-ink-muted transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-ink-primary"
                                 aria-hidden="true"
                               />
-                              {statusMeta.label}
-                            </span>
-                          </td>
-                          <td className="w-8 px-2 py-2.5 align-middle">
-                            <ChevronRight
-                              className="h-3.5 w-3.5 text-text-muted/60 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-text-primary"
-                              aria-hidden="true"
-                            />
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         </OpticalCollapse>

@@ -72,7 +72,7 @@ function SignalPill({
   return (
     <span
       title={title}
-      className={`inline-flex max-w-full items-center gap-1 truncate rounded-full bg-surface-2 px-2 py-0.5 font-mono text-[10px] ${signalToneClass(tone)}`}
+      className={`inline-flex max-w-full items-center gap-1 truncate rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[10px] ring-1 ring-divider/50 ${signalToneClass(tone)}`}
     >
       {children}
     </span>
@@ -92,7 +92,7 @@ function tagClass(tone: TagTone): string {
             : tone === "danger"
               ? "text-status-danger"
               : "text-ink-muted";
-  return `inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 font-mono text-[10px] font-medium ${toneClass}`;
+  return `inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[10px] font-medium ring-1 ring-divider/50 ${toneClass}`;
 }
 
 function meterToneClass(percent: number): string {
@@ -127,7 +127,7 @@ function MeterRow({
       </div>
       {hasBar ? (
         <div
-          className="h-1 w-full overflow-hidden rounded-full bg-surface-2"
+          className="h-1 w-full overflow-hidden rounded-full bg-canvas"
           role="progressbar"
           aria-label={label}
           aria-valuemin={0}

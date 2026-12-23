@@ -59,13 +59,10 @@ export function SettingsView({ initialTab = "general" }: SettingsViewProps) {
 
   return (
     <div className="space-y-4" data-testid="view-settings">
-      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-1 p-4">
-        <div className="min-w-0">
-          <p className="gab-eyebrow">SETTINGS &amp; EXTENSIONS</p>
-          <h1 className="mt-1 text-lg font-semibold text-ink-primary">
-            系统设置与扩展中心
-          </h1>
-        </div>
+      <header className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-surface-1 p-1.5 pl-4">
+        <h1 className="min-w-0 truncate text-sm font-semibold text-ink-primary">
+          系统设置与扩展中心
+        </h1>
         <OpticalSegmentedControl<SettingsTabKey>
           options={SETTINGS_TAB_OPTIONS}
           value={activeTab}

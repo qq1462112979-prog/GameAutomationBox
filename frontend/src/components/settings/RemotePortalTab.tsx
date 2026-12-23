@@ -5,6 +5,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Globe,
   LogOut,
   QrCode,
   RefreshCw,
@@ -37,6 +38,7 @@ import {
   OpticalSelect,
   type OpticalSelectOption,
 } from "../../optical/react/index.js";
+import { SectionHeader } from "../common/SectionHeader.js";
 import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
 import { ConfirmDialog } from "../shell/ConfirmDialog.js";
 
@@ -100,9 +102,6 @@ function SettingSwitchRow({
 export function RemotePortalTab() {
   const toast = useGabToast();
   const { refreshState } = useGabStore();
-  const statusTitleId = useId();
-  const configTitleId = useId();
-  const qrTitleId = useId();
   const pinInputId = useId();
   const ttlInputId = useId();
   const customUrlInputId = useId();
@@ -564,59 +563,49 @@ export function RemotePortalTab() {
   return (
     <div className="flex flex-col gap-4">
       {/* Top status banner */}
-      <section
-        className="rounded-2xl bg-surface-1 p-5"
-        aria-labelledby={statusTitleId}
-      >
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="gab-eyebrow">Remote Portal</p>
-            <h2
-              id={statusTitleId}
-              className="mt-1 text-sm font-semibold text-ink-primary"
+      <section className="overflow-hidden rounded-2xl bg-surface-1">
+        <SectionHeader
+          icon={<Globe className="h-4 w-4" />}
+          title="远程访问与移动端配对"
+          actions={
+            <button
+              type="button"
+              onClick={() => {
+                void loadInfo();
+              }}
+              disabled={loading}
+              className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
             >
-              远程访问与移动端配对
-            </h2>
-            <p className="mt-1 text-[11px] leading-4 text-ink-muted">
-              局域网监听、PIN 安全、防火墙放行与后端重启
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`.trim()}
+                aria-hidden="true"
+              />
+              刷新状态
+            </button>
+          }
+        />
+
+        <div className="space-y-3 px-4 pb-4">
+          {loadError ? (
+            <p
+              className="rounded-xl bg-surface-2 p-4 text-xs leading-5 text-status-danger"
+              role="alert"
+            >
+              {loadError}
             </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              void loadInfo();
-            }}
-            disabled={loading}
-            className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`.trim()}
-              aria-hidden="true"
-            />
-            刷新状态
-          </button>
-        </div>
+          ) : null}
 
-        {loadError ? (
-          <p
-            className="mt-4 rounded-xl bg-surface-2 p-4 text-xs leading-5 text-status-danger"
-            role="alert"
-          >
-            {loadError}
-          </p>
-        ) : null}
+          {!info && loading ? (
+            <div className="rounded-xl bg-surface-2 p-4 text-xs text-ink-muted">
+              正在读取远程访问状态…
+            </div>
+          ) : null}
 
-        {!info && loading ? (
-          <div className="mt-4 rounded-xl bg-surface-2 p-4 text-xs text-ink-muted">
-            正在读取远程访问状态…
-          </div>
-        ) : null}
-
-        {info ? (
-          <div className="mt-4 space-y-3">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {info ? (
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <div className="min-w-0 rounded-xl bg-surface-2 p-4">
-                <p className="gab-eyebrow">监听地址</p>
+                <p className="text-[11px] font-medium text-ink-muted">监听地址</p>
                 <p className="optical-tabular mt-1.5 truncate font-mono text-sm text-ink-primary">
                   {listenAddress}
                 </p>
@@ -628,7 +617,7 @@ export function RemotePortalTab() {
               </div>
 
               <div className="min-w-0 rounded-xl bg-surface-2 p-4">
-                <p className="gab-eyebrow">会话身份</p>
+                <p className="text-[11px] font-medium text-ink-muted">会话身份</p>
                 <div className="mt-1.5 flex flex-wrap items-center gap-2">
                   <span
                     className={`inline-flex items-center gap-1.5 rounded-full bg-surface-3 px-2.5 py-1 text-[11px] font-medium ${
@@ -650,7 +639,7 @@ export function RemotePortalTab() {
               </div>
 
               <div className="min-w-0 rounded-xl bg-surface-2 p-4">
-                <p className="gab-eyebrow">Windows 防火墙</p>
+                <p className="text-[11px] font-medium text-ink-muted">Windows 防火墙</p>
                 <div className="mt-1.5">
                   <span
                     className={`inline-flex items-center gap-1.5 rounded-full bg-surface-3 px-2.5 py-1 text-[11px] font-medium ${
@@ -740,31 +729,24 @@ export function RemotePortalTab() {
             ) : null}
           </div>
         ) : null}
+        </div>
       </section>
 
       {/* Configuration card */}
-      <section
-        className="rounded-2xl bg-surface-1 p-5"
-        aria-labelledby={configTitleId}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0">
-            <p className="gab-eyebrow">Configuration</p>
-            <h2
-              id={configTitleId}
-              className="mt-1 text-sm font-semibold text-ink-primary"
-            >
-              远程访问与 PIN 安全配置
-            </h2>
-          </div>
-          {!isLocal ? (
-            <span className="rounded-full bg-surface-2 px-2.5 py-1 text-[10px] text-ink-muted">
-              仅本机可编辑
-            </span>
-          ) : null}
-        </div>
+      <section className="overflow-hidden rounded-2xl bg-surface-1">
+        <SectionHeader
+          icon={<ShieldCheck className="h-4 w-4" />}
+          title="远程访问与 PIN 安全配置"
+          badge={
+            !isLocal ? (
+              <span className="rounded-full bg-surface-2 px-2.5 py-1 text-[10px] text-ink-muted">
+                仅本机可编辑
+              </span>
+            ) : undefined
+          }
+        />
 
-        <div className="mt-4 space-y-3">
+        <div className="space-y-3 px-4 pb-4">
           <div className="rounded-xl bg-surface-2 p-4">
             <div className="divide-y divide-divider/60">
               <SettingSwitchRow
@@ -793,7 +775,7 @@ export function RemotePortalTab() {
             </label>
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
               <div
-                className={`optical-prism prism-focus-within flex min-w-[200px] flex-1 items-center gap-1 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover ${
+                className={`optical-prism prism-focus-within flex min-w-[200px] flex-1 items-center gap-1 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:ring-1 focus-within:ring-accent-fg/50 ${
                   !isLocal ? "opacity-60" : ""
                 }`.trim()}
               >
@@ -866,7 +848,7 @@ export function RemotePortalTab() {
                   令牌有效期（小时）
                 </label>
                 <div
-                  className={`optical-prism prism-focus-within mt-1.5 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover ${
+                  className={`optical-prism prism-focus-within mt-1.5 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:ring-1 focus-within:ring-accent-fg/50 ${
                     !isLocal ? "opacity-60" : ""
                   }`.trim()}
                 >
@@ -893,7 +875,7 @@ export function RemotePortalTab() {
                   自定义远程地址（选填）
                 </label>
                 <div
-                  className={`optical-prism prism-focus-within mt-1.5 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover ${
+                  className={`optical-prism prism-focus-within mt-1.5 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:ring-1 focus-within:ring-accent-fg/50 ${
                     !isLocal ? "opacity-60" : ""
                   }`.trim()}
                 >
@@ -957,24 +939,13 @@ export function RemotePortalTab() {
       </section>
 
       {/* Mobile PWA pairing & QR card */}
-      <section
-        className="rounded-2xl bg-surface-1 p-5"
-        aria-labelledby={qrTitleId}
-      >
-        <div className="min-w-0">
-          <p className="gab-eyebrow">Mobile PWA Pairing</p>
-          <h2
-            id={qrTitleId}
-            className="mt-1 text-sm font-semibold text-ink-primary"
-          >
-            移动端 PWA 扫码配对
-          </h2>
-          <p className="mt-1 text-[11px] leading-4 text-ink-muted">
-            选择手机可访问的接入地址，生成扫码直达移动端控制台的二维码。
-          </p>
-        </div>
+      <section className="overflow-hidden rounded-2xl bg-surface-1">
+        <SectionHeader
+          icon={<QrCode className="h-4 w-4" />}
+          title="移动端 PWA 扫码配对"
+        />
 
-        <div className="mt-4 space-y-3">
+        <div className="space-y-3 px-4 pb-4">
           <div className="rounded-xl bg-surface-2 p-4">
             <p className="text-[11px] font-medium text-ink-muted">
               配对目标接入地址
@@ -993,13 +964,13 @@ export function RemotePortalTab() {
                 {selectedEndpoint ? (
                   <div className="mt-2 grid grid-cols-1 gap-1 font-mono text-[10px] leading-4 text-ink-subtle sm:grid-cols-2">
                     <p className="break-all">
-                      <span className="text-ink-muted">base_url</span>{" "}
+                      <span className="text-ink-muted">接入地址</span>{" "}
                       <span className="text-ink-secondary">
                         {selectedEndpoint.base_url}
                       </span>
                     </p>
                     <p className="break-all">
-                      <span className="text-ink-muted">mobile_url</span>{" "}
+                      <span className="text-ink-muted">移动端地址</span>{" "}
                       <span className="text-ink-secondary">
                         {selectedEndpoint.mobile_url}
                       </span>
@@ -1082,11 +1053,15 @@ export function RemotePortalTab() {
                         />
                       </div>
                     ) : null}
-                    <div className="min-w-0 flex-1 rounded-xl bg-surface-2 p-4">
-                      <p className="gab-eyebrow">Pairing URL</p>
-                      <p className="mt-1.5 break-all font-mono text-[11px] leading-4 text-ink-secondary">
-                        {qrResult.url || "—"}
+                    <div className="min-w-0 flex-1 rounded-xl bg-surface-3 p-4">
+                      <p className="text-[11px] font-medium text-ink-secondary">
+                        配对链接
                       </p>
+                      <div className="mt-1.5 rounded-lg bg-canvas px-2.5 py-2">
+                        <p className="break-all font-mono text-[11px] leading-4 text-ink-secondary">
+                          {qrResult.url || "—"}
+                        </p>
+                      </div>
                       <div className="mt-3 flex flex-wrap items-center gap-2">
                         <button
                           type="button"
@@ -1109,7 +1084,7 @@ export function RemotePortalTab() {
                           复制配对链接
                         </button>
                         <span
-                          className="optical-tabular rounded-full bg-surface-3 px-2.5 py-1 font-mono text-[10px] text-ink-secondary"
+                          className="optical-tabular rounded-full bg-surface-2 px-2.5 py-1 font-mono text-[10px] text-ink-secondary"
                           title="一次性配对码有效期"
                         >
                           {qrRemaining}s

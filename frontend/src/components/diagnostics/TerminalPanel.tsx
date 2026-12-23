@@ -677,7 +677,7 @@ export function TerminalPanel({ onRequestConfirm, standalone = false }: Terminal
               className="min-w-0 shrink-0"
               triggerClassName="max-w-[116px]"
             />
-            <div className="optical-prism prism-focus-within min-w-0 flex-1 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover">
+            <div className="optical-prism prism-focus-within min-w-0 flex-1 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:ring-2 focus-within:ring-status-success/40">
               <input
                 type="text"
                 value={stdinText}
@@ -726,7 +726,7 @@ export function TerminalPanel({ onRequestConfirm, standalone = false }: Terminal
                 data-context-menu="true"
                 data-context-menu-key="terminal"
                 style={{ left: fallbackMenu.x, top: fallbackMenu.y }}
-                className="fixed min-w-[188px] max-w-[280px] overflow-y-auto rounded-xl border border-border-subtle bg-surface-2 p-1 text-ink-primary shadow-2xl"
+                className="fixed min-w-[188px] max-w-[280px] overflow-y-auto rounded-xl border border-divider bg-surface-2 p-1 text-ink-primary shadow-2xl"
                 onPointerDown={(event) => event.stopPropagation()}
               >
                 <div className="border-b border-divider/60 px-2.5 py-1.5">

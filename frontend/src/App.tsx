@@ -441,7 +441,7 @@ function AppShell() {
                       className={`inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-opt-sm transition-colors duration-150 ${
                         active
                           ? "bg-accent-bg text-ink-primary"
-                          : "text-ink-muted hover:bg-surface-hover hover:text-ink-primary"
+                          : "text-ink-muted hover:bg-surface-2 hover:text-ink-primary"
                       }`}
                     >
                       {action.icon}

@@ -332,7 +332,7 @@ export function AnomaliesPanel({ onOpenHistoryLog }: AnomaliesPanelProps) {
                         type="button"
                         aria-expanded={expanded}
                         onClick={() => toggleAnomaly(anomaly, index)}
-                        className="flex w-full cursor-pointer select-none items-center justify-between gap-2 px-3 py-2 text-left transition-colors hover:bg-surface-hover/50"
+                        className="flex w-full cursor-pointer select-none items-center justify-between gap-2 px-3 py-2 text-left transition-colors hover:ring-1 hover:ring-inset hover:ring-divider/50"
                       >
                         <span className="flex min-w-0 flex-1 items-center gap-2">
                           <ChevronDown
@@ -360,7 +360,7 @@ export function AnomaliesPanel({ onOpenHistoryLog }: AnomaliesPanelProps) {
                           {anomaly.summary || "无诊断摘要"}
                         </p>
                         <div className="optical-tabular mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[10px] text-ink-subtle">
-                          <span className="rounded-full bg-surface-2 px-1.5 py-0.5 text-[9px]">
+                          <span className="rounded-full bg-canvas/60 px-1.5 py-0.5 text-[9px]">
                             {anomaly.anomaly_type}
                           </span>
                           <span>退出码 {anomaly.exit_code ?? "N/A"}</span>
@@ -409,7 +409,7 @@ export function AnomaliesPanel({ onOpenHistoryLog }: AnomaliesPanelProps) {
 
                         <OpticalCollapse open={previewOpen}>
                           <div
-                            className="mt-2 rounded-lg bg-surface-2 p-2"
+                            className="mt-2 rounded-lg bg-surface-3 p-2 ring-1 ring-divider/50"
                             role="region"
                             aria-label={`异常诊断报告预览 ${toolName}`}
                           >
@@ -431,7 +431,7 @@ export function AnomaliesPanel({ onOpenHistoryLog }: AnomaliesPanelProps) {
                               报告路径：
                               <span className="text-ink-secondary">{reportPath}</span>
                             </p>
-                            <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-surface-3 p-2 font-mono text-[10px] leading-relaxed text-ink-secondary">
+                            <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-canvas p-2 font-mono text-[10px] leading-relaxed text-ink-secondary">
                               {buildMarkdownReport(anomaly, reportPath)}
                             </pre>
                           </div>
@@ -440,11 +440,11 @@ export function AnomaliesPanel({ onOpenHistoryLog }: AnomaliesPanelProps) {
                         <OpticalCollapse open={expanded}>
                           <div className="pt-2">
                             {tailLogs.length > 0 ? (
-                              <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-surface-2 p-2 font-mono text-[10px] leading-relaxed text-ink-secondary">
+                              <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-canvas p-2 font-mono text-[10px] leading-relaxed text-ink-secondary">
                                 {tailLogs.join("\n")}
                               </pre>
                             ) : (
-                              <p className="rounded-lg bg-surface-2 px-2 py-1.5 text-[10px] text-ink-subtle">
+                              <p className="rounded-lg bg-canvas px-2 py-1.5 text-[10px] text-ink-subtle">
                                 无日志快照
                               </p>
                             )}

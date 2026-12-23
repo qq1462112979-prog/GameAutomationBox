@@ -144,7 +144,7 @@ const EXECUTION_MODE_SELECT_OPTIONS: readonly OpticalSelectOption<ExecutionModeO
   }));
 
 const INPUT_FRAME_CLASS =
-  "optical-prism prism-focus-within rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover";
+  "optical-prism prism-focus-within rounded-lg bg-surface-2 transition-colors duration-150 focus-within:ring-2 focus-within:ring-accent-fg/40";
 
 const SMALL_TONAL_BUTTON_CLASS =
   "optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50";
@@ -375,7 +375,7 @@ function CollapsibleSection({
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-1 py-1.5 text-left transition-colors duration-150 hover:bg-surface-1"
+        className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-1 py-1.5 text-left transition-colors duration-150 hover:bg-surface-2/80"
       >
         <span className="flex min-w-0 items-center gap-1.5">
           <ChevronDown
@@ -384,7 +384,7 @@ function CollapsibleSection({
             }`.trim()}
             aria-hidden="true"
           />
-          <span className="optical-tabular shrink-0 font-mono text-[10px] font-semibold tracking-wider text-ink-subtle">
+          <span className="optical-tabular shrink-0 font-mono text-[10px] font-semibold tracking-wider text-ink-muted">
             {index}
           </span>
           <span className="min-w-0 truncate text-xs font-semibold text-ink-primary">
@@ -417,7 +417,7 @@ function MetaPill({ children, title, mono = false }: MetaPillProps) {
   return (
     <span
       title={title}
-      className={`inline-flex max-w-full items-center gap-1 truncate rounded-full bg-surface-1 px-2.5 py-0.5 text-[10px] font-medium text-ink-muted ${
+      className={`inline-flex max-w-full items-center gap-1 truncate rounded-full bg-surface-2 px-2.5 py-0.5 text-[10px] font-medium text-ink-muted ${
         mono ? "font-mono" : ""
       }`.trim()}
     >
@@ -505,7 +505,7 @@ function TextField({
           autoComplete="off"
           placeholder={placeholder}
           onChange={(event) => onChange(event.target.value)}
-          className={`w-full bg-transparent px-2.5 py-1.5 text-xs text-ink-primary outline-none placeholder:text-ink-subtle disabled:cursor-not-allowed disabled:opacity-60 ${
+          className={`w-full bg-transparent px-2.5 py-1.5 text-xs text-ink-primary outline-none placeholder:text-ink-muted disabled:cursor-not-allowed disabled:opacity-60 ${
             mono ? "font-mono" : ""
           }`.trim()}
         />
@@ -553,7 +553,7 @@ function PathField({
             autoComplete="off"
             placeholder={placeholder}
             onChange={(event) => onChange(event.target.value)}
-            className="w-full bg-transparent px-2.5 py-1.5 font-mono text-xs text-ink-primary outline-none placeholder:font-sans placeholder:text-ink-subtle disabled:cursor-not-allowed disabled:opacity-60"
+            className="w-full bg-transparent px-2.5 py-1.5 font-mono text-xs text-ink-primary outline-none placeholder:font-sans placeholder:text-ink-muted disabled:cursor-not-allowed disabled:opacity-60"
           />
         </div>
         <button
@@ -1805,7 +1805,7 @@ export function ToolCard({
 
   return (
     <article
-      className="rounded-2xl bg-surface-2 p-4"
+      className="rounded-2xl bg-surface-1 p-4"
       aria-label={`脚本卡片 ${displayName}`}
       onContextMenu={handleContextMenu}
     >
@@ -1822,21 +1822,22 @@ export function ToolCard({
         }}
         className="min-w-0 cursor-pointer rounded-xl transition-colors duration-150 hover:bg-surface-2/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40"
       >
-        <div className="flex items-start gap-2.5">
-          <ChevronDown
-            className={`mt-1 h-4 w-4 shrink-0 text-ink-muted transition-transform duration-200 ${
-              cardOpen ? "" : "-rotate-90"
-            }`.trim()}
-            aria-hidden="true"
-          />
-          <ToolAvatarBoundary
-            resetKey={`${tool.id}:${iconRevision ?? 0}`}
-            fallback={avatarFallback}
-          >
-            <ToolAvatar tool={tool} size={28} revision={iconRevision} />
-          </ToolAvatarBoundary>
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <div className="min-w-0 flex items-center gap-2.5">
+            <ChevronDown
+              className={`h-4 w-4 shrink-0 text-ink-muted transition-transform duration-200 ${
+                cardOpen ? "" : "-rotate-90"
+              }`.trim()}
+              aria-hidden="true"
+            />
+            <ToolAvatarBoundary
+              resetKey={`${tool.id}:${iconRevision ?? 0}`}
+              fallback={avatarFallback}
+            >
+              <ToolAvatar tool={tool} size={28} revision={iconRevision} />
+            </ToolAvatarBoundary>
 
-          <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1">
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               <span
                 className={`h-2 w-2 shrink-0 rounded-full ${statusDotClass}`}
@@ -1875,7 +1876,7 @@ export function ToolCard({
               ) : null}
 
               {isGuiRunning ? (
-                <span className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full bg-surface-1 px-2.5 py-0.5 text-[10px] font-medium text-status-success">
+                <span className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full bg-surface-2 px-2.5 py-0.5 text-[10px] font-medium text-status-success">
                   <span
                     className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-status-success"
                     aria-hidden="true"
@@ -1885,7 +1886,7 @@ export function ToolCard({
               ) : null}
 
               {isWebRunning ? (
-                <span className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full bg-surface-1 px-2.5 py-0.5 text-[10px] font-medium text-status-info">
+                <span className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full bg-surface-2 px-2.5 py-0.5 text-[10px] font-medium text-status-info">
                   <span
                     className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-status-info"
                     aria-hidden="true"
@@ -1899,7 +1900,7 @@ export function ToolCard({
               <div className="mt-2">
                 <span
                   role="status"
-                  className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full bg-surface-1 px-2.5 py-1 text-[11px] font-medium text-status-warning"
+                  className="inline-flex max-w-full items-center gap-1.5 truncate rounded-full bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-status-warning"
                 >
                   <span
                     className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-warning"
@@ -1909,15 +1910,15 @@ export function ToolCard({
                 </span>
               </div>
             ) : null}
+            </div>
           </div>
-        </div>
 
-        {/* Single-row compact action bar (never wraps into multiple rows) */}
-        <div
-          className="mt-3 flex items-center gap-1 overflow-x-auto pb-0.5"
-          onClick={(event) => event.stopPropagation()}
-          onKeyDown={(event) => event.stopPropagation()}
-        >
+          {/* Row-1 action toolbar (right-aligned sibling of title stack) */}
+          <div
+            className="flex shrink-0 items-center gap-1.5"
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => event.stopPropagation()}
+          >
           {isTaskRunning ? (
             <button
               type="button"
@@ -2108,6 +2109,7 @@ export function ToolCard({
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
+          </div>
         </div>
       </div>
 
@@ -2125,7 +2127,7 @@ export function ToolCard({
         >
           <div className="space-y-3">
             {isGuiMode ? (
-              <div className="rounded-xl bg-surface-1 px-3 py-2">
+              <div className="rounded-xl bg-surface-2 px-3 py-2">
                 <p className="text-[11px] font-medium text-ink-primary">
                   纯 GUI 观测模式 · 无需填写 CLI 参数
                 </p>
@@ -2195,7 +2197,7 @@ export function ToolCard({
                         className={`inline-flex max-w-full cursor-pointer items-center gap-1 truncate rounded-full px-2.5 py-1 text-[10px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
                           active
                             ? "bg-accent-bg text-ink-primary"
-                            : "bg-surface-1 text-ink-secondary hover:bg-surface-3"
+                            : "bg-surface-3 text-ink-secondary hover:ring-1 hover:ring-divider"
                         }`.trim()}
                       >
                         <span className="truncate">{label}</span>
@@ -2216,7 +2218,7 @@ export function ToolCard({
                 <p className="text-[11px] font-medium text-ink-muted">
                   参数对照表
                   {cliInspect?.probe_status ? (
-                    <span className="ml-1.5 text-[10px] text-ink-subtle">
+                    <span className="ml-1.5 text-[10px] text-ink-muted">
                       {cliInspect.probe_status}
                     </span>
                   ) : null}
@@ -2276,7 +2278,7 @@ export function ToolCard({
                         className={`inline-flex max-w-full cursor-pointer items-center gap-1 truncate rounded-full px-2.5 py-1 font-mono text-[10px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
                           active
                             ? "bg-accent-bg text-ink-primary"
-                            : "bg-surface-1 text-ink-secondary hover:bg-surface-3"
+                            : "bg-surface-3 text-ink-secondary hover:ring-1 hover:ring-divider"
                         }`.trim()}
                       >
                         <span className="truncate">
@@ -2305,7 +2307,7 @@ export function ToolCard({
               ) : null}
 
               {cliInspect?.raw_help ? (
-                <div className="mt-2 rounded-xl bg-surface-1 px-2.5 py-1.5">
+                <div className="mt-2 rounded-xl bg-surface-2 px-2.5 py-1.5">
                   <button
                     type="button"
                     aria-expanded={rawHelpOpen}
@@ -2332,7 +2334,7 @@ export function ToolCard({
             {/* Card-level sandbox preset / blackbox status strip */}
             <div
               className={`rounded-xl px-3 py-2.5 ${
-                presetActive ? "bg-accent-bg/60" : "bg-surface-1"
+                presetActive ? "bg-accent-bg/60" : "bg-surface-2"
               }`.trim()}
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -2345,7 +2347,7 @@ export function ToolCard({
                       className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
                         presetActive
                           ? "bg-accent-bg text-ink-primary"
-                          : "bg-surface-2 text-ink-muted"
+                          : "bg-surface-3 text-ink-muted"
                       }`.trim()}
                     >
                       {sandboxStatusLabel}
@@ -2512,7 +2514,7 @@ export function ToolCard({
                     onChange={(event) =>
                       handleEmulatorIndexChange(event.target.value)
                     }
-                    className="optical-tabular w-full bg-transparent px-2.5 py-1.5 font-mono text-xs text-ink-primary outline-none placeholder:font-sans placeholder:text-ink-subtle disabled:cursor-not-allowed disabled:opacity-60"
+                    className="optical-tabular w-full bg-transparent px-2.5 py-1.5 font-mono text-xs text-ink-primary outline-none placeholder:font-sans placeholder:text-ink-muted disabled:cursor-not-allowed disabled:opacity-60"
                   />
                 </div>
                 <p className="mt-1 text-[11px] leading-4 text-ink-muted">
@@ -2620,10 +2622,10 @@ export function ToolCard({
         >
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="optical-tabular rounded-full bg-surface-1 px-2.5 py-1 font-mono text-[11px] text-ink-secondary">
+              <span className="optical-tabular rounded-full bg-surface-3 px-2.5 py-1 font-mono text-[11px] text-ink-secondary">
                 本地：{currentVersionLabel}
               </span>
-              <span className="text-xs text-ink-subtle" aria-hidden="true">
+              <span className="text-xs text-ink-muted" aria-hidden="true">
                 →
               </span>
               {githubVersionUrl ? (
@@ -2633,7 +2635,7 @@ export function ToolCard({
                   rel="noopener noreferrer"
                   onClick={(event) => void handleOpenGithubVersion(event)}
                   title="用默认浏览器打开对应的 GitHub 版本页面"
-                  className="optical-tabular inline-flex max-w-full items-center gap-1 truncate rounded-full bg-surface-1 px-2.5 py-1 font-mono text-[11px] text-ink-secondary transition-colors duration-150 hover:bg-surface-3 hover:text-ink-primary"
+                  className="optical-tabular inline-flex max-w-full items-center gap-1 truncate rounded-full bg-surface-3 px-2.5 py-1 font-mono text-[11px] text-ink-secondary transition-colors duration-150 hover:ring-1 hover:ring-divider hover:text-ink-primary"
                 >
                   <span className="truncate">最新：{latestVersionLabel}</span>
                   <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -2641,13 +2643,13 @@ export function ToolCard({
               ) : (
                 <span
                   title="请先在更新设置中填写 GitHub 仓库 (owner/repo)"
-                  className="optical-tabular inline-flex max-w-full items-center gap-1 truncate rounded-full bg-surface-1 px-2.5 py-1 font-mono text-[11px] text-ink-muted"
+                  className="optical-tabular inline-flex max-w-full items-center gap-1 truncate rounded-full bg-surface-3 px-2.5 py-1 font-mono text-[11px] text-ink-muted"
                 >
                   最新：{latestVersionLabel}
                 </span>
               )}
               {hasUpdateFlag ? (
-                <span className="rounded-full bg-surface-1 px-2 py-0.5 text-[10px] font-medium text-status-warning">
+                <span className="rounded-full bg-surface-3 px-2 py-0.5 text-[10px] font-medium text-status-warning">
                   有可用更新
                 </span>
               ) : null}
@@ -2751,7 +2753,7 @@ export function ToolCard({
                     </span>
                   </span>
                 </div>
-                <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-surface-1">
+                <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
                   <div
                     className={`h-full rounded-full transition-[width] duration-200 ${
                       progressIsError ? "bg-status-danger" : "bg-accent-fg"
@@ -2766,7 +2768,7 @@ export function ToolCard({
       </div>
 
       {/* Compact footer save bar */}
-      <footer className="mt-4 border-t border-divider/60 pt-3">
+      <footer className="mt-4 rounded-xl bg-surface-2 px-3 py-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
             {isDirty ? (

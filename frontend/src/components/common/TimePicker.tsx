@@ -428,7 +428,7 @@ export function TimePicker({
         onChange={handleInputChange}
         onBlur={handleBlur}
         onKeyDown={handleInputKeyDown}
-        className="optical-tabular h-9 w-full rounded-opt-md bg-surface-3 pl-3 pr-9 font-mono text-xs text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-subtle focus:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-60"
+        className="optical-tabular h-9 w-full rounded-opt-md bg-surface-3 pl-3 pr-9 font-mono text-xs text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-subtle focus:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-60"
       />
       <button
         type="button"
@@ -440,7 +440,7 @@ export function TimePicker({
         aria-expanded={open}
         onMouseDown={stopMouseDown}
         onClick={handleToggle}
-        className="absolute right-1 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-surface-hover hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg disabled:cursor-not-allowed disabled:opacity-50"
+        className="absolute right-1 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-surface-3/80 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg disabled:cursor-not-allowed disabled:opacity-50"
       >
         <svg
           className="h-3.5 w-3.5"

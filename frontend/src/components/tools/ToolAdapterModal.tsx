@@ -1186,7 +1186,7 @@ export function ToolAdapterModal({
                   脚本根目录 (root_dir)
                 </label>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                  <div className="optical-prism prism-focus-within min-w-[220px] flex-1 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover">
+                  <div className="optical-prism prism-focus-within min-w-[220px] flex-1 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-2">
                     <input
                       id={rootDirId}
                       type="text"

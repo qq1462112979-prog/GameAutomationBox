@@ -779,7 +779,7 @@ export function ToolDiscoveryModal({
                                 >
                                   卡片名称
                                 </label>
-                                <div className="optical-prism prism-focus-within mt-1.5 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover">
+                                <div className="optical-prism prism-focus-within mt-1.5 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-2">
                                   <input
                                     id={nameInputId}
                                     type="text"

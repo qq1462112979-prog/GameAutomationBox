@@ -122,7 +122,7 @@ export function TopBar({
               data-tauri-drag-region="false"
               onClick={() => onNavigate?.("settings")}
               title="前往全局设置查看自更新"
-              className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-accent-bg px-2.5 text-[11px] font-medium text-accent-fg cursor-pointer transition-colors duration-150 hover:bg-surface-hover"
+              className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-accent-bg px-2.5 text-[11px] font-medium text-accent-fg cursor-pointer transition-colors duration-150 hover:bg-surface-2"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               <span>

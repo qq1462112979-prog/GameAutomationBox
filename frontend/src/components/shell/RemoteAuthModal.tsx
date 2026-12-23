@@ -140,7 +140,7 @@ export function RemoteAuthModal() {
                     />
                   </div>
 
-                  <div className="mt-3 flex items-center justify-between gap-3 rounded-xl bg-surface-hover px-3.5 py-2.5">
+                  <div className="mt-3 flex items-center justify-between gap-3 rounded-xl bg-surface-3 px-3.5 py-2.5">
                     <span className="text-xs text-ink-secondary">
                       记住本设备登录
                     </span>

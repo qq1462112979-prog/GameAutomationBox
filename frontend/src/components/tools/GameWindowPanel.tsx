@@ -148,7 +148,7 @@ const WINDOW_LAUNCH_ARGS_SELECT_OPTIONS = toSelectOptions(
 const EMU_LOCK_WINDOW_SELECT_OPTIONS = toSelectOptions(EMU_LOCK_WINDOW_OPTIONS);
 
 const INPUT_CLASS =
-  "h-8 w-full rounded-lg bg-surface-3 px-2.5 text-xs text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-subtle focus:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-60";
+  "h-8 w-full rounded-lg bg-surface-3 px-2.5 text-xs text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-muted focus:ring-2 focus:ring-accent-fg/40 disabled:cursor-not-allowed disabled:opacity-60";
 const INPUT_NUM_CLASS = `${INPUT_CLASS} optical-tabular font-mono`;
 const INPUT_MONO_CLASS = `${INPUT_CLASS} font-mono`;
 
@@ -202,18 +202,8 @@ function parseEmuResolutionPreset(value: string): {
   };
 }
 
-function PanelSection({
-  first = false,
-  children,
-}: {
-  first?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <div className={first ? "" : "mt-4 border-t border-divider/60 pt-3"}>
-      {children}
-    </div>
-  );
+function PanelSection({ children }: { children: ReactNode }) {
+  return <div className="min-w-0 rounded-xl bg-surface-2 p-3">{children}</div>;
 }
 
 function FieldLabel({ children }: { children: ReactNode }) {
@@ -414,7 +404,7 @@ function buildEmulatorTestLines(data: TestEmulatorWindowResponse): string[] {
 
 /**
  * Collapsible PC & Emulator window control and resolution calibration panel.
- * Borderless Z1 surface (`bg-surface-1`) hosting Z2 readouts and Z3 input wells.
+ * Renders inside the host Z1 game card: Z2 surface panels hosting Z3 controls.
  */
 export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
   const toast = useGabToast();
@@ -677,31 +667,20 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
 
   return (
     <OpticalCollapse open={open} allowOverflowWhenSettled>
-      <div className="pt-3">
-        <section className="rounded-2xl bg-surface-1 p-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm font-semibold text-ink-primary">
-                  窗口控制与分辨率校准
-                </h3>
-                <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 font-mono text-[10px] text-ink-muted">
-                  {isPc ? "PC 引擎/Win32" : "模拟器分辨率/宿主校准"}
-                </span>
-                {isDirty ? (
-                  <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] text-status-warning">
-                    有未保存修改
-                  </span>
-                ) : null}
-              </div>
-              <p className="mt-1 text-[11px] leading-4 text-ink-muted">
-                {isPc
-                  ? "配置 PC 客户端启动参数注入、窗口模式与 Win32 客户区校准；修改后点击保存生效。"
-                  : "配置模拟器冷启动前 Android 分辨率/DPI 同步与宿主窗口定位校准；修改后点击保存生效。"}
-              </p>
-            </div>
+      <div className="space-y-3 px-4 pb-4 pt-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[10px] text-ink-muted">
+              {isPc ? "PC 引擎/Win32" : "模拟器分辨率/宿主校准"}
+            </span>
+            {isDirty ? (
+              <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-3 px-2 py-0.5 text-[10px] text-status-warning">
+                有未保存修改
+              </span>
+            ) : null}
+          </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => {
@@ -761,9 +740,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
             </div>
           </div>
 
-          <OpticalCollapse open={Boolean(probeResult)} allowOverflowWhenSettled>
-            <div className="pt-3">
-              {probeResult ? (
+          {probeResult ? (
             <div className="rounded-xl bg-surface-2 p-3 font-mono text-xs text-ink-secondary">
               <div className="flex items-start justify-between gap-2">
                 <div
@@ -857,13 +834,9 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                 </div>
               ) : null}
             </div>
-              ) : null}
-            </div>
-          </OpticalCollapse>
+          ) : null}
 
-          <OpticalCollapse open={Boolean(testResult)} allowOverflowWhenSettled>
-            <div className="pt-3">
-              {testResult ? (
+          {testResult ? (
             <div className="rounded-xl bg-surface-2 p-3 font-mono text-xs text-ink-secondary">
               <div className="flex items-start justify-between gap-2">
                 <div
@@ -888,11 +861,9 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                 </button>
               </div>
             </div>
-              ) : null}
-            </div>
-          </OpticalCollapse>
+          ) : null}
 
-          <PanelSection first>
+          <PanelSection>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <FieldLabel>生效范围 (apply_scope)</FieldLabel>
@@ -1348,7 +1319,6 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
               </PanelSection>
             </>
           )}
-        </section>
       </div>
     </OpticalCollapse>
   );

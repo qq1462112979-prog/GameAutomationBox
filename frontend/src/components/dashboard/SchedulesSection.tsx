@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import { createPortal } from "react-dom";
@@ -14,7 +15,6 @@ import {
   Copy,
   ListChecks,
   Monitor,
-  Pencil,
   Play,
   Plus,
   Square,
@@ -50,6 +50,7 @@ import {
   type ContextMenuMeta,
 } from "../common/ContextMenu.js";
 import type { FlowPickerAdapter } from "../common/FlowPicker.js";
+import { SectionHeader } from "../common/SectionHeader.js";
 import { ToolAvatar } from "../../lib/icons.js";
 import { setCollapseState, useCollapseMemory } from "../../lib/uiMemory.js";
 import {
@@ -60,10 +61,9 @@ import {
   formatScheduleSummary,
   getActionConditionLabel,
   getPostActionLabel,
-  getScheduleModeLabel,
 } from "./dashboardConstants.js";
 import {
-  ScheduleEditorModal,
+  ScheduleInlineEditor,
   type ScheduleToolSummary,
 } from "./ScheduleEditorModal.js";
 
@@ -97,7 +97,7 @@ function useOptionalContextMenu(): ContextMenuContextValue | null {
   try {
     return useContextMenu();
   } catch {
-    // ContextMenuProvider is optional for isolated renders of this section.
+    // ContextMenuProvider is optional for isolated renders of the section.
     return null;
   }
 }
@@ -180,12 +180,12 @@ function normalizeSchedule(raw: Partial<ScheduleItem>): ScheduleItem | null {
         : fallback.interval_window_end,
     weekdays: Array.isArray(rawWeekdays)
       ? rawWeekdays.filter(
-          (day: unknown): day is number => typeof day === "number"
+          (day): day is number => typeof day === "number"
         )
       : [...fallback.weekdays],
     month_days: Array.isArray(rawMonthDays)
       ? rawMonthDays.filter(
-          (day: unknown): day is number => typeof day === "number"
+          (day): day is number => typeof day === "number"
         )
       : [...fallback.month_days],
     monthly_last_day: raw.monthly_last_day === true,
@@ -273,47 +273,11 @@ function normalizeFlowAdapters(raw: unknown): FlowPickerAdapter[] {
   return result;
 }
 
-function formatWindowDetail(schedule: ScheduleItem): string {
-  if (!schedule.interval_window_enabled) return "全天 24 小时";
-  const start = schedule.interval_window_start || "08:00";
-  const end = schedule.interval_window_end || "23:00";
-  return end < start ? `${start} – ${end}（次日结束）` : `${start} – ${end}`;
-}
-
-function formatPostActionDetail(schedule: ScheduleItem): string {
-  if (schedule.post_action === "none") return "无操作";
-  return `${getPostActionLabel(schedule.post_action)}（${getActionConditionLabel(schedule.action_condition)}）`;
-}
-
-function formatLastTriggered(schedule: ScheduleItem): string {
-  if (schedule.last_triggered_date) return schedule.last_triggered_date;
-  if (typeof schedule.last_triggered_ts === "number" && schedule.last_triggered_ts > 0) {
-    const ms =
-      schedule.last_triggered_ts > 1e12
-        ? schedule.last_triggered_ts
-        : schedule.last_triggered_ts * 1000;
-    const date = new Date(ms);
-    return Number.isNaN(date.getTime()) ? String(schedule.last_triggered_ts) : date.toLocaleString();
-  }
-  return "尚未触发";
-}
-
 function QueueGlyph() {
   return (
     <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-md bg-accent-bg text-accent-fg">
       <ListChecks className="h-3 w-3" aria-hidden="true" />
     </span>
-  );
-}
-
-function DetailRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex min-w-0 items-baseline gap-2 text-[11px]">
-      <span className="shrink-0 text-ink-subtle">{label}</span>
-      <span className="min-w-0 truncate text-ink-secondary" title={value}>
-        {value}
-      </span>
-    </div>
   );
 }
 
@@ -352,7 +316,7 @@ function FallbackContextMenu({
         data-context-menu="true"
         data-context-menu-key="schedule"
         style={{ left: menu.x, top: menu.y }}
-        className="gab-popover-enter fixed min-w-[188px] max-w-[280px] overflow-y-auto rounded-xl border border-border-subtle bg-surface-2 p-1 text-ink-primary shadow-2xl"
+        className="gab-popover-enter fixed min-w-[188px] max-w-[280px] overflow-y-auto rounded-xl border border-divider bg-surface-2 p-1 text-ink-primary shadow-2xl"
         onPointerDown={(event) => event.stopPropagation()}
       >
         <div className="border-b border-divider/60 px-2.5 py-1.5">
@@ -394,7 +358,7 @@ function FallbackContextMenu({
               }}
               className={`flex w-full items-center gap-2 rounded-opt-sm px-2.5 py-1.5 text-left text-xs transition-colors duration-100 select-none ${
                 disabled
-                  ? "cursor-not-allowed text-ink-subtle opacity-50"
+                  ? "cursor-not-allowed text-ink-muted opacity-50"
                   : item.danger
                     ? "cursor-pointer text-status-danger hover:bg-status-danger/10"
                     : "cursor-pointer text-ink-secondary hover:bg-surface-3 hover:text-ink-primary"
@@ -429,12 +393,20 @@ interface ScheduleCardProps {
   schedule: ScheduleItem;
   runState: ScheduleState | undefined;
   busy: boolean;
+  saving: boolean;
   targetInfo: ScheduleTargetInfo;
   isJustCloned: boolean;
   toolIconRevision: number | string | undefined;
+  queues: readonly TaskQueueConfig[];
+  tools: readonly ScheduleToolSummary[];
+  games: readonly GameEntry[];
+  adapters: readonly FlowPickerAdapter[];
+  gameIconRevision?: number | string;
+  toolIconRevisions?: Readonly<Record<string, number | string>>;
+  onSaveInline: (schedule: ScheduleItem) => Promise<void> | void;
+  onDeleteInline: () => void;
   onToggleEnabled: (schedule: ScheduleItem) => void;
   onRunToggle: (schedule: ScheduleItem, running: boolean) => void;
-  onOpenEdit: (schedule: ScheduleItem) => void;
   onClone: (schedule: ScheduleItem) => void;
   onRequestDelete: (schedule: ScheduleItem) => void;
   onToggleWindowsSync: (schedule: ScheduleItem) => void;
@@ -445,22 +417,30 @@ function ScheduleCard({
   schedule,
   runState,
   busy,
+  saving,
   targetInfo,
   isJustCloned,
   toolIconRevision,
+  queues,
+  tools,
+  games,
+  adapters,
+  gameIconRevision,
+  toolIconRevisions,
+  onSaveInline,
+  onDeleteInline,
   onToggleEnabled,
   onRunToggle,
-  onOpenEdit,
   onClone,
   onRequestDelete,
   onToggleWindowsSync,
   onContextMenu,
 }: ScheduleCardProps) {
-  const [detailsOpen, setDetailsOpen] = useCollapseMemory(
+  const [isExpanded, setIsExpanded] = useCollapseMemory(
     `sched_drawer_${schedule.id}`,
-    true
+    false
   );
-  const drawerId = `sched_drawer_${schedule.id}`;
+  const bodyId = `sched_drawer_body_${schedule.id}`;
   const running = Boolean(runState && runState.running !== false);
   const phaseLabel = runState?.phase_label || "运行中";
   const liveDetail = runState?.current_tool_name
@@ -471,8 +451,15 @@ function ScheduleCard({
     ? "bg-status-info"
     : schedule.enabled
       ? "bg-status-success"
-      : "bg-ink-subtle";
+      : "bg-ink-muted";
   const dangerousPost = isDangerousPostAction(schedule.post_action);
+
+  const handleHeaderKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) return;
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    setIsExpanded((prev) => !prev);
+  };
 
   return (
     <div
@@ -481,20 +468,8 @@ function ScheduleCard({
       data-selected="false"
       data-schedule-id={schedule.id}
       aria-busy={busy || undefined}
-      onClick={(event) => {
-        const target = event.target;
-        if (
-          target instanceof Element &&
-          target.closest(
-            "button,input,a,select,textarea,[role='switch'],[role='combobox'],[role='menu']"
-          )
-        ) {
-          return;
-        }
-        setDetailsOpen((prev) => !prev);
-      }}
       onContextMenu={(event) => onContextMenu(event, schedule)}
-      className={`optical-luma-item flex flex-col rounded-xl bg-surface-2 px-4 py-3.5 transition-shadow ${
+      className={`optical-luma-item flex flex-col rounded-xl bg-surface-2 overflow-hidden transition-shadow ${
         running ? "running" : ""
       } ${
         isJustCloned
@@ -502,9 +477,25 @@ function ScheduleCard({
           : ""
       }`}
     >
-      <div className="flex flex-col gap-2">
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={isExpanded}
+        aria-controls={bodyId}
+        aria-label={`${isExpanded ? "收起" : "展开"}定时计划 ${schedule.name}`}
+        title={isExpanded ? "收起编辑" : "点击展开编辑"}
+        onClick={() => setIsExpanded((prev) => !prev)}
+        onKeyDown={handleHeaderKeyDown}
+        className="flex cursor-pointer flex-col gap-2 px-4 py-3.5 text-left outline-none transition-colors duration-150 hover:bg-surface-3/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-fg/40"
+      >
         <div className="flex flex-wrap items-center gap-x-2 gap-y-2 sm:flex-nowrap">
           <div className="flex min-w-0 flex-1 items-center gap-2">
+            <ChevronDown
+              className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
+                isExpanded ? "" : "-rotate-90"
+              }`}
+              aria-hidden="true"
+            />
             <span
               className={`h-2 w-2 shrink-0 rounded-full ${dotClass}`}
               aria-hidden="true"
@@ -527,7 +518,7 @@ function ScheduleCard({
               </span>
             ) : null}
             {!schedule.enabled ? (
-              <span className="shrink-0 rounded-full bg-surface-3 px-2 py-0.5 text-[10px] text-ink-subtle">
+              <span className="shrink-0 rounded-full bg-surface-3 px-2 py-0.5 text-[10px] text-ink-muted">
                 已停用
               </span>
             ) : null}
@@ -541,13 +532,19 @@ function ScheduleCard({
               aria-label={`${schedule.enabled ? "停用" : "启用"}定时计划 ${schedule.name}`}
               title={schedule.enabled ? "停用定时计划" : "启用定时计划"}
               disabled={busy}
-              onClick={() => onToggleEnabled(schedule)}
+              onClick={(event) => {
+                event.stopPropagation();
+                onToggleEnabled(schedule);
+              }}
               className="optical-switch disabled:cursor-not-allowed disabled:opacity-50"
             />
             <button
               type="button"
               disabled={busy}
-              onClick={() => onRunToggle(schedule, running)}
+              onClick={(event) => {
+                event.stopPropagation();
+                onRunToggle(schedule, running);
+              }}
               aria-label={
                 running
                   ? `停止定时计划 ${schedule.name}`
@@ -573,7 +570,10 @@ function ScheduleCard({
                   ? "同步 Windows 计划任务（已托管，点击取消）"
                   : "同步 Windows 计划任务"
               }
-              onClick={() => onToggleWindowsSync(schedule)}
+              onClick={(event) => {
+                event.stopPropagation();
+                onToggleWindowsSync(schedule);
+              }}
               className={`inline-flex h-7 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 text-[11px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
                 schedule.sync_to_windows
                   ? "bg-accent-bg text-ink-primary"
@@ -586,17 +586,10 @@ function ScheduleCard({
             <button
               type="button"
               disabled={busy}
-              onClick={() => onOpenEdit(schedule)}
-              aria-label={`编辑定时计划 ${schedule.name}`}
-              title="编辑计划"
-              className="optical-btn-ghost inline-flex h-7 w-7 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => onClone(schedule)}
+              onClick={(event) => {
+                event.stopPropagation();
+                onClone(schedule);
+              }}
               aria-label={`克隆定时计划 ${schedule.name}`}
               title="克隆计划"
               className="optical-btn-ghost inline-flex h-7 w-7 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-50"
@@ -606,38 +599,22 @@ function ScheduleCard({
             <button
               type="button"
               disabled={busy}
-              onClick={() => onRequestDelete(schedule)}
+              onClick={(event) => {
+                event.stopPropagation();
+                onRequestDelete(schedule);
+              }}
               aria-label={`删除定时计划 ${schedule.name}`}
               title="删除计划"
               className="optical-btn-ghost inline-flex h-7 w-7 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
-            <button
-              type="button"
-              aria-expanded={detailsOpen}
-              aria-controls={drawerId}
-              aria-label={`${detailsOpen ? "收起" : "展开"}计划详情 ${schedule.name}`}
-              title={detailsOpen ? "收起详情" : "展开详情"}
-              onClick={() => setDetailsOpen(!detailsOpen)}
-              className="optical-btn-ghost inline-flex h-7 w-7 items-center justify-center rounded-full"
-            >
-              <ChevronDown
-                className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                  detailsOpen ? "" : "-rotate-90"
-                }`}
-                aria-hidden="true"
-              />
-            </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pl-4">
-          <span className="optical-tabular font-mono text-[11px] text-ink-secondary">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pl-6">
+          <span className="optical-tabular inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[11px] text-ink-secondary">
             {formatScheduleSummary(schedule)}
-          </span>
-          <span className="text-[10px] text-ink-subtle" aria-hidden="true">
-            ·
           </span>
           <span className="sr-only">目标：{targetInfo.label}</span>
           <span
@@ -681,42 +658,26 @@ function ScheduleCard({
           ) : null}
         </div>
         {running ? (
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-4 text-[10px] text-ink-subtle">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-6 text-[10px] text-ink-muted">
             <span>● {liveDetail}</span>
             <span>(始于 {startedAt})</span>
           </p>
         ) : null}
       </div>
 
-      <OpticalCollapse open={detailsOpen}>
-        <div className="pt-3">
-          <div
-            id={drawerId}
-            data-collapsed={detailsOpen ? "false" : "true"}
-            className="grid gap-2 rounded-lg bg-surface-3/50 px-3 py-2.5 sm:grid-cols-2"
-          >
-            <DetailRow
-              label="目标类型"
-              value={schedule.target_type === "queue" ? "流水线队列" : "单个脚本"}
-            />
-            <DetailRow label="目标标识" value={schedule.target_id || "未设置"} />
-            <DetailRow label="周期模式" value={getScheduleModeLabel(schedule.schedule_mode)} />
-            <DetailRow label="循环窗口" value={formatWindowDetail(schedule)} />
-            <DetailRow label="完成后动作" value={formatPostActionDetail(schedule)} />
-            <DetailRow
-              label="Windows 任务计划"
-              value={
-                schedule.sync_to_windows
-                  ? "已托管至 Windows 计划任务"
-                  : "仅 GAB 运行时触发"
-              }
-            />
-            <DetailRow
-              label="睡眠/待机唤醒"
-              value={schedule.wake_to_run !== false ? "已开启 (WakeToRun)" : "未开启"}
-            />
-            <DetailRow label="上次触发" value={formatLastTriggered(schedule)} />
-          </div>
+      <OpticalCollapse open={isExpanded}>
+        <div id={bodyId} data-collapsed={isExpanded ? "false" : "true"}>
+          <ScheduleInlineEditor
+            initialSchedule={schedule}
+            queues={queues}
+            tools={tools}
+            games={games}
+            adapters={adapters}
+            revisions={{ gameIconRevision, toolIconRevisions }}
+            saving={saving || busy}
+            onSave={onSaveInline}
+            onDelete={onDeleteInline}
+          />
         </div>
       </OpticalCollapse>
     </div>
@@ -731,8 +692,7 @@ export function SchedulesSection() {
   const sectionBodyId = useId();
   const [sectionOpen, setSectionOpen] = useCollapseMemory("dashboard_schedules", true);
 
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [editingSchedule, setEditingSchedule] = useState<ScheduleItem | null>(null);
+  const [newSchedule, setNewSchedule] = useState<ScheduleItem | null>(null);
   const [saving, setSaving] = useState(false);
   const [pendingIds, setPendingIds] = useState<Record<string, boolean>>({});
   const [deleteTarget, setDeleteTarget] = useState<ScheduleItem | null>(null);
@@ -798,32 +758,23 @@ export function SchedulesSection() {
     });
   }, []);
 
-  const handleCreate = useCallback(() => {
-    const defaultQueue = queues.length > 0 ? queues[0] : undefined;
-    const defaultTool = tools.length > 0 ? tools[0] : undefined;
-    const targetType: ScheduleTargetType = defaultQueue ? "queue" : "tool";
-    const targetId = defaultQueue?.id ?? defaultTool?.id ?? "";
-    const existingIds = new Set(schedules.map((item) => item.id));
-    let fresh = createEmptySchedule(targetId, targetType);
-    let guard = 0;
-    while (existingIds.has(fresh.id) && guard < 5) {
-      fresh = createEmptySchedule(targetId, targetType);
-      guard += 1;
-    }
-    setEditingSchedule(fresh);
-    setEditorOpen(true);
-  }, [queues, schedules, tools]);
-
-  const handleOpenEdit = useCallback((schedule: ScheduleItem) => {
-    setEditingSchedule(schedule);
-    setEditorOpen(true);
-  }, []);
-
-  const handleCloseEditor = useCallback(() => {
-    if (saving) return;
-    setEditorOpen(false);
-    setEditingSchedule(null);
-  }, [saving]);
+  const handleStartCreate = useCallback(() => {
+    setSectionOpen(true);
+    setNewSchedule(() => {
+      const defaultQueue = queues.length > 0 ? queues[0] : undefined;
+      const defaultTool = tools.length > 0 ? tools[0] : undefined;
+      const targetType: ScheduleTargetType = defaultQueue ? "queue" : "tool";
+      const targetId = defaultQueue?.id ?? defaultTool?.id ?? "";
+      const existingIds = new Set(schedules.map((item) => item.id));
+      let fresh = createEmptySchedule(targetId, targetType);
+      let guard = 0;
+      while (existingIds.has(fresh.id) && guard < 5) {
+        fresh = createEmptySchedule(targetId, targetType);
+        guard += 1;
+      }
+      return fresh;
+    });
+  }, [queues, schedules, setSectionOpen, tools]);
 
   const handleSave = useCallback(
     async (schedule: ScheduleItem) => {
@@ -841,8 +792,9 @@ export function SchedulesSection() {
         }
         const saved = res.schedule ?? schedule;
         await refreshState();
-        setEditorOpen(false);
-        setEditingSchedule(null);
+        if (isNew) {
+          setNewSchedule((prev) => (prev && prev.id === schedule.id ? null : prev));
+        }
         const warning =
           schedule.sync_to_windows && schedule.enabled
             ? syncWarning(res.windows_sync)
@@ -1242,49 +1194,105 @@ export function SchedulesSection() {
 
   return (
     <>
-      <section className="rounded-2xl bg-surface-1 p-4" aria-label="多周期定时计划">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <button
-            type="button"
-            aria-expanded={sectionOpen}
-            aria-controls={sectionBodyId}
-            onClick={() => setSectionOpen(!sectionOpen)}
-            className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 text-left"
-            title={sectionOpen ? "收起定时计划" : "展开定时计划"}
-          >
-            <span className="min-w-0 flex-1">
-              <span className="gab-eyebrow block">Schedules</span>
-              <span className="mt-1 flex items-center gap-1.5 text-sm font-medium text-ink-primary">
-                <Clock className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
-                多周期定时计划
-              </span>
-            </span>
-            <ChevronDown
-              className={`mt-1 h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
-                sectionOpen ? "" : "-rotate-90"
-              }`}
-              aria-hidden="true"
-            />
-          </button>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <span className="optical-tabular inline-flex h-7 items-center whitespace-nowrap rounded-full bg-surface-2 px-2.5 font-mono text-[10px] text-ink-muted">
+      <section
+        className="rounded-2xl bg-surface-1 overflow-hidden"
+        aria-label="多周期定时计划"
+      >
+        <SectionHeader
+          collapsible
+          open={sectionOpen}
+          onToggle={() => setSectionOpen(!sectionOpen)}
+          icon={<Clock className="h-4 w-4" />}
+          title="多周期定时计划"
+          ariaLabel={sectionOpen ? "收起定时计划" : "展开定时计划"}
+          badge={
+            <span className="optical-tabular inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2.5 py-1 font-mono text-[11px] text-ink-muted">
               {schedules.length} 个计划
               {runningCount > 0 ? ` · ${runningCount} 运行中` : ""}
             </span>
+          }
+          actions={
             <button
               type="button"
-              onClick={handleCreate}
+              onClick={handleStartCreate}
               className="optical-btn-primary inline-flex h-7 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium"
             >
               <Plus className="h-3 w-3" aria-hidden="true" />
-              新建计划
+              新建定时计划
             </button>
-          </div>
-        </div>
+          }
+        />
 
         <OpticalCollapse open={sectionOpen}>
-          <div id={sectionBodyId} className="pt-3">
-            {schedules.length === 0 ? (
+          <div id={sectionBodyId} className="px-4 pb-4">
+            {newSchedule || schedules.length > 0 ? (
+              <div
+                className="optical-luma-list space-y-1.5"
+                role="list"
+                aria-label="定时计划列表"
+              >
+                {newSchedule ? (
+                  <div
+                    role="listitem"
+                    data-testid="schedule-inline-new"
+                    className="rounded-xl bg-surface-2 ring-1 ring-accent/40 overflow-hidden"
+                  >
+                    <ScheduleInlineEditor
+                      key={newSchedule.id}
+                      isNew
+                      initialSchedule={newSchedule}
+                      queues={queues}
+                      tools={tools}
+                      games={games}
+                      adapters={adapters}
+                      revisions={{ gameIconRevision, toolIconRevisions }}
+                      saving={saving}
+                      onSave={handleSave}
+                      onCancel={() => setNewSchedule(null)}
+                    />
+                  </div>
+                ) : null}
+                {schedules.map((schedule) => {
+                  const runState = scheduleStates?.[schedule.id];
+                  const busy = Boolean(pendingIds[schedule.id]);
+                  const targetInfo = resolveTargetInfo(schedule, queues, tools, games);
+                  const revisionKey = targetInfo.tool?.id ?? schedule.target_id;
+                  const toolIconRevision = toolIconRevisions?.[revisionKey] ?? gameIconRevision;
+                  return (
+                    <ScheduleCard
+                      key={schedule.id}
+                      schedule={schedule}
+                      runState={runState}
+                      busy={busy}
+                      saving={saving}
+                      targetInfo={targetInfo}
+                      isJustCloned={justClonedId === schedule.id}
+                      toolIconRevision={toolIconRevision}
+                      queues={queues}
+                      tools={tools}
+                      games={games}
+                      adapters={adapters}
+                      gameIconRevision={gameIconRevision}
+                      toolIconRevisions={toolIconRevisions}
+                      onSaveInline={handleSave}
+                      onDeleteInline={() => requestDelete(schedule)}
+                      onToggleEnabled={(target) => {
+                        void handleToggleEnabled(target);
+                      }}
+                      onRunToggle={requestRunToggle}
+                      onClone={(target) => {
+                        void handleClone(target);
+                      }}
+                      onRequestDelete={requestDelete}
+                      onToggleWindowsSync={(target) => {
+                        void handleToggleWindowsSync(target);
+                      }}
+                      onContextMenu={openScheduleContextMenu}
+                    />
+                  );
+                })}
+              </div>
+            ) : (
               <div className="flex flex-col items-center justify-center rounded-xl bg-surface-2 px-4 py-7 text-center">
                 <span
                   className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-surface-3 text-ink-muted"
@@ -1300,69 +1308,17 @@ export function SchedulesSection() {
                 </p>
                 <button
                   type="button"
-                  onClick={handleCreate}
+                  onClick={handleStartCreate}
                   className="optical-btn-primary mt-3.5 inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   创建第一个定时计划
                 </button>
               </div>
-            ) : (
-              <div
-                className="optical-luma-list space-y-1.5"
-                role="list"
-                aria-label="定时计划列表"
-              >
-                {schedules.map((schedule) => {
-                  const runState = scheduleStates?.[schedule.id];
-                  const busy = Boolean(pendingIds[schedule.id]);
-                  const targetInfo = resolveTargetInfo(schedule, queues, tools, games);
-                  const revisionKey = targetInfo.tool?.id ?? schedule.target_id;
-                  const toolIconRevision = toolIconRevisions?.[revisionKey] ?? gameIconRevision;
-                  return (
-                    <ScheduleCard
-                      key={schedule.id}
-                      schedule={schedule}
-                      runState={runState}
-                      busy={busy}
-                      targetInfo={targetInfo}
-                      isJustCloned={justClonedId === schedule.id}
-                      toolIconRevision={toolIconRevision}
-                      onToggleEnabled={(target) => {
-                        void handleToggleEnabled(target);
-                      }}
-                      onRunToggle={requestRunToggle}
-                      onOpenEdit={handleOpenEdit}
-                      onClone={(target) => {
-                        void handleClone(target);
-                      }}
-                      onRequestDelete={requestDelete}
-                      onToggleWindowsSync={(target) => {
-                        void handleToggleWindowsSync(target);
-                      }}
-                      onContextMenu={openScheduleContextMenu}
-                    />
-                  );
-                })}
-              </div>
             )}
           </div>
         </OpticalCollapse>
       </section>
-
-      <ScheduleEditorModal
-        open={editorOpen}
-        initialSchedule={editingSchedule}
-        queues={queues}
-        tools={tools}
-        games={games}
-        adapters={adapters}
-        gameIconRevision={gameIconRevision}
-        toolIconRevisions={toolIconRevisions}
-        saving={saving}
-        onSave={handleSave}
-        onClose={handleCloseEditor}
-      />
 
       <ConfirmDialog
         open={deleteTarget !== null}

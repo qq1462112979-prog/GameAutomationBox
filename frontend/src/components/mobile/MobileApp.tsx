@@ -1541,7 +1541,7 @@ export function MobileApp() {
                         className={`inline-flex h-8 items-center justify-center gap-1 rounded-lg px-2 text-[11px] font-medium transition-colors duration-150 ${
                           active
                             ? "bg-accent-bg text-ink-primary"
-                            : "text-ink-muted hover:bg-surface-hover hover:text-ink-secondary"
+                            : "text-ink-muted hover:bg-surface-2 hover:text-ink-secondary"
                         }`}
                       >
                         {tab.label}
@@ -1752,7 +1752,7 @@ export function MobileApp() {
                   className={`relative inline-flex h-11 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-medium transition-colors duration-150 ${
                     active
                       ? "bg-accent-bg text-ink-primary"
-                      : "text-ink-muted hover:bg-surface-hover hover:text-ink-secondary"
+                      : "text-ink-muted hover:bg-surface-2 hover:text-ink-secondary"
                   }`}
                 >
                   {tabIcon(tab.value)}

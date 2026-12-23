@@ -95,7 +95,7 @@ interface StageHeaderProps {
 function StageHeader({ index, title, subtitle }: StageHeaderProps) {
   return (
     <div className="mb-2 flex items-baseline gap-2">
-      <span className="optical-tabular font-mono text-[10px] font-semibold tracking-wider text-ink-subtle">
+      <span className="optical-tabular font-mono text-[10px] font-semibold tracking-wider text-ink-muted">
         {index}
       </span>
       <h4 className="text-xs font-semibold text-ink-primary">
@@ -234,7 +234,7 @@ function NumberField({
         {label}
       </label>
       <div
-        className={`optical-prism prism-focus-within mt-1.5 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover ${
+        className={`optical-prism prism-focus-within mt-1.5 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:ring-2 focus-within:ring-accent-fg/40 ${
           disabled ? "opacity-60" : ""
         }`.trim()}
       >
@@ -305,7 +305,7 @@ function CommaListField<T extends string | number>({
         {label}
       </label>
       <div
-        className={`optical-prism prism-focus-within mt-1.5 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover ${
+        className={`optical-prism prism-focus-within mt-1.5 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:ring-2 focus-within:ring-accent-fg/40 ${
           disabled ? "opacity-60" : ""
         }`.trim()}
       >
@@ -316,7 +316,7 @@ function CommaListField<T extends string | number>({
           disabled={disabled}
           placeholder={placeholder}
           onChange={(event) => handleChange(event.target.value)}
-          className="w-full bg-transparent px-2.5 py-1.5 font-mono text-xs text-ink-primary outline-none placeholder:text-ink-subtle disabled:cursor-not-allowed"
+          className="w-full bg-transparent px-2.5 py-1.5 font-mono text-xs text-ink-primary outline-none placeholder:text-ink-muted disabled:cursor-not-allowed"
         />
       </div>
     </div>
@@ -361,7 +361,7 @@ export function ToolWatchdogSection({
           event.preventDefault();
           setExpanded((prev) => !prev);
         }}
-        className="flex cursor-pointer items-center justify-between gap-3 rounded-xl bg-surface-1/80 px-3.5 py-2.5 transition-colors duration-150 hover:bg-surface-2/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40"
+        className="flex cursor-pointer items-center justify-between gap-3 rounded-xl bg-surface-2 px-3.5 py-2.5 transition-colors duration-150 hover:bg-surface-3/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40"
       >
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

@@ -472,9 +472,11 @@ describe("DashboardView · history table & centered log modal", () => {
     fireEvent.click(row);
 
     const dialog = await screen.findByRole("dialog", {
-      name: /运行历史日志 · 每日签到/,
+      name: /运行历史日志/,
     });
-    expect(within(dialog).getByText("Run History Log")).toBeInTheDocument();
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(within(dialog).getByRole("heading", { name: "每日签到" })).toBeInTheDocument();
+    expect(within(dialog).queryByText("Run History Log")).not.toBeInTheDocument();
     expect(await within(dialog).findByText("每日签到日志内容")).toBeInTheDocument();
     expect(apiMock.fetchHistoryLog).toHaveBeenCalledWith("run-1");
   });
@@ -517,6 +519,11 @@ describe("SchedulesSection + ScheduleEditorModal", () => {
     expect(screen.getByText("目标：每日签到")).toBeInTheDocument();
     expect(screen.getByText("已停用")).toBeInTheDocument();
     expect(screen.getAllByText("Windows 同步")).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "展开定时计划 每日计划" }));
+    const editForm = screen.getByRole("form", { name: /编辑定时计划 每日计划/ });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(within(editForm).getByLabelText("计划名称")).toHaveValue("每日计划");
   });
 
   it("toggles enabled state via saveSchedule and surfaces Windows sync warning toasts", async () => {
@@ -560,20 +567,23 @@ describe("SchedulesSection + ScheduleEditorModal", () => {
     storeMock.state = makeState({ schedules: [] });
     renderWithOptical(<SchedulesSection />);
 
-    fireEvent.click(screen.getByRole("button", { name: "新建计划" }));
-    const dialog = await screen.findByRole("dialog", { name: "配置定时计划" });
+    fireEvent.click(screen.getByRole("button", { name: "新建定时计划" }));
 
-    fireEvent.change(within(dialog).getByLabelText("名称"), {
+    const form = await screen.findByRole("form", { name: /编辑定时计划/ });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    fireEvent.change(within(form).getByLabelText("计划名称"), {
       target: { value: "每周巡检" },
     });
-    fireEvent.click(within(dialog).getByRole("radio", { name: "每周" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "周六" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "周日" }));
-    fireEvent.change(within(dialog).getByLabelText("触发时间"), {
+    fireEvent.click(within(form).getByRole("radio", { name: "每周" }));
+    fireEvent.click(within(form).getByRole("button", { name: "周六" }));
+    fireEvent.click(within(form).getByRole("button", { name: "周日" }));
+    fireEvent.change(within(form).getByLabelText("触发时间"), {
       target: { value: "06:15" },
     });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "保存计划" }));
+    fireEvent.click(within(form).getByRole("button", { name: "保存计划" }));
 
     await waitFor(() => {
       expect(apiMock.saveSchedule).toHaveBeenCalledTimes(1);
@@ -591,30 +601,34 @@ describe("SchedulesSection + ScheduleEditorModal", () => {
     });
 
     await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "配置定时计划" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("form", { name: /编辑定时计划/ })).not.toBeInTheDocument();
     });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("creates an interval schedule with normalized interval_minutes and time window", async () => {
     storeMock.state = makeState({ schedules: [] });
     renderWithOptical(<SchedulesSection />);
 
-    fireEvent.click(screen.getByRole("button", { name: "新建计划" }));
-    const dialog = await screen.findByRole("dialog", { name: "配置定时计划" });
+    fireEvent.click(screen.getByRole("button", { name: "新建定时计划" }));
 
-    fireEvent.click(within(dialog).getByRole("radio", { name: "间隔循环" }));
-    fireEvent.change(within(dialog).getByLabelText("间隔执行周期"), {
+    const form = await screen.findByRole("form", { name: /编辑定时计划/ });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    fireEvent.click(within(form).getByRole("radio", { name: "间隔循环" }));
+    fireEvent.change(within(form).getByLabelText("间隔执行周期"), {
       target: { value: "3" },
     });
-    fireEvent.click(within(dialog).getByRole("switch", { name: "限定触发时段" }));
-    fireEvent.change(within(dialog).getByLabelText("时段开始"), {
+    fireEvent.click(within(form).getByRole("switch", { name: "限定触发时段" }));
+    fireEvent.change(within(form).getByLabelText("时段开始"), {
       target: { value: "09:00" },
     });
-    fireEvent.change(within(dialog).getByLabelText("时段结束"), {
+    fireEvent.change(within(form).getByLabelText("时段结束"), {
       target: { value: "21:30" },
     });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "保存计划" }));
+    fireEvent.click(within(form).getByRole("button", { name: "保存计划" }));
 
     await waitFor(() => {
       expect(apiMock.saveSchedule).toHaveBeenCalledTimes(1);
@@ -627,6 +641,7 @@ describe("SchedulesSection + ScheduleEditorModal", () => {
       interval_window_start: "09:00",
       interval_window_end: "21:30",
     });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("clones a schedule with a unique 副本 name, preserved enabled state, and disabled Windows sync", async () => {
