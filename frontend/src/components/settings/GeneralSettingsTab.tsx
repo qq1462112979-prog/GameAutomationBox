@@ -49,7 +49,6 @@ import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
 import { ConfirmDialog } from "../shell/ConfirmDialog.js";
 
 type NormalizedSettings = Required<GlobalPresetSettings>;
-type OnOffChoice = "on" | "off";
 type UiDensityChoice = "comfortable" | "compact";
 type MotionChoice = "standard" | "reduced";
 
@@ -147,11 +146,6 @@ const THEME_PRESETS: readonly ThemePresetOption[] = [
 const MOTION_OPTIONS: readonly OpticalSegmentedOption<MotionChoice>[] = [
   { value: "standard", label: "标准" },
   { value: "reduced", label: "减弱" },
-];
-
-const ON_OFF_OPTIONS: readonly OpticalSegmentedOption<OnOffChoice>[] = [
-  { value: "on", label: "开启" },
-  { value: "off", label: "关闭" },
 ];
 
 const FONT_OPTIONS: readonly OpticalSegmentedOption<OpticalFontPreset>[] = [
@@ -316,7 +310,7 @@ function StatusPill({
   label: string;
 }) {
   return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-surface-2 px-2.5 py-1 text-[11px] text-ink-secondary">
+    <span className="gab-badge gab-badge-gray gab-badge-sm gap-1.5 whitespace-nowrap">
       <span
         className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`}
         aria-hidden="true"
@@ -328,8 +322,8 @@ function StatusPill({
 
 function ReadoutTile({ label, value }: { label: string; value: string }) {
   return (
-    <div className="min-w-0 rounded-xl bg-surface-2 p-3.5">
-      <p className="text-[11px] font-medium text-ink-muted">{label}</p>
+    <div className="gab-subpanel min-w-0 p-3.5">
+      <p className="text-xs font-medium text-ink-muted">{label}</p>
       <p className="optical-tabular mt-1 truncate font-mono text-sm text-ink-primary">
         {value}
       </p>
@@ -358,7 +352,7 @@ function ToggleRow({
           {label}
         </p>
         {hint ? (
-          <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">
+          <p className="mt-0.5 text-xs leading-4 text-ink-muted">
             {hint}
           </p>
         ) : null}
@@ -413,7 +407,7 @@ function MaxLogLinesField({
         >
           最大日志行数
         </label>
-        <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">
+        <p className="mt-0.5 text-xs leading-4 text-ink-muted">
           终端保留的最大日志行数
         </p>
       </div>
@@ -459,7 +453,7 @@ function MonospaceField({
         {label}
       </label>
       {hint ? (
-        <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">{hint}</p>
+        <p className="mt-0.5 text-xs leading-4 text-ink-muted">{hint}</p>
       ) : null}
       <div className={`mt-1.5 ${INPUT_FRAME_CLASS}`}>
         <input
@@ -1071,12 +1065,12 @@ export function GeneralSettingsTab() {
       {/* ------------------------------------------------------------------ */}
       {/* Section 1 · Appearance & 4D Optical Theme                          */}
       {/* ------------------------------------------------------------------ */}
-      <section className="overflow-hidden rounded-2xl bg-surface-1">
+      <section className="gab-card overflow-hidden">
         <SectionHeader
           icon={<Palette className="h-4 w-4" />}
           title="外观与 4D 光学主题"
           badge={
-            <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[11px] text-ink-muted">
+            <span className="gab-badge gab-badge-blue gab-badge-sm font-mono">
               {refractionMode}
             </span>
           }
@@ -1099,10 +1093,10 @@ export function GeneralSettingsTab() {
                   aria-checked={active}
                   aria-label={opt.label}
                   onClick={() => updateConfig({ theme: opt.value })}
-                  className={`relative flex flex-col gap-2.5 rounded-xl bg-surface-2 p-3 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/50 ${
+                  className={`gab-subpanel relative flex flex-col gap-2.5 p-3 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/50 ${
                     active
                       ? "ring-2 ring-accent-fg"
-                      : "hover:bg-surface-3"
+                      : "hover:border-accent-fg/40"
                   }`}
                 >
                 <div className="flex items-center justify-between gap-2">
@@ -1128,7 +1122,7 @@ export function GeneralSettingsTab() {
                   <span className="block truncate text-xs font-medium text-ink-primary">
                     {opt.label}
                   </span>
-                  <span className="mt-0.5 block truncate text-[11px] text-ink-muted">
+                  <span className="mt-0.5 block truncate text-xs text-ink-muted">
                     {opt.sublabel}
                   </span>
                 </span>
@@ -1139,41 +1133,9 @@ export function GeneralSettingsTab() {
 
           {/* Optical rendering controls */}
           <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-            <div className="rounded-xl bg-surface-2 p-3.5">
-              <p className="text-xs font-medium text-ink-primary">APO 色散</p>
-              <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">
-                APO 单色聚光与色散棱镜
-              </p>
-              <div className="mt-2.5">
-                <OpticalSegmentedControl<OnOffChoice>
-                  options={ON_OFF_OPTIONS}
-                  value={config.prism === "apo" ? "on" : "off"}
-                  onChange={(value: OnOffChoice) =>
-                    updateConfig({ prism: value === "on" ? "apo" : "on" })
-                  }
-                  ariaLabel="APO 色散"
-                />
-              </div>
-            </div>
-
-            <div className="rounded-xl bg-surface-2 p-3.5">
-              <p className="text-xs font-medium text-ink-primary">环境光晕</p>
-              <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">
-                Ambient 环境光谱呼吸
-              </p>
-              <div className="mt-2.5">
-                <OpticalSegmentedControl<OnOffChoice>
-                  options={ON_OFF_OPTIONS}
-                  value={config.ambient}
-                  onChange={(ambient: OnOffChoice) => updateConfig({ ambient })}
-                  ariaLabel="环境光晕"
-                />
-              </div>
-            </div>
-
-            <div className="rounded-xl bg-surface-2 p-3.5">
+            <div className="gab-subpanel p-3.5">
               <p className="text-xs font-medium text-ink-primary">字体体系</p>
-              <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">
+              <p className="mt-0.5 text-xs leading-4 text-ink-muted">
                 Geist / Inter 字体预设
               </p>
               <div className="mt-2.5">
@@ -1186,9 +1148,9 @@ export function GeneralSettingsTab() {
               </div>
             </div>
 
-            <div className="rounded-xl bg-surface-2 p-3.5">
+            <div className="gab-subpanel p-3.5">
               <p className="text-xs font-medium text-ink-primary">界面动效</p>
-              <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">
+              <p className="mt-0.5 text-xs leading-4 text-ink-muted">
                 标准动效或减弱动画与毛玻璃
               </p>
               <div className="mt-2.5">
@@ -1209,7 +1171,7 @@ export function GeneralSettingsTab() {
       {/* ------------------------------------------------------------------ */}
       {/* Section 2 · General Preferences & Tray                            */}
       {/* ------------------------------------------------------------------ */}
-      <section className="overflow-hidden rounded-2xl bg-surface-1">
+      <section className="gab-card overflow-hidden">
         <SectionHeader
           icon={<Settings className="h-4 w-4" />}
           title="常规与系统托盘"
@@ -1229,14 +1191,14 @@ export function GeneralSettingsTab() {
 
         <div className="px-4 pb-4">
           {trayError ? (
-            <p className="mb-3 flex items-center gap-1.5 text-[11px] text-status-warning">
+            <p className="mb-3 flex items-center gap-1.5 text-xs text-status-warning">
               <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               {trayError}
             </p>
           ) : null}
 
         {/* Tray & startup */}
-        <div className="mt-4 rounded-xl bg-surface-2 p-4">
+        <div className="gab-subpanel mt-4 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="flex items-center gap-1.5 text-xs font-medium text-ink-primary">
@@ -1246,7 +1208,7 @@ export function GeneralSettingsTab() {
                 />
                 关闭窗口行为
               </p>
-              <p className="mt-0.5 text-[11px] text-ink-muted">
+              <p className="mt-0.5 text-xs text-ink-muted">
                 点击窗口关闭按钮时的默认动作
               </p>
             </div>
@@ -1306,12 +1268,12 @@ export function GeneralSettingsTab() {
         </div>
 
         {/* Execution & logging preferences */}
-        <div className="mt-3 rounded-xl bg-surface-2 p-4">
+        <div className="gab-subpanel mt-3 p-4">
           <div>
             <p className="text-xs font-medium text-ink-primary">
               执行与日志偏好
             </p>
-            <p className="mt-0.5 text-[11px] text-ink-muted">
+            <p className="mt-0.5 text-xs text-ink-muted">
               任务调度、日志终端与确认行为
             </p>
           </div>
@@ -1321,7 +1283,7 @@ export function GeneralSettingsTab() {
                 <p className="text-xs font-medium text-ink-primary">
                   界面排版密度
                 </p>
-                <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">
+                <p className="mt-0.5 text-xs leading-4 text-ink-muted">
                   切换舒适或紧凑布局，保存后全局生效
                 </p>
               </div>
@@ -1341,7 +1303,7 @@ export function GeneralSettingsTab() {
                 <p className="text-xs font-medium text-ink-primary">
                   终端字号
                 </p>
-                <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">
+                <p className="mt-0.5 text-xs leading-4 text-ink-muted">
                   终端日志文字大小（11px–18px），编辑时即时预览
                 </p>
               </div>
@@ -1415,14 +1377,14 @@ export function GeneralSettingsTab() {
         </div>
 
         {/* Default emulator directory */}
-        <div className="mt-3 rounded-xl bg-surface-2 p-4">
+        <div className="gab-subpanel mt-3 p-4">
           <label
             htmlFor="general-default-emulator-dir"
             className="block text-xs font-medium text-ink-primary"
           >
             默认模拟器目录
           </label>
-          <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">
+          <p className="mt-0.5 text-xs leading-4 text-ink-muted">
             未单独指定模拟器目录的游戏将默认使用该路径
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -1443,7 +1405,7 @@ export function GeneralSettingsTab() {
               type="button"
               onClick={() => void handleBrowseDir()}
               disabled={pickingDir}
-              className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+              className="gab-btn gab-btn-neutral shrink-0"
             >
               {pickingDir ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -1456,12 +1418,12 @@ export function GeneralSettingsTab() {
         </div>
 
         {/* Network & proxy */}
-        <div className="mt-3 rounded-xl bg-surface-2 p-4">
+        <div className="gab-subpanel mt-3 p-4">
           <div>
             <p className="text-xs font-medium text-ink-primary">
               网络加速与代理
             </p>
-            <p className="mt-0.5 text-[11px] text-ink-muted">
+            <p className="mt-0.5 text-xs text-ink-muted">
               GitHub Release 加速镜像前缀与 HTTP/SOCKS5 代理地址
             </p>
           </div>
@@ -1485,7 +1447,7 @@ export function GeneralSettingsTab() {
 
         {autostartWarning ? (
           <p
-            className="mt-3 flex items-start gap-1.5 rounded-xl bg-surface-2 px-3 py-2 text-[11px] leading-5 text-status-warning"
+            className="gab-subpanel mt-3 flex items-start gap-1.5 px-3 py-2 text-xs leading-5 text-status-warning"
             role="status"
           >
             <TriangleAlert
@@ -1499,7 +1461,7 @@ export function GeneralSettingsTab() {
         ) : null}
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-divider/60 pt-4">
-          <p className="text-[11px] text-ink-muted">
+          <p className="text-xs text-ink-muted">
             {dirty
               ? "有未保存的通用设置修改"
               : "当前设置与后端配置一致"}
@@ -1508,7 +1470,7 @@ export function GeneralSettingsTab() {
             type="button"
             onClick={() => void handleSave()}
             disabled={saving}
-            className="optical-btn-primary inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+            className="gab-btn gab-btn-primary"
           >
             {saving ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -1524,12 +1486,14 @@ export function GeneralSettingsTab() {
       {/* ------------------------------------------------------------------ */}
       {/* Section 2.5 · Backend Service Control                              */}
       {/* ------------------------------------------------------------------ */}
-      <section className="overflow-hidden rounded-2xl bg-surface-1">
+      <section className="gab-card overflow-hidden">
         <SectionHeader
           icon={<Power className="h-4 w-4" />}
           title="后台服务控制"
           actions={
-            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-surface-2 px-2.5 py-1 text-[11px] text-ink-secondary">
+            <span
+              className={`gab-badge ${trayActive ? "gab-badge-green" : "gab-badge-gray"} gab-badge-sm shrink-0 gap-1.5 whitespace-nowrap`}
+            >
               <span
                 className={`h-1.5 w-1.5 rounded-full ${trayDot}`}
                 aria-hidden="true"
@@ -1540,7 +1504,7 @@ export function GeneralSettingsTab() {
         />
 
         <div className="px-4 pb-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface-2 p-3.5">
+          <div className="gab-subpanel flex flex-wrap items-center justify-between gap-3 p-3.5">
             <p className="min-w-0 text-xs leading-5 text-ink-secondary">
               {hasActiveTasks
                 ? `当前有 ${runningTaskCount + (queueRunning ? 1 : 0)} 项后台任务活动，重启或退出前会二次确认`
@@ -1551,7 +1515,7 @@ export function GeneralSettingsTab() {
                 type="button"
                 onClick={() => setConfirmRestartOpen(true)}
                 disabled={restartingBackend}
-                className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                className="gab-btn gab-btn-neutral shrink-0"
               >
                 {restartingBackend ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -1564,7 +1528,7 @@ export function GeneralSettingsTab() {
                 type="button"
                 onClick={() => setConfirmExitOpen(true)}
                 disabled={exiting}
-                className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-status-danger px-3.5 text-xs font-medium text-canvas transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                className="gab-btn shrink-0 border-status-danger bg-status-danger text-canvas hover:opacity-90"
               >
                 <Power className="h-3.5 w-3.5" aria-hidden="true" />
                 彻底退出 GAB
@@ -1577,12 +1541,12 @@ export function GeneralSettingsTab() {
       {/* ------------------------------------------------------------------ */}
       {/* Section 3 · GAB Self-Update & Lifecycle                            */}
       {/* ------------------------------------------------------------------ */}
-      <section className="overflow-hidden rounded-2xl bg-surface-1">
+      <section className="gab-card overflow-hidden">
         <SectionHeader
           icon={<Download className="h-4 w-4" />}
           title="版本更新"
           badge={
-            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-surface-2 px-2.5 py-1 font-mono text-[10px] text-ink-secondary">
+            <span className="gab-badge gab-badge-gray gab-badge-sm shrink-0 gap-1.5 whitespace-nowrap font-mono">
               安装形态
               <span className="optical-tabular font-semibold text-ink-primary">
                 {installMode}
@@ -1613,7 +1577,7 @@ export function GeneralSettingsTab() {
 
           {updateError ? (
             <p
-              className="flex items-start gap-1.5 text-[11px] leading-5 text-status-danger"
+              className="flex items-start gap-1.5 text-xs leading-5 text-status-danger"
               role="status"
             >
               <TriangleAlert
@@ -1627,9 +1591,9 @@ export function GeneralSettingsTab() {
           <OpticalCollapse open={Boolean(releaseNotes)}>
             <div className="pt-3">
               {releaseNotes ? (
-                <div className="rounded-xl bg-surface-2 p-3.5">
-                  <p className="text-[11px] font-medium text-ink-muted">更新说明</p>
-                  <pre className="optical-thin-scroll mt-1.5 max-h-40 overflow-y-auto whitespace-pre-wrap break-words font-sans text-[11px] leading-5 text-ink-secondary">
+                <div className="gab-subpanel p-3.5">
+                  <p className="text-xs font-medium text-ink-muted">更新说明</p>
+                  <pre className="optical-thin-scroll mt-1.5 max-h-40 overflow-y-auto whitespace-pre-wrap break-words font-sans text-xs leading-5 text-ink-secondary">
                     {releaseNotes}
                   </pre>
                 </div>
@@ -1641,11 +1605,11 @@ export function GeneralSettingsTab() {
             <div className="pt-3">
               {showTaskProgress && task ? (
                 <div
-                  className="rounded-xl bg-surface-2 p-3.5"
+                  className="gab-subpanel p-3.5"
                   role="status"
                   aria-live="polite"
                 >
-                  <div className="flex items-center justify-between gap-2 text-[11px] leading-4">
+                  <div className="flex items-center justify-between gap-2 text-xs leading-4">
                     <span
                       className={`min-w-0 truncate ${
                         taskStatus === "failed"
@@ -1671,7 +1635,7 @@ export function GeneralSettingsTab() {
                     />
                   </div>
                   {task.error ? (
-                    <p className="mt-1.5 text-[11px] leading-4 text-status-danger">
+                    <p className="mt-1.5 text-xs leading-4 text-status-danger">
                       {task.error}
                     </p>
                   ) : null}
@@ -1686,7 +1650,7 @@ export function GeneralSettingsTab() {
                 type="button"
                 onClick={() => void handleCheckUpdate()}
                 disabled={checking || applying}
-                className="optical-btn-tonal inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                className="gab-btn gab-btn-neutral"
               >
                 {checking ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -1699,7 +1663,7 @@ export function GeneralSettingsTab() {
                 type="button"
                 onClick={handleRequestApplyUpdate}
                 disabled={!canApplyUpdate || applying || taskActive}
-                className="optical-btn-primary inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                className="gab-btn gab-btn-primary"
               >
                 {applying ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -1712,7 +1676,7 @@ export function GeneralSettingsTab() {
                 type="button"
                 onClick={() => void handleOpenRelease()}
                 disabled={!releaseUrl}
-                className="optical-btn-tonal inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                className="gab-btn gab-btn-neutral"
               >
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 前往 Release
@@ -1721,7 +1685,7 @@ export function GeneralSettingsTab() {
           </div>
           {hasUpdate && applyBlockReason ? (
             <p
-              className="flex items-start gap-1.5 rounded-xl bg-surface-2 px-3 py-2 text-[11px] leading-5 text-status-warning"
+              className="gab-subpanel flex items-start gap-1.5 px-3 py-2 text-xs leading-5 text-status-warning"
               role="status"
             >
               <TriangleAlert

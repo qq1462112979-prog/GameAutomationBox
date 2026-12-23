@@ -11,7 +11,7 @@ from gab.adapters.config_engine import read_config_file_slot
 from gab.adapters.registry import adapter_registry
 from gab.adapters.tool_inspector import ToolInspector
 from gab.core.config import config_manager
-from gab.core.models import OnStuckPolicy, ToolConfig, WatchdogConfig
+from gab.core.models import OnStuckPolicy, ToolConfig, UpdateConfig, WatchdogConfig
 from gab.core.win_utils import get_local_tools_dir, normalize_tool_portable_paths
 from gab.services.config_snapshot import config_snapshot_service
 from gab.services.icon_extractor import build_icon_cache_headers, extract_tool_icon_png, load_cached_package_icon
@@ -24,6 +24,7 @@ from gab.services.tool_discovery import (
     inspect_local_tool_candidate,
     scan_local_tools_directory,
 )
+from gab.services.tool_manager import normalize_tool_root, tool_manager
 from gab.services.updater import updater_service
 
 router = APIRouter()
@@ -82,6 +83,21 @@ class LocalDiscoveryImportRequest(BaseModel):
     items: List[LocalDiscoveryImportItem] = Field(default_factory=list)
 
 
+class ManagedToolSaveRequest(BaseModel):
+    representative_tool_id: str
+    adapter_id: Optional[str] = None
+    root_dir: Optional[str] = None
+    cli_exec_path: Optional[str] = None
+    gui_exec_path: Optional[str] = None
+    web_ui_url: Optional[str] = None
+    require_admin: Optional[bool] = None
+    update: Optional[UpdateConfig] = None
+
+
+class ManagedToolActionRequest(BaseModel):
+    representative_tool_id: str
+
+
 @router.get("/api/tools/local-discovery/summary")
 def get_local_tools_summary():
     return get_local_tools_discovery_summary()
@@ -135,6 +151,52 @@ def inspect_tool_cli_options(req: InspectCliRequest):
     )
 
 
+@router.get("/api/tools/managed")
+def list_managed_tools(game_id: Optional[str] = None):
+    units = tool_manager.list_managed_tools(game_id=game_id)
+    return {"success": True, "tools": units, "managed_tools": units, "count": len(units)}
+
+
+@router.post("/api/tools/managed/save")
+def save_managed_tool(req: ManagedToolSaveRequest):
+    existing = config_manager.get_tool(req.representative_tool_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="未找到代表性流程卡")
+    result = tool_manager.save_managed_tool(
+        representative_tool_id=req.representative_tool_id,
+        root_dir=req.root_dir,
+        adapter_id=req.adapter_id,
+        cli_exec_path=req.cli_exec_path,
+        gui_exec_path=req.gui_exec_path,
+        web_ui_url=req.web_ui_url,
+        require_admin=req.require_admin,
+        update=req.update,
+    )
+    if not result.get("tool_unit"):
+        raise HTTPException(status_code=404, detail="未找到可保存的流程卡")
+    return {"success": True, **result}
+
+
+@router.post("/api/tools/managed/check-update")
+def check_managed_tool_update(req: ManagedToolActionRequest):
+    tool = config_manager.get_tool(req.representative_tool_id)
+    if not tool:
+        raise HTTPException(status_code=404, detail="未找到工具")
+    result = updater_service.check_tool_update(tool)
+    synced_ids = result.get("synced_tool_ids")
+    if synced_ids is None:
+        synced_ids = tool_manager.list_sibling_tool_ids(tool)
+    return {**result, "synced_tool_ids": synced_ids}
+
+
+@router.post("/api/tools/managed/execute-update")
+def execute_managed_tool_update(req: ManagedToolActionRequest):
+    tool = config_manager.get_tool(req.representative_tool_id)
+    if not tool:
+        raise HTTPException(status_code=404, detail="未找到工具")
+    return updater_service.execute_tool_update(tool)
+
+
 @router.get("/api/tools/{tool_id}/icon")
 def get_tool_executable_icon(tool_id: str, size: int = 48, v: str = ""):
     tool = config_manager.get_tool(tool_id)
@@ -159,8 +221,10 @@ def get_tool_executable_icon(tool_id: str, size: int = 48, v: str = ""):
 
 @router.post("/api/tools")
 def save_tool_config(tool: ToolConfig):
+    existing_tool = config_manager.get_tool(tool.id)
+    old_root_dir = existing_tool.root_dir if existing_tool is not None else ""
     # 新建卡片未显式定制看门狗时，自动应用适配器声明的 default_watchdog（如长耗时编辑器模式）
-    if config_manager.get_tool(tool.id) is None and tool.watchdog == WatchdogConfig():
+    if existing_tool is None and tool.watchdog == WatchdogConfig():
         adapter = adapter_registry.get_adapter(tool.adapter_id)
         dw = getattr(getattr(adapter.spec, "observation", None), "default_watchdog", None)
         if dw is not None:
@@ -178,6 +242,15 @@ def save_tool_config(tool: ToolConfig):
             )
     normalize_tool_portable_paths(tool)
     config_manager.upsert_tool(tool)
+    sync_keys = {normalize_tool_root(tool.root_dir), normalize_tool_root(old_root_dir)}
+    sync_keys.discard("")
+    if sync_keys:
+        has_sibling = any(
+            t.id != tool.id and normalize_tool_root(t.root_dir) in sync_keys
+            for t in config_manager.config.tools
+        )
+        if has_sibling:
+            tool_manager.sync_sibling_shared_fields(tool, old_root_dir=old_root_dir or None, sync_update_source=True)
     tool_dump = tool.model_dump()
     tool_dump["effective_execution_mode"] = adapter_registry.resolve_tool_execution_mode(tool)
     return {"success": True, "tool": tool_dump}

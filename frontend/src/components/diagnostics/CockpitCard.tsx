@@ -72,7 +72,7 @@ function SignalPill({
   return (
     <span
       title={title}
-      className={`inline-flex max-w-full items-center gap-1 truncate rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[10px] ring-1 ring-divider/50 ${signalToneClass(tone)}`}
+      className={`inline-flex max-w-full items-center gap-1 truncate rounded-md border border-divider bg-surface-3 px-2 py-0.5 font-mono text-xs ${signalToneClass(tone)}`}
     >
       {children}
     </span>
@@ -92,7 +92,7 @@ function tagClass(tone: TagTone): string {
             : tone === "danger"
               ? "text-status-danger"
               : "text-ink-muted";
-  return `inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[10px] font-medium ring-1 ring-divider/50 ${toneClass}`;
+  return `inline-flex shrink-0 items-center gap-1 rounded-md border border-divider bg-surface-3 px-2 py-0.5 font-mono text-xs font-medium ${toneClass}`;
 }
 
 function meterToneClass(percent: number): string {
@@ -121,7 +121,7 @@ function MeterRow({
   const clamped = hasBar ? Math.min(100, Math.max(0, percent)) : 0;
   return (
     <div className="mt-2 flex flex-col gap-1">
-      <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-ink-muted">
+      <div className="flex items-center justify-between gap-2 font-mono text-xs text-ink-muted">
         <span>{label}</span>
         <span className="optical-tabular text-ink-secondary">{valueText}</span>
       </div>
@@ -399,14 +399,14 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
       : `正在切换序列步骤 (${stepNo}/${totalSteps})...`;
 
   return (
-    <section className="overflow-hidden rounded-xl bg-surface-2" aria-label="运行驾驶舱">
+    <section className="gab-card overflow-hidden" aria-label="运行驾驶舱">
       <div
         role="button"
         tabIndex={0}
         aria-expanded={open}
         onClick={toggleOpen}
         onKeyDown={handleHeaderKeyDown}
-        className="flex w-full cursor-pointer select-none items-center justify-between gap-2 px-3.5 py-2.5 transition-colors hover:bg-surface-3/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-status-success/50"
+        className="flex w-full cursor-pointer select-none items-center justify-between gap-2 border-b border-divider px-3.5 py-2.5 transition-colors hover:bg-surface-3/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-status-success/50"
       >
         <div className="flex min-w-0 items-center gap-2">
           <ChevronDown
@@ -418,7 +418,7 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
           <Activity className="h-[15px] w-[15px] shrink-0 text-ink-muted" aria-hidden="true" />
           <h2 className="truncate text-sm font-semibold text-ink-primary">运行驾驶舱</h2>
           <span
-            className={`optical-tabular inline-flex shrink-0 items-center gap-1.5 rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[10px] font-medium ${statusTag.className}`}
+            className={`gab-badge gab-badge-sm optical-tabular shrink-0 border border-divider bg-surface-3 font-mono tabular-nums ${statusTag.className}`}
           >
             <span
               className={`h-1.5 w-1.5 rounded-full ${
@@ -432,15 +432,15 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
       </div>
 
       <OpticalCollapse open={open}>
-        <div className="px-3 pb-3 pt-1">
+        <div className="px-3 pb-3 pt-2">
           {isEmpty ? (
-            <p className="rounded-xl bg-surface-3/60 px-3 py-4 text-center text-xs text-ink-muted">
+            <p className="gab-subpanel px-3 py-4 text-center text-xs text-ink-muted">
               当前空闲，无运行中任务
             </p>
           ) : (
             <div className="flex flex-col gap-2">
               {showQueueCard ? (
-                <div className="rounded-xl bg-surface-3 p-3">
+                <div className="gab-subpanel p-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -448,14 +448,14 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
                           className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-status-info"
                           aria-hidden="true"
                         />
-                        <span className="truncate text-xs font-medium text-ink-primary">
+                        <span className="truncate text-[13px] font-medium text-ink-primary">
                           {queue.queue_name || "任务序列"}
                         </span>
                         <span className={tagClass("info")}>步间缓冲</span>
                       </div>
                       {queue.schedule_name ? (
-                        <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-[10px] text-accent-fg">
-                          <span className="inline-flex shrink-0 items-center rounded-full bg-accent-bg px-2 py-0.5 font-mono">
+                        <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-accent-fg">
+                          <span className="gab-badge gab-badge-blue gab-badge-sm shrink-0 font-mono">
                             定时计划
                           </span>
                           <span className="truncate" title={queue.schedule_name}>
@@ -463,7 +463,7 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
                           </span>
                         </div>
                       ) : null}
-                      <p className="mt-1 text-[11px] leading-4 text-ink-secondary">
+                      <p className="mt-1 text-[13px] leading-5 text-ink-secondary">
                         {waitDesc}
                       </p>
                     </div>
@@ -471,10 +471,10 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
                       type="button"
                       onClick={requestStopQueue}
                       disabled={pendingKey === "queue"}
-                      className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full px-2.5 text-[11px] font-medium disabled:opacity-50"
+                      className="gab-btn gab-btn-danger-outline gab-btn-sm shrink-0"
                       aria-label="停止当前队列"
                     >
-                      <Square className="h-3 w-3" aria-hidden="true" />
+                      <Square className="h-3.5 w-3.5" aria-hidden="true" />
                       终止
                     </button>
                   </div>
@@ -494,7 +494,7 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
                     const label = schedule.schedule_name || schedule.schedule_id;
                     const stopping = pendingKey === `schedule:${schedule.schedule_id}`;
                     return (
-                      <div key={`schedule-${schedule.schedule_id}`} className="rounded-xl bg-surface-3 p-3">
+                      <div key={`schedule-${schedule.schedule_id}`} className="gab-subpanel p-3">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -502,14 +502,14 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
                                 className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-status-info"
                                 aria-hidden="true"
                               />
-                              <span className="truncate text-xs font-medium text-ink-primary">
+                              <span className="truncate text-[13px] font-medium text-ink-primary">
                                 {schedule.schedule_name || "定时计划"}
                               </span>
                               <span className={tagClass("info")}>
                                 {schedule.phase_label || "执行中"}
                               </span>
                             </div>
-                            <p className="mt-1 text-[11px] leading-4 text-ink-secondary">
+                            <p className="mt-1 text-xs leading-5 text-ink-secondary">
                               目标: {schedule.current_tool_name || "计划收尾阶段"} · 启动于{" "}
                               {schedule.started_at || "-"}
                             </p>
@@ -518,10 +518,10 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
                             type="button"
                             onClick={() => requestStopSchedule(schedule)}
                             disabled={stopping}
-                            className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full px-2.5 text-[11px] font-medium disabled:opacity-50"
+                            className="gab-btn gab-btn-danger-outline gab-btn-sm shrink-0"
                             aria-label={`停止计划任务 ${label}`}
                           >
-                            <Square className="h-3 w-3" aria-hidden="true" />
+                            <Square className="h-3.5 w-3.5" aria-hidden="true" />
                             中止
                           </button>
                         </div>
@@ -538,11 +538,11 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
                   const stopping = pendingKey === `service:${tool.tool_id}`;
                   const serviceLabel = serviceKindLabel(tool);
                   return (
-                    <div key={`service-${tool.tool_id}`} className="rounded-xl bg-surface-3 p-3">
+                    <div key={`service-${tool.tool_id}`} className="gab-subpanel p-3">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                            <span className="truncate text-xs font-medium text-ink-primary">
+                            <span className="truncate text-[13px] font-medium text-ink-primary">
                               {label}
                             </span>
                             <span className={tagClass("service")}>{serviceLabel}</span>
@@ -552,10 +552,10 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
                           type="button"
                           onClick={() => requestStopService(tool)}
                           disabled={stopping}
-                          className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full px-2.5 text-[11px] font-medium disabled:opacity-50"
+                          className="gab-btn gab-btn-danger-outline gab-btn-sm shrink-0"
                           aria-label={`停止服务 ${label}`}
                         >
-                          <Square className="h-3 w-3" aria-hidden="true" />
+                          <Square className="h-3.5 w-3.5" aria-hidden="true" />
                           停止服务
                         </button>
                       </div>
@@ -593,11 +593,11 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
                   Boolean(tool.source_label) && tool.trigger_source !== "manual";
 
                 return (
-                  <div key={`tool-${tool.tool_id}`} className="rounded-xl bg-surface-3 p-3">
+                  <div key={`tool-${tool.tool_id}`} className="gab-subpanel p-3">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                          <span className="truncate text-xs font-medium text-ink-primary">
+                          <span className="truncate text-[13px] font-medium text-ink-primary">
                             {label}
                           </span>
                           <span className={tagClass(phaseTone)}>
@@ -610,17 +610,17 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
                         type="button"
                         onClick={() => requestStopTool(tool)}
                         disabled={stopping}
-                        className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full px-2.5 text-[11px] font-medium disabled:opacity-50"
+                        className="gab-btn gab-btn-danger-outline gab-btn-sm shrink-0"
                         aria-label={`停止任务 ${label}`}
                       >
-                        <Square className="h-3 w-3" aria-hidden="true" />
+                        <Square className="h-3.5 w-3.5" aria-hidden="true" />
                         终止
                       </button>
                     </div>
 
                     {showSource ? (
                       <div
-                        className="mt-1.5 inline-flex max-w-full items-center gap-1 truncate rounded-opt-sm bg-accent-bg px-2 py-0.5 text-[10px] text-accent-fg"
+                        className="mt-1.5 inline-flex max-w-full items-center gap-1 truncate rounded-md border border-divider bg-accent-bg px-2 py-0.5 text-xs text-accent-fg"
                         title={tool.source_label}
                       >
                         来源: {tool.source_label}
@@ -628,7 +628,7 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
                     ) : null}
                     {tool.target_label ? (
                       <div
-                        className="mt-1.5 truncate text-[11px] leading-4 text-ink-secondary"
+                        className="mt-1.5 truncate text-xs leading-5 text-ink-secondary"
                         title={tool.target_label}
                       >
                         目标: {tool.target_label}

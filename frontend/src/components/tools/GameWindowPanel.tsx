@@ -48,6 +48,10 @@ export interface GameWindowPanelProps {
   game: GameEntry;
   open: boolean;
   onClose?: () => void;
+  windowControl?: WindowControlConfig | null;
+  onSave?: (next: WindowControlConfig) => Promise<void> | void;
+  embedded?: boolean;
+  saveLabel?: string;
 }
 
 type ProbeResult =
@@ -148,17 +152,19 @@ const WINDOW_LAUNCH_ARGS_SELECT_OPTIONS = toSelectOptions(
 const EMU_LOCK_WINDOW_SELECT_OPTIONS = toSelectOptions(EMU_LOCK_WINDOW_OPTIONS);
 
 const INPUT_CLASS =
-  "h-8 w-full rounded-lg bg-surface-3 px-2.5 text-xs text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-muted focus:ring-2 focus:ring-accent-fg/40 disabled:cursor-not-allowed disabled:opacity-60";
+  "optical-input h-8 w-full px-2.5 text-[13px] text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-muted disabled:cursor-not-allowed disabled:opacity-60";
 const INPUT_NUM_CLASS = `${INPUT_CLASS} optical-tabular font-mono`;
 const INPUT_MONO_CLASS = `${INPUT_CLASS} font-mono`;
 
-const ACTION_BTN_CLASS =
-  "optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50";
+const ACTION_BTN_CLASS = "gab-btn gab-btn-neutral gab-btn-sm shrink-0 rounded-lg";
+const PRIMARY_BTN_CLASS = "gab-btn gab-btn-primary gab-btn-sm shrink-0 rounded-lg";
 
-function buildWindowControlDraft(game: GameEntry): WindowControlConfig {
+function buildWindowControlDraft(
+  config: WindowControlConfig | null | undefined
+): WindowControlConfig {
   return {
     ...createDefaultWindowControl(),
-    ...(game.window_control ?? {}),
+    ...(config ?? {}),
   };
 }
 
@@ -202,8 +208,24 @@ function parseEmuResolutionPreset(value: string): {
   };
 }
 
-function PanelSection({ children }: { children: ReactNode }) {
-  return <div className="min-w-0 rounded-xl bg-surface-2 p-3">{children}</div>;
+function PanelSection({
+  children,
+  embedded = false,
+}: {
+  children: ReactNode;
+  embedded?: boolean;
+}) {
+  return (
+    <div
+      className={
+        embedded
+          ? "min-w-0 border-t border-divider pt-3"
+          : "min-w-0 rounded-xl bg-surface-2 p-3"
+      }
+    >
+      {children}
+    </div>
+  );
 }
 
 function FieldLabel({ children }: { children: ReactNode }) {
@@ -228,7 +250,7 @@ function ToggleRow({
       <div className="min-w-0">
         <span className="text-xs font-medium text-ink-primary">{label}</span>
         {description ? (
-          <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">{description}</p>
+          <p className="mt-0.5 text-xs leading-4 text-ink-muted">{description}</p>
         ) : null}
       </div>
       <button
@@ -264,8 +286,8 @@ function PresetChip({
       title={title}
       disabled={disabled}
       onClick={onClick}
-      className={`inline-flex h-6 items-center whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
-        active ? "bg-accent-bg text-ink-primary" : "optical-btn-tonal"
+      className={`gab-badge cursor-pointer transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
+        active ? "gab-badge-blue" : "gab-badge-gray"
       }`}
     >
       {label}
@@ -406,12 +428,23 @@ function buildEmulatorTestLines(data: TestEmulatorWindowResponse): string[] {
  * Collapsible PC & Emulator window control and resolution calibration panel.
  * Renders inside the host Z1 game card: Z2 surface panels hosting Z3 controls.
  */
-export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
+export function GameWindowPanel({
+  game,
+  open,
+  onClose,
+  windowControl,
+  onSave,
+  embedded = false,
+  saveLabel,
+}: GameWindowPanelProps) {
   const toast = useGabToast();
   const { refreshState } = useGabStore();
 
+  const sourceWindowControl = windowControl ?? game.window_control ?? null;
+  const resolvedSaveLabel = saveLabel ?? "保存窗口控制";
+
   const [draft, setDraft] = useState<WindowControlConfig>(() =>
-    buildWindowControlDraft(game)
+    buildWindowControlDraft(windowControl ?? game.window_control)
   );
   const [isDirty, setIsDirty] = useState(false);
   const [probeResult, setProbeResult] = useState<ProbeResult | null>(null);
@@ -427,21 +460,21 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
   );
 
   const windowControlKey = useMemo(
-    () => JSON.stringify(game.window_control ?? null),
-    [game.window_control]
+    () => JSON.stringify(sourceWindowControl ?? null),
+    [sourceWindowControl]
   );
   const lastSyncRef = useRef<{ id: string; key: string }>({
     id: game.id,
     key: windowControlKey,
   });
 
-  // Reset when switching games, or when the server-side window_control changes while clean.
+  // Reset when switching games, or when the effective window_control changes while clean.
   useEffect(() => {
     const prev = lastSyncRef.current;
     const idChanged = prev.id !== game.id;
     if (idChanged) {
       lastSyncRef.current = { id: game.id, key: windowControlKey };
-      setDraft(buildWindowControlDraft(game));
+      setDraft(buildWindowControlDraft(sourceWindowControl));
       setIsDirty(false);
       setProbeResult(null);
       setTestResult(null);
@@ -449,9 +482,9 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
     }
     if (prev.key !== windowControlKey && !isDirty) {
       lastSyncRef.current = { id: game.id, key: windowControlKey };
-      setDraft(buildWindowControlDraft(game));
+      setDraft(buildWindowControlDraft(sourceWindowControl));
     }
-  }, [game, windowControlKey, isDirty]);
+  }, [game.id, sourceWindowControl, windowControlKey, isDirty]);
 
   // Load real monitor topology whenever the panel opens.
   useEffect(() => {
@@ -597,16 +630,20 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
     if (busyAction !== null) return;
     setBusyAction("save");
     try {
-      const res = await saveGame({ ...game, window_control: draft });
-      if (res.success === false) {
-        toast({
-          type: "error",
-          title: "保存窗口配置失败",
-          description: "服务端未确认保存结果",
-        });
-        return;
+      if (onSave) {
+        await onSave(draft);
+      } else {
+        const res = await saveGame({ ...game, window_control: draft });
+        if (res.success === false) {
+          toast({
+            type: "error",
+            title: "保存窗口配置失败",
+            description: "服务端未确认保存结果",
+          });
+          return;
+        }
+        await refreshState();
       }
-      await refreshState();
       setIsDirty(false);
       toast({
         type: "success",
@@ -622,7 +659,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
     } finally {
       setBusyAction(null);
     }
-  }, [busyAction, draft, game, refreshState, toast]);
+  }, [busyAction, draft, game, onSave, refreshState, toast]);
 
   const busy = busyAction !== null;
   const probing = busyAction === "probe";
@@ -665,19 +702,18 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
   const showPcEnginePresets =
     pcProbeEngine === "unity" || pcProbeEngine === "unreal";
 
-  return (
-    <OpticalCollapse open={open} allowOverflowWhenSettled>
-      <div className="space-y-3 px-4 pb-4 pt-2">
+  const panelBody = (
+      <div className={embedded ? "space-y-3" : "space-y-3 px-4 pb-4 pt-2"}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[10px] text-ink-muted">
+            <span className="gab-badge gab-badge-gray font-mono">
               {isPc ? "PC 引擎/Win32" : "模拟器分辨率/宿主校准"}
             </span>
             {isDirty ? (
-              <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-3 px-2 py-0.5 text-[10px] text-status-warning">
-                有未保存修改
-              </span>
-            ) : null}
+              <span className="gab-badge gab-badge-amber">有未保存修改</span>
+            ) : (
+              <span className="gab-badge gab-badge-green">配置已同步</span>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
@@ -717,14 +753,14 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                   void handleSave();
                 }}
                 disabled={busy}
-                className="optical-btn-primary inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-3 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                className={PRIMARY_BTN_CLASS}
               >
                 {saving ? (
                   <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
                 ) : (
                   <Save className="h-3 w-3" aria-hidden="true" />
                 )}
-                {saving ? "保存中…" : "保存窗口配置"}
+                {saving ? "保存中…" : resolvedSaveLabel}
               </button>
               {onClose ? (
                 <button
@@ -741,7 +777,11 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
           </div>
 
           {probeResult ? (
-            <div className="rounded-xl bg-surface-2 p-3 font-mono text-xs text-ink-secondary">
+            <div
+              className={`${
+                embedded ? "rounded-lg bg-surface-1" : "rounded-xl bg-surface-2"
+              } p-3 font-mono text-xs text-ink-secondary`}
+            >
               <div className="flex items-start justify-between gap-2">
                 <div
                   className={`min-w-0 flex-1 space-y-1 break-all ${
@@ -837,7 +877,11 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
           ) : null}
 
           {testResult ? (
-            <div className="rounded-xl bg-surface-2 p-3 font-mono text-xs text-ink-secondary">
+            <div
+              className={`${
+                embedded ? "rounded-lg bg-surface-1" : "rounded-xl bg-surface-2"
+              } p-3 font-mono text-xs text-ink-secondary`}
+            >
               <div className="flex items-start justify-between gap-2">
                 <div
                   className={`min-w-0 flex-1 space-y-1 break-all ${
@@ -863,7 +907,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
             </div>
           ) : null}
 
-          <PanelSection>
+          <PanelSection embedded={embedded}>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <FieldLabel>生效范围 (apply_scope)</FieldLabel>
@@ -900,7 +944,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
 
           {isPc ? (
             <>
-              <PanelSection>
+              <PanelSection embedded={embedded}>
                 <FieldLabel>目标分辨率预设</FieldLabel>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {PC_RESOLUTION_PRESETS.map((preset) => {
@@ -981,7 +1025,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                 </div>
               </PanelSection>
 
-              <PanelSection>
+              <PanelSection embedded={embedded}>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <FieldLabel>窗口模式 (window_mode)</FieldLabel>
@@ -1066,7 +1110,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                 </div>
               </PanelSection>
 
-              <PanelSection>
+              <PanelSection embedded={embedded}>
                 <ToggleRow
                   label="强制 Win32 窗口校准 (win32_enforce)"
                   description="窗口定位结果偏离目标时，通过 Win32 API 强制移动、缩放并校准客户区。"
@@ -1112,7 +1156,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
             </>
           ) : (
             <>
-              <PanelSection>
+              <PanelSection embedded={embedded}>
                 <ToggleRow
                   label="冷启动前同步 Android 分辨率与 DPI"
                   description="在模拟器冷启动前同步修改实例内部 Android 分辨率与 DPI（emu_sync_resolution）。"
@@ -1207,7 +1251,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                 </div>
               </PanelSection>
 
-              <PanelSection>
+              <PanelSection embedded={embedded}>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <FieldLabel>宿主窗口锁定模式 (emu_lock_window)</FieldLabel>
@@ -1238,7 +1282,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                 </div>
               </PanelSection>
 
-              <PanelSection>
+              <PanelSection embedded={embedded}>
                 <ToggleRow
                   label="宿主窗口 Win32 校准 (win32_enforce)"
                   description="对模拟器宿主窗口执行 Win32 定位、尺寸与客户区校准。"
@@ -1320,6 +1364,13 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
             </>
           )}
       </div>
+  );
+
+  if (embedded) return panelBody;
+
+  return (
+    <OpticalCollapse open={open} allowOverflowWhenSettled>
+      {panelBody}
     </OpticalCollapse>
   );
 }

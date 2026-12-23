@@ -42,6 +42,7 @@ from gab.services.github_release_client import (
     select_best_windows_asset,
 )
 from gab.services.runner import runner_service
+from gab.services.tool_manager import normalize_tool_root, tool_manager
 
 
 # 受保护的用户配置目录名称 (在覆盖更新时若本地已有文件坚决保留，不予覆盖)
@@ -226,11 +227,12 @@ class UpdaterService:
                 elif cm.get("error"):
                     release_info["error"] = f"连接 GitHub 检测更新失败: {cm['error']}"
 
-        config_manager.patch_tool_fields(tool.id, update=tool.update)
+        synced_ids = tool_manager.sync_sibling_update_state(tool, tool.update)
         return {
             "success": True,
             "tool_id": tool.id,
             "tool_name": tool.name,
+            "synced_tool_ids": synced_ids,
             **release_info
         }
 
@@ -238,12 +240,35 @@ class UpdaterService:
     # 实时更新进度查询
     # -------------------------------------------------------------------------
     def get_tool_update_progress(self, tool_id: str) -> Dict[str, Any]:
-        """获取指定工具的实时更新进度状态"""
+        """获取指定工具的实时更新进度状态（同 root_dir 兄弟流程卡共享进度）"""
         with self._lock:
             task = self._tasks.get(tool_id)
-            if not task:
-                return {"status": "idle", "percent": 0, "message": "无更新任务进行中"}
-            return dict(task)
+            if task:
+                return dict(task)
+
+        tool = config_manager.get_tool(tool_id)
+        root_key = normalize_tool_root(getattr(tool, "root_dir", "") or "") if tool else ""
+        if not root_key:
+            return {"status": "idle", "percent": 0, "message": "无更新任务进行中"}
+
+        sibling_ids: List[str] = []
+        for item in config_manager.config.tools:
+            if normalize_tool_root(item.root_dir) == root_key and item.id not in sibling_ids:
+                sibling_ids.append(item.id)
+
+        with self._lock:
+            fallback_task: Optional[Dict[str, Any]] = None
+            for sid in sibling_ids:
+                candidate = self._tasks.get(sid)
+                if not candidate:
+                    continue
+                if candidate.get("status") in ("preparing", "downloading", "extracting"):
+                    return dict(candidate)
+                if fallback_task is None:
+                    fallback_task = candidate
+            if fallback_task is not None:
+                return dict(fallback_task)
+        return {"status": "idle", "percent": 0, "message": "无更新任务进行中"}
 
     # -------------------------------------------------------------------------
     # 更新执行调度入口
@@ -545,7 +570,7 @@ class UpdaterService:
             except Exception:
                 pass
 
-            config_manager.patch_tool_fields(tool.id, update=tool.update)
+            tool_manager.sync_sibling_update_state(tool, tool.update)
 
             success_msg = f"[{tool_name}] 自动更新安装完成！当前版本已成功升级至: {tool.update.current_version}"
             runner_service.emit_system_log(success_msg, tool_id)
@@ -585,32 +610,42 @@ class UpdaterService:
                     pass
 
     def check_all_tools_updates_silent(self, source_label: str = "后台静默") -> Dict[str, Any]:
-        """后台静默批量巡检已纳管脚本的远端版本（不依赖前端窗口开启）"""
+        """后台静默批量巡检已纳管脚本的远端版本（不依赖前端窗口开启，同 root_dir 只巡检一次并同步兄弟卡）"""
         tools = [t for t in config_manager.config.tools if t.enabled]
+        grouped: Dict[str, List[ToolConfig]] = {}
+        for tool in tools:
+            grouped.setdefault(tool_manager.get_tool_group_key(tool), []).append(tool)
+
         checked = 0
         updated_tools: List[Dict[str, Any]] = []
         errors: List[Dict[str, str]] = []
 
-        for tool in tools:
-            repo = (tool.update.github_repo or "").strip()
-            resolved_root = resolve_tool_root_dir(tool.root_dir)
-            has_git = bool(resolved_root and os.path.exists(os.path.join(resolved_root, ".git")))
-            if not repo and not has_git:
+        for group in grouped.values():
+            target_tool: Optional[ToolConfig] = None
+            for candidate in group:
+                repo = (candidate.update.github_repo or "").strip()
+                resolved_root = resolve_tool_root_dir(candidate.root_dir)
+                has_git = bool(resolved_root and os.path.exists(os.path.join(resolved_root, ".git")))
+                if repo or has_git:
+                    target_tool = candidate
+                    break
+            if target_tool is None:
                 continue
+
             checked += 1
             try:
-                res = self.check_tool_update(tool)
+                res = self.check_tool_update(target_tool)
                 if res.get("has_update"):
                     updated_tools.append({
-                        "tool_id": tool.id,
-                        "tool_name": tool.name,
+                        "tool_id": target_tool.id,
+                        "tool_name": target_tool.name,
                         "current_version": res.get("current_version", ""),
                         "latest_version": res.get("latest_version", ""),
                     })
                 elif res.get("error"):
-                    errors.append({"tool_id": tool.id, "tool_name": tool.name, "error": str(res["error"])})
+                    errors.append({"tool_id": target_tool.id, "tool_name": target_tool.name, "error": str(res["error"])})
             except Exception as e:
-                errors.append({"tool_id": tool.id, "tool_name": tool.name, "error": str(e)})
+                errors.append({"tool_id": target_tool.id, "tool_name": target_tool.name, "error": str(e)})
 
         if checked > 0:
             if updated_tools:

@@ -55,21 +55,18 @@ const RAIL_TABS: readonly { value: RailTab; label: string }[] = [
 
 function tabButtonClass(active: boolean): string {
   return [
-    "relative flex h-9 min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap border-b-2 px-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-status-success/50",
+    "relative flex h-9 min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap border-b-2 px-1 text-xs transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-status-success/50",
     active
-      ? "border-status-success text-ink-primary"
-      : "border-transparent text-ink-muted hover:text-ink-primary",
+      ? "border-status-success font-semibold text-ink-primary"
+      : "border-transparent font-medium text-ink-secondary hover:text-ink-primary",
   ].join(" ");
 }
 
-function tabBadgeClass(active: boolean, tone: "default" | "danger" = "default"): string {
+function tabBadgeClass(tone: "default" | "danger" = "default"): string {
   if (tone === "danger") {
-    return "optical-tabular inline-flex min-w-4 shrink-0 items-center justify-center rounded-full bg-status-danger/15 px-1 py-0.5 font-mono text-[9px] font-semibold leading-none text-status-danger";
+    return "gab-badge gab-badge-red gab-badge-sm optical-tabular font-mono tabular-nums";
   }
-  return [
-    "optical-tabular inline-flex min-w-4 shrink-0 items-center justify-center rounded-full px-1 py-0.5 font-mono text-[9px] font-medium leading-none",
-    active ? "bg-accent-bg text-accent-fg" : "bg-surface-3 text-ink-secondary",
-  ].join(" ");
+  return "gab-badge gab-badge-gray gab-badge-sm optical-tabular font-mono tabular-nums";
 }
 
 export function DiagnosticsRail({
@@ -203,7 +200,7 @@ export function DiagnosticsRail({
               <span className="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-status-danger/15 text-status-danger">
                 <ShieldAlert className="h-4 w-4" aria-hidden="true" />
                 <span
-                  className="optical-tabular absolute -right-1 -top-1 inline-flex min-w-4 items-center justify-center rounded-full bg-status-danger px-1 py-0.5 font-mono text-[9px] font-semibold leading-none text-canvas"
+                  className="optical-tabular absolute -right-1 -top-1 inline-flex min-w-4 items-center justify-center rounded-md border border-[var(--gab-danger-border)] bg-[var(--gab-danger-soft)] px-1 py-0.5 font-mono text-xs font-semibold leading-none text-status-danger tabular-nums"
                   aria-hidden="true"
                 >
                   {anomalyBadgeText}
@@ -219,7 +216,7 @@ export function DiagnosticsRail({
               />
             ) : null}
 
-            <span className="select-none text-[11px] font-medium tracking-[0.2em] text-ink-secondary [writing-mode:vertical-rl]">
+            <span className="select-none text-xs font-medium tracking-[0.2em] text-ink-secondary [writing-mode:vertical-rl]">
               监控诊断
             </span>
           </button>
@@ -250,13 +247,13 @@ export function DiagnosticsRail({
               实时监控与诊断
             </span>
             {runningToolCount > 0 ? (
-              <span className="optical-tabular inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 font-mono text-[10px] text-status-info">
+              <span className="gab-badge gab-badge-blue gab-badge-sm optical-tabular shrink-0 font-mono tabular-nums">
                 <span className="h-1.5 w-1.5 rounded-full bg-status-info" aria-hidden="true" />
                 {runningToolCount} 运行
               </span>
             ) : null}
             {anomalyCount > 0 ? (
-              <span className="optical-tabular inline-flex shrink-0 items-center rounded-full bg-status-danger/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-status-danger">
+              <span className="gab-badge gab-badge-red gab-badge-sm optical-tabular shrink-0 font-mono tabular-nums">
                 {anomalyCount} 异常
               </span>
             ) : null}
@@ -266,7 +263,7 @@ export function DiagnosticsRail({
             <button
               type="button"
               onClick={handleToggleWide}
-              className="optical-btn-ghost inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-lg px-2 text-[11px] font-medium"
+              className="optical-btn-ghost inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-lg px-2 text-xs font-medium"
               aria-label={effectiveWide ? "切换为标准宽度" : "切换为宽栏"}
               title={`切换边栏宽度 (标准 / 宽栏) · 当前${effectiveWide ? "宽栏" : "标准"}`}
             >
@@ -299,7 +296,7 @@ export function DiagnosticsRail({
             const badge =
               item.value === "processes"
                 ? activeProcessCount
-                : item.value === "diagnostics"
+                : item.value === "diagnostics" && anomalyCount > 0
                   ? anomalyCount
                   : null;
             return (
@@ -315,7 +312,6 @@ export function DiagnosticsRail({
                 {badge !== null ? (
                   <span
                     className={tabBadgeClass(
-                      active,
                       item.value === "diagnostics" && badge > 0 ? "danger" : "default"
                     )}
                   >

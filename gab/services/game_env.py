@@ -46,16 +46,36 @@ __all__ = [
     "GameLaunchError",
     "GameEnvironmentManager",
     "game_env_manager",
+    "resolve_effective_window_control",
+    "resolve_game_policy",
 ]
+
+
+def resolve_effective_window_control(
+    game: Optional[GameEntry],
+    tool: Optional[ToolConfig] = None,
+) -> WindowControlConfig:
+    """解析生效窗口控制配置：流程卡级覆盖 > 所属游戏默认"""
+    if tool is not None:
+        override = tool.window_control_override
+        if override is not None:
+            return override
+    if game is not None:
+        return game.window_control
+    return WindowControlConfig()
 
 
 class GameEnvironmentManager:
     """统一管理游戏客户端与模拟器的策略解析、启动与清理"""
 
     @staticmethod
-    def resolve_game_policy(game: Optional[GameEntry], tool: ToolConfig) -> Dict[str, Any]:
-        """解析所属游戏条目生效的进程管控策略（预设与自定义互不污染）"""
-        if not game:
+    def resolve_game_policy(
+        game: Optional[GameEntry],
+        tool: Optional[ToolConfig] = None,
+    ) -> Dict[str, Any]:
+        """解析生效的进程管控策略：流程卡级覆盖 > 所属游戏默认（预设与自定义互不污染）"""
+        policy_override = tool.process_policy_override if tool is not None else None
+        if not game and policy_override is None:
             return {
                 "platform": "pc",
                 "emu_dir": "",
@@ -72,9 +92,20 @@ class GameEnvironmentManager:
                 "game_procs": [],
             }
 
-        policy_key = getattr(game, "process_policy", "standard")
-        policy_key = policy_key.value if hasattr(policy_key, "value") else str(policy_key)
-        custom = (getattr(game, "policy_custom_config", {}) or {}) if policy_key == "custom" else {}
+        if policy_override is not None:
+            policy_key = policy_override.value if hasattr(policy_override, "value") else str(policy_override)
+        else:
+            raw_game_policy = getattr(game, "process_policy", "standard")
+            policy_key = raw_game_policy.value if hasattr(raw_game_policy, "value") else str(raw_game_policy)
+        policy_key = str(policy_key or "standard").strip().lower() or "standard"
+
+        if policy_key == "custom":
+            if policy_override is not None and tool is not None and getattr(tool, "policy_custom_config_override", None):
+                custom = dict(tool.policy_custom_config_override or {})
+            else:
+                custom = (getattr(game, "policy_custom_config", {}) or {}) if game is not None else {}
+        else:
+            custom = {}
 
         if policy_key == "pipeline":
             def_pre_start, def_success, def_fail = True, "close_game_only", "kill_all"
@@ -87,7 +118,7 @@ class GameEnvironmentManager:
         post_on_failure = str(custom.get("post_on_failure") or "") or def_fail
 
         emu_dir = getattr(game, "emulator_dir", "") or ""
-        emu_index_override = getattr(tool, "emulator_index_override", None)
+        emu_index_override = getattr(tool, "emulator_index_override", None) if tool is not None else None
         emu_index = emu_index_override if emu_index_override is not None else (getattr(game, "emulator_index", 0) or 0)
         android_package = (getattr(game, "android_package", "") or "").strip()
         adb_address = (getattr(game, "adb_address", "") or "").strip()
@@ -96,8 +127,9 @@ class GameEnvironmentManager:
             + (custom.get("extra_kill_processes", []) or [])
         ))
 
+        platform = getattr(game, "platform", None) if game is not None else "pc"
         return {
-            "platform": getattr(game, "platform", "emulator") or "emulator",
+            "platform": platform or ("emulator" if game is not None else "pc"),
             "emu_dir": emu_dir,
             "emu_index": emu_index or 0,
             "android_package": android_package,
@@ -223,6 +255,7 @@ class GameEnvironmentManager:
         ctx: Any,
         emit_log: Callable[[str, str], None],
         interruptible_sleep: Callable[[Any, float], bool],
+        window_control: Optional[WindowControlConfig] = None,
     ) -> None:
         launch_pc_game_client(
             game,
@@ -233,6 +266,7 @@ class GameEnvironmentManager:
             interruptible_sleep=interruptible_sleep,
             check_alive_fn=self.check_game_alive,
             launch_exec_fn=self.launch_local_executable,
+            window_control=window_control,
         )
 
     @staticmethod
@@ -243,9 +277,16 @@ class GameEnvironmentManager:
         is_automation: bool,
         wait_sec: float,
         emit_log: Optional[Callable[[str], None]] = None,
+        window_control: Optional[WindowControlConfig] = None,
     ) -> None:
         apply_emulator_host_calibration(
-            game, emu_dir, emu_idx, is_automation=is_automation, wait_sec=wait_sec, emit_log=emit_log
+            game,
+            emu_dir,
+            emu_idx,
+            is_automation=is_automation,
+            wait_sec=wait_sec,
+            emit_log=emit_log,
+            window_control=window_control,
         )
 
     def ensure_emulator_ready(
@@ -256,6 +297,7 @@ class GameEnvironmentManager:
         ctx: Any,
         emit_log: Callable[[str, str], None],
         interruptible_sleep: Callable[[Any, float], bool],
+        window_control: Optional[WindowControlConfig] = None,
     ) -> None:
         policy = self.resolve_game_policy(game, tool)
         ensure_emulator_ready(
@@ -266,6 +308,7 @@ class GameEnvironmentManager:
             ctx,
             emit_log=emit_log,
             interruptible_sleep=interruptible_sleep,
+            window_control=window_control,
         )
 
     @staticmethod
@@ -288,6 +331,7 @@ class GameEnvironmentManager:
     ) -> bool:
         """任务启动前或重启游戏时准备模拟器与客户端环境；若被中途终止返回 False"""
         policy = self.resolve_game_policy(game, tool)
+        effective_window_control = resolve_effective_window_control(game, tool)
         game_label = game.name if game else tool.name
 
         if ctx and ctx.stop_requested:
@@ -335,9 +379,25 @@ class GameEnvironmentManager:
                 import os
 
                 if os.path.exists(policy["emu_dir"]):
-                    self.ensure_emulator_ready(tool, policy["pre_wait_sec"], game, ctx, emit_log, interruptible_sleep)
+                    self.ensure_emulator_ready(
+                        tool,
+                        policy["pre_wait_sec"],
+                        game,
+                        ctx,
+                        emit_log,
+                        interruptible_sleep,
+                        window_control=effective_window_control,
+                    )
             elif policy["platform"] == "pc" and game:
-                self.launch_pc_game_client(game, tool, policy["pre_wait_sec"], ctx, emit_log, interruptible_sleep)
+                self.launch_pc_game_client(
+                    game,
+                    tool,
+                    policy["pre_wait_sec"],
+                    ctx,
+                    emit_log,
+                    interruptible_sleep,
+                    window_control=effective_window_control,
+                )
 
         return not (ctx and ctx.stop_requested)
 
@@ -409,3 +469,11 @@ class GameEnvironmentManager:
 
 
 game_env_manager = GameEnvironmentManager()
+
+
+def resolve_game_policy(
+    game: Optional[GameEntry],
+    tool: Optional[ToolConfig] = None,
+) -> Dict[str, Any]:
+    """模块级便捷入口：解析生效的进程管控策略"""
+    return GameEnvironmentManager.resolve_game_policy(game, tool)

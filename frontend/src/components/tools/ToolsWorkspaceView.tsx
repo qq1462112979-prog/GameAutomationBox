@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
@@ -9,16 +8,12 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
-  ChevronDown,
   ChevronRight,
   FolderOpen,
-  LayoutGrid,
-  List,
   Pencil,
   Play,
   Plus,
   RefreshCw,
-  Save,
   ScanSearch,
   SlidersHorizontal,
   Trash2,
@@ -26,34 +21,28 @@ import {
 } from "lucide-react";
 import * as clientApi from "../../api/client.js";
 import {
-  checkToolUpdate,
+  checkManagedToolUpdate,
   deleteGame,
+  deleteTool,
+  executeManagedToolUpdate,
+  fetchManagedTools,
   getLocalDiscoverySummary,
+  getToolUpdateProgress as fetchToolUpdateProgress,
   launchGame,
-  saveGame,
   saveTool,
 } from "../../api/client.js";
 import type {
+  AdapterSummaryItem,
   GameEntry,
   LocalDiscoverySummary,
-  ProcessControlPolicy,
-  RunningToolSnapshot,
+  ManagedToolUnit,
   ToolConfig,
 } from "../../api/types.js";
 import { GameIcon } from "../../lib/icons.js";
 import {
-  setCollapseStatesBatch,
   STORAGE_DISCOVERY_DISMISSED,
-  STORAGE_TOOLS_VIEW_MODE,
-  useCollapseMemory,
   usePersistedString,
-  type ToolsViewMode,
 } from "../../lib/uiMemory.js";
-import {
-  OpticalCollapse,
-  OpticalSelect,
-  type OpticalSelectOption,
-} from "../../optical/react/index.js";
 import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
 import {
   useContextMenu,
@@ -62,133 +51,38 @@ import {
   type ContextMenuMeta,
 } from "../common/ContextMenu.js";
 import { ConfirmDialog } from "../shell/ConfirmDialog.js";
-import { SectionHeader } from "../common/SectionHeader.js";
 import { GameModal } from "./GameModal.js";
-import { GameWindowPanel } from "./GameWindowPanel.js";
-import { ToolAdapterModal } from "./ToolAdapterModal.js";
-import { ToolCard } from "./ToolCard.js";
-import { ToolConfigModal } from "./ToolConfigModal.js";
+import { ProcessDetailView } from "./ProcessDetailView.js";
 import { ToolDiscoveryModal } from "./ToolDiscoveryModal.js";
+import { ToolGroupCard } from "./ToolGroupCard.js";
+import { ToolSettingsModal } from "./ToolSettingsModal.js";
 import {
-  createDefaultWindowControl,
+  cloneSiblingTool,
   createEmptyTool,
-  EMU_LOCK_WINDOW_OPTIONS,
   getPlatformLabel,
   getProcessPolicyLabel,
   normalizeDirPath,
   normalizeProcessNames,
-  WINDOW_MODE_OPTIONS,
-  WINDOW_SCOPE_OPTIONS,
 } from "./toolsConstants.js";
 
 export const ACTIVE_GAME_STORAGE_KEY = "gab_active_game_id";
 export const UNCATEGORIZED_TAB_ID = "__uncategorized__";
 
-const PRIMARY_BTN_CLASS =
-  "optical-btn-primary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50";
-const TONAL_BTN_CLASS =
-  "optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50";
-const ACTIVE_TAB_CLASS = "bg-accent-bg text-ink-primary";
 const MENU_ICON_CLASS = "h-3.5 w-3.5 shrink-0";
-const INPUT_FRAME_CLASS =
-  "optical-prism prism-focus-within mt-1.5 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:ring-2 focus-within:ring-accent-fg/40";
-const INPUT_CLASS =
-  "w-full bg-transparent px-2.5 py-1.5 text-xs text-ink-primary outline-none placeholder:text-ink-muted disabled:cursor-not-allowed disabled:opacity-60";
-const INPUT_NUMBER_CLASS = `${INPUT_CLASS} optical-tabular font-mono`;
 
-const TOOL_CARD_COLLAPSE_PREFIXES = [
-  "tool_card_",
-  "sub_tool_params_",
-  "sub_tool_wd_",
-  "sub_tool_paths_",
-  "sub_tool_meta_",
-  "sub_tool_update_",
-] as const;
-
-type PostSuccessAction = "close_all" | "close_game_only" | "keep_alive";
-type PostFailureAction = "kill_all" | "keep_alive";
-
-interface PolicyPresetMeta {
-  name: string;
-  tag: string;
-  desc: string;
-}
-
-const POLICY_PRESET_ORDER: readonly ProcessControlPolicy[] = [
-  "standard",
-  "pipeline",
-  "keep_alive",
-  "custom",
-];
-
-const POLICY_PRESET_META: Record<ProcessControlPolicy, PolicyPresetMeta> = {
-  standard: {
-    name: "标准闭环",
-    tag: "推荐",
-    desc: "启动拉游戏，结束后全关",
-  },
-  pipeline: {
-    name: "流水线",
-    tag: "保模拟器",
-    desc: "启动拉游戏，完成仅关客户端",
-  },
-  keep_alive: {
-    name: "保活调试",
-    tag: "不自动开关",
-    desc: "不自动拉起或关闭游戏",
-  },
-  custom: {
-    name: "自定义",
-    tag: "自由配置",
-    desc: "按下方起停条件执行",
-  },
-};
-
-const POLICY_PRESET_SELECT_OPTIONS: readonly OpticalSelectOption<ProcessControlPolicy>[] =
-  POLICY_PRESET_ORDER.map((value) => ({
-    value,
-    label: POLICY_PRESET_META[value].name,
-  }));
-
-const POST_SUCCESS_OPTIONS: readonly {
-  value: PostSuccessAction;
-  label: string;
-}[] = [
-  { value: "close_all", label: "全关" },
-  { value: "close_game_only", label: "仅关游戏" },
-  { value: "keep_alive", label: "保持运行" },
-];
-
-const POST_FAILURE_OPTIONS: readonly {
-  value: PostFailureAction;
-  label: string;
-}[] = [
-  { value: "kill_all", label: "全杀释放" },
-  { value: "keep_alive", label: "保持现场" },
-];
-
-const POST_SUCCESS_LABELS: Record<PostSuccessAction, string> = {
-  close_all: "全关",
-  close_game_only: "仅关游戏",
-  keep_alive: "保持运行",
-};
-
-const POST_FAILURE_LABELS: Record<PostFailureAction, string> = {
-  kill_all: "全杀",
-  keep_alive: "保持现场",
-};
-
-interface PolicyFormState {
-  preset: ProcessControlPolicy;
-  preStart: boolean;
-  preKill: boolean;
-  preWait: string;
-  preCmd: string;
-  postSuccess: PostSuccessAction;
-  postFail: PostFailureAction;
-  postDelay: string;
-  killProcs: string;
-}
+const UPDATE_POLL_INTERVAL_MS = 1200;
+const UPDATE_MAX_POLL_ATTEMPTS = 150;
+const UPDATE_TERMINAL_STATUSES = new Set([
+  "completed",
+  "done",
+  "success",
+  "failed",
+  "error",
+  "idle",
+  "unknown",
+]);
+const UPDATE_SUCCESS_STATUSES = new Set(["completed", "done", "success"]);
+const UPDATE_FAILURE_STATUSES = new Set(["failed", "error"]);
 
 interface FallbackGameMenuState {
   x: number;
@@ -203,6 +97,23 @@ interface OpenDirResponse {
   tools_dir?: string;
   message?: string;
   error?: string;
+}
+
+interface ToolGroup {
+  groupKey: string;
+  displayName: string;
+  representativeTool: ToolConfig;
+  processes: ToolConfig[];
+  adapter: AdapterSummaryItem | null;
+  isInToolsDir: boolean;
+}
+
+type UpdateProgressRecord = Record<string, unknown>;
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, ms);
+  });
 }
 
 function describeError(error: unknown, fallback: string): string {
@@ -220,25 +131,6 @@ function readStoredTabId(): string {
   }
 }
 
-function findSiblingRunningName(
-  tool: ToolConfig,
-  runningTools: Record<string, RunningToolSnapshot>,
-  toolById: ReadonlyMap<string, ToolConfig>
-): string | null {
-  const ownDir = normalizeDirPath(tool.root_dir);
-  if (!ownDir) return null;
-  for (const [key, snapshot] of Object.entries(runningTools)) {
-    if (snapshot.run_kind === "service") continue;
-    const snapshotToolId = snapshot.tool_id || key;
-    if (key === tool.id || snapshotToolId === tool.id) continue;
-    const otherTool = toolById.get(key) ?? toolById.get(snapshotToolId);
-    const otherDir = normalizeDirPath(otherTool?.root_dir);
-    if (!otherDir || otherDir !== ownDir) continue;
-    return snapshot.tool_name || otherTool?.name || snapshotToolId;
-  }
-  return null;
-}
-
 function buildDiscoverySignature(summary: LocalDiscoverySummary | null): string {
   if (!summary) return "";
   const folders = Array.isArray(summary.unmanaged_folders)
@@ -250,154 +142,6 @@ function buildDiscoverySignature(summary: LocalDiscoverySummary | null): string 
     : [];
   if (folders.length > 0) return folders.join("|");
   return `${summary.tools_dir}::${summary.managed_count}::${summary.unmanaged_count}`;
-}
-
-function buildToolCollapseBatch(
-  tools: readonly ToolConfig[],
-  collapsed: boolean
-): Record<string, boolean> {
-  const entries: Record<string, boolean> = {};
-  for (const tool of tools) {
-    for (const prefix of TOOL_CARD_COLLAPSE_PREFIXES) {
-      entries[`${prefix}${tool.id}`] = collapsed;
-    }
-  }
-  return entries;
-}
-
-function parseLegacyInt(raw: string, fallback: number): number {
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) ? parsed : fallback;
-}
-
-function readBooleanValue(value: unknown): boolean | undefined {
-  if (typeof value === "boolean") return value;
-  if (typeof value === "string") {
-    const normalized = value.trim().toLowerCase();
-    if (normalized === "true" || normalized === "1") return true;
-    if (normalized === "false" || normalized === "0") return false;
-  }
-  return undefined;
-}
-
-function readNumberValue(value: unknown, fallback: number): number {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string" && value.trim()) {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return fallback;
-}
-
-function readTextValue(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
-function readStringList(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value
-    .filter((item): item is string => typeof item === "string")
-    .map((item) => item.trim())
-    .filter((item) => item.length > 0);
-}
-
-function normalizePostSuccessChoice(
-  value: unknown,
-  fallback: PostSuccessAction
-): PostSuccessAction {
-  if (
-    value === "close_all" ||
-    value === "close_game_only" ||
-    value === "keep_alive"
-  ) {
-    return value;
-  }
-  return fallback;
-}
-
-function normalizePostFailureChoice(
-  value: unknown,
-  fallback: PostFailureAction
-): PostFailureAction {
-  if (value === "kill_all" || value === "keep_alive") return value;
-  return fallback;
-}
-
-function buildPolicyFormState(
-  game: GameEntry,
-  preset: ProcessControlPolicy
-): PolicyFormState {
-  const isCustom = preset === "custom";
-  const custom: Record<string, unknown> =
-    isCustom && game.policy_custom_config && typeof game.policy_custom_config === "object"
-      ? game.policy_custom_config
-      : {};
-
-  let defPreStart = true;
-  let defSuccess: PostSuccessAction = "close_all";
-  let defFailure: PostFailureAction = "kill_all";
-  if (preset === "pipeline") {
-    defSuccess = "close_game_only";
-  } else if (preset === "keep_alive") {
-    defPreStart = false;
-    defSuccess = "keep_alive";
-    defFailure = "keep_alive";
-  }
-
-  const customProcs = readStringList(custom.extra_kill_processes);
-  const procs =
-    customProcs.length > 0 ? customProcs : (game.game_process_names ?? []);
-
-  return {
-    preset,
-    preStart: readBooleanValue(custom.pre_start_emulator) ?? defPreStart,
-    preKill: readBooleanValue(custom.pre_kill_stale) ?? false,
-    preWait: String(readNumberValue(custom.pre_wait_sec, 15)),
-    preCmd: readTextValue(custom.pre_launch_cmd),
-    postSuccess: normalizePostSuccessChoice(custom.post_on_success, defSuccess),
-    postFail: normalizePostFailureChoice(custom.post_on_failure, defFailure),
-    postDelay: String(readNumberValue(custom.post_delay_sec, 3)),
-    killProcs: procs.join(", "),
-  };
-}
-
-interface WindowSummaryMeta {
-  resolution: string;
-  mode: string;
-  lock: string;
-  scope: string;
-}
-
-function buildWindowSummary(game: GameEntry): WindowSummaryMeta {
-  const windowControl = {
-    ...createDefaultWindowControl(),
-    ...(game.window_control ?? {}),
-  };
-  const isPc = (game.platform ?? "emulator") === "pc";
-  const resolution = isPc
-    ? windowControl.target_width > 0 && windowControl.target_height > 0
-      ? `${windowControl.target_width} × ${windowControl.target_height}`
-      : "不限制"
-    : windowControl.emu_sync_resolution &&
-        windowControl.emu_android_width > 0 &&
-        windowControl.emu_android_height > 0
-      ? `${windowControl.emu_android_width} × ${windowControl.emu_android_height} @ ${windowControl.emu_android_dpi} DPI`
-      : "不修改";
-  const mode =
-    WINDOW_MODE_OPTIONS.find((option) => option.value === windowControl.window_mode)
-      ?.label ?? "不干预";
-  const lock = isPc
-    ? windowControl.win32_enforce
-      ? "Win32 强制"
-      : "Win32 宽松"
-    : EMU_LOCK_WINDOW_OPTIONS.find(
-          (option) => option.value === windowControl.emu_lock_window
-        )?.label ?? "不干预";
-  const scope =
-    WINDOW_SCOPE_OPTIONS.find(
-      (option) => option.value === windowControl.apply_scope
-    )?.label ?? "仅任务自动拉起时";
-  return { resolution, mode, lock, scope };
 }
 
 async function callOpenLocalToolsFolder(): Promise<OpenDirResponse> {
@@ -424,36 +168,6 @@ async function callOpenLocalToolsFolder(): Promise<OpenDirResponse> {
     return result as OpenDirResponse;
   }
   return {};
-}
-
-function useIsWideViewport(): boolean {
-  const query = "(min-width: 1280px)";
-  const getMatch = (): boolean => {
-    if (typeof window === "undefined") return true;
-    if (typeof window.matchMedia !== "function") return true;
-    return window.matchMedia(query).matches;
-  };
-  const [matches, setMatches] = useState<boolean>(getMatch);
-
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-      return;
-    }
-    const mediaQuery = window.matchMedia(query);
-    const handleChange = () => setMatches(mediaQuery.matches);
-    handleChange();
-    if (typeof mediaQuery.addEventListener === "function") {
-      mediaQuery.addEventListener("change", handleChange);
-      return () => mediaQuery.removeEventListener("change", handleChange);
-    }
-    if (typeof mediaQuery.addListener === "function") {
-      mediaQuery.addListener(handleChange);
-      return () => mediaQuery.removeListener(handleChange);
-    }
-    return undefined;
-  }, [query]);
-
-  return matches;
 }
 
 function useOptionalContextMenu(): ContextMenuContextValue | null {
@@ -550,7 +264,7 @@ function FallbackGameContextMenu({
             {menu.title}
           </div>
           {menu.subtitle ? (
-            <div className="mt-0.5 truncate text-[10px] text-ink-muted">
+            <div className="mt-0.5 truncate text-xs text-ink-muted">
               {menu.subtitle}
             </div>
           ) : null}
@@ -572,7 +286,7 @@ function FallbackGameContextMenu({
               <div
                 key={key}
                 role="presentation"
-                className="px-2.5 py-1 text-[10px] font-medium uppercase tracking-wider text-ink-muted"
+                className="px-2.5 py-1 text-xs font-medium uppercase tracking-wider text-ink-muted"
               >
                 {item.label ?? ""}
               </div>
@@ -611,402 +325,68 @@ function FallbackGameContextMenu({
   );
 }
 
-/**
- * Game-level ProcessControlPolicy ("起停规则") collapsible editor bar.
- * Summary pills stay visible while collapsed; the expanded body edits all 8
- * custom policy fields and persists them directly through `saveGame`.
- */
-function GamePolicyBar({ game }: { game: GameEntry }) {
-  const { refreshState, bumpGameIconRevision } = useGabStore();
-  const toast = useGabToast();
-  const [open, setOpen] = useCollapseMemory(`game_policy_${game.id}`, false);
-  const baseId = useId();
-  const [form, setForm] = useState<PolicyFormState>(() =>
-    buildPolicyFormState(game, game.process_policy ?? "standard")
-  );
-  const [saving, setSaving] = useState(false);
+function normalizeAdapters(raw: unknown): AdapterSummaryItem[] {
+  const source = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === "object"
+      ? Object.values(raw as Record<string, unknown>)
+      : [];
+  return source.filter((item): item is AdapterSummaryItem => {
+    if (!item || typeof item !== "object") return false;
+    const candidate = item as Record<string, unknown>;
+    return typeof candidate.adapter_id === "string" && candidate.adapter_id.trim().length > 0;
+  }) as AdapterSummaryItem[];
+}
 
-  const gameSignature = useMemo(
-    () =>
-      JSON.stringify({
-        policy: game.process_policy ?? "standard",
-        custom: game.policy_custom_config ?? {},
-        procs: game.game_process_names ?? [],
-      }),
-    [game.process_policy, game.policy_custom_config, game.game_process_names]
-  );
-  const lastSignatureRef = useRef(gameSignature);
-  useEffect(() => {
-    if (lastSignatureRef.current === gameSignature) return;
-    lastSignatureRef.current = gameSignature;
-    setForm(buildPolicyFormState(game, game.process_policy ?? "standard"));
-  }, [gameSignature, game]);
+function computeToolGroupKey(tool: ToolConfig): string {
+  const raw = (tool.root_dir ?? "").trim();
+  if (!raw) return `standalone:${tool.id}`;
+  const normalized = normalizeDirPath(raw)
+    .replace(/\//g, "\\")
+    .replace(/\\{2,}/g, "\\")
+    .replace(/\\+$/, "")
+    .toLowerCase();
+  return normalized || `standalone:${tool.id}`;
+}
 
-  const presetMeta = POLICY_PRESET_META[form.preset];
-  const preLabel = form.preStart ? "拉起" : "不拉起";
-  const successLabel = POST_SUCCESS_LABELS[form.postSuccess];
-  const failureLabel = POST_FAILURE_LABELS[form.postFail];
-  const killProcessCount = normalizeProcessNames(form.killProcs).length;
+function rootDirBasename(rootDir?: string): string {
+  const normalized = normalizeDirPath(rootDir ?? "");
+  const stripped = normalized.replace(/[\\/]+$/, "");
+  if (!stripped) return "";
+  const parts = stripped.split(/[\\/]/).filter((part) => part.length > 0);
+  return parts[parts.length - 1] ?? "";
+}
 
-  const patchField = useCallback(
-    (patch: Partial<Omit<PolicyFormState, "preset">>) => {
-      setForm((prev) => ({
-        ...prev,
-        ...patch,
-        preset: "custom" as ProcessControlPolicy,
-      }));
-    },
-    []
-  );
-
-  const handlePresetChange = useCallback(
-    (nextPreset: ProcessControlPolicy) => {
-      setForm(buildPolicyFormState(game, nextPreset));
-    },
-    [game]
-  );
-
-  const handleSave = useCallback(async () => {
-    if (saving) return;
-    setSaving(true);
-    try {
-      const preWait = parseLegacyInt(form.preWait, 15);
-      const postDelay = parseLegacyInt(form.postDelay, 3);
-      const procsList = normalizeProcessNames(form.killProcs);
-      const payload: GameEntry = {
-        ...game,
-        process_policy: form.preset,
-        policy_custom_config: {
-          ...(game.policy_custom_config ?? {}),
-          pre_start_emulator: form.preStart,
-          pre_kill_stale: form.preKill,
-          pre_wait_sec: preWait,
-          pre_launch_cmd: form.preCmd.trim(),
-          post_on_success: form.postSuccess,
-          post_on_failure: form.postFail,
-          post_delay_sec: postDelay,
-          extra_kill_processes: procsList,
-        },
-        ...(procsList.length > 0 ? { game_process_names: procsList } : {}),
-      };
-      const response = await saveGame(payload);
-      if (response.success === false) {
-        toast({
-          type: "error",
-          title: "保存游戏起停规则失败",
-          description: "服务端未确认保存结果",
-        });
-        return;
-      }
-      await refreshState();
-      if (typeof bumpGameIconRevision === "function") bumpGameIconRevision();
-      toast({
-        type: "success",
-        title: "已保存游戏起停规则",
-        description: `已更新「${game.name || game.id}」的进程起停规则`,
-      });
-    } catch (error) {
-      toast({
-        type: "error",
-        title: "保存游戏起停规则失败",
-        description: describeError(error, "请求失败，请稍后重试"),
-      });
-    } finally {
-      setSaving(false);
-    }
-  }, [
-    bumpGameIconRevision,
-    form,
-    game,
-    refreshState,
-    saving,
-    toast,
-  ]);
-
-  const preWaitId = `${baseId}-pre-wait`;
-  const preCmdId = `${baseId}-pre-cmd`;
-  const postDelayId = `${baseId}-post-delay`;
-  const killProcsId = `${baseId}-kill-procs`;
-
+function isToolsDirPath(rootDir?: string): boolean {
+  const raw = (rootDir ?? "").trim();
+  if (!raw) return false;
+  const normalized = raw.replace(/\//g, "\\").toLowerCase();
   return (
-    <section
-      className="border-t border-divider/60"
-      data-policy-bar="true"
-      data-policy-preset={form.preset}
-    >
-      <SectionHeader
-        collapsible
-        density="compact"
-        ariaLabel={open ? "收起起停规则" : "展开起停规则"}
-        icon={<SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />}
-        title="起停规则"
-        badge={
-          <span className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-secondary">
-              {presetMeta.name}
-            </span>
-            <span
-              className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-secondary"
-              title={`${preLabel} · ${successLabel} · ${failureLabel}`}
-            >
-              {preLabel} · {successLabel}
-            </span>
-            <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-secondary">
-              失败 {failureLabel}
-            </span>
-            <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-secondary">
-              受控进程 {killProcessCount}
-            </span>
-          </span>
-        }
-        actions={
-          <span className="hidden whitespace-nowrap text-[10px] text-ink-muted 2xl:inline">
-            仅管游戏/模拟器；脚本重试与看门狗在脚本卡配置
-          </span>
-        }
-        open={open}
-        onToggle={() => setOpen((prev) => !prev)}
-      />
-
-      <OpticalCollapse open={open}>
-        <div className="px-4 pb-4 pt-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-medium text-ink-muted">
-              游戏环境策略 (process_policy)
-            </span>
-            <OpticalSelect<ProcessControlPolicy>
-              options={POLICY_PRESET_SELECT_OPTIONS}
-              value={form.preset}
-              onChange={handlePresetChange}
-              ariaLabel="起停策略预设 (policy_preset / process_policy)"
-              disabled={saving}
-              size="sm"
-              className="w-[168px]"
-              triggerClassName="w-full"
-            />
-            <span className="text-[11px] text-ink-muted">
-              {presetMeta.tag} · {presetMeta.desc}
-            </span>
-          </div>
-
-          <div className="mt-3 grid gap-3 md:grid-cols-2">
-            <div className="min-w-0 rounded-xl bg-surface-2 p-3">
-              <p className="text-[11px] font-semibold text-ink-primary">
-                启动前 (Pre-Run)
-              </p>
-              <div className="mt-2 flex flex-col gap-2">
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-secondary">
-                  <input
-                    type="checkbox"
-                    checked={form.preStart}
-                    aria-label="拉起模拟器与游戏"
-                    disabled={saving}
-                    onChange={(event) =>
-                      patchField({ preStart: event.target.checked })
-                    }
-                    className="h-3.5 w-3.5 shrink-0 rounded"
-                  />
-                  <span>拉起模拟器与游戏</span>
-                </label>
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-secondary">
-                  <input
-                    type="checkbox"
-                    checked={form.preKill}
-                    aria-label="启动前清理旧残留进程"
-                    disabled={saving}
-                    onChange={(event) =>
-                      patchField({ preKill: event.target.checked })
-                    }
-                    className="h-3.5 w-3.5 shrink-0 rounded"
-                  />
-                  <span>启动前清理旧残留进程</span>
-                </label>
-              </div>
-
-              <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                <div className="min-w-0">
-                  <label
-                    htmlFor={preWaitId}
-                    className="block text-[11px] font-medium text-ink-muted"
-                  >
-                    就绪缓冲 (秒)
-                  </label>
-                  <div className={INPUT_FRAME_CLASS}>
-                    <input
-                      id={preWaitId}
-                      type="number"
-                      min={3}
-                      max={180}
-                      value={form.preWait}
-                      disabled={saving}
-                      onChange={(event) =>
-                        patchField({ preWait: event.target.value })
-                      }
-                      className={INPUT_NUMBER_CLASS}
-                    />
-                  </div>
-                </div>
-                <div className="min-w-0">
-                  <label
-                    htmlFor={preCmdId}
-                    className="block text-[11px] font-medium text-ink-muted"
-                  >
-                    前置命令 (可选)
-                  </label>
-                  <div className={INPUT_FRAME_CLASS}>
-                    <input
-                      id={preCmdId}
-                      type="text"
-                      value={form.preCmd}
-                      disabled={saving}
-                      placeholder="如前置初始化命令"
-                      onChange={(event) =>
-                        patchField({ preCmd: event.target.value })
-                      }
-                      className={INPUT_CLASS}
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="min-w-0 rounded-xl bg-surface-2 p-3">
-              <p className="text-[11px] font-semibold text-ink-primary">
-                终态清理 (Post-Run)
-              </p>
-              <div className="mt-2">
-                <p className="text-[11px] font-medium text-ink-muted">
-                  最终成功
-                </p>
-                <div
-                  role="group"
-                  aria-label="任务成功后的终态清理"
-                  className="mt-1.5 flex flex-wrap gap-1.5"
-                >
-                  {POST_SUCCESS_OPTIONS.map((option) => {
-                    const active = form.postSuccess === option.value;
-                    return (
-                      <button
-                        key={option.value}
-                        type="button"
-                        aria-pressed={active}
-                        disabled={saving}
-                        onClick={() =>
-                          patchField({ postSuccess: option.value })
-                        }
-                        className={`inline-flex h-7 items-center whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
-                          active ? ACTIVE_TAB_CLASS : "optical-btn-tonal"
-                        }`}
-                      >
-                        {option.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                <div className="min-w-0">
-                  <p className="text-[11px] font-medium text-ink-muted">
-                    最终失败 / 卡死 (重试耗尽后)
-                  </p>
-                  <div
-                    role="group"
-                    aria-label="任务失败后的终态清理"
-                    className="mt-1.5 flex flex-wrap gap-1.5"
-                  >
-                    {POST_FAILURE_OPTIONS.map((option) => {
-                      const active = form.postFail === option.value;
-                      return (
-                        <button
-                          key={option.value}
-                          type="button"
-                          aria-pressed={active}
-                          disabled={saving}
-                          onClick={() =>
-                            patchField({ postFail: option.value })
-                          }
-                          className={`inline-flex h-7 items-center whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
-                            active ? ACTIVE_TAB_CLASS : "optical-btn-tonal"
-                          }`}
-                        >
-                          {option.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-                <div className="min-w-0">
-                  <label
-                    htmlFor={postDelayId}
-                    className="block text-[11px] font-medium text-ink-muted"
-                  >
-                    关前等待 (秒)
-                  </label>
-                  <div className={INPUT_FRAME_CLASS}>
-                    <input
-                      id={postDelayId}
-                      type="number"
-                      min={0}
-                      max={60}
-                      value={form.postDelay}
-                      disabled={saving}
-                      onChange={(event) =>
-                        patchField({ postDelay: event.target.value })
-                      }
-                      className={INPUT_NUMBER_CLASS}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-2 min-w-0">
-                <label
-                  htmlFor={killProcsId}
-                  className="block text-[11px] font-medium text-ink-muted"
-                >
-                  受控进程 (逗号分隔)
-                </label>
-                <div className={INPUT_FRAME_CLASS}>
-                  <input
-                    id={killProcsId}
-                    type="text"
-                    value={form.killProcs}
-                    disabled={saving}
-                    placeholder="如 dnplayer.exe, ZenlessZoneZero.exe"
-                    onChange={(event) =>
-                      patchField({ killProcs: event.target.value })
-                    }
-                    className={`${INPUT_CLASS} font-mono`}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                void handleSave();
-              }}
-              disabled={saving}
-              className={PRIMARY_BTN_CLASS}
-            >
-              <Save className="h-3.5 w-3.5" aria-hidden="true" />
-              {saving ? "保存中…" : "保存游戏规则"}
-            </button>
-          </div>
-        </div>
-      </OpticalCollapse>
-    </section>
+    normalized === "tools" ||
+    normalized.startsWith("tools\\") ||
+    normalized.includes("\\tools\\")
   );
 }
 
+function buildGamePathSummary(game: GameEntry): string {
+  const parts: string[] = [];
+  if ((game.platform ?? "emulator") === "emulator" && game.emulator_dir) {
+    const emuPath = game.emulator_dir.trim();
+    if (emuPath) {
+      parts.push(emuPath, `索引 #${game.emulator_index ?? 0}`);
+    }
+  }
+  const extraExecRaw = (game as GameEntry & { exec_path?: unknown }).exec_path;
+  const extraExecPath = typeof extraExecRaw === "string" ? extraExecRaw.trim() : "";
+  const execPath = (game.game_exec_path || extraExecPath || "").trim();
+  if (execPath) parts.push(execPath);
+  return parts.join(" · ");
+}
+
 /**
- * Tools workspace (`Vercel × Optical Lens v3.0`): borderless Z1 game tab strip,
- * local discovery strip, active game environment header, and balanced
- * two-column masonry Z2 tool cards. Game -> Tool two-level model only.
+ * Tools workspace (`Vercel × Optical Lens v3.0`): 3-tier Game -> Tool -> Process
+ * architecture with global game/tool toolbar, game tab strip, active game card,
+ * tool group cards, and drill-down process detail view.
  */
 export function ToolsWorkspaceView() {
   const {
@@ -1022,41 +402,69 @@ export function ToolsWorkspaceView() {
   const contextMenu = useOptionalContextMenu();
   const iconRevision =
     typeof gameIconRevision === "number" ? gameIconRevision : 0;
-  const isWideViewport = useIsWideViewport();
+  const mountedRef = useRef(true);
 
-  const games: readonly GameEntry[] = state.config?.games ?? [];
-  const tools = (state.config?.tools ?? []) as unknown as readonly ToolConfig[];
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const games: GameEntry[] = state.config?.games ?? [];
+  const tools = (state.config?.tools ?? []) as unknown as ToolConfig[];
   const runningTools = state.running_tools ?? {};
 
-  const [toolsViewMode, setToolsViewMode] = usePersistedString<ToolsViewMode>(
-    STORAGE_TOOLS_VIEW_MODE,
-    "grid",
-    ["grid", "list"]
+  const adapters = useMemo<AdapterSummaryItem[]>(
+    () => normalizeAdapters(state.adapters),
+    [state.adapters]
   );
+  const adapterById = useMemo(() => {
+    const map = new Map<string, AdapterSummaryItem>();
+    for (const adapter of adapters) map.set(adapter.adapter_id, adapter);
+    return map;
+  }, [adapters]);
+
   const [dismissedDiscoverySignature, setDismissedDiscoverySignature] =
     usePersistedString<string>(STORAGE_DISCOVERY_DISMISSED, "");
 
   const [activeTabId, setActiveTabId] = useState<string>(readStoredTabId);
-  const [tabsMenuOpen, setTabsMenuOpen] = useState(false);
-  const tabsMenuRef = useRef<HTMLDivElement | null>(null);
-  const [windowPanelOpen, setWindowPanelOpen] = useState(false);
+  const [selectedProcessId, setSelectedProcessId] = useState<string | null>(null);
   const [collapseAllSignal, setCollapseAllSignal] = useState<{
     seq: number;
-    open: boolean;
-  }>({ seq: 0, open: true });
+    expanded: boolean;
+  }>({ seq: 0, expanded: true });
 
   const [gameModalOpen, setGameModalOpen] = useState(false);
   const [editingGame, setEditingGame] = useState<GameEntry | null>(null);
   const [deleteGameTarget, setDeleteGameTarget] = useState<GameEntry | null>(null);
-  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteGameBusy, setDeleteGameBusy] = useState(false);
+
+  const [deleteProcessTarget, setDeleteProcessTarget] = useState<ToolConfig | null>(
+    null
+  );
+  const [deleteProcessBusy, setDeleteProcessBusy] = useState(false);
 
   const [discoveryOpen, setDiscoveryOpen] = useState(false);
-  const [adapterTool, setAdapterTool] = useState<ToolConfig | null>(null);
-  const [configTool, setConfigTool] = useState<ToolConfig | null>(null);
+  const [toolSettingsTarget, setToolSettingsTarget] = useState<{
+    tool: ToolConfig;
+    siblingCount: number;
+  } | null>(null);
 
   const [summary, setSummary] = useState<LocalDiscoverySummary | null>(null);
   const [openingToolsDir, setOpeningToolsDir] = useState(false);
   const [checkingAllUpdates, setCheckingAllUpdates] = useState(false);
+  const [checkingUpdateByRepId, setCheckingUpdateByRepId] = useState<
+    Record<string, boolean>
+  >({});
+  const [executingUpdateByRepId, setExecutingUpdateByRepId] = useState<
+    Record<string, boolean>
+  >({});
+  const [updateProgressByRepId, setUpdateProgressByRepId] = useState<
+    Record<string, UpdateProgressRecord | null>
+  >({});
+
+  const [managedUnits, setManagedUnits] = useState<ManagedToolUnit[]>([]);
 
   const [creating, setCreating] = useState(false);
   const [launchingGameId, setLaunchingGameId] = useState<string | null>(null);
@@ -1082,6 +490,30 @@ export function ToolsWorkspaceView() {
     void loadDiscovery();
   }, [loadDiscovery, tools.length]);
 
+  useEffect(() => {
+    let cancelled = false;
+    const loader =
+      typeof fetchManagedTools === "function" ? fetchManagedTools : null;
+    if (!loader) return undefined;
+    void Promise.resolve()
+      .then(() => loader())
+      .then((response) => {
+        if (cancelled) return;
+        const list = Array.isArray(response?.tools)
+          ? response.tools
+          : Array.isArray(response?.managed_tools)
+            ? response.managed_tools
+            : [];
+        setManagedUnits(list);
+      })
+      .catch(() => {
+        // Managed tool metadata is an optional enhancement over local path inference.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tools.length, stateLoaded]);
+
   const resolvedTabId = useMemo(() => {
     if (activeTabId === UNCATEGORIZED_TAB_ID) return UNCATEGORIZED_TAB_ID;
     if (activeTabId && games.some((game) => game.id === activeTabId)) {
@@ -1102,52 +534,19 @@ export function ToolsWorkspaceView() {
     if (!stateLoaded) return;
     if (resolvedTabId !== activeTabId) {
       setActiveTabId(resolvedTabId);
+      setSelectedProcessId(null);
     }
   }, [stateLoaded, resolvedTabId, activeTabId]);
 
-  useEffect(() => {
-    setWindowPanelOpen(false);
-  }, [resolvedTabId]);
-
-  useEffect(() => {
-    setTabsMenuOpen(false);
-  }, [resolvedTabId]);
-
-  useEffect(() => {
-    if (!tabsMenuOpen) return;
-    const handlePointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      if (target instanceof Node && tabsMenuRef.current?.contains(target)) {
-        return;
-      }
-      setTabsMenuOpen(false);
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setTabsMenuOpen(false);
-    };
-    document.addEventListener("pointerdown", handlePointerDown);
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [tabsMenuOpen]);
+  const switchTab = useCallback((nextTabId: string) => {
+    setSelectedProcessId(null);
+    setActiveTabId(nextTabId);
+  }, []);
 
   const toolById = useMemo(
     () => new Map(tools.map((tool) => [tool.id, tool])),
     [tools]
   );
-
-  const runningTaskByToolId = useMemo(() => {
-    const map = new Map<string, RunningToolSnapshot>();
-    for (const [key, snapshot] of Object.entries(runningTools)) {
-      if (!snapshot || snapshot.run_kind === "service") continue;
-      const targetId = snapshot.tool_id || key;
-      if (targetId) map.set(targetId, snapshot);
-      if (toolById.has(key)) map.set(key, snapshot);
-    }
-    return map;
-  }, [runningTools, toolById]);
 
   const uncategorizedTools = useMemo(() => {
     const gameIds = new Set(games.map((game) => game.id));
@@ -1173,11 +572,6 @@ export function ToolsWorkspaceView() {
     [games, resolvedTabId]
   );
 
-  const activeWindowSummary = useMemo(
-    () => (activeGame ? buildWindowSummary(activeGame) : null),
-    [activeGame]
-  );
-
   const visibleTools = useMemo(() => {
     if (resolvedTabId === UNCATEGORIZED_TAB_ID) return uncategorizedTools;
     return tools.filter((tool) => tool.game_id === resolvedTabId);
@@ -1185,7 +579,6 @@ export function ToolsWorkspaceView() {
 
   const showUncategorizedTab =
     uncategorizedTools.length > 0 || games.length === 0;
-  const totalTabCount = games.length + (showUncategorizedTab ? 1 : 0);
 
   const discoverySignature = useMemo(
     () => buildDiscoverySignature(summary),
@@ -1204,15 +597,93 @@ export function ToolsWorkspaceView() {
       ? ` 等 ${unmanagedFolders.length} 个目录`
       : "";
 
-  const masonryActive = toolsViewMode === "grid" && isWideViewport;
-  const leftColumnTools = useMemo(
-    () => visibleTools.filter((_, index) => index % 2 === 0),
-    [visibleTools]
+  const toolGroups = useMemo<ToolGroup[]>(() => {
+    const buckets = new Map<string, ToolConfig[]>();
+    for (const tool of visibleTools) {
+      const groupKey = computeToolGroupKey(tool);
+      const bucket = buckets.get(groupKey);
+      if (bucket) {
+        bucket.push(tool);
+      } else {
+        buckets.set(groupKey, [tool]);
+      }
+    }
+
+    return Array.from(buckets.entries()).map(([groupKey, processes]) => {
+      const managedUnit =
+        managedUnits.find(
+          (unit) =>
+            (unit.group_key ?? "").trim().toLowerCase() === groupKey ||
+            unit.representative_tool_id === processes[0]?.id
+        ) ?? null;
+      const representativeTool =
+        processes.find(
+          (process) => process.id === managedUnit?.representative_tool_id
+        ) ??
+        processes[0] ??
+        createEmptyTool();
+      const adapterId =
+        (managedUnit?.adapter_id ||
+          representativeTool.adapter_id ||
+          "generic"
+        ).trim() || "generic";
+      const adapter = adapterById.get(adapterId) ?? null;
+
+      const displayName =
+        processes.length === 1
+          ? (processes[0].name || processes[0].id || "未命名流程").trim()
+          : (
+              rootDirBasename(representativeTool.root_dir) ||
+              adapter?.name?.trim() ||
+              managedUnit?.display_name?.trim() ||
+              representativeTool.name ||
+              representativeTool.id ||
+              "未命名工具"
+            ).trim();
+
+      const isInToolsDir =
+        managedUnit?.is_in_tools_dir === true ||
+        isToolsDirPath(representativeTool.root_dir);
+
+      return {
+        groupKey,
+        displayName,
+        representativeTool,
+        processes,
+        adapter,
+        isInToolsDir,
+      };
+    });
+  }, [visibleTools, managedUnits, adapterById]);
+
+  const selectedProcess = useMemo(
+    () => (selectedProcessId ? toolById.get(selectedProcessId) ?? null : null),
+    [selectedProcessId, toolById]
   );
-  const rightColumnTools = useMemo(
-    () => visibleTools.filter((_, index) => index % 2 === 1),
-    [visibleTools]
+
+  const selectedProcessGroup = useMemo(
+    () =>
+      selectedProcess
+        ? toolGroups.find((group) =>
+            group.processes.some((process) => process.id === selectedProcess.id)
+          ) ?? null
+        : null,
+    [selectedProcess, toolGroups]
   );
+
+  const selectedProcessGame = useMemo(() => {
+    if (!selectedProcess) return null;
+    const gameId = (selectedProcess.game_id ?? "").trim();
+    if (!gameId) return null;
+    return games.find((game) => game.id === gameId) ?? null;
+  }, [selectedProcess, games]);
+
+  const selectedProcessAdapter = useMemo(() => {
+    if (!selectedProcess) return null;
+    const adapterId =
+      (selectedProcess.adapter_id ?? "").trim() || "generic";
+    return adapterById.get(adapterId) ?? null;
+  }, [selectedProcess, adapterById]);
 
   const openCreateGame = useCallback(() => {
     setEditingGame(null);
@@ -1261,7 +732,42 @@ export function ToolsWorkspaceView() {
     [launchingGameId, toast]
   );
 
-  const handleCreateTool = useCallback(
+  const handleAddTool = useCallback(async () => {
+    if (creating) return;
+    setCreating(true);
+    try {
+      const gameId = activeGame?.id ?? "";
+      const gameName = activeGame?.name || activeGame?.id || "";
+      const draft = createEmptyTool(gameId, gameName);
+      const res = await saveTool(draft);
+      if (res.success === false) {
+        toast({
+          type: "error",
+          title: "创建工具流程失败",
+          description: res.error || "服务端未确认保存结果",
+        });
+        return;
+      }
+      const created = res.tool ?? draft;
+      await refreshState();
+      toast({
+        type: "success",
+        title: "已创建工具流程",
+        description: created.name || created.id,
+      });
+      if (created.id) setSelectedProcessId(created.id);
+    } catch (error) {
+      toast({
+        type: "error",
+        title: "创建工具流程失败",
+        description: describeError(error, "请求失败，请稍后重试"),
+      });
+    } finally {
+      setCreating(false);
+    }
+  }, [activeGame?.id, activeGame?.name, creating, refreshState, toast]);
+
+  const handleCreateToolForGame = useCallback(
     async (gameId: string, gameName: string) => {
       if (creating) return;
       setCreating(true);
@@ -1271,22 +777,24 @@ export function ToolsWorkspaceView() {
         if (res.success === false) {
           toast({
             type: "error",
-            title: "创建脚本卡片失败",
+            title: "创建工具流程失败",
             description: res.error || "服务端未确认保存结果",
           });
           return;
         }
-        await refreshState();
         const created = res.tool ?? draft;
+        await refreshState();
         toast({
           type: "success",
-          title: "已创建脚本卡片",
+          title: "已创建工具流程",
           description: created.name || created.id,
         });
+        if (gameId) setActiveTabId(gameId);
+        if (created.id) setSelectedProcessId(created.id);
       } catch (error) {
         toast({
           type: "error",
-          title: "创建脚本卡片失败",
+          title: "创建工具流程失败",
           description: describeError(error, "请求失败，请稍后重试"),
         });
       } finally {
@@ -1296,18 +804,409 @@ export function ToolsWorkspaceView() {
     [creating, refreshState, toast]
   );
 
-  const handleAddScript = useCallback(() => {
-    if (creating) return;
-    void handleCreateTool(
-      activeGame?.id ?? "",
-      activeGame?.name || activeGame?.id || ""
-    );
-  }, [activeGame, creating, handleCreateTool]);
+  const handleCreateProcess = useCallback(
+    async (representativeTool: ToolConfig) => {
+      if (creating) return;
+      setCreating(true);
+      try {
+        const group =
+          toolGroups.find((item) =>
+            item.processes.some((process) => process.id === representativeTool.id)
+          ) ?? null;
+        const baseName = (
+          group?.displayName ||
+          representativeTool.name ||
+          representativeTool.id ||
+          "未命名工具"
+        ).trim();
+        const base = createEmptyTool(
+          representativeTool.game_id ?? activeGame?.id ?? "",
+          representativeTool.game_name ?? activeGame?.name ?? ""
+        );
+        const draft: ToolConfig = {
+          ...base,
+          name: `${baseName} (新流程)`,
+          game_id: representativeTool.game_id ?? activeGame?.id ?? "",
+          game_name: representativeTool.game_name ?? activeGame?.name ?? "",
+          adapter_id: representativeTool.adapter_id ?? "generic",
+          root_dir: representativeTool.root_dir ?? "",
+          cli_exec_path: representativeTool.cli_exec_path ?? "",
+          gui_exec_path: representativeTool.gui_exec_path ?? "",
+          web_ui_url: representativeTool.web_ui_url ?? "",
+          require_admin: representativeTool.require_admin ?? false,
+          update: representativeTool.update
+            ? { ...representativeTool.update }
+            : base.update,
+          cli_args: "",
+          gui_args: "",
+          task_overrides: [],
+          process_policy_override: null,
+          policy_custom_config_override: null,
+          window_control_override: null,
+        };
+
+        const res = await saveTool(draft);
+        if (res.success === false) {
+          toast({
+            type: "error",
+            title: "新建流程失败",
+            description: res.error || "服务端未确认保存结果",
+          });
+          return;
+        }
+        const created = res.tool ?? draft;
+        await refreshState();
+        toast({
+          type: "success",
+          title: "已新建流程",
+          description: created.name || created.id,
+        });
+        if (created.id) setSelectedProcessId(created.id);
+      } catch (error) {
+        toast({
+          type: "error",
+          title: "新建流程失败",
+          description: describeError(error, "请求失败，请稍后重试"),
+        });
+      } finally {
+        setCreating(false);
+      }
+    },
+    [
+      activeGame?.id,
+      activeGame?.name,
+      creating,
+      refreshState,
+      toast,
+      toolGroups,
+    ]
+  );
+
+  const handleCloneProcess = useCallback(
+    async (tool: ToolConfig) => {
+      if (creating) return;
+      setCreating(true);
+      try {
+        const existingNames = tools.map((item) => item.name || "");
+        const cloned = cloneSiblingTool(tool, existingNames);
+        const baseName = (tool.name || tool.id || "未命名流程").trim();
+        const draft: ToolConfig = {
+          ...cloned,
+          name: `${baseName} (副本)`,
+        };
+        const res = await saveTool(draft);
+        if (res.success === false) {
+          toast({
+            type: "error",
+            title: "克隆流程失败",
+            description: res.error || "服务端未确认保存结果",
+          });
+          return;
+        }
+        await refreshState();
+        toast({
+          type: "success",
+          title: "已克隆流程",
+          description: draft.name || draft.id,
+        });
+      } catch (error) {
+        toast({
+          type: "error",
+          title: "克隆流程失败",
+          description: describeError(error, "请求失败，请稍后重试"),
+        });
+      } finally {
+        setCreating(false);
+      }
+    },
+    [creating, refreshState, toast, tools]
+  );
+
+  const handleRequestDeleteProcess = useCallback((tool: ToolConfig) => {
+    setDeleteProcessTarget(tool);
+  }, []);
+
+  const handleConfirmDeleteProcess = useCallback(async () => {
+    const target = deleteProcessTarget;
+    if (!target || deleteProcessBusy) return;
+    setDeleteProcessBusy(true);
+    try {
+      const res = await deleteTool(target.id);
+      if (res.success === false) {
+        toast({
+          type: "error",
+          title: "删除流程失败",
+          description: res.error || "服务端未确认删除结果",
+        });
+        return;
+      }
+      await refreshState();
+      setDeleteProcessTarget(null);
+      if (selectedProcessId === target.id) setSelectedProcessId(null);
+      setToolSettingsTarget((prev) =>
+        prev?.tool.id === target.id ? null : prev
+      );
+      toast({
+        type: "success",
+        title: "流程已删除",
+        description: target.name || target.id,
+      });
+    } catch (error) {
+      toast({
+        type: "error",
+        title: "删除流程失败",
+        description: describeError(error, "请求失败，请稍后重试"),
+      });
+    } finally {
+      setDeleteProcessBusy(false);
+    }
+  }, [
+    deleteProcessBusy,
+    deleteProcessTarget,
+    refreshState,
+    selectedProcessId,
+    toast,
+  ]);
+
+  const handleCheckToolUpdate = useCallback(
+    async (representativeTool: ToolConfig) => {
+      const repId = representativeTool.id;
+      if (!repId || checkingUpdateByRepId[repId] || executingUpdateByRepId[repId]) {
+        return;
+      }
+      setCheckingUpdateByRepId((prev) => ({ ...prev, [repId]: true }));
+      try {
+        const res = await checkManagedToolUpdate(repId);
+        if (res.success === false || res.error) {
+          toast({
+            type: "error",
+            title: "检查更新失败",
+            description: res.error || "无法检测工具更新",
+          });
+          return;
+        }
+        await refreshState();
+        if (res.has_update) {
+          toast({
+            type: "info",
+            title: "发现新版本",
+            description: `${representativeTool.name || repId}: ${
+              res.current_version || "未知"
+            } → ${res.latest_version || "未知"}`,
+          });
+        } else {
+          toast({
+            type: "success",
+            title: "已是最新版本",
+            description: `${representativeTool.name || repId}: ${
+              res.current_version || "未知"
+            }`,
+          });
+        }
+      } catch (error) {
+        toast({
+          type: "error",
+          title: "检查更新失败",
+          description: describeError(error, "请求失败，请稍后重试"),
+        });
+      } finally {
+        setCheckingUpdateByRepId((prev) => {
+          if (!prev[repId]) return prev;
+          const next = { ...prev };
+          delete next[repId];
+          return next;
+        });
+      }
+    },
+    [
+      checkingUpdateByRepId,
+      executingUpdateByRepId,
+      refreshState,
+      toast,
+    ]
+  );
+
+  const handleExecuteToolUpdate = useCallback(
+    async (representativeTool: ToolConfig) => {
+      const repId = representativeTool.id;
+      if (!repId || executingUpdateByRepId[repId] || checkingUpdateByRepId[repId]) {
+        return;
+      }
+      setExecutingUpdateByRepId((prev) => ({ ...prev, [repId]: true }));
+      setUpdateProgressByRepId((prev) => ({
+        ...prev,
+        [repId]: { status: "preparing", percent: 0, message: "正在初始化更新任务…" },
+      }));
+      try {
+        const res = await executeManagedToolUpdate(repId);
+        if (!mountedRef.current) return;
+        if (res.success === false || res.error) {
+          toast({
+            type: "error",
+            title: "无法启动更新",
+            description: res.error || res.message || "启动更新失败",
+          });
+          setUpdateProgressByRepId((prev) => ({ ...prev, [repId]: null }));
+          return;
+        }
+        toast({
+          type: "info",
+          title: "已启动更新",
+          description: res.message || "正在后台执行更新",
+        });
+
+        let terminal = false;
+        for (let attempt = 0; attempt < UPDATE_MAX_POLL_ATTEMPTS; attempt += 1) {
+          await delay(UPDATE_POLL_INTERVAL_MS);
+          if (!mountedRef.current) return;
+          let snapshot;
+          try {
+            snapshot = await fetchToolUpdateProgress(repId);
+          } catch (pollError) {
+            if (attempt >= UPDATE_MAX_POLL_ATTEMPTS - 1) throw pollError;
+            continue;
+          }
+          if (!mountedRef.current) return;
+          setUpdateProgressByRepId((prev) => ({
+            ...prev,
+            [repId]: {
+              status: snapshot.status ?? "",
+              percent: snapshot.percent ?? 0,
+              message: snapshot.message ?? "",
+              error: snapshot.error ?? "",
+              speed_str: snapshot.speed_str ?? "",
+            },
+          }));
+          const status = String(snapshot.status ?? "").toLowerCase();
+          if (!UPDATE_TERMINAL_STATUSES.has(status)) continue;
+          terminal = true;
+          await refreshState();
+          if (!mountedRef.current) return;
+          if (UPDATE_SUCCESS_STATUSES.has(status)) {
+            toast({
+              type: "success",
+              title: "工具更新完成",
+              description:
+                snapshot.message || `${representativeTool.name || repId} 更新已完成`,
+            });
+          } else if (UPDATE_FAILURE_STATUSES.has(status)) {
+            toast({
+              type: "error",
+              title: "工具更新失败",
+              description: snapshot.error || snapshot.message || "更新失败",
+            });
+          } else {
+            toast({
+              type: "info",
+              title: "更新任务已结束",
+              description: snapshot.message || status || "更新已结束",
+            });
+          }
+          break;
+        }
+        if (!terminal && mountedRef.current) {
+          await refreshState();
+          toast({
+            type: "info",
+            title: "更新仍在进行",
+            description: `${representativeTool.name || repId} 更新任务尚未结束，可稍后查看版本`,
+          });
+        }
+      } catch (error) {
+        if (mountedRef.current) {
+          toast({
+            type: "error",
+            title: "执行更新失败",
+            description: describeError(error, "无法执行工具更新"),
+          });
+        }
+      } finally {
+        if (mountedRef.current) {
+          setExecutingUpdateByRepId((prev) => {
+            if (!prev[repId]) return prev;
+            const next = { ...prev };
+            delete next[repId];
+            return next;
+          });
+        }
+      }
+    },
+    [
+      checkingUpdateByRepId,
+      executingUpdateByRepId,
+      refreshState,
+      toast,
+    ]
+  );
+
+  const handleCheckAllUpdates = useCallback(async () => {
+    if (checkingAllUpdates) return;
+    if (toolGroups.length === 0) {
+      toast({
+        type: "info",
+        title: "没有可检测更新的工具",
+        description: "请先添加工具流程或扫描本地 tools/ 目录",
+      });
+      return;
+    }
+    setCheckingAllUpdates(true);
+    let checked = 0;
+    let updatesAvailable = 0;
+    let failed = 0;
+    try {
+      const seenGroupKeys = new Set<string>();
+      for (const group of toolGroups) {
+        if (seenGroupKeys.has(group.groupKey)) continue;
+        seenGroupKeys.add(group.groupKey);
+        try {
+          const res = await checkManagedToolUpdate(group.representativeTool.id);
+          if (res.success === false || res.error) {
+            failed += 1;
+            continue;
+          }
+          checked += 1;
+          if (res.has_update) updatesAvailable += 1;
+        } catch {
+          failed += 1;
+        }
+      }
+      await refreshState();
+      const failedHint = failed > 0 ? `，${failed} 个失败` : "";
+      if (updatesAvailable > 0) {
+        toast({
+          type: "info",
+          title: `发现 ${updatesAvailable} 个可更新工具`,
+          description: `已检测 ${checked} 个工具${failedHint}`,
+        });
+      } else if (checked > 0) {
+        toast({
+          type: "success",
+          title: "全部工具已是最新版本",
+          description: `已检测 ${checked} 个工具${failedHint}`,
+        });
+      } else {
+        toast({
+          type: "error",
+          title: "检测更新失败",
+          description: failed > 0 ? `${failed} 个工具检测失败` : "未能检测任何工具",
+        });
+      }
+    } finally {
+      if (mountedRef.current) setCheckingAllUpdates(false);
+    }
+  }, [checkingAllUpdates, refreshState, toast, toolGroups]);
+
+  const handleToggleAllCollapse = useCallback((expanded: boolean) => {
+    setCollapseAllSignal((prev) => ({
+      seq: prev.seq + 1,
+      expanded,
+    }));
+  }, []);
 
   const handleConfirmDeleteGame = useCallback(async () => {
     const target = deleteGameTarget;
-    if (!target || deleteBusy) return;
-    setDeleteBusy(true);
+    if (!target || deleteGameBusy) return;
+    setDeleteGameBusy(true);
     try {
       const res = await deleteGame(target.id, false);
       if (res.success === false) {
@@ -1323,7 +1222,7 @@ export function ToolsWorkspaceView() {
       toast({
         type: "success",
         title: "游戏已删除",
-        description: `关联脚本已移入「未归类脚本」：${target.name || target.id}`,
+        description: `关联流程已移入「未归类脚本」：${target.name || target.id}`,
       });
     } catch (error) {
       toast({
@@ -1332,9 +1231,9 @@ export function ToolsWorkspaceView() {
         description: describeError(error, "请求失败，请稍后重试"),
       });
     } finally {
-      setDeleteBusy(false);
+      setDeleteGameBusy(false);
     }
-  }, [deleteBusy, deleteGameTarget, refreshState, toast]);
+  }, [deleteGameBusy, deleteGameTarget, refreshState, toast]);
 
   const handleOpenToolsDir = useCallback(async () => {
     if (openingToolsDir) return;
@@ -1365,83 +1264,6 @@ export function ToolsWorkspaceView() {
     }
   }, [openingToolsDir, summary?.tools_dir, toast]);
 
-  const handleCheckAllUpdates = useCallback(async () => {
-    if (checkingAllUpdates) return;
-    const candidates = tools.filter((tool) => {
-      const repo = (tool.update?.github_repo ?? "").trim();
-      const builtinCmd = (tool.update?.builtin_updater_cmd ?? "").trim();
-      const method = tool.update?.method;
-      const hasGitPull = method === "git_pull" && Boolean((tool.root_dir ?? "").trim());
-      const adapterId = (tool.adapter_id ?? "").trim();
-      const hasAdapterUpdate =
-        adapterId.length > 0 && adapterId !== "generic";
-      return Boolean(repo || builtinCmd || hasGitPull || hasAdapterUpdate);
-    });
-    if (candidates.length === 0) {
-      toast({
-        type: "info",
-        title: "没有可检测更新的脚本",
-        description: "请先在脚本卡片中配置 GitHub 仓库或更新方式",
-      });
-      return;
-    }
-
-    setCheckingAllUpdates(true);
-    let checked = 0;
-    let updatesAvailable = 0;
-    let failed = 0;
-    try {
-      for (const tool of candidates) {
-        try {
-          const res = await checkToolUpdate(tool.id);
-          if (res.success === false || res.error) {
-            failed += 1;
-            continue;
-          }
-          checked += 1;
-          if (res.has_update) updatesAvailable += 1;
-        } catch {
-          failed += 1;
-        }
-      }
-      try {
-        await refreshState();
-      } catch {
-        // Summary toast still reports the completed check round.
-      }
-      const failedHint = failed > 0 ? `，${failed} 个失败` : "";
-      if (updatesAvailable > 0) {
-        toast({
-          type: "info",
-          title: `发现 ${updatesAvailable} 个可更新脚本`,
-          description: `已检测 ${checked} 个脚本${failedHint}`,
-        });
-      } else if (checked > 0) {
-        toast({
-          type: "success",
-          title: "全部脚本已是最新版本",
-          description: `已检测 ${checked} 个脚本${failedHint}`,
-        });
-      } else {
-        toast({
-          type: "error",
-          title: "检测更新失败",
-          description: failed > 0 ? `${failed} 个脚本检测失败` : "未能检测任何脚本",
-        });
-      }
-    } finally {
-      setCheckingAllUpdates(false);
-    }
-  }, [checkingAllUpdates, refreshState, toast, tools]);
-
-  const handleToggleAllCollapse = useCallback(
-    (collapsed: boolean) => {
-      setCollapseStatesBatch(buildToolCollapseBatch(visibleTools, collapsed));
-      setCollapseAllSignal((prev) => ({ seq: prev.seq + 1, open: !collapsed }));
-    },
-    [visibleTools]
-  );
-
   const openGameContextMenu = useCallback(
     (event: ReactMouseEvent<HTMLElement>, game: GameEntry) => {
       event.preventDefault();
@@ -1452,7 +1274,7 @@ export function ToolsWorkspaceView() {
           id: "game-switch",
           label: "切换到此游戏",
           icon: <ChevronRight className={MENU_ICON_CLASS} aria-hidden="true" />,
-          onSelect: () => setActiveTabId(game.id),
+          onSelect: () => switchTab(game.id),
         },
         {
           id: "game-launch",
@@ -1470,10 +1292,10 @@ export function ToolsWorkspaceView() {
         },
         {
           id: "game-add-tool",
-          label: "为此游戏添加脚本",
+          label: "为此游戏添加流程",
           icon: <Plus className={MENU_ICON_CLASS} aria-hidden="true" />,
           onSelect: () => {
-            void handleCreateTool(game.id, game.name || game.id);
+            void handleCreateToolForGame(game.id, game.name || game.id);
           },
         },
         { id: "game-divider", type: "divider" },
@@ -1486,7 +1308,7 @@ export function ToolsWorkspaceView() {
         },
       ];
       const title = game.name || game.id || "未命名游戏";
-      const subtitle = `${getPlatformLabel(game.platform)} · ${count} 个脚本`;
+      const subtitle = `${getPlatformLabel(game.platform)} · ${count} 个流程`;
       const meta: ContextMenuMeta = {
         key: "game",
         targetId: game.id,
@@ -1510,603 +1332,445 @@ export function ToolsWorkspaceView() {
     },
     [
       contextMenu,
-      handleCreateTool,
+      handleCreateToolForGame,
       handleLaunchGame,
       iconRevision,
       openEditGame,
+      switchTab,
       toolCountByGame,
     ]
   );
 
-  const activePathParts: string[] = [];
-  const activePathTitles: string[] = [];
-  if (activeGame) {
-    if ((activeGame.platform ?? "emulator") === "emulator" && activeGame.emulator_dir) {
-      const emuPath = activeGame.emulator_dir.trim();
-      const idxText = `索引 #${activeGame.emulator_index ?? 0}`;
-      if (emuPath) {
-        activePathParts.push(emuPath, idxText);
-        activePathTitles.push(emuPath, idxText);
-      }
-    }
-    const extraExecRaw = (activeGame as GameEntry & { exec_path?: unknown }).exec_path;
-    const extraExecPath = typeof extraExecRaw === "string" ? extraExecRaw : "";
-    const execPath = (activeGame.game_exec_path || extraExecPath || "").trim();
-    if (execPath) {
-      activePathParts.push(execPath);
-      activePathTitles.push(execPath);
-    }
-  }
-  const activePathSummary = activePathParts.join(" · ");
-
+  const activePathSummary = activeGame ? buildGamePathSummary(activeGame) : "";
+  const activeProcessNames = activeGame
+    ? normalizeProcessNames(activeGame.game_process_names ?? [])
+    : [];
+  const activeProcessSummary =
+    activeProcessNames.length > 0
+      ? `监控进程 (${activeProcessNames.length}): ${activeProcessNames.join("、")}`
+      : "未配置游戏监控进程";
   const launchingActive = activeGame ? launchingGameId === activeGame.id : false;
-  const targetGameName = activeGame?.name || activeGame?.id || "";
 
-  const renderToolCard = (tool: ToolConfig) => (
-    <ToolCard
-      key={tool.id}
-      tool={tool}
-      games={games}
-      allTools={tools}
-      runningSnapshot={runningTaskByToolId.get(tool.id)}
-      siblingRunningName={findSiblingRunningName(tool, runningTools, toolById)}
-      onOpenConfig={(nextTool) => setConfigTool(nextTool)}
-      onOpenAdapter={(nextTool) => setAdapterTool(nextTool)}
-      onCloned={(clonedTool) => {
-        if (
-          clonedTool.game_id &&
-          games.some((game) => game.id === clonedTool.game_id)
-        ) {
-          setActiveTabId(clonedTool.game_id);
-        }
-      }}
-      onDeleted={(toolId) => {
-        setConfigTool((prev) => (prev?.id === toolId ? null : prev));
-        setAdapterTool((prev) => (prev?.id === toolId ? null : prev));
-      }}
-      collapseAllSignal={collapseAllSignal}
-    />
+  const handleOpenToolSettingsForGroup = useCallback(
+    (representativeTool: ToolConfig, siblingCount: number) => {
+      setToolSettingsTarget({ tool: representativeTool, siblingCount });
+    },
+    []
+  );
+
+  const handleSelectProcess = useCallback((toolId: string) => {
+    setSelectedProcessId(toolId);
+  }, []);
+
+  const handleOpenAdapterEditor = useCallback(
+    (adapterId: string) => {
+      void adapterId;
+      if (typeof openSettingsTab === "function") {
+        openSettingsTab("adapters");
+      }
+    },
+    [openSettingsTab]
   );
 
   return (
     <div className="space-y-4" data-testid="view-tools">
-      {/* Workspace toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-surface-1 p-2">
+      {/* Global page header / toolbar: only game & global level actions */}
+      <div
+        className="gab-card flex flex-wrap items-center justify-between gap-2 rounded-xl p-2.5"
+        data-tools-global-toolbar="true"
+      >
         <div className="flex min-w-0 flex-wrap items-center gap-2 px-1">
-          <h1 className="text-sm font-semibold text-ink-primary">脚本库管理</h1>
-          <span
-            className="optical-tabular inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2.5 py-0.5 font-mono text-[10px] font-medium text-ink-secondary"
-            title={`共 ${tools.length} 张脚本卡片`}
-          >
-            共 {tools.length} 个脚本
+          <h1 className="text-base font-semibold text-ink-primary">游戏与脚本库</h1>
+          <span className="gab-badge gab-badge-gray gab-badge-sm font-mono tabular-nums">
+            {`${games.length} 游戏 · ${tools.length} 流程`}
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setDiscoveryOpen(true)}
-            className={TONAL_BTN_CLASS}
-            title="扫描 GAB 根目录下的 tools/ 文件夹并批量导入脚本"
+            className="gab-btn gab-btn-neutral h-8 rounded-lg text-[13px]"
+            title="扫描 GAB 根目录下的 tools/ 文件夹并批量导入工具"
           >
             <ScanSearch className="h-3.5 w-3.5" aria-hidden="true" />
             扫描 tools/
             {unmanagedCount > 0 ? (
-              <span className="optical-tabular inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-surface-2 px-1.5 font-mono text-[10px] text-ink-secondary">
+              <span className="gab-badge gab-badge-gray gab-badge-sm font-mono tabular-nums">
                 {unmanagedCount}
               </span>
             ) : null}
           </button>
           <button
             type="button"
-            onClick={() => {
-              if (typeof openSettingsTab === "function") {
-                openSettingsTab("adapters");
-              }
-            }}
-            className={TONAL_BTN_CLASS}
-            title="打开适配器中心查看与编辑脚本规则"
+            onClick={() => handleOpenAdapterEditor("")}
+            className="gab-btn gab-btn-neutral h-8 rounded-lg text-[13px]"
+            title="打开适配器中心查看与编辑工具规则"
           >
             <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
             适配器中心
           </button>
           <button
             type="button"
-            onClick={() =>
-              setToolsViewMode((prev) => (prev === "grid" ? "list" : "grid"))
-            }
-            className={TONAL_BTN_CLASS}
-            title="切换双列紧凑 / 单列视图排版"
-          >
-            {toolsViewMode === "grid" ? (
-              <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <List className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
-            {toolsViewMode === "grid" ? "双列紧凑" : "单列视图"}
-          </button>
-          <button
-            type="button"
-            onClick={() => handleToggleAllCollapse(true)}
-            className={TONAL_BTN_CLASS}
-            title="收起全部脚本卡片"
-          >
-            收起全部
-          </button>
-          <button
-            type="button"
-            onClick={() => handleToggleAllCollapse(false)}
-            className={TONAL_BTN_CLASS}
-            title="展开全部脚本卡片"
-          >
-            展开全部
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              void handleCheckAllUpdates();
-            }}
-            disabled={checkingAllUpdates}
-            className={TONAL_BTN_CLASS}
-            title="检测更新"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${checkingAllUpdates ? "animate-spin" : ""}`.trim()}
-              aria-hidden="true"
-            />
-            {checkingAllUpdates ? "检测中…" : "检测更新"}
-          </button>
-          <button
-            type="button"
-            onClick={handleAddScript}
-            disabled={creating}
-            className={PRIMARY_BTN_CLASS}
-            title="添加自动化脚本"
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            添加脚本
-          </button>
-          <button
-            type="button"
             onClick={openCreateGame}
-            className={TONAL_BTN_CLASS}
+            className="gab-btn gab-btn-primary h-8 rounded-lg text-[13px]"
+            title="新建游戏条目"
           >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            添加游戏
+            + 新建游戏
           </button>
         </div>
       </div>
 
-      {/* Game tabs tray */}
-      <div className="flex flex-wrap items-center gap-1.5 rounded-2xl bg-surface-1 p-2">
-        <div
-          className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5"
-          role="tablist"
-          aria-label="游戏脚本分组"
-        >
-          {games.map((game) => {
-            const selected = resolvedTabId === game.id;
-            const count = toolCountByGame.get(game.id) ?? 0;
-            return (
-              <button
-                key={game.id}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                title={game.name || game.id}
-                onClick={() => setActiveTabId(game.id)}
-                onContextMenu={(event) => openGameContextMenu(event, game)}
-                className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium transition-colors duration-150 ${
-                  selected ? ACTIVE_TAB_CLASS : "optical-btn-tonal"
-                }`}
-              >
-                <WorkspaceGameIcon
-                  game={game}
-                  size={18}
-                  revision={iconRevision}
-                />
-                <span className="truncate">{game.name || game.id}</span>
-                <span className="optical-tabular inline-flex h-5 min-w-[20px] shrink-0 items-center justify-center rounded-full bg-surface-2 px-1.5 font-mono text-[10px] text-ink-secondary">
-                  {count}
-                </span>
-              </button>
-            );
-          })}
-          {showUncategorizedTab ? (
+      {/* Game tab bar */}
+      <div
+        role="tablist"
+        aria-label="游戏分组"
+        className="flex flex-wrap items-center gap-1 border-b border-divider px-1"
+      >
+        {games.map((game) => {
+          const selected = resolvedTabId === game.id;
+          const count = toolCountByGame.get(game.id) ?? 0;
+          return (
             <button
+              key={game.id}
               type="button"
               role="tab"
-              aria-selected={resolvedTabId === UNCATEGORIZED_TAB_ID}
-              onClick={() => setActiveTabId(UNCATEGORIZED_TAB_ID)}
-              className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium transition-colors duration-150 ${
-                resolvedTabId === UNCATEGORIZED_TAB_ID
-                  ? ACTIVE_TAB_CLASS
-                  : "optical-btn-tonal"
+              aria-selected={selected}
+              title={game.name || game.id}
+              onClick={() => switchTab(game.id)}
+              onContextMenu={(event) => openGameContextMenu(event, game)}
+              className={`inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap px-3 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40 ${
+                selected
+                  ? "border-b-2 border-status-success font-semibold text-ink-primary"
+                  : "border-b-2 border-transparent font-medium text-ink-secondary hover:text-ink-primary"
               }`}
             >
-              <span>未归类脚本</span>
-              <span className="optical-tabular inline-flex h-5 min-w-[20px] shrink-0 items-center justify-center rounded-full bg-surface-2 px-1.5 font-mono text-[10px] text-ink-secondary">
-                {uncategorizedTools.length}
+              <WorkspaceGameIcon
+                game={game}
+                size={18}
+                revision={iconRevision}
+              />
+              <span className="truncate">{game.name || game.id}</span>
+              <span
+                className={`gab-badge gab-badge-sm font-mono tabular-nums ${
+                  selected ? "gab-badge-green" : "gab-badge-gray"
+                }`}
+              >
+                {count}
               </span>
             </button>
-          ) : null}
-        </div>
-
-        {totalTabCount > 0 ? (
-          <div ref={tabsMenuRef} className="relative shrink-0">
-            <button
-              type="button"
-              aria-label="更多游戏"
-              aria-haspopup="menu"
-              aria-expanded={tabsMenuOpen}
-              title="全部游戏标签"
-              onClick={() => setTabsMenuOpen((prev) => !prev)}
-              className={TONAL_BTN_CLASS}
+          );
+        })}
+        {showUncategorizedTab ? (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={resolvedTabId === UNCATEGORIZED_TAB_ID}
+            onClick={() => switchTab(UNCATEGORIZED_TAB_ID)}
+            className={`inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap px-3 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40 ${
+              resolvedTabId === UNCATEGORIZED_TAB_ID
+                ? "border-b-2 border-status-success font-semibold text-ink-primary"
+                : "border-b-2 border-transparent font-medium text-ink-secondary hover:text-ink-primary"
+            }`}
+          >
+            <span>未归类脚本</span>
+            <span
+              className={`gab-badge gab-badge-sm font-mono tabular-nums ${
+                resolvedTabId === UNCATEGORIZED_TAB_ID
+                  ? "gab-badge-green"
+                  : "gab-badge-gray"
+              }`}
             >
-              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-              更多游戏
-            </button>
-            {tabsMenuOpen ? (
-              <div
-                role="menu"
-                aria-label="切换游戏标签"
-                className="gab-popover-enter absolute right-0 top-full z-30 mt-1 w-64 rounded-xl border border-divider bg-surface-2 p-1 text-ink-primary shadow-2xl"
-              >
-                <p className="px-2.5 py-1 text-[10px] font-medium uppercase tracking-wider text-ink-muted">
-                  切换游戏标签 ({totalTabCount})
-                </p>
-                <div className="max-h-72 overflow-y-auto">
-                  {games.map((game) => {
-                    const active = resolvedTabId === game.id;
-                    const count = toolCountByGame.get(game.id) ?? 0;
-                    return (
-                      <button
-                        key={game.id}
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setActiveTabId(game.id);
-                          setTabsMenuOpen(false);
-                        }}
-                        onContextMenu={(event) =>
-                          openGameContextMenu(event, game)
-                        }
-                        className={`flex w-full items-center justify-between gap-2 rounded-opt-sm px-2.5 py-1.5 text-left text-xs transition-colors duration-100 ${
-                          active
-                            ? "bg-accent-bg text-ink-primary"
-                            : "text-ink-secondary hover:bg-surface-3 hover:text-ink-primary"
-                        }`}
-                      >
-                        <span className="flex min-w-0 items-center gap-2">
-                          <WorkspaceGameIcon
-                            game={game}
-                            size={18}
-                            revision={iconRevision}
-                          />
-                          <span className="truncate">
-                            {game.name || game.id}
-                          </span>
-                        </span>
-                        <span className="optical-tabular inline-flex h-5 min-w-[20px] shrink-0 items-center justify-center rounded-full bg-surface-2 px-1.5 font-mono text-[10px] text-ink-secondary">
-                          {count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                  {showUncategorizedTab ? (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setActiveTabId(UNCATEGORIZED_TAB_ID);
-                        setTabsMenuOpen(false);
-                      }}
-                      className={`flex w-full items-center justify-between gap-2 rounded-opt-sm px-2.5 py-1.5 text-left text-xs transition-colors duration-100 ${
-                        resolvedTabId === UNCATEGORIZED_TAB_ID
-                          ? "bg-accent-bg text-ink-primary"
-                          : "text-ink-secondary hover:bg-surface-3 hover:text-ink-primary"
-                      }`}
-                    >
-                      <span className="flex min-w-0 items-center gap-2">
-                        <FolderOpen
-                          className="h-4 w-4 shrink-0 text-ink-muted"
-                          aria-hidden="true"
-                        />
-                        <span className="truncate">未归类脚本</span>
-                      </span>
-                      <span className="optical-tabular inline-flex h-5 min-w-[20px] shrink-0 items-center justify-center rounded-full bg-surface-2 px-1.5 font-mono text-[10px] text-ink-secondary">
-                        {uncategorizedTools.length}
-                      </span>
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-            ) : null}
-          </div>
+              {uncategorizedTools.length}
+            </span>
+          </button>
         ) : null}
       </div>
 
-      {showDiscoveryStrip && summary ? (
-        <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl bg-surface-1 px-4 py-3"
-        >
-          <p className="min-w-0 flex-1 text-xs text-ink-secondary">
-            {`在 tools/ 目录发现 ${summary.unmanaged_count} 个未纳管脚本`}
-            {folderPreview ? (
-              <span className="ml-1.5 text-ink-muted">
-                {`：${folderPreview}${folderPreviewSuffix}`}
-              </span>
-            ) : null}
-            {summary.tools_dir ? (
-              <span
-                className="ml-2 truncate font-mono text-[10px] text-ink-muted"
-                title={summary.tools_dir}
-              >
-                {summary.tools_dir}
-              </span>
-            ) : null}
-          </p>
-          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setDiscoveryOpen(true)}
-              className={PRIMARY_BTN_CLASS}
+      {selectedProcess ? (
+        <ProcessDetailView
+          tool={selectedProcess}
+          game={selectedProcessGame}
+          games={games}
+          adapter={selectedProcessAdapter}
+          allTools={tools}
+          runningTools={runningTools}
+          onBack={() => setSelectedProcessId(null)}
+          onOpenToolSettings={() =>
+            setToolSettingsTarget({
+              tool: selectedProcess,
+              siblingCount: selectedProcessGroup?.processes.length ?? 1,
+            })
+          }
+          onOpenAdapterEditor={handleOpenAdapterEditor}
+          onDeleted={() => {
+            setSelectedProcessId(null);
+            setToolSettingsTarget((prev) =>
+              prev?.tool.id === selectedProcess.id ? null : prev
+            );
+          }}
+          onGameChanged={(newGameId) => {
+            switchTab(newGameId || UNCATEGORIZED_TAB_ID);
+          }}
+        />
+      ) : (
+        <>
+          {showDiscoveryStrip && summary ? (
+            <div
+              role="status"
+              className="gab-card flex flex-wrap items-center justify-between gap-2.5 rounded-xl px-4 py-3"
             >
-              立即批量导入
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                void handleOpenToolsDir();
-              }}
-              disabled={openingToolsDir}
-              className={TONAL_BTN_CLASS}
-              title="在文件管理器中打开 tools/ 目录"
-            >
-              <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
-              打开目录
-            </button>
-            <button
-              type="button"
-              aria-label="忽略本次本地发现提示"
-              title="忽略"
-              onClick={() =>
-                setDismissedDiscoverySignature(discoverySignature)
-              }
-              className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {activeGame ? (
-        <section className="overflow-hidden rounded-2xl bg-surface-1">
-          <div
-            className="flex flex-wrap items-start justify-between gap-3 px-4 py-3.5"
-            data-game-id={activeGame.id}
-            onContextMenu={(event) => openGameContextMenu(event, activeGame)}
-          >
-              <div className="flex min-w-0 flex-1 items-start gap-3">
-                <WorkspaceGameIcon
-                  game={activeGame}
-                  size={34}
-                  revision={iconRevision}
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="truncate text-base font-medium text-ink-primary">
-                      {activeGame.name || activeGame.id}
-                    </h1>
-                    <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-muted">
-                      {getPlatformLabel(activeGame.platform)}
-                    </span>
-                    <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-muted">
-                      {getProcessPolicyLabel(activeGame.process_policy)}
-                    </span>
-                  </div>
-                  <p
-                    className="mt-1.5 truncate font-mono text-[11px] text-ink-muted"
-                    title={activePathTitles.join(" · ") || "未配置路径"}
+              <p className="min-w-0 flex-1 text-xs text-ink-secondary">
+                {`在 tools/ 目录发现 ${summary.unmanaged_count} 个未纳管工具`}
+                {folderPreview ? (
+                  <span className="ml-1.5 text-ink-muted">
+                    {`：${folderPreview}${folderPreviewSuffix}`}
+                  </span>
+                ) : null}
+                {summary.tools_dir ? (
+                  <span
+                    className="ml-2 truncate font-mono text-xs text-ink-muted"
+                    title={summary.tools_dir}
                   >
-                    {activePathSummary || "未配置路径"}
-                  </p>
+                    {summary.tools_dir}
+                  </span>
+                ) : null}
+              </p>
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setDiscoveryOpen(true)}
+                  className="gab-btn gab-btn-primary h-8 rounded-lg text-[13px]"
+                >
+                  立即批量导入
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handleOpenToolsDir();
+                  }}
+                  disabled={openingToolsDir}
+                  className="gab-btn gab-btn-neutral h-8 rounded-lg text-[13px]"
+                  title="在文件管理器中打开 tools/ 目录"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  打开目录
+                </button>
+                <button
+                  type="button"
+                  aria-label="忽略本次本地发现提示"
+                  title="忽略"
+                  onClick={() =>
+                    setDismissedDiscoverySignature(discoverySignature)
+                  }
+                  className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {activeGame ? (
+            <section
+              className="gab-card rounded-xl p-4"
+              data-game-id={activeGame.id}
+              onContextMenu={(event) => openGameContextMenu(event, activeGame)}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex min-w-0 flex-1 items-start gap-3">
+                  <WorkspaceGameIcon
+                    game={activeGame}
+                    size={40}
+                    revision={iconRevision}
+                  />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="min-w-0 truncate text-base font-semibold text-ink-primary">
+                        {activeGame.name || activeGame.id}
+                      </h2>
+                      <span className="gab-badge gab-badge-blue gab-badge-sm shrink-0">
+                        {getPlatformLabel(activeGame.platform)}
+                      </span>
+                    </div>
+                    <p
+                      className="truncate font-mono text-xs text-ink-secondary"
+                      title={activePathSummary || "未配置路径"}
+                    >
+                      {activePathSummary || "未配置启动路径"}
+                    </p>
+                    <p
+                      className="truncate text-xs text-ink-muted"
+                      title={activeProcessSummary}
+                    >
+                      {activeProcessSummary}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleLaunchGame(activeGame)}
+                    disabled={launchingActive}
+                    className="gab-btn gab-btn-success-outline h-8 rounded-lg text-[13px]"
+                  >
+                    <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                    启动游戏
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openEditGame(activeGame)}
+                    className="gab-btn gab-btn-neutral h-8 rounded-lg text-[13px]"
+                  >
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                    编辑游戏
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="删除游戏"
+                    title="删除游戏"
+                    onClick={() => setDeleteGameTarget(activeGame)}
+                    className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-secondary hover:bg-status-danger/10 hover:text-status-danger"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
                 </div>
               </div>
+            </section>
+          ) : (
+            <section className="gab-card rounded-xl p-4">
+              <p className="gab-eyebrow">UNCATEGORIZED · 未归类脚本</p>
+              <h2 className="mt-1 text-base font-semibold text-ink-primary">
+                未归类脚本
+              </h2>
+              <p className="mt-1 text-xs leading-5 text-ink-muted">
+                归属为空或已不在游戏列表中的流程将出现在此处，可进入流程详情重新指定归属游戏。
+              </p>
+            </section>
+          )}
 
+          {/* Tools library subheader + grouped tool cards */}
+          <section className="space-y-3" data-tools-library="true">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-wrap items-baseline gap-2">
+                <h2 className="text-sm font-semibold text-ink-primary">工具库</h2>
+                <span className="font-mono text-xs tabular-nums text-ink-secondary">
+                  {`${toolGroups.length} 个工具 · ${visibleTools.length} 个流程`}
+                </span>
+              </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => void handleLaunchGame(activeGame)}
-                  disabled={launchingActive}
-                  className={`${TONAL_BTN_CLASS} min-w-[84px]`}
-                >
-                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                  启动游戏
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openEditGame(activeGame)}
-                  className={TONAL_BTN_CLASS}
-                >
-                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                  编辑游戏
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDeleteGameTarget(activeGame)}
-                  className={TONAL_BTN_CLASS}
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  删除游戏
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void handleCreateTool(
-                      activeGame.id,
-                      activeGame.name || activeGame.id
-                    )
-                  }
+                  onClick={() => void handleAddTool()}
                   disabled={creating}
-                  className={PRIMARY_BTN_CLASS}
+                  className="gab-btn gab-btn-primary h-8 rounded-lg text-[13px]"
+                  title="在当前游戏下添加工具流程"
                 >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  新建脚本卡
+                  + 添加工具
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleToggleAllCollapse(false)}
+                  className="gab-btn gab-btn-neutral h-8 rounded-lg text-[13px]"
+                  title="收起全部工具"
+                >
+                  收起全部
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleToggleAllCollapse(true)}
+                  className="gab-btn gab-btn-neutral h-8 rounded-lg text-[13px]"
+                  title="展开全部工具"
+                >
+                  展开全部
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCheckAllUpdates()}
+                  disabled={checkingAllUpdates}
+                  aria-busy={checkingAllUpdates || undefined}
+                  className="gab-btn gab-btn-neutral h-8 rounded-lg text-[13px]"
+                  title="检测全部工具更新"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${
+                      checkingAllUpdates ? "animate-spin" : ""
+                    }`.trim()}
+                    aria-hidden="true"
+                  />
+                  {checkingAllUpdates ? "检测中…" : "检测更新"}
                 </button>
               </div>
             </div>
 
-          <GamePolicyBar key={activeGame.id} game={activeGame} />
-
-          {activeWindowSummary ? (
-            <div className="border-t border-divider/60">
-              <SectionHeader
-                collapsible
-                density="compact"
-                ariaLabel={
-                  windowPanelOpen
-                    ? "收起窗口控制与校准"
-                    : "展开窗口控制与校准"
-                }
-                icon={<SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />}
-                title="窗口控制与校准"
-                badge={
-                  <span className="flex flex-wrap items-center gap-1.5">
-                    <span
-                      className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-secondary"
-                      title={`目标分辨率：${activeWindowSummary.resolution}`}
-                    >
-                      分辨率 {activeWindowSummary.resolution}
-                    </span>
-                    <span
-                      className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-secondary"
-                      title={`窗口模式：${activeWindowSummary.mode}`}
-                    >
-                      模式 {activeWindowSummary.mode}
-                    </span>
-                    <span
-                      className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-secondary"
-                      title={`锁定状态：${activeWindowSummary.lock}`}
-                    >
-                      锁定 {activeWindowSummary.lock}
-                    </span>
-                    <span
-                      className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-secondary"
-                      title={`生效范围：${activeWindowSummary.scope}`}
-                    >
-                      范围 {activeWindowSummary.scope}
-                    </span>
-                  </span>
-                }
-                open={windowPanelOpen}
-                onToggle={() => setWindowPanelOpen((prev) => !prev)}
-              />
-              <GameWindowPanel
-                game={activeGame}
-                open={windowPanelOpen}
-                onClose={() => setWindowPanelOpen(false)}
-              />
-            </div>
-          ) : null}
-        </section>
-      ) : (
-        <section className="rounded-2xl bg-surface-1 p-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <p className="gab-eyebrow">UNCATEGORIZED · 未归类脚本</p>
-              <h1 className="mt-1 text-base font-medium text-ink-primary">
-                未归类脚本
-              </h1>
-              <p className="mt-1 text-[11px] leading-4 text-ink-muted">
-                归属为空或已不在游戏列表中的脚本卡片将出现在此处，可继续编辑或重新指定归属游戏。
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setDiscoveryOpen(true)}
-                className={TONAL_BTN_CLASS}
-              >
-                <ScanSearch className="h-3.5 w-3.5" aria-hidden="true" />
-                扫描 tools/
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleCreateTool("", "")}
-                disabled={creating}
-                className={PRIMARY_BTN_CLASS}
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                新建脚本卡
-              </button>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {visibleTools.length > 0 ? (
-        masonryActive ? (
-          <div
-            className="grid grid-cols-2 items-start gap-4"
-            data-tools-masonry="true"
-          >
-            <div
-              className="tools-masonry-col flex min-w-0 flex-col gap-4"
-              data-tools-masonry-col="0"
-            >
-              {leftColumnTools.map(renderToolCard)}
-            </div>
-            <div
-              className="tools-masonry-col flex min-w-0 flex-col gap-4"
-              data-tools-masonry-col="1"
-            >
-              {rightColumnTools.map(renderToolCard)}
-            </div>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-4" data-tools-single="true">
-            {visibleTools.map(renderToolCard)}
-          </div>
-        )
-      ) : (
-        <div className="rounded-2xl bg-surface-1 px-5 py-10 text-center">
-          <p className="text-sm font-medium text-ink-primary">
-            {activeGame
-              ? `「${targetGameName}」暂无脚本卡片`
-              : "暂无未归类脚本"}
-          </p>
-          <p className="mx-auto mt-1.5 max-w-md text-xs leading-5 text-ink-muted">
-            {activeGame
-              ? "创建一张脚本卡片来配置运行参数、执行模式与看门狗，或扫描本地 tools/ 目录批量纳管已有脚本。"
-              : "将脚本卡片的归属游戏设为空即可回到此处，也可以直接新建一张未归类脚本卡片。"}
-          </p>
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                void handleCreateTool(
-                  activeGame?.id ?? "",
-                  activeGame?.name || activeGame?.id || ""
-                )
-              }
-              disabled={creating}
-              className={PRIMARY_BTN_CLASS}
-            >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              新建脚本卡
-            </button>
-            <button
-              type="button"
-              onClick={() => setDiscoveryOpen(true)}
-              className={TONAL_BTN_CLASS}
-            >
-              <ScanSearch className="h-3.5 w-3.5" aria-hidden="true" />
-              扫描本地 tools/ 目录
-            </button>
-          </div>
-        </div>
+            {toolGroups.length > 0 ? (
+              <div className="flex flex-col gap-3">
+                {toolGroups.map((group) => {
+                  const repId = group.representativeTool.id;
+                  const checking =
+                    Boolean(checkingUpdateByRepId[repId]) ||
+                    Boolean(executingUpdateByRepId[repId]);
+                  return (
+                    <ToolGroupCard
+                      key={group.groupKey}
+                      groupKey={group.groupKey}
+                      displayName={group.displayName}
+                      representativeTool={group.representativeTool}
+                      processes={group.processes}
+                      game={activeGame}
+                      adapter={group.adapter}
+                      runningTools={runningTools}
+                      allTools={tools}
+                      isInToolsDir={group.isInToolsDir}
+                      collapseAllSignal={collapseAllSignal}
+                      onSelectProcess={handleSelectProcess}
+                      onOpenToolSettings={handleOpenToolSettingsForGroup}
+                      onCreateProcess={(rep) => void handleCreateProcess(rep)}
+                      onCloneProcess={(proc) => void handleCloneProcess(proc)}
+                      onDeleteProcess={handleRequestDeleteProcess}
+                      onOpenAdapterEditor={handleOpenAdapterEditor}
+                      onCheckToolUpdate={handleCheckToolUpdate}
+                      onExecuteToolUpdate={handleExecuteToolUpdate}
+                      checkingUpdate={checking}
+                      updateProgress={updateProgressByRepId[repId] ?? null}
+                    />
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="gab-card rounded-xl px-5 py-10 text-center">
+                <p className="text-sm font-medium text-ink-primary">
+                  {activeGame
+                    ? `「${activeGame.name || activeGame.id}」暂无工具流程`
+                    : "暂无未归类工具流程"}
+                </p>
+                <p className="mx-auto mt-1.5 max-w-md text-xs leading-5 text-ink-muted">
+                  {activeGame
+                    ? "添加工具流程后即可配置运行参数、任务序列与看门狗，或扫描本地 tools/ 目录批量纳管。"
+                    : "在流程详情中清空归属游戏即可回到此处，也可以直接添加未归类工具流程。"}
+                </p>
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleAddTool()}
+                    disabled={creating}
+                    className="gab-btn gab-btn-primary h-8 rounded-lg text-[13px]"
+                  >
+                    + 添加工具
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDiscoveryOpen(true)}
+                    className="gab-btn gab-btn-neutral h-8 rounded-lg text-[13px]"
+                  >
+                    <ScanSearch className="h-3.5 w-3.5" aria-hidden="true" />
+                    扫描本地 tools/ 目录
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+        </>
       )}
 
       <FallbackGameContextMenu
@@ -2118,7 +1782,7 @@ export function ToolsWorkspaceView() {
         open={gameModalOpen}
         initialGame={editingGame}
         onSaved={(savedGame) => {
-          if (savedGame.id) setActiveTabId(savedGame.id);
+          if (savedGame.id) switchTab(savedGame.id);
           if (typeof bumpGameIconRevision === "function") bumpGameIconRevision();
         }}
         onClose={closeGameModal}
@@ -2128,9 +1792,9 @@ export function ToolsWorkspaceView() {
         games={games}
         onImported={(importedGameId) => {
           if (importedGameId) {
-            setActiveTabId(importedGameId);
+            switchTab(importedGameId);
           } else {
-            setActiveTabId(UNCATEGORIZED_TAB_ID);
+            switchTab(UNCATEGORIZED_TAB_ID);
           }
           void loadDiscovery();
           if (typeof refreshLocalDiscovery === "function") {
@@ -2139,39 +1803,63 @@ export function ToolsWorkspaceView() {
         }}
         onClose={() => setDiscoveryOpen(false)}
       />
-      <ToolAdapterModal
-        open={Boolean(adapterTool)}
-        tool={adapterTool}
-        onClose={() => setAdapterTool(null)}
-      />
-      <ToolConfigModal
-        open={Boolean(configTool)}
-        tool={configTool}
-        onClose={() => setConfigTool(null)}
+      <ToolSettingsModal
+        open={Boolean(toolSettingsTarget)}
+        representativeTool={toolSettingsTarget?.tool ?? null}
+        siblingCount={toolSettingsTarget?.siblingCount ?? 1}
+        adapters={adapters}
+        onClose={() => setToolSettingsTarget(null)}
+        onSaved={() => {
+          void refreshState();
+        }}
       />
       <ConfirmDialog
         open={deleteGameTarget !== null}
         title="删除游戏条目？"
         description={`确定删除游戏「${
           deleteGameTarget?.name || deleteGameTarget?.id || ""
-        }」？该游戏关联的脚本卡片将移入「未归类脚本」，不会被删除。`}
+        }」？该游戏关联的流程将移入「未归类脚本」，不会被删除。`}
         details={
           deleteGameTarget
             ? [
                 `平台：${getPlatformLabel(deleteGameTarget.platform)}`,
                 `进程策略：${getProcessPolicyLabel(deleteGameTarget.process_policy)}`,
-                `关联脚本：${toolCountByGame.get(deleteGameTarget.id) ?? 0} 张卡片将保留并移入未归类脚本`,
+                `关联流程：${toolCountByGame.get(deleteGameTarget.id) ?? 0} 个将保留并移入未归类脚本`,
               ]
             : undefined
         }
         confirmLabel="删除游戏"
         tone="danger"
-        busy={deleteBusy}
+        busy={deleteGameBusy}
         onConfirm={() => {
           void handleConfirmDeleteGame();
         }}
         onCancel={() => {
-          if (!deleteBusy) setDeleteGameTarget(null);
+          if (!deleteGameBusy) setDeleteGameTarget(null);
+        }}
+      />
+      <ConfirmDialog
+        open={deleteProcessTarget !== null}
+        title="删除流程？"
+        description={`确定删除流程「${
+          deleteProcessTarget?.name || deleteProcessTarget?.id || ""
+        }」吗？此操作不会删除磁盘上的工具本体文件。`}
+        details={
+          deleteProcessTarget
+            ? [
+                `流程 ID：${deleteProcessTarget.id}`,
+                `工具目录：${(deleteProcessTarget.root_dir ?? "").trim() || "未绑定"}`,
+              ]
+            : undefined
+        }
+        confirmLabel="删除流程"
+        tone="danger"
+        busy={deleteProcessBusy}
+        onConfirm={() => {
+          void handleConfirmDeleteProcess();
+        }}
+        onCancel={() => {
+          if (!deleteProcessBusy) setDeleteProcessTarget(null);
         }}
       />
     </div>

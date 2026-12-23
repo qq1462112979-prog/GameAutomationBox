@@ -37,9 +37,7 @@ const COLLAPSE_MOTION_CLASS =
 function NavBadge({ value, active }: { value: number; active: boolean }) {
   return (
     <span
-      className={`optical-tabular inline-flex h-5 min-w-[22px] shrink-0 items-center justify-center whitespace-nowrap rounded-full px-1.5 font-mono text-[10px] ${
-        active ? "bg-surface-3 text-ink-secondary" : "bg-surface-2 text-ink-muted"
-      }`}
+      className={`gab-badge ${active ? "gab-badge-blue" : "gab-badge-gray"} optical-tabular min-w-[22px] shrink-0 justify-center font-mono tabular-nums`}
     >
       {value}
     </span>
@@ -130,13 +128,17 @@ export function LeftNav({
         <button
           key={item.id}
           {...commonProps}
-          className={`group relative mx-auto flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl transition-colors duration-150 ${
+          className={`group relative mx-auto flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border transition-colors duration-150 ${
             active
-              ? "bg-surface-2 text-ink-primary"
-              : "text-ink-muted hover:bg-surface-2 hover:text-ink-primary"
+              ? "border-[var(--gab-primary-border)] bg-[var(--gab-primary-soft)] text-[#93c5fd]"
+              : "border-transparent text-ink-secondary hover:bg-surface-3/60 hover:text-ink-primary"
           }`}
         >
-          <span className="relative inline-flex h-4 w-4 shrink-0 items-center justify-center">
+          <span
+            className={`relative inline-flex h-4 w-4 shrink-0 items-center justify-center ${
+              active ? "text-[#93c5fd]" : "text-ink-muted group-hover:text-ink-primary"
+            }`}
+          >
             {item.icon}
             {item.showDiscoveryDot ? (
               <span
@@ -147,7 +149,7 @@ export function LeftNav({
               />
             ) : null}
             {!item.showDiscoveryDot && hasBadge && badgeValue > 0 ? (
-              <span className="optical-tabular absolute -right-2 -top-1.5 inline-flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-surface-3 px-0.5 font-mono text-[9px] leading-none text-ink-secondary">
+              <span className="optical-tabular absolute -right-2.5 -top-2 inline-flex h-4 min-w-[18px] items-center justify-center rounded-md bg-surface-3 px-1 font-mono text-xs leading-none text-ink-secondary">
                 {badgeValue > 99 ? "99+" : badgeValue}
               </span>
             ) : null}
@@ -167,19 +169,17 @@ export function LeftNav({
       <button
         key={item.id}
         {...commonProps}
-        className={`group relative flex w-full min-w-0 shrink-0 cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-medium transition-colors duration-150 ${
+        className={`group relative flex w-full min-w-0 shrink-0 cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-lg border px-3 py-2 text-[13px] transition-colors duration-150 ${
           active
-            ? "bg-surface-2 text-ink-primary"
-            : "text-ink-muted hover:bg-surface-2 hover:text-ink-primary"
+            ? "border-[var(--gab-primary-border)] bg-[var(--gab-primary-soft)] font-semibold text-[#93c5fd]"
+            : "border-transparent font-medium text-ink-secondary hover:bg-surface-3/60 hover:text-ink-primary"
         }`}
       >
-        {active ? (
-          <span
-            className="absolute left-0 top-1.5 bottom-1.5 w-[2px] rounded-full bg-accent-fg"
-            aria-hidden="true"
-          />
-        ) : null}
-        <span className="relative inline-flex h-4 w-4 shrink-0 items-center justify-center">
+        <span
+          className={`relative inline-flex h-4 w-4 shrink-0 items-center justify-center ${
+            active ? "text-[#93c5fd]" : "text-ink-muted group-hover:text-ink-primary"
+          }`}
+        >
           {item.icon}
         </span>
         <span className="min-w-0 truncate overflow-hidden whitespace-nowrap">
@@ -229,7 +229,7 @@ export function LeftNav({
         }`}
       >
         <span
-          className={`gab-eyebrow min-w-0 overflow-hidden whitespace-nowrap ${COLLAPSE_MOTION_CLASS} ${
+          className={`min-w-0 overflow-hidden whitespace-nowrap text-xs font-medium text-ink-muted ${COLLAPSE_MOTION_CLASS} ${
             collapsed ? "max-w-0 opacity-0" : "max-w-[72px] opacity-100"
           }`}
           aria-hidden={collapsed || undefined}
@@ -242,10 +242,8 @@ export function LeftNav({
           aria-expanded={!collapsed}
           title={collapsed ? "展开左侧导航" : "折叠左侧导航"}
           onClick={handleToggleCollapse}
-          className={`optical-btn-ghost inline-flex shrink-0 cursor-pointer items-center justify-center transition-colors duration-150 ${
-            collapsed
-              ? "mx-auto flex h-9 w-9 rounded-xl"
-              : "h-6 w-6 rounded-full"
+          className={`optical-btn-ghost inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors duration-150 ${
+            collapsed ? "flex" : ""
           }`}
         >
           {collapsed ? (

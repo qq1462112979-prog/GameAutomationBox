@@ -512,13 +512,18 @@ describe("SchedulesSection + ScheduleEditorModal", () => {
     expect(screen.getByText("每日计划")).toBeInTheDocument();
     expect(screen.getByText("每天 04:30")).toBeInTheDocument();
     expect(screen.getByText("目标：默认队列")).toBeInTheDocument();
-    expect(screen.getByText("Windows 同步")).toBeInTheDocument();
+    expect(screen.getAllByText("Win 托管")).toHaveLength(2);
+    expect(screen.queryByText("Windows 同步")).not.toBeInTheDocument();
 
     expect(screen.getByText("每周巡检")).toBeInTheDocument();
     expect(screen.getByText("每周 一、三 07:15")).toBeInTheDocument();
     expect(screen.getByText("目标：每日签到")).toBeInTheDocument();
-    expect(screen.getByText("已停用")).toBeInTheDocument();
-    expect(screen.getAllByText("Windows 同步")).toHaveLength(1);
+    expect(
+      screen.getByRole("switch", { name: "启用定时计划 每周巡检" })
+    ).toHaveAttribute("aria-checked", "false");
+    expect(
+      screen.getByRole("switch", { name: "停用定时计划 每日计划" })
+    ).toHaveAttribute("aria-checked", "true");
 
     fireEvent.click(screen.getByRole("button", { name: "展开定时计划 每日计划" }));
     const editForm = screen.getByRole("form", { name: /编辑定时计划 每日计划/ });

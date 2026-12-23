@@ -368,10 +368,11 @@ def launch_pc_game_client(
     interruptible_sleep: Callable[[Any, float], bool],
     check_alive_fn: Callable[[Optional[GameEntry], ToolConfig], Optional[bool]],
     launch_exec_fn: Callable[..., Dict[str, Any]],
+    window_control: Optional[WindowControlConfig] = None,
 ) -> None:
     """PC 桌面客户端自动前置启动、注入自启动参数并等待主进程/窗口就绪"""
     already_alive = check_alive_fn(game, tool) is True
-    win_cfg = getattr(game, "window_control", None)
+    win_cfg = window_control if window_control is not None else getattr(game, "window_control", None)
     apply_win = should_apply_window_control(win_cfg, is_automation=True)
     proc_names = list(getattr(game, "game_process_names", []) or [])
 

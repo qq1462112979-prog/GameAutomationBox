@@ -8,13 +8,13 @@ import type {
   GameEntry,
   LocalDiscoveryCandidate,
   LocalDiscoverySummary,
+  ManagedToolSavePayload,
   ProbePcLaunchResponse,
   RunningToolSnapshot,
   ToolConfig,
   ToolConfigSchemaData,
   ToolConfigSchemaResponse,
 } from "../api/types.js";
-import { ToolCard } from "../components/tools/ToolCard.js";
 import { ToolsWorkspaceView } from "../components/tools/ToolsWorkspaceView.js";
 import {
   cloneSiblingTool,
@@ -54,6 +54,8 @@ const apiMock = vi.hoisted(() => {
     saveTool: vi.fn(),
     deleteTool: vi.fn(),
     runTool: vi.fn(),
+    stopToolTask: vi.fn(),
+    stopToolWebService: vi.fn(),
     launchToolGui: vi.fn(),
     takeoverToolWeb: vi.fn(),
     inspectToolCli: vi.fn(),
@@ -67,6 +69,10 @@ const apiMock = vi.hoisted(() => {
     checkToolUpdate: vi.fn(),
     executeToolUpdate: vi.fn(),
     getToolUpdateProgress: vi.fn(),
+    fetchManagedTools: vi.fn(),
+    saveManagedTool: vi.fn(),
+    checkManagedToolUpdate: vi.fn(),
+    executeManagedToolUpdate: vi.fn(),
     scanLocalDiscovery: vi.fn(),
     importLocalDiscovery: vi.fn(),
     inspectDiscoveryCandidate: vi.fn(),
@@ -112,6 +118,8 @@ vi.mock("../api/client.js", () => ({
   saveTool: apiMock.saveTool,
   deleteTool: apiMock.deleteTool,
   runTool: apiMock.runTool,
+  stopToolTask: apiMock.stopToolTask,
+  stopToolWebService: apiMock.stopToolWebService,
   launchToolGui: apiMock.launchToolGui,
   takeoverToolWeb: apiMock.takeoverToolWeb,
   inspectToolCli: apiMock.inspectToolCli,
@@ -125,6 +133,10 @@ vi.mock("../api/client.js", () => ({
   checkToolUpdate: apiMock.checkToolUpdate,
   executeToolUpdate: apiMock.executeToolUpdate,
   getToolUpdateProgress: apiMock.getToolUpdateProgress,
+  fetchManagedTools: apiMock.fetchManagedTools,
+  saveManagedTool: apiMock.saveManagedTool,
+  checkManagedToolUpdate: apiMock.checkManagedToolUpdate,
+  executeManagedToolUpdate: apiMock.executeManagedToolUpdate,
   scanLocalDiscovery: apiMock.scanLocalDiscovery,
   importLocalDiscovery: apiMock.importLocalDiscovery,
   inspectDiscoveryCandidate: apiMock.inspectDiscoveryCandidate,
@@ -281,31 +293,25 @@ function renderWithOptical(ui: ReactNode) {
   );
 }
 
-interface ToolCardOptions {
-  games?: GameEntry[];
-  allTools?: ToolConfig[];
-  runningSnapshot?: RunningToolSnapshot;
-  siblingRunningName?: string | null;
-  onOpenConfig?: (tool: ToolConfig) => void;
-  onOpenAdapter?: (tool: ToolConfig) => void;
-  onCloned?: (tool: ToolConfig) => void;
-  onDeleted?: (toolId: string) => void;
+function getActiveGameCard(): HTMLElement {
+  const card = document.querySelector<HTMLElement>("[data-game-id]");
+  if (!card) throw new Error("active game card not rendered");
+  return card;
 }
 
-function renderToolCard(tool: ToolConfig, options: ToolCardOptions = {}) {
-  return renderWithOptical(
-    <ToolCard
-      tool={tool}
-      games={options.games ?? [makeGame({ id: tool.game_id || "g1" })]}
-      allTools={options.allTools ?? [tool]}
-      runningSnapshot={options.runningSnapshot}
-      siblingRunningName={options.siblingRunningName}
-      onOpenConfig={options.onOpenConfig ?? vi.fn()}
-      onOpenAdapter={options.onOpenAdapter ?? vi.fn()}
-      onCloned={options.onCloned}
-      onDeleted={options.onDeleted}
-    />,
-  );
+function getProcessRow(group: HTMLElement, name: string): HTMLElement {
+  const matches = within(group).getAllByText(name);
+  for (const node of matches) {
+    const row = node.closest('[role="button"]');
+    if (
+      row instanceof HTMLElement &&
+      !row.hasAttribute("aria-expanded") &&
+      row.querySelector("button")
+    ) {
+      return row;
+    }
+  }
+  throw new Error(`process row not found for ${name}`);
 }
 
 beforeEach(() => {
@@ -318,6 +324,10 @@ beforeEach(() => {
   storeMock.refreshState.mockResolvedValue(undefined);
 
   apiMock.getLocalDiscoverySummary.mockResolvedValue(makeDiscoverySummary());
+  apiMock.fetchManagedTools.mockResolvedValue({ tools: [] });
+  apiMock.saveManagedTool.mockResolvedValue({ synced_tool_ids: [], root_dir: "" });
+  apiMock.checkManagedToolUpdate.mockResolvedValue({ has_update: false });
+  apiMock.executeManagedToolUpdate.mockResolvedValue({ started: true });
   apiMock.getToolConfigSnapshots.mockResolvedValue({
     success: true,
     snapshots: [],
@@ -368,6 +378,14 @@ beforeEach(() => {
   apiMock.runTool.mockResolvedValue({
     success: true,
     message: "已启动脚本",
+  });
+  apiMock.stopToolTask.mockResolvedValue({
+    success: true,
+    message: "已停止流程",
+  });
+  apiMock.stopToolWebService.mockResolvedValue({
+    success: true,
+    message: "已停止 Web 服务",
   });
   apiMock.saveToolPresetSequence.mockResolvedValue({ success: true });
 });
@@ -490,8 +508,8 @@ describe("toolsConstants", () => {
   });
 });
 
-describe("ToolsWorkspaceView · Games CRUD & window control", () => {
-  it("renders game tabs with tool counts and persists selected tab to gab_active_game_id", async () => {
+describe("ToolsWorkspaceView · Game tier & slim game card", () => {
+  it("renders game tabs with process counts, keeps the active game card slim, and persists the active tab to gab_active_game_id", async () => {
     storeMock.state = makeState({
       games: [
         makeGame({ id: "g1", name: "测试游戏" }),
@@ -506,7 +524,7 @@ describe("ToolsWorkspaceView · Games CRUD & window control", () => {
 
     renderWithOptical(<ToolsWorkspaceView />);
 
-    const tablist = screen.getByRole("tablist", { name: "游戏脚本分组" });
+    const tablist = screen.getByRole("tablist", { name: "游戏分组" });
     const tabOne = within(tablist).getByRole("tab", { name: /测试游戏/ });
     const tabTwo = within(tablist).getByRole("tab", { name: /休闲游戏/ });
     expect(tabOne).toHaveTextContent("2");
@@ -518,11 +536,35 @@ describe("ToolsWorkspaceView · Games CRUD & window control", () => {
     await waitFor(() =>
       expect(window.localStorage.getItem("gab_active_game_id")).toBe("g1"),
     );
+
+    const gameCard = getActiveGameCard();
     expect(
-      screen.getByRole("article", { name: "脚本卡片 每日任务" }),
+      within(gameCard).getByRole("heading", { name: "测试游戏" }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("article", { name: "脚本卡片 休闲签到" }),
+      within(gameCard).getByRole("button", { name: "启动游戏" }),
+    ).toBeInTheDocument();
+    expect(
+      within(gameCard).getByRole("button", { name: "编辑游戏" }),
+    ).toBeInTheDocument();
+    // Slim game card: no inline launch-policy / window-control accordion on the main workspace.
+    expect(within(gameCard).queryByText("起停规则")).not.toBeInTheDocument();
+    expect(within(gameCard).queryByText("窗口控制")).not.toBeInTheDocument();
+    expect(
+      within(gameCard).queryByRole("button", { name: /窗口控制|默认窗口|启停策略/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "+ 新建脚本卡" }),
+    ).not.toBeInTheDocument();
+
+    expect(
+      await screen.findByRole("article", { name: "工具 每日任务 · 测试游戏" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("article", { name: "工具 素材收集 · 测试游戏" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("article", { name: /休闲签到/ }),
     ).not.toBeInTheDocument();
 
     fireEvent.click(tabTwo);
@@ -535,10 +577,10 @@ describe("ToolsWorkspaceView · Games CRUD & window control", () => {
     );
     expect(tabOne).toHaveAttribute("aria-selected", "false");
     expect(
-      screen.getByRole("article", { name: "脚本卡片 休闲签到" }),
+      await screen.findByRole("article", { name: "工具 休闲签到 · 休闲游戏" }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("article", { name: "脚本卡片 每日任务" }),
+      screen.queryByRole("article", { name: /每日任务/ }),
     ).not.toBeInTheDocument();
   });
 
@@ -584,7 +626,7 @@ describe("ToolsWorkspaceView · Games CRUD & window control", () => {
 
     const strip = await screen.findByRole("status");
     expect(
-      within(strip).getByText(/在 tools\/ 目录发现 2 个未纳管脚本/),
+      within(strip).getByText(/在 tools\/ 目录发现 2 个未纳管工具/),
     ).toBeInTheDocument();
     expect(within(strip).getByText("tools")).toBeInTheDocument();
     fireEvent.click(
@@ -630,7 +672,7 @@ describe("ToolsWorkspaceView · Games CRUD & window control", () => {
     );
   });
 
-  it("launches the active game from the game header", async () => {
+  it("launches the active game from the slim game header", async () => {
     storeMock.state = makeState({
       games: [makeGame({ id: "g1", name: "测试游戏" })],
       tools: [],
@@ -641,7 +683,8 @@ describe("ToolsWorkspaceView · Games CRUD & window control", () => {
     });
 
     renderWithOptical(<ToolsWorkspaceView />);
-    const launchButton = await screen.findByRole("button", {
+    const gameCard = getActiveGameCard();
+    const launchButton = await within(gameCard).findByRole("button", {
       name: "启动游戏",
     });
     fireEvent.click(launchButton);
@@ -660,96 +703,7 @@ describe("ToolsWorkspaceView · Games CRUD & window control", () => {
     );
   });
 
-  it("expands window calibration, probes PC launch args, and saves updated window_control", async () => {
-    const pcPath = "D:\\Games\\MyGame\\Game.exe";
-    const pcGame = makeGame({
-      id: "g-pc",
-      name: "测试PC游戏",
-      platform: "pc",
-      game_exec_path: pcPath,
-      game_process_names: ["MyGame.exe"],
-      window_control: createDefaultWindowControl(),
-    });
-    storeMock.state = makeState({ games: [pcGame], tools: [] });
-    const probeResponse: ProbePcLaunchResponse = {
-      success: true,
-      fingerprint: {
-        engine: "unity",
-        engine_label: "Unity",
-        target_exe: pcPath,
-        working_dir: "D:\\Games\\MyGame",
-        is_shortcut: false,
-        shortcut_args: "",
-        has_launcher_risk: false,
-        warnings: [],
-        evidence: ["exe"],
-        suggestions: [],
-      },
-      live_processes: [],
-    };
-    apiMock.probePcLaunch.mockResolvedValue(probeResponse);
-
-    renderWithOptical(<ToolsWorkspaceView />);
-    const calibrateHeader = await screen.findByRole("button", {
-      name: "展开窗口控制与校准",
-    });
-    expect(screen.queryByRole("button", { name: "窗口校准" })).not.toBeInTheDocument();
-    expect(calibrateHeader).toHaveAttribute("aria-expanded", "false");
-    expect(within(calibrateHeader).getByText("窗口控制与校准")).toBeInTheDocument();
-    fireEvent.click(calibrateHeader);
-    await waitFor(() =>
-      expect(calibrateHeader).toHaveAttribute("aria-expanded", "true"),
-    );
-    expect(
-      screen.getByRole("button", { name: "收起窗口控制与校准" }),
-    ).toBeInTheDocument();
-
-    const probeButton = await screen.findByRole("button", {
-      name: "自查启动参数",
-    });
-    fireEvent.click(probeButton);
-    await waitFor(() =>
-      expect(apiMock.probePcLaunch).toHaveBeenCalledWith({
-        exec_path: pcPath,
-        process_names: "MyGame.exe",
-      }),
-    );
-    expect(
-      await screen.findByText("引擎：Unity (unity)"),
-    ).toBeInTheDocument();
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "1920 × 1080 (FHD)" }),
-    );
-    expect(screen.getByText("有未保存修改")).toBeInTheDocument();
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "保存窗口配置" }),
-    );
-    await waitFor(() =>
-      expect(apiMock.saveGame).toHaveBeenCalledTimes(1),
-    );
-
-    const saved = apiMock.saveGame.mock.calls[0]?.[0] as GameEntry;
-    expect(saved.id).toBe("g-pc");
-    expect(saved.name).toBe("测试PC游戏");
-    expect(saved.platform).toBe("pc");
-    expect(saved.game_exec_path).toBe(pcPath);
-    expect(saved.window_control).toMatchObject({
-      apply_scope: "automation_only",
-      window_mode: "borderless",
-      target_width: 1920,
-      target_height: 1080,
-    });
-    expect(storeMock.toast).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: "success",
-        title: "窗口配置已保存",
-      }),
-    );
-  });
-
-  it("edits a game through GameModal and saves name/process_policy while preserving window_control", async () => {
+  it("opens GameModal, edits name and fallback process_policy inside collapsible sections, and preserves window_control/custom config", async () => {
     const windowControl = {
       ...createDefaultWindowControl(),
       apply_scope: "always" as const,
@@ -782,6 +736,19 @@ describe("ToolsWorkspaceView · Games CRUD & window control", () => {
     fireEvent.change(within(dialog).getByLabelText("游戏名称 (name)"), {
       target: { value: "新游戏名" },
     });
+
+    const policyToggle = within(dialog).getByRole("button", {
+      name: "默认启停策略（兜底）",
+    });
+    expect(policyToggle).toHaveAttribute("aria-expanded", "false");
+    expect(
+      within(dialog).queryByRole("combobox", { name: "进程管控策略" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(policyToggle);
+    await waitFor(() =>
+      expect(policyToggle).toHaveAttribute("aria-expanded", "true"),
+    );
+
     fireEvent.click(
       within(dialog).getByRole("combobox", { name: "进程管控策略" }),
     );
@@ -825,46 +792,165 @@ describe("ToolsWorkspaceView · Games CRUD & window control", () => {
       ).not.toBeInTheDocument(),
     );
   });
-});
 
-describe("ToolCard · runtime & config invariants", () => {
-  it("launches the client with no script CLI arguments", async () => {
-    const tool = makeTool({ id: "t1", name: "日常脚本" });
-    renderToolCard(tool);
+  it("expands fallback window control in GameModal, probes PC launch args, and saves updated window_control while preserving other fields", async () => {
+    const pcPath = "D:\\Games\\MyGame\\Game.exe";
+    const windowControl = {
+      ...createDefaultWindowControl(),
+      apply_scope: "automation_only" as const,
+      win32_enforce: true,
+    };
+    const pcGame = makeGame({
+      id: "g-pc",
+      name: "旧PC名",
+      platform: "pc",
+      game_exec_path: pcPath,
+      game_process_names: ["MyGame.exe"],
+      process_policy: "standard",
+      policy_custom_config: { keep_emulator: true },
+      window_control: windowControl,
+    });
+    storeMock.state = makeState({ games: [pcGame], tools: [] });
+    const probeResponse: ProbePcLaunchResponse = {
+      success: true,
+      fingerprint: {
+        engine: "unity",
+        engine_label: "Unity",
+        target_exe: pcPath,
+        working_dir: "D:\\Games\\MyGame",
+        is_shortcut: false,
+        shortcut_args: "",
+        has_launcher_risk: false,
+        warnings: [],
+        evidence: ["exe"],
+        suggestions: [],
+      },
+      live_processes: [],
+    };
+    apiMock.probePcLaunch.mockResolvedValue(probeResponse);
 
-    fireEvent.click(screen.getByRole("button", { name: "启动客户端" }));
+    renderWithOptical(<ToolsWorkspaceView />);
+    fireEvent.click(await screen.findByRole("button", { name: "编辑游戏" }));
 
-    await waitFor(() =>
-      expect(apiMock.launchToolGui).toHaveBeenCalledTimes(1),
+    const dialog = await screen.findByRole("dialog", {
+      name: "编辑游戏条目",
+    });
+    fireEvent.change(within(dialog).getByLabelText("游戏名称 (name)"), {
+      target: { value: "新PC名" },
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "默认启停策略（兜底）" }),
     );
-    expect(apiMock.launchToolGui.mock.calls[0]).toEqual(["t1", false]);
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: "默认启停策略（兜底）" }),
+      ).toHaveAttribute("aria-expanded", "true"),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("combobox", { name: "进程管控策略" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("option", { name: "流水线串联" }),
+    );
+
+    const windowToggle = within(dialog).getByRole("button", {
+      name: "默认窗口控制（兜底）",
+    });
+    expect(windowToggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(windowToggle);
+    await waitFor(() =>
+      expect(windowToggle).toHaveAttribute("aria-expanded", "true"),
+    );
+
+    fireEvent.click(
+      await within(dialog).findByRole("button", { name: "自查启动参数" }),
+    );
+    await waitFor(() =>
+      expect(apiMock.probePcLaunch).toHaveBeenCalledWith({
+        exec_path: pcPath,
+        process_names: "MyGame.exe",
+      }),
+    );
+    expect(
+      await within(dialog).findByText("引擎：Unity (unity)"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "1920 × 1080 (FHD)" }),
+    );
+    expect(within(dialog).getByText("有未保存修改")).toBeInTheDocument();
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "保存默认窗口设置" }),
+    );
+    await waitFor(() =>
+      expect(apiMock.saveGame).toHaveBeenCalledTimes(1),
+    );
+    const windowSavePayload = apiMock.saveGame.mock.calls[0]?.[0] as GameEntry;
+    expect(windowSavePayload).toMatchObject({
+      id: "g-pc",
+      name: "旧PC名",
+      platform: "pc",
+      game_exec_path: pcPath,
+      game_process_names: ["MyGame.exe"],
+      process_policy: "standard",
+      policy_custom_config: { keep_emulator: true },
+    });
+    expect(windowSavePayload.window_control).toMatchObject({
+      apply_scope: "automation_only",
+      window_mode: "borderless",
+      target_width: 1920,
+      target_height: 1080,
+      win32_enforce: true,
+    });
     await waitFor(() =>
       expect(storeMock.toast).toHaveBeenCalledWith(
         expect.objectContaining({
           type: "success",
-          title: "已启动脚本客户端",
+          title: "窗口配置已保存",
         }),
       ),
     );
-  });
 
-  it("runs the tool with explicit empty override args and non-GUI mode", async () => {
-    const tool = makeTool({ id: "t1", name: "日常脚本" });
-    renderToolCard(tool);
-
-    fireEvent.click(screen.getByRole("button", { name: "运行" }));
-
-    await waitFor(() =>
-      expect(apiMock.runTool).toHaveBeenCalledWith("t1", {
-        override_args: "",
-        use_gui: false,
-        force_override_args: false,
-      }),
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "保存修改" }),
     );
-    await waitFor(() => expect(storeMock.refreshState).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(apiMock.saveGame).toHaveBeenCalledTimes(2),
+    );
+    const formSavePayload = apiMock.saveGame.mock.calls[1]?.[0] as GameEntry;
+    expect(formSavePayload).toMatchObject({
+      id: "g-pc",
+      name: "新PC名",
+      platform: "pc",
+      game_exec_path: pcPath,
+      game_process_names: ["MyGame.exe"],
+      process_policy: "pipeline",
+      policy_custom_config: { keep_emulator: true },
+    });
+    expect(formSavePayload.window_control).toEqual(
+      windowSavePayload.window_control,
+    );
+    await waitFor(() =>
+      expect(storeMock.toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "success",
+          title: "游戏已更新",
+          description: "新PC名",
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "编辑游戏条目" }),
+      ).not.toBeInTheDocument(),
+    );
   });
+});
 
-  it("shows the amber same-root sibling mutex badge and disables sibling run", async () => {
+describe("ToolsWorkspaceView · Tool layer (ToolGroupCard + ToolSettingsModal)", () => {
+  it("groups sibling processes sharing the same root_dir, shows process rows when expanded, and enforces same-root sibling mutex on the run button", async () => {
     const runningTool = makeTool({
       id: "t-run",
       name: "主流程",
@@ -887,125 +973,182 @@ describe("ToolCard · runtime & config invariants", () => {
 
     renderWithOptical(<ToolsWorkspaceView />);
 
-    const runningCard = await screen.findByRole("article", {
-      name: "脚本卡片 主流程",
+    const group = await screen.findByRole("article", {
+      name: "工具 MyScript · 测试游戏",
     });
+    expect(screen.getAllByRole("article")).toHaveLength(1);
     expect(
-      within(runningCard).getByRole("button", { name: "停止" }),
+      within(group).getByRole("heading", { name: "MyScript" }),
+    ).toBeInTheDocument();
+    expect(within(group).getByText("2 个流程")).toBeInTheDocument();
+    expect(within(group).getByText("主流程")).toBeInTheDocument();
+    expect(within(group).getByText("子流程")).toBeInTheDocument();
+
+    const runningRow = getProcessRow(group, "主流程");
+    expect(
+      within(runningRow).getByRole("button", { name: "停止" }),
     ).toBeInTheDocument();
     expect(
-      within(runningCard).queryByRole("button", { name: "运行" }),
+      within(runningRow).queryByRole("button", { name: "运行" }),
     ).not.toBeInTheDocument();
 
-    const siblingCard = await screen.findByRole("article", {
-      name: "脚本卡片 子流程",
-    });
-    const badge = within(siblingCard).getByRole("status");
-    expect(badge).toHaveTextContent("同目录互斥: 主流程 运行中");
-    expect(badge).toHaveClass("text-status-warning");
-    expect(
-      within(siblingCard).getByText("同目录其他流程运行中"),
-    ).toBeInTheDocument();
-
-    const siblingRunButton = within(siblingCard).getByRole("button", {
+    const siblingRow = getProcessRow(group, "子流程");
+    const mutexBadge = within(siblingRow).getByText(
+      "同目录互斥: 主流程 运行中",
+    );
+    expect(mutexBadge).toHaveClass("gab-badge-amber");
+    const siblingRunButton = within(siblingRow).getByRole("button", {
       name: "运行",
     });
     expect(siblingRunButton).toBeDisabled();
+    expect(siblingRunButton).toHaveAttribute(
+      "title",
+      "同目录流程「主流程」运行中，暂不可并发",
+    );
     fireEvent.click(siblingRunButton);
     expect(apiMock.runTool).not.toHaveBeenCalled();
   });
 
-  it("clones a sibling flow card with a unique name and the same root_dir", async () => {
-    const source = makeTool({
+  it("opens ToolSettingsModal from 工具设置 and saves shared tool metadata via saveManagedTool", async () => {
+    const mainTool = makeTool({
       id: "t1",
-      name: "日常脚本",
+      name: "主流程",
+      game_id: "g1",
       root_dir: "tools/MyScript",
-      cli_args: "--daily",
+      cli_exec_path: "tools/MyScript/run.exe",
+      gui_exec_path: "",
+      web_ui_url: "",
+      require_admin: false,
     });
-    const existingSibling = makeTool({
+    const siblingTool = makeTool({
       id: "t2",
-      name: "日常脚本 流程 2",
+      name: "子流程",
+      game_id: "g1",
       root_dir: "tools/MyScript",
     });
-    const onCloned = vi.fn();
-    renderToolCard(source, {
-      allTools: [source, existingSibling],
-      onCloned,
+    storeMock.state = makeState({
+      games: [makeGame({ id: "g1", name: "测试游戏" })],
+      tools: [mainTool, siblingTool],
+    });
+    apiMock.saveManagedTool.mockResolvedValue({
+      success: true,
+      synced_tool_ids: ["t1", "t2"],
+      root_dir: "tools/MyScript",
+      tool_unit: null,
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "克隆流程" }));
+    renderWithOptical(<ToolsWorkspaceView />);
+    const group = await screen.findByRole("article", {
+      name: "工具 MyScript · 测试游戏",
+    });
+    fireEvent.click(within(group).getByRole("button", { name: "工具设置" }));
 
-    await waitFor(() =>
-      expect(apiMock.saveTool).toHaveBeenCalledTimes(1),
+    const dialog = await screen.findByRole("dialog", { name: "主流程" });
+    expect(
+      within(dialog).getByText("保存后将自动同步至同目录下的 2 个流程卡"),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByLabelText("脚本根目录 (root_dir)"),
+    ).toHaveValue("tools/MyScript");
+
+    fireEvent.change(
+      within(dialog).getByLabelText("CLI 程序路径 (cli_exec_path)"),
+      { target: { value: "tools/MyScript/new-run.exe" } },
     );
-    const cloned = apiMock.saveTool.mock.calls[0]?.[0] as ToolConfig;
-    expect(cloned.id).not.toBe("t1");
-    expect(cloned.id).not.toBe("t2");
-    expect(cloned.name).toBe("日常脚本 流程 3");
-    expect(cloned.root_dir).toBe("tools/MyScript");
-    expect(cloned.cli_args).toBe("--daily");
-    expect(cloned.last_run_time).toBeNull();
-    expect(cloned.last_status).toBe("idle");
+    fireEvent.change(within(dialog).getByLabelText("WebUI 地址 (web_ui_url)"), {
+      target: { value: "http://127.0.0.1:8080" },
+    });
+    const adminSwitch = within(dialog).getByRole("switch", {
+      name: /需要管理员权限/,
+    });
+    expect(adminSwitch).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(adminSwitch);
+    expect(adminSwitch).toHaveAttribute("aria-checked", "true");
+    fireEvent.change(within(dialog).getByLabelText("GitHub 仓库 (github_repo)"), {
+      target: { value: "owner/repo" },
+    });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "保存工具设置" }),
+    );
     await waitFor(() =>
-      expect(onCloned).toHaveBeenCalledWith(
+      expect(apiMock.saveManagedTool).toHaveBeenCalledTimes(1),
+    );
+    const payload = apiMock.saveManagedTool.mock.calls[0]?.[0] as ManagedToolSavePayload;
+    expect(payload).toMatchObject({
+      representative_tool_id: "t1",
+      adapter_id: "generic",
+      root_dir: "tools/MyScript",
+      cli_exec_path: "tools/MyScript/new-run.exe",
+      gui_exec_path: "",
+      web_ui_url: "http://127.0.0.1:8080",
+      require_admin: true,
+    });
+    expect(payload.update).toMatchObject({
+      method: "github_release",
+      github_repo: "owner/repo",
+      branch: "main",
+    });
+    await waitFor(() =>
+      expect(storeMock.toast).toHaveBeenCalledWith(
         expect.objectContaining({
-          id: cloned.id,
-          name: "日常脚本 流程 3",
+          type: "success",
+          title: "工具设置已保存",
+          description: "已同步至 2 个流程卡",
         }),
       ),
     );
-    expect(storeMock.toast).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: "success",
-        title: "已克隆同目录流程",
-      }),
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "主流程" }),
+      ).not.toBeInTheDocument(),
     );
   });
+});
 
-  it("expands the config editor, updates CLI args and watchdog, and saves the payload", async () => {
+describe("ToolsWorkspaceView · Process layer drill-down (ProcessDetailView)", () => {
+  it("drills down from a process row, edits launch args, saves via saveTool, and returns to the script library", async () => {
     const tool = makeTool({
       id: "t1",
       name: "日常脚本",
+      game_id: "g1",
+      root_dir: "tools/MyScript",
       cli_args: "--old",
-      watchdog: { ...createDefaultWatchdog(), enabled: true },
     });
-    renderToolCard(tool);
+    storeMock.state = makeState({
+      games: [makeGame({ id: "g1", name: "测试游戏" })],
+      tools: [tool],
+    });
 
-    const cardHeader = screen.getByRole("button", { name: "收起配置" });
-    expect(cardHeader).toHaveAttribute("aria-expanded", "true");
-    fireEvent.click(cardHeader);
-    expect(screen.getByRole("button", { name: "展开配置" })).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
-    fireEvent.click(screen.getByRole("button", { name: "展开配置" }));
-    expect(screen.getByRole("button", { name: "收起配置" })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
-    const cliInput = await screen.findByLabelText("CLI 参数 (cli_args)");
+    renderWithOptical(<ToolsWorkspaceView />);
+    const group = await screen.findByRole("article", {
+      name: "工具 日常脚本 · 测试游戏",
+    });
+    fireEvent.click(getProcessRow(group, "日常脚本"));
+
+    const detail = await screen.findByTestId("process-detail-view");
+    expect(
+      within(detail).getByRole("button", { name: /返回脚本库/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(detail).getByText("测试游戏 / 流程 / 日常脚本"),
+    ).toBeInTheDocument();
+
+    const cliInput = within(detail).getByLabelText("CLI 启动参数 (cli_args)");
     fireEvent.change(cliInput, { target: { value: "--new --fast" } });
+    expect(within(detail).getByText("未保存")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /看门狗/ }));
-    const watchdogSwitch = screen.getByRole("switch", {
-      name: "启用看门狗监控",
-    });
-    expect(watchdogSwitch).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(watchdogSwitch);
-    expect(watchdogSwitch).toHaveAttribute("aria-checked", "false");
-    expect(screen.getByText("有未保存修改")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "保存配置" }));
-
+    fireEvent.click(within(detail).getByRole("button", { name: "保存配置" }));
     await waitFor(() =>
       expect(apiMock.saveTool).toHaveBeenCalledTimes(1),
     );
     const payload = apiMock.saveTool.mock.calls[0]?.[0] as ToolConfig;
-    expect(payload.id).toBe("t1");
-    expect(payload.name).toBe("日常脚本");
-    expect(payload.cli_args).toBe("--new --fast");
-    expect(payload.watchdog?.enabled).toBe(false);
-    expect(payload.watchdog?.max_duration_minutes).toBe(45);
+    expect(payload).toMatchObject({
+      id: "t1",
+      name: "日常脚本",
+      cli_args: "--new --fast",
+      root_dir: "tools/MyScript",
+    });
     await waitFor(() =>
       expect(storeMock.toast).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1014,15 +1157,23 @@ describe("ToolCard · runtime & config invariants", () => {
         }),
       ),
     );
-  });
-});
 
-describe("ToolConfigModal · shared SortableList task preset", () => {
-  it("opens from 运行预设, reorders tasks with ArrowDown on the drag handle, and saves the reordered sequence", async () => {
+    fireEvent.click(
+      within(detail).getByRole("button", { name: /返回脚本库/ }),
+    );
+    expect(
+      await screen.findByRole("article", {
+        name: "工具 日常脚本 · 测试游戏",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("drills down via 配置, switches to 内部任务配置, reorders tasks with SortableList ArrowDown, and saves via saveToolPresetSequence", async () => {
     const tool = makeTool({
       id: "t1",
       name: "日常脚本",
       game_id: "g1",
+      root_dir: "tools/MyScript",
       config_override_enabled: false,
     });
     storeMock.state = makeState({
@@ -1076,14 +1227,20 @@ describe("ToolConfigModal · shared SortableList task preset", () => {
     });
 
     renderWithOptical(<ToolsWorkspaceView />);
-    const card = await screen.findByRole("article", {
-      name: "脚本卡片 日常脚本",
+    const group = await screen.findByRole("article", {
+      name: "工具 日常脚本 · 测试游戏",
     });
-    fireEvent.click(
-      within(card).getByRole("button", { name: "运行预设" }),
-    );
+    fireEvent.click(within(group).getByRole("button", { name: "配置" }));
 
-    const dialog = await screen.findByRole("dialog", { name: "日常脚本" });
+    const detail = await screen.findByTestId("process-detail-view");
+    fireEvent.click(
+      within(detail).getByRole("tab", { name: "内部任务配置" }),
+    );
+    await waitFor(() =>
+      expect(
+        within(detail).getByRole("tab", { name: "内部任务配置" }),
+      ).toHaveAttribute("aria-selected", "true"),
+    );
     await waitFor(() =>
       expect(apiMock.getToolConfigSchema).toHaveBeenCalled(),
     );
@@ -1091,27 +1248,31 @@ describe("ToolConfigModal · shared SortableList task preset", () => {
       "t1",
       { instance_id: "", sequence_key: "" },
     ]);
-    expect(await within(dialog).findByText("每日签到")).toBeInTheDocument();
+    expect(await within(detail).findByText("每日签到")).toBeInTheDocument();
 
-    const list = dialog.querySelector('[data-sortable-list="true"]');
-    expect(list).not.toBeNull();
-    const handles = dialog.querySelectorAll<HTMLElement>(
-      '[data-sortable-list="true"] [data-drag-handle="true"]',
+    const list = await within(detail).findByRole("list", {
+      name: "任务执行顺序",
+    });
+    await waitFor(() =>
+      expect(within(list).getAllByRole("listitem")).toHaveLength(3),
     );
-    expect(handles).toHaveLength(3);
     const rowKeys = () =>
-      Array.from(
-        dialog.querySelectorAll<HTMLElement>("[data-sortable-key]"),
-      ).map((node) => node.dataset.sortableKey);
+      within(list)
+        .getAllByRole("listitem")
+        .map((node) => node.getAttribute("data-sortable-key"));
     expect(rowKeys()).toEqual(["task_a", "task_b", "task_c"]);
 
+    const handles = list.querySelectorAll<HTMLElement>(
+      '[data-drag-handle="true"]',
+    );
+    expect(handles).toHaveLength(3);
     fireEvent.keyDown(handles[0]!, { key: "ArrowDown" });
     await waitFor(() =>
       expect(rowKeys()).toEqual(["task_b", "task_a", "task_c"]),
     );
 
-    const saveButton = within(dialog).getByRole("button", {
-      name: "保存序列预设",
+    const saveButton = within(detail).getByRole("button", {
+      name: "保存任务序列",
     });
     await waitFor(() => expect(saveButton).not.toBeDisabled());
     fireEvent.click(saveButton);
@@ -1129,5 +1290,86 @@ describe("ToolConfigModal · shared SortableList task preset", () => {
         { id: "task_c", name: "task_c", label: "收菜", enabled: false },
       ],
     });
+  });
+
+  it("switches to 启停与窗口策略 and enables/saves process_policy_override", async () => {
+    const tool = makeTool({
+      id: "t1",
+      name: "日常脚本",
+      game_id: "g1",
+      root_dir: "tools/MyScript",
+    });
+    storeMock.state = makeState({
+      games: [
+        makeGame({
+          id: "g1",
+          name: "测试游戏",
+          process_policy: "standard",
+        }),
+      ],
+      tools: [tool],
+    });
+
+    renderWithOptical(<ToolsWorkspaceView />);
+    const group = await screen.findByRole("article", {
+      name: "工具 日常脚本 · 测试游戏",
+    });
+    fireEvent.click(within(group).getByRole("button", { name: "配置" }));
+
+    const detail = await screen.findByTestId("process-detail-view");
+    fireEvent.click(
+      within(detail).getByRole("tab", { name: "启停与窗口策略" }),
+    );
+    await waitFor(() =>
+      expect(
+        within(detail).getByRole("tab", { name: "启停与窗口策略" }),
+      ).toHaveAttribute("aria-selected", "true"),
+    );
+
+    const modeGroup = within(detail).getByRole("radiogroup", {
+      name: "流程启停策略模式",
+    });
+    const overrideRadio = within(modeGroup).getByRole("radio", {
+      name: "本流程独立覆写",
+    });
+    expect(overrideRadio).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(overrideRadio);
+    await waitFor(() =>
+      expect(overrideRadio).toHaveAttribute("aria-checked", "true"),
+    );
+
+    const policySelect = await within(detail).findByRole("combobox", {
+      name: "流程管控策略",
+    });
+    fireEvent.click(policySelect);
+    fireEvent.click(
+      await screen.findByRole("option", { name: "流水线串联" }),
+    );
+    expect(within(detail).getByText("覆写 · 流水线")).toBeInTheDocument();
+
+    const saveButton = within(detail).getByRole("button", {
+      name: "保存配置",
+    });
+    expect(saveButton).not.toBeDisabled();
+    fireEvent.click(saveButton);
+
+    await waitFor(() =>
+      expect(apiMock.saveTool).toHaveBeenCalledTimes(1),
+    );
+    const payload = apiMock.saveTool.mock.calls[0]?.[0] as ToolConfig;
+    expect(payload).toMatchObject({
+      id: "t1",
+      name: "日常脚本",
+      root_dir: "tools/MyScript",
+      process_policy_override: "pipeline",
+    });
+    await waitFor(() =>
+      expect(storeMock.toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "success",
+          title: "配置已保存",
+        }),
+      ),
+    );
   });
 });

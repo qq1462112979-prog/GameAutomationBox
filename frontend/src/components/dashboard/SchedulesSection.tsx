@@ -76,6 +76,9 @@ const SCHEDULE_MODES: readonly ScheduleMode[] = [
 ];
 
 const MENU_ICON_CLASS = "h-3.5 w-3.5 shrink-0";
+const SCHEDULE_ICON_BTN_CLASS =
+  "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-transparent text-ink-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40 disabled:cursor-not-allowed disabled:opacity-50";
+const SCHEDULE_ICON_BTN_HOVER_CLASS = "hover:bg-surface-3 hover:text-ink-primary";
 
 interface FallbackMenuState {
   x: number;
@@ -324,7 +327,7 @@ function FallbackContextMenu({
             <ListChecks className="h-3.5 w-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
             <span className="truncate">{menu.title}</span>
           </div>
-          <div className="mt-0.5 truncate text-[10px] text-ink-muted">{menu.subtitle}</div>
+          <div className="mt-0.5 truncate text-xs text-ink-muted">{menu.subtitle}</div>
         </div>
         {menu.items.map((item, index) => {
           const itemType = item.type ?? "item";
@@ -337,7 +340,7 @@ function FallbackContextMenu({
               <div
                 key={key}
                 role="presentation"
-                className="px-2.5 py-1 text-[10px] font-medium uppercase tracking-wider text-ink-muted"
+                className="px-2.5 py-1 text-xs font-medium uppercase tracking-wider text-ink-muted"
               >
                 {item.label ?? ""}
               </div>
@@ -376,7 +379,7 @@ function FallbackContextMenu({
               )}
               <span className="min-w-0 flex-1 truncate">{item.label ?? ""}</span>
               {item.hint ? (
-                <span className="ml-auto shrink-0 font-mono text-[10px] text-ink-muted">
+                <span className="ml-auto shrink-0 font-mono text-xs text-ink-muted">
                   {item.hint}
                 </span>
               ) : null}
@@ -447,11 +450,6 @@ function ScheduleCard({
     ? `当前执行: ${runState.current_tool_name}`
     : runState?.phase_label || "正在执行中";
   const startedAt = runState?.started_at || "-";
-  const dotClass = running
-    ? "bg-status-info"
-    : schedule.enabled
-      ? "bg-status-success"
-      : "bg-ink-muted";
   const dangerousPost = isDangerousPostAction(schedule.post_action);
 
   const handleHeaderKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -469,200 +467,196 @@ function ScheduleCard({
       data-schedule-id={schedule.id}
       aria-busy={busy || undefined}
       onContextMenu={(event) => onContextMenu(event, schedule)}
-      className={`optical-luma-item flex flex-col rounded-xl bg-surface-2 overflow-hidden transition-shadow ${
-        running ? "running" : ""
-      } ${
+      className={`flex flex-col border-t border-divider transition-colors duration-150 first:border-t-0 ${
         isJustCloned
-          ? "is-just-cloned ring-2 ring-accent-fg ring-offset-2 ring-offset-surface-1"
+          ? "bg-accent-bg ring-1 ring-inset ring-accent-fg/50"
           : ""
       }`}
     >
-      <div
-        role="button"
-        tabIndex={0}
-        aria-expanded={isExpanded}
-        aria-controls={bodyId}
-        aria-label={`${isExpanded ? "收起" : "展开"}定时计划 ${schedule.name}`}
-        title={isExpanded ? "收起编辑" : "点击展开编辑"}
-        onClick={() => setIsExpanded((prev) => !prev)}
-        onKeyDown={handleHeaderKeyDown}
-        className="flex cursor-pointer flex-col gap-2 px-4 py-3.5 text-left outline-none transition-colors duration-150 hover:bg-surface-3/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-fg/40"
-      >
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-2 sm:flex-nowrap">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            <ChevronDown
-              className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
-                isExpanded ? "" : "-rotate-90"
-              }`}
-              aria-hidden="true"
-            />
-            <span
-              className={`h-2 w-2 shrink-0 rounded-full ${dotClass}`}
-              aria-hidden="true"
-            />
-            <span
-              className={`min-w-0 flex-1 truncate text-xs font-medium ${
-                schedule.enabled ? "text-ink-primary" : "text-ink-muted"
-              }`}
-              title={schedule.name}
-            >
-              {schedule.name}
-            </span>
-            {running ? (
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-3 px-2 py-0.5 text-[10px] font-medium text-status-info">
-                <span
-                  className="h-1.5 w-1.5 rounded-full bg-status-info"
-                  aria-hidden="true"
-                />
-                {phaseLabel}
-              </span>
-            ) : null}
-            {!schedule.enabled ? (
-              <span className="shrink-0 rounded-full bg-surface-3 px-2 py-0.5 text-[10px] text-ink-muted">
-                已停用
-              </span>
-            ) : null}
-          </div>
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 px-4 py-3 sm:flex-nowrap">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={schedule.enabled}
+          aria-label={`${schedule.enabled ? "停用" : "启用"}定时计划 ${schedule.name}`}
+          title={schedule.enabled ? "停用定时计划" : "启用定时计划"}
+          disabled={busy}
+          onClick={(event) => {
+            event.stopPropagation();
+            onToggleEnabled(schedule);
+          }}
+          className="optical-switch relative shrink-0 before:absolute before:-inset-1.5 before:content-[''] disabled:cursor-not-allowed disabled:opacity-50"
+        />
 
-          <div className="flex shrink-0 flex-wrap items-center gap-1 sm:justify-end">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={schedule.enabled}
-              aria-label={`${schedule.enabled ? "停用" : "启用"}定时计划 ${schedule.name}`}
-              title={schedule.enabled ? "停用定时计划" : "启用定时计划"}
-              disabled={busy}
-              onClick={(event) => {
-                event.stopPropagation();
-                onToggleEnabled(schedule);
-              }}
-              className="optical-switch disabled:cursor-not-allowed disabled:opacity-50"
-            />
-            <button
-              type="button"
-              disabled={busy}
-              onClick={(event) => {
-                event.stopPropagation();
-                onRunToggle(schedule, running);
-              }}
-              aria-label={
-                running
-                  ? `停止定时计划 ${schedule.name}`
-                  : `立即运行定时计划 ${schedule.name}`
-              }
-              title={running ? "中止当前执行" : "立即执行"}
-              className="optical-btn-tonal inline-flex h-7 min-w-[76px] items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {running ? (
-                <Square className="h-3 w-3" aria-hidden="true" />
-              ) : (
-                <Play className="h-3 w-3" aria-hidden="true" />
-              )}
-              {running ? "停止" : "立即运行"}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              aria-pressed={schedule.sync_to_windows}
-              aria-label={`${schedule.sync_to_windows ? "取消同步" : "同步"} Windows 计划任务 ${schedule.name}`}
-              title={
-                schedule.sync_to_windows
-                  ? "同步 Windows 计划任务（已托管，点击取消）"
-                  : "同步 Windows 计划任务"
-              }
-              onClick={(event) => {
-                event.stopPropagation();
-                onToggleWindowsSync(schedule);
-              }}
-              className={`inline-flex h-7 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 text-[11px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
-                schedule.sync_to_windows
-                  ? "bg-accent-bg text-ink-primary"
-                  : "optical-btn-tonal"
-              }`}
-            >
-              <Monitor className="h-3 w-3" aria-hidden="true" />
-              {schedule.sync_to_windows ? "已托管" : "Win同步"}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={(event) => {
-                event.stopPropagation();
-                onClone(schedule);
-              }}
-              aria-label={`克隆定时计划 ${schedule.name}`}
-              title="克隆计划"
-              className="optical-btn-ghost inline-flex h-7 w-7 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={(event) => {
-                event.stopPropagation();
-                onRequestDelete(schedule);
-              }}
-              aria-label={`删除定时计划 ${schedule.name}`}
-              title="删除计划"
-              className="optical-btn-ghost inline-flex h-7 w-7 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pl-6">
-          <span className="optical-tabular inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[11px] text-ink-secondary">
-            {formatScheduleSummary(schedule)}
-          </span>
-          <span className="sr-only">目标：{targetInfo.label}</span>
-          <span
-            className="inline-flex min-w-0 items-center gap-1.5 text-[11px] text-ink-muted"
+        <div
+          role="button"
+          tabIndex={0}
+          aria-expanded={isExpanded}
+          aria-controls={bodyId}
+          aria-label={`${isExpanded ? "收起" : "展开"}定时计划 ${schedule.name}`}
+          title={isExpanded ? "收起编辑" : "点击展开编辑"}
+          onClick={() => setIsExpanded((prev) => !prev)}
+          onKeyDown={handleHeaderKeyDown}
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40"
+        >
+          <ChevronDown
+            className={`h-4 w-4 shrink-0 text-ink-muted transition-transform duration-200 ${
+              isExpanded ? "" : "-rotate-90"
+            }`}
             aria-hidden="true"
-            title={targetInfo.displayName}
-          >
-            {targetInfo.kind === "queue" ? (
-              <QueueGlyph />
-            ) : (
-              <ToolAvatar
-                tool={targetInfo.tool}
-                size={16}
-                revision={toolIconRevision}
-              />
-            )}
-            <span className="truncate">{targetInfo.displayName}</span>
-          </span>
-          {schedule.post_action !== "none" ? (
-            <span
-              className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[10px] ${
-                dangerousPost
-                  ? "is-danger bg-status-danger/10 font-medium text-status-danger"
-                  : "bg-surface-3 text-ink-muted"
-              }`}
-              data-danger={dangerousPost ? "true" : undefined}
-              title={`触发条件：${getActionConditionLabel(schedule.action_condition)}`}
-            >
-              {getPostActionLabel(schedule.post_action)} ·{" "}
-              {getActionConditionLabel(schedule.action_condition)}
-            </span>
-          ) : null}
-          {schedule.sync_to_windows ? (
-            <span
-              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent-bg px-2 py-0.5 text-[10px] font-medium text-ink-primary"
-              title="已托管至 Windows 任务计划"
-            >
-              <Monitor className="h-2.5 w-2.5" aria-hidden="true" />
-              Windows 同步
-            </span>
-          ) : null}
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span
+                className={`min-w-0 truncate text-[13px] font-semibold ${
+                  schedule.enabled ? "text-ink-primary" : "text-ink-muted"
+                }`}
+                title={schedule.name}
+              >
+                {schedule.name}
+              </span>
+              {running ? (
+                <span className="gab-badge gab-badge-blue gab-badge-sm shrink-0 gap-1">
+                  <span
+                    className="h-1.5 w-1.5 rounded-full bg-status-info"
+                    aria-hidden="true"
+                  />
+                  {phaseLabel}
+                </span>
+              ) : null}
+            </div>
+
+            <div className="mt-0.5 flex min-w-0 items-center gap-x-2 overflow-hidden whitespace-nowrap text-xs text-ink-secondary">
+              <span className="optical-tabular shrink-0 whitespace-nowrap font-mono text-xs tabular-nums text-ink-secondary">
+                {formatScheduleSummary(schedule)}
+              </span>
+              <span className="sr-only">目标：{targetInfo.label}</span>
+              <span
+                className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-xs text-ink-secondary"
+                aria-hidden="true"
+                title={targetInfo.displayName}
+              >
+                <span className="shrink-0 text-ink-muted" aria-hidden="true">
+                  ·
+                </span>
+                {targetInfo.kind === "queue" ? (
+                  <QueueGlyph />
+                ) : (
+                  <ToolAvatar
+                    tool={targetInfo.tool}
+                    size={16}
+                    revision={toolIconRevision}
+                  />
+                )}
+                <span className="truncate">{targetInfo.displayName}</span>
+              </span>
+              {schedule.post_action !== "none" ? (
+                dangerousPost ? (
+                  <span
+                    className="gab-badge gab-badge-red gab-badge-sm shrink-0"
+                    data-danger="true"
+                    title={`触发条件：${getActionConditionLabel(schedule.action_condition)}`}
+                  >
+                    {getPostActionLabel(schedule.post_action)} ·{" "}
+                    {getActionConditionLabel(schedule.action_condition)}
+                  </span>
+                ) : (
+                  <span
+                    className="inline-flex shrink-0 items-center rounded-md bg-surface-3 px-1.5 py-0.5 text-xs text-ink-muted"
+                    title={`触发条件：${getActionConditionLabel(schedule.action_condition)}`}
+                  >
+                    {getPostActionLabel(schedule.post_action)} ·{" "}
+                    {getActionConditionLabel(schedule.action_condition)}
+                  </span>
+                )
+              ) : null}
+            </div>
+
+            {running ? (
+              <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-muted">
+                <span>● {liveDetail}</span>
+                <span className="font-mono tabular-nums">(始于 {startedAt})</span>
+              </p>
+            ) : null}
+          </div>
         </div>
-        {running ? (
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-6 text-[10px] text-ink-muted">
-            <span>● {liveDetail}</span>
-            <span>(始于 {startedAt})</span>
-          </p>
-        ) : null}
+
+        <div className="flex shrink-0 flex-wrap items-center gap-1 sm:justify-end">
+          <button
+            type="button"
+            disabled={busy}
+            aria-pressed={schedule.sync_to_windows}
+            aria-label={`${schedule.sync_to_windows ? "取消同步" : "同步"} Windows 计划任务 ${schedule.name}`}
+            title={
+              schedule.sync_to_windows
+                ? "已托管至 Windows 任务计划（点击取消）"
+                : "同步至 Windows 任务计划"
+            }
+            onClick={(event) => {
+              event.stopPropagation();
+              onToggleWindowsSync(schedule);
+            }}
+            className={`gab-btn gab-btn-sm rounded-lg ${
+              schedule.sync_to_windows
+                ? "gab-btn-success-outline"
+                : "gab-btn-neutral"
+            }`}
+          >
+            <Monitor className="h-3.5 w-3.5" aria-hidden="true" />
+            Win 托管
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={(event) => {
+              event.stopPropagation();
+              onRunToggle(schedule, running);
+            }}
+            aria-label={
+              running
+                ? `停止定时计划 ${schedule.name}`
+                : `立即运行定时计划 ${schedule.name}`
+            }
+            title={running ? "中止当前执行" : "立即执行"}
+            className={`${SCHEDULE_ICON_BTN_CLASS} ${
+              running
+                ? "hover:bg-status-danger/10 hover:text-status-danger"
+                : SCHEDULE_ICON_BTN_HOVER_CLASS
+            }`}
+          >
+            {running ? (
+              <Square className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <Play className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={(event) => {
+              event.stopPropagation();
+              onClone(schedule);
+            }}
+            aria-label={`克隆定时计划 ${schedule.name}`}
+            title="克隆计划"
+            className={`${SCHEDULE_ICON_BTN_CLASS} ${SCHEDULE_ICON_BTN_HOVER_CLASS}`}
+          >
+            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={(event) => {
+              event.stopPropagation();
+              onRequestDelete(schedule);
+            }}
+            aria-label={`删除定时计划 ${schedule.name}`}
+            title="删除计划"
+            className={`${SCHEDULE_ICON_BTN_CLASS} hover:bg-status-danger/10 hover:text-status-danger`}
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
       <OpticalCollapse open={isExpanded}>
@@ -1195,7 +1189,7 @@ export function SchedulesSection() {
   return (
     <>
       <section
-        className="rounded-2xl bg-surface-1 overflow-hidden"
+        className="gab-card overflow-hidden"
         aria-label="多周期定时计划"
       >
         <SectionHeader
@@ -1206,7 +1200,7 @@ export function SchedulesSection() {
           title="多周期定时计划"
           ariaLabel={sectionOpen ? "收起定时计划" : "展开定时计划"}
           badge={
-            <span className="optical-tabular inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2.5 py-1 font-mono text-[11px] text-ink-muted">
+            <span className="gab-badge gab-badge-gray font-mono tabular-nums">
               {schedules.length} 个计划
               {runningCount > 0 ? ` · ${runningCount} 运行中` : ""}
             </span>
@@ -1215,19 +1209,19 @@ export function SchedulesSection() {
             <button
               type="button"
               onClick={handleStartCreate}
-              className="optical-btn-primary inline-flex h-7 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium"
+              className="gab-btn gab-btn-primary h-8 rounded-lg"
             >
-              <Plus className="h-3 w-3" aria-hidden="true" />
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               新建定时计划
             </button>
           }
         />
 
         <OpticalCollapse open={sectionOpen}>
-          <div id={sectionBodyId} className="px-4 pb-4">
+          <div id={sectionBodyId} className="px-0 pb-0">
             {newSchedule || schedules.length > 0 ? (
               <div
-                className="optical-luma-list space-y-1.5"
+                className="flex flex-col"
                 role="list"
                 aria-label="定时计划列表"
               >
@@ -1235,7 +1229,7 @@ export function SchedulesSection() {
                   <div
                     role="listitem"
                     data-testid="schedule-inline-new"
-                    className="rounded-xl bg-surface-2 ring-1 ring-accent/40 overflow-hidden"
+                    className="bg-surface-2"
                   >
                     <ScheduleInlineEditor
                       key={newSchedule.id}
@@ -1293,23 +1287,23 @@ export function SchedulesSection() {
                 })}
               </div>
             ) : (
-              <div className="flex flex-col items-center justify-center rounded-xl bg-surface-2 px-4 py-7 text-center">
+              <div className="flex flex-col items-center justify-center px-4 py-8 text-center">
                 <span
                   className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-surface-3 text-ink-muted"
                   aria-hidden="true"
                 >
                   <Clock className="h-4 w-4" />
                 </span>
-                <p className="mt-2.5 text-xs font-medium text-ink-primary">
+                <p className="mt-2.5 text-[13px] font-semibold text-ink-primary">
                   尚未配置多周期定时计划
                 </p>
-                <p className="mt-1 max-w-[340px] text-[11px] leading-5 text-ink-muted">
+                <p className="mt-1 max-w-[340px] text-xs leading-5 text-ink-muted">
                   按每日、每周、间隔、每月或单次时间自动执行流水线队列与脚本，并可同步至 Windows 任务计划程序。
                 </p>
                 <button
                   type="button"
                   onClick={handleStartCreate}
-                  className="optical-btn-primary mt-3.5 inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium"
+                  className="gab-btn gab-btn-primary mt-3.5 h-8 rounded-lg"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   创建第一个定时计划

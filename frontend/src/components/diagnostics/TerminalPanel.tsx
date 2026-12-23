@@ -18,6 +18,7 @@ import {
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
+  ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -91,11 +92,46 @@ function severityClass(line: string): string {
       return "text-status-warning";
     case "ok":
       return "text-status-success";
-    case "sys":
-      return "text-status-info";
     default:
-      return "text-ink-secondary";
+      return "text-ink-primary";
   }
+}
+
+const LOG_PREFIX_RE = /^(\s*)(\[[^\]]{1,96}\])(\s*)/;
+const TIMESTAMP_PREFIX_RE = /^\[\s*\d/;
+const SYSTEM_PREFIX_RE = /^\[\s*(gab|调度|系统|watchdog)/i;
+
+function renderLogLine(line: string) {
+  const nodes: ReactNode[] = [];
+  let rest = line;
+  let prefixCount = 0;
+  let key = 0;
+  while (prefixCount < 2) {
+    const match = rest.match(LOG_PREFIX_RE);
+    if (!match) break;
+    const [full, lead, bracket, trail] = match;
+    const isTimestamp = TIMESTAMP_PREFIX_RE.test(bracket);
+    const isSystem = SYSTEM_PREFIX_RE.test(bracket);
+    if (!isTimestamp && !isSystem) break;
+    if (lead) nodes.push(lead);
+    nodes.push(
+      <span
+        key={`prefix-${key++}`}
+        className={
+          isSystem
+            ? "font-semibold text-status-info"
+            : "text-[var(--gab-success-fg)]"
+        }
+      >
+        {bracket}
+      </span>
+    );
+    if (trail) nodes.push(trail);
+    rest = rest.slice(full.length);
+    prefixCount += 1;
+  }
+  nodes.push(rest);
+  return nodes;
 }
 
 async function writeClipboardText(text: string): Promise<boolean> {
@@ -563,7 +599,7 @@ export function TerminalPanel({ onRequestConfirm, standalone = false }: Terminal
 
   return (
     <section
-      className="overflow-hidden rounded-xl bg-surface-2"
+      className="gab-card overflow-hidden"
       aria-label="终端日志"
       onContextMenu={handleTerminalContextMenu}
     >
@@ -573,7 +609,7 @@ export function TerminalPanel({ onRequestConfirm, standalone = false }: Terminal
         aria-expanded={open}
         onClick={toggleOpen}
         onKeyDown={handleHeaderKeyDown}
-        className="flex w-full cursor-pointer select-none items-center justify-between gap-2 px-3.5 py-2.5 transition-colors hover:bg-surface-3/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-status-success/50"
+        className="flex w-full cursor-pointer select-none items-center justify-between gap-2 border-b border-divider px-3.5 py-2.5 transition-colors hover:bg-surface-3/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-status-success/50"
       >
         <div className="flex min-w-0 items-center gap-2">
           <ChevronDown
@@ -584,7 +620,7 @@ export function TerminalPanel({ onRequestConfirm, standalone = false }: Terminal
           />
           <TerminalIcon className="h-[15px] w-[15px] shrink-0 text-ink-muted" aria-hidden="true" />
           <h2 className="truncate text-sm font-semibold text-ink-primary">终端日志</h2>
-          <span className="optical-tabular inline-flex shrink-0 items-center rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[10px] font-medium text-ink-muted">
+          <span className="gab-badge gab-badge-gray gab-badge-sm optical-tabular shrink-0 font-mono tabular-nums">
             {state.logs.length} 条
           </span>
         </div>
@@ -597,11 +633,11 @@ export function TerminalPanel({ onRequestConfirm, standalone = false }: Terminal
             <button
               type="button"
               onClick={handleQuickStop}
-              className="optical-btn-tonal inline-flex h-7 items-center justify-center gap-1 rounded-lg px-2 text-[11px] font-medium"
+              className="gab-btn gab-btn-neutral gab-btn-sm"
               aria-label="终止运行"
               title="终止当前正在执行的任务"
             >
-              <Square className="h-3 w-3" aria-hidden="true" />
+              <Square className="h-3.5 w-3.5" aria-hidden="true" />
               终止
             </button>
           ) : null}
@@ -610,10 +646,14 @@ export function TerminalPanel({ onRequestConfirm, standalone = false }: Terminal
             aria-pressed={autoScroll}
             aria-label="自动滚屏"
             onClick={toggleAutoScroll}
-            className="optical-btn-tonal inline-flex h-7 items-center justify-center gap-1 rounded-lg px-2 text-[11px] font-medium"
+            className={`inline-flex min-h-7 h-7 items-center justify-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors ${
+              autoScroll
+                ? "border-[var(--gab-success-border)] bg-[var(--gab-success-soft)] text-status-success"
+                : "border-divider bg-surface-3 text-ink-muted hover:text-ink-primary"
+            }`}
             title="新日志自动滚动到底部"
           >
-            <ArrowDownToLine className="h-3 w-3" aria-hidden="true" />
+            <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{autoScroll ? "自动滚屏" : "已暂停"}</span>
           </button>
           <OpticalSelect
@@ -642,23 +682,20 @@ export function TerminalPanel({ onRequestConfirm, standalone = false }: Terminal
 
       <OpticalCollapse open={open}>
         <div className="px-3 pb-3 pt-1">
-          <div
-            ref={scrollWrapRef}
-            style={{ fontSize: "var(--gab-terminal-font-size, 12px)" }}
-          >
+          <div ref={scrollWrapRef}>
             <OpticalScrollArea
-              className="rounded-lg bg-canvas"
-              viewportClassName={`${viewportHeightClass} p-2.5 font-mono leading-relaxed`}
+              className="rounded-lg border border-divider bg-[var(--gab-terminal-bg)]"
+              viewportClassName={`${viewportHeightClass} p-2.5 sm:p-3 font-mono text-[13px] leading-5`}
             >
               {visibleLines.length === 0 ? (
-                <p className="text-[11px] text-ink-subtle">暂无日志输出</p>
+                <p className="text-xs text-ink-muted">暂无日志输出</p>
               ) : (
                 visibleLines.map((line, index) => (
                   <div
                     key={`${index}-${line.slice(0, 16)}`}
                     className={`whitespace-pre-wrap break-words ${severityClass(line)}`}
                   >
-                    {line}
+                    {renderLogLine(line)}
                   </div>
                 ))
               )}
@@ -677,33 +714,31 @@ export function TerminalPanel({ onRequestConfirm, standalone = false }: Terminal
               className="min-w-0 shrink-0"
               triggerClassName="max-w-[116px]"
             />
-            <div className="optical-prism prism-focus-within min-w-0 flex-1 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:ring-2 focus-within:ring-status-success/40">
-              <input
-                type="text"
-                value={stdinText}
-                onChange={(event) => setStdinText(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                    event.preventDefault();
-                    void submitStdin();
-                  }
-                }}
-                placeholder="交互指令 (回车发送)..."
-                aria-label="交互指令"
-                className="w-full bg-transparent px-2.5 py-1.5 text-xs text-ink-primary placeholder:text-ink-subtle"
-              />
-            </div>
+            <input
+              type="text"
+              value={stdinText}
+              onChange={(event) => setStdinText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  void submitStdin();
+                }
+              }}
+              placeholder="交互指令 (回车发送)..."
+              aria-label="交互指令"
+              className="optical-input h-8 min-w-0 flex-1 font-mono text-[13px]"
+            />
             <button
               type="button"
               onClick={() => {
                 void submitStdin();
               }}
               disabled={!effectiveTarget || stdinText.length === 0 || sending}
-              className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-lg px-2.5 text-[11px] font-medium disabled:opacity-50"
+              className="gab-btn gab-btn-primary shrink-0"
               aria-label="发送指令"
               title="发送指令"
             >
-              <Send className="h-3 w-3" aria-hidden="true" />
+              <Send className="h-3.5 w-3.5" aria-hidden="true" />
               发送
             </button>
           </div>
@@ -734,7 +769,7 @@ export function TerminalPanel({ onRequestConfirm, standalone = false }: Terminal
                     <TerminalIcon className={MENU_ICON_CLASS} aria-hidden="true" />
                     <span className="truncate">{fallbackMenu.title}</span>
                   </div>
-                  <div className="mt-0.5 truncate text-[10px] text-ink-muted">
+                  <div className="mt-0.5 truncate text-xs text-ink-muted">
                     {fallbackMenu.subtitle}
                   </div>
                 </div>
@@ -749,7 +784,7 @@ export function TerminalPanel({ onRequestConfirm, standalone = false }: Terminal
                       <div
                         key={key}
                         role="presentation"
-                        className="px-2.5 py-1 text-[10px] font-medium uppercase tracking-wider text-ink-muted"
+                        className="px-2.5 py-1 text-xs font-medium uppercase tracking-wider text-ink-muted"
                       >
                         {item.label ?? ""}
                       </div>
@@ -783,13 +818,13 @@ export function TerminalPanel({ onRequestConfirm, standalone = false }: Terminal
                           {item.icon}
                         </span>
                       ) : (
-                        <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center font-mono text-[10px]">
+                        <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center font-mono text-xs">
                           {item.checked ? "✓" : ""}
                         </span>
                       )}
                       <span className="min-w-0 flex-1 truncate">{item.label ?? ""}</span>
                       {item.hint ? (
-                        <span className="ml-auto shrink-0 font-mono text-[10px] text-ink-muted">
+                        <span className="ml-auto shrink-0 font-mono text-xs text-ink-muted">
                           {item.hint}
                         </span>
                       ) : null}

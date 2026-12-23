@@ -80,7 +80,7 @@ export function TopBar({
 
   return (
     <header
-      className="optical-flat-nav"
+      className="optical-flat-nav border-b border-divider bg-surface-1"
       data-tauri-drag-region
       data-testid="gab-topbar"
     >
@@ -94,7 +94,7 @@ export function TopBar({
         >
           {brandIconFailed ? (
             <span
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-surface-2 font-mono text-[10px] font-semibold text-ink-primary"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-surface-2 font-mono text-xs font-semibold text-ink-primary"
               aria-hidden="true"
             >
               GB
@@ -107,22 +107,30 @@ export function TopBar({
               onError={() => setBrandIconFailed(true)}
             />
           )}
-          <span className="hidden whitespace-nowrap text-sm font-semibold tracking-tight text-ink-primary sm:inline">
+          <span className="hidden whitespace-nowrap text-[13px] font-semibold tracking-tight text-ink-primary sm:inline">
             GameAutomationBox
           </span>
-          <span className="whitespace-nowrap text-sm font-semibold tracking-tight text-ink-primary sm:hidden">
+          <span className="whitespace-nowrap text-[13px] font-semibold tracking-tight text-ink-primary sm:hidden">
             GAB
           </span>
-          <span className="optical-tabular inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 font-mono text-[10px] text-ink-muted">
-            {versionLabel}
-          </span>
+          <button
+            type="button"
+            data-tauri-drag-region="false"
+            onClick={() => onNavigate?.("settings")}
+            title={hasUpdate ? "前往全局设置查看自更新" : "查看版本与更新"}
+            className="group inline-flex min-h-7 shrink-0 cursor-pointer items-center rounded-lg px-0.5 transition-colors duration-150 hover:bg-[rgba(16,185,129,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/50"
+          >
+            <span className="gab-badge gab-badge-green optical-tabular font-mono tabular-nums">
+              {versionLabel}
+            </span>
+          </button>
           {hasUpdate ? (
             <button
               type="button"
               data-tauri-drag-region="false"
               onClick={() => onNavigate?.("settings")}
               title="前往全局设置查看自更新"
-              className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-accent-bg px-2.5 text-[11px] font-medium text-accent-fg cursor-pointer transition-colors duration-150 hover:bg-surface-2"
+              className="gab-btn gab-btn-blue-outline shrink-0 cursor-pointer whitespace-nowrap"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               <span>
@@ -131,7 +139,7 @@ export function TopBar({
               </span>
             </button>
           ) : null}
-          <span className="hidden border-l border-divider pl-2.5 text-[11px] whitespace-nowrap text-ink-muted xl:inline">
+          <span className="hidden border-l border-divider pl-2.5 text-xs whitespace-nowrap text-ink-secondary xl:inline">
             二游自动化日常控制台
           </span>
         </div>
@@ -144,7 +152,7 @@ export function TopBar({
             role="status"
             aria-live="polite"
             title={`实时通道：${connection.label}`}
-            className="inline-flex h-7 min-w-[96px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-surface-2 px-2.5 text-[11px] text-ink-secondary"
+            className="inline-flex h-7 min-w-[96px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-surface-2 px-2.5 text-xs text-ink-secondary"
           >
             <span
               className={`h-1.5 w-1.5 shrink-0 rounded-full ${connection.dot}`}
@@ -159,7 +167,7 @@ export function TopBar({
             data-tauri-drag-region="false"
             onClick={handleOpenRemote}
             title="配置安卓移动入口与局域网/远程扫码控制"
-            className="optical-btn-tonal inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium"
+            className="optical-btn-tonal inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[13px] font-medium"
           >
             <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
             <span>安卓入口</span>
@@ -187,7 +195,7 @@ export function TopBar({
                 onClick={() => {
                   void minimizeTauriWindow();
                 }}
-                className="optical-btn-ghost inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full"
+                className="optical-btn-ghost inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg"
               >
                 <Minus className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -199,7 +207,7 @@ export function TopBar({
                 onClick={() => {
                   void toggleMaximizeTauriWindow();
                 }}
-                className="optical-btn-ghost inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full"
+                className="optical-btn-ghost inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg"
               >
                 <Square className="h-3 w-3" aria-hidden="true" />
               </button>
@@ -209,7 +217,7 @@ export function TopBar({
                 aria-label="关闭窗口"
                 title="关闭窗口"
                 onClick={handleCloseWindow}
-                className="optical-btn-ghost inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full"
+                className="optical-btn-ghost inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -218,11 +226,11 @@ export function TopBar({
             <a
               href="/legacy"
               data-tauri-drag-region="false"
-              className="optical-btn-tonal inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium"
+              className="optical-btn-tonal inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-[13px] font-medium"
             >
               旧版控制台
               <span
-                className="font-mono text-[10px] text-ink-muted"
+                className="font-mono text-xs text-ink-muted"
                 aria-hidden="true"
               >
                 /

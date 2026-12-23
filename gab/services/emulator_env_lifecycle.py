@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from gab.core.models import GameEntry, ToolConfig
+from gab.core.models import GameEntry, ToolConfig, WindowControlConfig
 from gab.services.adb_helper import AdbHelper
 from gab.services.emulator_driver import emulator_driver_manager
 from gab.services.pc_game_launcher import IMAGE_EXTS, SHORTCUT_EXTS, GameLaunchError
@@ -69,11 +69,12 @@ def apply_emulator_host_calibration(
     is_automation: bool,
     wait_sec: float,
     emit_log: Optional[Callable[[str], None]] = None,
+    window_control: Optional[WindowControlConfig] = None,
 ) -> None:
     """按配置应用模拟器宿主桌面窗口的显示器、位置、尺寸与显示状态校准"""
     if game is None:
         return
-    win_cfg = getattr(game, "window_control", None)
+    win_cfg = window_control if window_control is not None else getattr(game, "window_control", None)
     if not should_apply_window_control(win_cfg, is_automation=is_automation) or win_cfg is None:
         return
     if not win_cfg.win32_enforce and win_cfg.post_launch_state == "normal":
@@ -284,6 +285,7 @@ def ensure_emulator_ready(
     *,
     emit_log: Callable[[str, str], None],
     interruptible_sleep: Callable[[Any, float], bool],
+    window_control: Optional[WindowControlConfig] = None,
 ) -> None:
     """检测并拉起关联模拟器 (统一通过多开驱动 + ADB sys.boot_completed 检测就绪)"""
     emu_dir = policy.get("emu_dir", "")
@@ -300,13 +302,19 @@ def ensure_emulator_ready(
     custom_adb = getattr(game, "adb_address", "") if game else ""
     adb_addr = emulator_driver_manager.resolve_adb_address(emu_dir, emu_idx, custom_adb)
     pkg = (getattr(game, "android_package", "") or "").strip() if game else ""
-    win_cfg = getattr(game, "window_control", None) if game else None
+    win_cfg = window_control if window_control is not None else (getattr(game, "window_control", None) if game else None)
 
     running = driver.is_running(emu_idx)
     if running:
         emit_log(f"检测到模拟器 ({driver.driver_name} Index={emu_idx}) 已在运行中。", tool.id)
         apply_emulator_host_calibration(
-            game, emu_dir, emu_idx, is_automation=True, wait_sec=2.0, emit_log=lambda m: emit_log(m, tool.id)
+            game,
+            emu_dir,
+            emu_idx,
+            is_automation=True,
+            wait_sec=2.0,
+            emit_log=lambda m: emit_log(m, tool.id),
+            window_control=win_cfg,
         )
     else:
         from gab.services.emulator_window_inspector import apply_emulator_prelaunch_config
@@ -346,7 +354,13 @@ def ensure_emulator_ready(
                 return
 
         apply_emulator_host_calibration(
-            game, emu_dir, emu_idx, is_automation=True, wait_sec=4.0, emit_log=lambda m: emit_log(m, tool.id)
+            game,
+            emu_dir,
+            emu_idx,
+            is_automation=True,
+            wait_sec=4.0,
+            emit_log=lambda m: emit_log(m, tool.id),
+            window_control=win_cfg,
         )
 
     if pkg:

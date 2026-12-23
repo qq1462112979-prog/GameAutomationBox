@@ -262,9 +262,10 @@ describe("GAB Phase 1 Optical Console Shell", () => {
     );
 
     expect(await screen.findByRole("heading", { name: "运行驾驶舱" })).toBeInTheDocument();
-    expect(await screen.findByText(/GAB系统.*启动完成/)).toBeInTheDocument();
+    const terminal = await screen.findByRole("region", { name: "终端日志" });
+    expect(terminal).toHaveTextContent(/GAB系统.*启动完成/);
     await waitFor(() => {
-      expect(screen.getByText(/2 个进程/)).toHaveTextContent("512 MB");
+      expect(screen.getByText(/2 运行\s*·\s*512\s*MB/)).toBeInTheDocument();
     });
 
     expect(within(topbar).queryByRole("button", { name: "切换诊断侧栏" })).not.toBeInTheDocument();
@@ -385,7 +386,7 @@ describe("GAB Phase 1 Optical Console Shell", () => {
     window.__TAURI_INTERNALS__ = { invoke: invokeMock };
     renderShell();
 
-    expect(await screen.findByText("已同步 /api/state")).toBeInTheDocument();
+    expect(await screen.findByText("已纳管工具")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "关闭窗口" }));
 

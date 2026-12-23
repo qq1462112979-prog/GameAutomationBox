@@ -21,6 +21,11 @@ import type {
   LocalDiscoveryInspectCandidateResponse,
   LocalDiscoveryScanResponse,
   LocalDiscoverySummary,
+  ManagedToolSavePayload,
+  ManagedToolSaveResponse,
+  ManagedToolsListResponse,
+  ManagedToolUpdateCheckResponse,
+  ManagedToolUpdateExecuteResponse,
   PollEventsPayload,
   ProbeEmulatorWindowResponse,
   ProbePcLaunchResponse,
@@ -91,6 +96,13 @@ export type {
   LocalDiscoveryInspectCandidateResponse,
   LocalDiscoveryScanResponse,
   LocalDiscoverySummary,
+  ManagedToolProcessSummary,
+  ManagedToolSavePayload,
+  ManagedToolSaveResponse,
+  ManagedToolsListResponse,
+  ManagedToolUnit,
+  ManagedToolUpdateCheckResponse,
+  ManagedToolUpdateExecuteResponse,
   PollEventsPayload,
   ProbeEmulatorWindowResponse,
   ProbePcLaunchResponse,
@@ -916,6 +928,49 @@ export function openLocalToolsDir(): Promise<
 
 export function openLocalToolsFolder(): Promise<unknown> {
   return openLocalToolsDir();
+}
+
+export function fetchManagedTools(
+  gameId?: string
+): Promise<ManagedToolsListResponse> {
+  const qs = buildQueryString([["game_id", gameId]]);
+  return apiFetch<ManagedToolsListResponse>(`/api/tools/managed${qs}`);
+}
+
+export function saveManagedTool(
+  payload: ManagedToolSavePayload
+): Promise<ManagedToolSaveResponse> {
+  return apiFetch<ManagedToolSaveResponse>("/api/tools/managed/save", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function checkManagedToolUpdate(
+  representativeToolId: string
+): Promise<ManagedToolUpdateCheckResponse> {
+  return apiFetch<ManagedToolUpdateCheckResponse>(
+    "/api/tools/managed/check-update",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ representative_tool_id: representativeToolId }),
+    }
+  );
+}
+
+export function executeManagedToolUpdate(
+  representativeToolId: string
+): Promise<ManagedToolUpdateExecuteResponse> {
+  return apiFetch<ManagedToolUpdateExecuteResponse>(
+    "/api/tools/managed/execute-update",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ representative_tool_id: representativeToolId }),
+    }
+  );
 }
 
 // ---------------------------------------------------------------------------

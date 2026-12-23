@@ -24,6 +24,7 @@ import {
   saveToolPresetSequence,
 } from "../../api/client.js";
 import type {
+  AdapterSummaryItem,
   ConfigSchemaSlot,
   ConfigSchemaTask,
   ConfigSnapshotItem,
@@ -35,9 +36,7 @@ import type {
 import { setViewportOverlayState } from "../../optical/core/optical-engine.js";
 import {
   OpticalScrollArea,
-  OpticalSegmentedControl,
   OpticalSelect,
-  type OpticalSegmentedOption,
   type OpticalSelectOption,
 } from "../../optical/react/index.js";
 import { useOpticalContext } from "../../optical/react/OpticalProvider.js";
@@ -48,15 +47,25 @@ import {
 } from "../common/SortableList.js";
 import { ConfirmDialog } from "../shell/ConfirmDialog.js";
 
+export type AdapterSummary = AdapterSummaryItem;
+
 export interface ToolConfigModalProps {
   open: boolean;
   tool: ToolConfig | null;
   onClose: () => void;
+  adapter?: AdapterSummary | null;
+}
+
+export interface ToolConfigPanelProps {
+  tool: ToolConfig;
+  adapter?: AdapterSummary | null;
+  embedded?: boolean;
+  onSaved?: () => void;
 }
 
 type ConfigTab = "sequence" | "blackbox" | "files" | "snapshots";
 
-const TAB_OPTIONS: readonly OpticalSegmentedOption<ConfigTab>[] = [
+const TAB_OPTIONS: readonly { value: ConfigTab; label: string }[] = [
   { value: "sequence", label: "任务序列预设" },
   { value: "blackbox", label: "黑盒模板" },
   { value: "files", label: "配置文件只读" },
@@ -74,9 +83,6 @@ const BLACKBOX_STATUS_META: Record<
   no_root: { label: "未绑定根目录", className: "text-ink-muted" },
   error: { label: "校验异常", className: "text-status-danger" },
 };
-
-const INPUT_FRAME_CLASS =
-  "optical-prism prism-focus-within rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-2";
 
 function errorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim()) {
@@ -205,21 +211,22 @@ function snapshotKindLabel(kind: string): string {
 }
 
 /**
- * Non-destructive running config, task sequence preset, blackbox profile,
- * read-only config file preview and config snapshot restore modal.
- * Rendered as a body portal pair: frosted Z3.5 backdrop +
- * `.optical-dialog-layer` wrapping a borderless Z2 `bg-surface-2` surface.
+ * Shared non-destructive config panel: task sequence preset, blackbox profile,
+ * read-only config file preview and config snapshot restore.
  */
-export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
-  const titleId = useId();
+export function ToolConfigPanel({
+  tool,
+  adapter = null,
+  embedded = false,
+  onSaved,
+}: ToolConfigPanelProps) {
   const blackboxPathsId = useId();
-  const dialogRef = useRef<HTMLDivElement | null>(null);
   const optical = useOpticalContext();
   const setOverlayOpen = optical?.setOverlayOpen ?? setViewportOverlayState;
   const { refreshState } = useGabStore();
   const toast = useGabToast();
 
-  const toolId = tool?.id ?? "";
+  const toolId = tool.id;
 
   const [activeTab, setActiveTab] = useState<ConfigTab>("sequence");
   const [schemaData, setSchemaData] = useState<ToolConfigSchemaData | null>(
@@ -261,9 +268,9 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
   const preserveTasksRef = useRef(false);
   const schemaRequestSeqRef = useRef(0);
 
-  // Reset local editing state whenever the modal re-opens or switches cards.
+  // Reset local editing state whenever the bound card changes.
   useEffect(() => {
-    if (!open) return;
+    if (!toolId) return;
     const currentTool = tool;
     const overrideMode = (currentTool?.config_override_mode ?? "sequence")
       .trim()
@@ -297,13 +304,13 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
     setConfirmRestore(null);
     pendingOverlayRef.current = true;
     preserveTasksRef.current = false;
-  }, [open, toolId]);
+  }, [toolId]);
 
-  // Fetch config schema on open and when the instance / sequence selector changes.
+  // Fetch config schema on mount and when the instance / sequence selector changes.
   useEffect(() => {
-    if (!open) return;
+    if (!toolId) return;
     const currentTool = tool;
-    if (!currentTool || !currentTool.id) return;
+    if (!currentTool.id) return;
 
     const requestId = schemaRequestSeqRef.current + 1;
     schemaRequestSeqRef.current = requestId;
@@ -388,11 +395,11 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
           setSchemaLoading(false);
         }
       });
-  }, [open, toolId, selectedInstance, selectedSequence, schemaNonce]);
+  }, [toolId, selectedInstance, selectedSequence, schemaNonce]);
 
   // Read-only preview for the selected config file slot.
   useEffect(() => {
-    if (!open || !toolId || !selectedSlotKey) {
+    if (!toolId || !selectedSlotKey) {
       setFileData(null);
       setFileError(null);
       return;
@@ -421,11 +428,11 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
     return () => {
       cancelled = true;
     };
-  }, [open, toolId, selectedSlotKey, fileNonce]);
+  }, [toolId, selectedSlotKey, fileNonce]);
 
   // Load config snapshots for this tool.
   useEffect(() => {
-    if (!open || !toolId) return;
+    if (!toolId) return;
     let cancelled = false;
     setSnapshotsLoading(true);
     setSnapshotsError(null);
@@ -444,37 +451,16 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
     return () => {
       cancelled = true;
     };
-  }, [open, toolId, snapshotsNonce]);
+  }, [toolId, snapshotsNonce]);
 
-  // Keep viewport overlay state in sync, including while nested ConfirmDialog is open.
+  // Keep viewport overlay state in sync while nested ConfirmDialog is open.
   useEffect(() => {
-    if (!open || confirmRestore !== null) return;
+    if (embedded || confirmRestore !== null) return;
     setOverlayOpen(true);
     return () => {
       setOverlayOpen(false);
     };
-  }, [open, confirmRestore, setOverlayOpen]);
-
-  // Escape-to-close (nested ConfirmDialog handles its own Escape first).
-  useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (confirmRestore !== null || busy || restoring) return;
-      event.preventDefault();
-      onClose();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, busy, restoring, confirmRestore, onClose]);
-
-  useEffect(() => {
-    if (!open) return;
-    const frame = window.requestAnimationFrame(() => {
-      dialogRef.current?.focus();
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [open]);
+  }, [embedded, confirmRestore, setOverlayOpen]);
 
   const instances = useMemo(
     () => schemaData?.task_sequence?.instances ?? [],
@@ -537,19 +523,6 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
     setSchemaNonce((n) => n + 1);
   }, []);
 
-  if (!open) return null;
-  if (typeof document === "undefined") return null;
-
-  const handleClose = () => {
-    if (busy || restoring) return;
-    onClose();
-  };
-
-  const handleBackdropClick = () => {
-    if (confirmRestore !== null) return;
-    handleClose();
-  };
-
   const handleToggleTask = (taskId: string) => {
     if (busy || schemaLoading) return;
     setTasks((prev) =>
@@ -596,6 +569,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
         return;
       }
       await refreshState();
+      onSaved?.();
       const enabledCount = payloadTasks.filter((task) => task.enabled).length;
       const hintSuffix = cliHint && configOverrideEnabled
         ? `，并回填启动参数（${cliHint}）`
@@ -758,47 +732,47 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
     );
     const hasDiff = !diskInfo || enabledChanged || orderChanged;
     return (
-      <div className="flex items-center gap-3 rounded-xl bg-surface-1 px-3.5 py-2.5">
+      <div className="flex items-center gap-3 rounded-lg bg-surface-1 px-3.5 py-2.5">
         <button
           type="button"
           {...controls.dragHandleProps}
           disabled={controls.disabled}
           title="拖拽排序"
-          className="optical-btn-ghost inline-flex h-8 w-7 shrink-0 cursor-grab touch-none items-center justify-center rounded-full active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-40"
+          className="gab-btn gab-btn-neutral gab-btn-sm shrink-0 cursor-grab touch-none active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-40"
         >
           <GripVertical className="h-4 w-4" aria-hidden="true" />
         </button>
-        <span className="optical-tabular inline-flex h-7 min-w-[28px] shrink-0 items-center justify-center rounded-full bg-surface-3 px-1.5 font-mono text-[11px] font-medium text-ink-secondary">
+        <span className="optical-tabular gab-badge gab-badge-gray gab-badge-sm min-w-[28px] shrink-0 justify-center font-mono">
           {orderLabel}
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <p className="min-w-0 truncate text-xs font-medium text-ink-primary">
+            <p className="min-w-0 truncate text-[13px] font-medium text-ink-primary">
               {taskLabel}
             </p>
             {task.name && task.label && task.name !== task.label ? (
-              <code className="shrink-0 rounded-full bg-surface-3 px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
+              <code className="gab-badge gab-badge-gray gab-badge-sm shrink-0 font-mono">
                 {task.name}
               </code>
             ) : null}
             {!diskInfo ? (
-              <span className="shrink-0 rounded-full bg-surface-3 px-2 py-0.5 text-[10px] font-medium text-status-warning">
+              <span className="gab-badge gab-badge-amber gab-badge-sm shrink-0">
                 磁盘未发现
               </span>
             ) : (
               <>
                 {enabledChanged ? (
-                  <span className="shrink-0 rounded-full bg-surface-3 px-2 py-0.5 text-[10px] font-medium text-status-warning">
+                  <span className="gab-badge gab-badge-amber gab-badge-sm shrink-0">
                     与磁盘不同({diskInfo.enabled ? "开" : "关"})
                   </span>
                 ) : null}
                 {orderChanged ? (
-                  <span className="shrink-0 rounded-full bg-surface-3 px-2 py-0.5 text-[10px] font-medium text-status-info">
+                  <span className="gab-badge gab-badge-blue gab-badge-sm shrink-0">
                     已覆盖 · 磁盘#{diskInfo.order + 1}
                   </span>
                 ) : null}
                 {!hasDiff ? (
-                  <span className="shrink-0 rounded-full bg-surface-1 px-2 py-0.5 text-[10px] font-medium text-ink-muted">
+                  <span className="gab-badge gab-badge-green gab-badge-sm shrink-0">
                     与磁盘一致
                   </span>
                 ) : null}
@@ -806,12 +780,12 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
             )}
           </div>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <p className="truncate font-mono text-[10px] leading-4 text-ink-muted">
+            <p className="truncate font-mono text-xs leading-4 text-ink-muted">
               {task.id}
             </p>
             {task.meta ? (
               <p
-                className="min-w-0 truncate text-[10px] leading-4 text-ink-secondary"
+                className="min-w-0 truncate text-xs leading-4 text-ink-secondary"
                 title={task.meta}
               >
                 {task.meta}
@@ -835,12 +809,12 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
 
   const renderSequenceTab = () => (
     <div className="space-y-4">
-      <div className="flex items-start justify-between gap-3 rounded-xl bg-surface-1 px-3.5 py-3">
+      <div className="flex items-start justify-between gap-3 rounded-lg bg-surface-1 px-3.5 py-3">
         <div className="min-w-0">
-          <p className="text-xs font-medium text-ink-primary">
+          <p className="text-[13px] font-medium text-ink-primary">
             启用本卡非破坏性任务序列覆写
           </p>
-          <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">
+          <p className="mt-0.5 text-xs leading-4 text-ink-muted">
             启用后运行本卡前会先对磁盘配置拍照快照，临时应用所选任务序列，并在
             finally 中无损还原原文件；不直接覆写磁盘长期状态。
           </p>
@@ -859,14 +833,14 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
       {schemaError ? (
         <p
           role="alert"
-          className="rounded-xl bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-warning"
+          className="rounded-lg bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-warning"
         >
           {schemaError}
         </p>
       ) : null}
 
       {!schemaLoading && !schemaError && schemaData && sequenceUnsupported ? (
-        <div className="rounded-xl bg-surface-1 px-3.5 py-3 text-[11px] leading-5 text-ink-muted">
+        <div className="rounded-lg bg-surface-1 px-3.5 py-3 text-xs leading-5 text-ink-muted">
           当前适配器（{schemaData.adapter_name || schemaData.adapter_id}
           ）未声明结构化任务序列契约，无法在此编辑任务顺序。你仍可使用「黑盒模板」将关键配置文件纳入运行前快照覆写，或在「配置文件只读」中查看已声明配置槽位。
         </div>
@@ -875,7 +849,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
       {!schemaLoading && !schemaError && sequenceNotFound ? (
         <p
           role="status"
-          className="rounded-xl bg-surface-1 px-3.5 py-2.5 text-[11px] leading-5 text-status-warning"
+          className="rounded-lg bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-warning"
         >
           {sequence?.error ||
             "未在工具磁盘配置中定位到任务序列，请确认脚本根目录与适配器绑定是否正确。"}
@@ -926,7 +900,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
       ) : null}
 
       {sequence?.source_path ? (
-        <p className="text-[11px] leading-4 text-ink-muted">
+        <p className="text-xs leading-4 text-ink-muted">
           序列来源：
           <span className="break-all font-mono text-ink-secondary">
             {sequence.source_path}
@@ -935,16 +909,16 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
       ) : null}
 
       {sequence?.cli_instance_hint ? (
-        <p className="text-[11px] leading-4 text-ink-muted">
+        <p className="text-xs leading-4 text-ink-muted">
           实例启动参数回填：
-          <code className="break-all rounded-full bg-surface-1 px-2 py-0.5 font-mono text-[10px] text-ink-secondary">
+          <code className="break-all rounded-md bg-surface-1 px-2 py-0.5 font-mono text-xs text-ink-secondary">
             {sequence.cli_instance_hint}
           </code>
         </p>
       ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="optical-tabular text-[11px] text-ink-muted">
+        <span className="optical-tabular text-xs text-ink-muted">
           已启用 {enabledTaskCount}/{tasks.length}
           {schemaLoading ? " · 探测中…" : ""}
         </span>
@@ -953,7 +927,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
             type="button"
             onClick={handleEnableAll}
             disabled={busy || schemaLoading || tasks.length === 0}
-            className="optical-btn-tonal inline-flex h-7 items-center justify-center whitespace-nowrap rounded-full px-3 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
+            className="gab-btn gab-btn-neutral gab-btn-sm shrink-0"
           >
             全部启用
           </button>
@@ -961,7 +935,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
             type="button"
             onClick={handleDisableAll}
             disabled={busy || schemaLoading || tasks.length === 0}
-            className="optical-btn-tonal inline-flex h-7 items-center justify-center whitespace-nowrap rounded-full px-3 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
+            className="gab-btn gab-btn-neutral gab-btn-sm shrink-0"
           >
             全部禁用
           </button>
@@ -969,7 +943,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
             type="button"
             onClick={refreshSchemaDisk}
             disabled={busy || schemaLoading}
-            className="optical-btn-tonal inline-flex h-7 items-center justify-center gap-1 whitespace-nowrap rounded-full px-3 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
+            className="gab-btn gab-btn-blue-outline gab-btn-sm shrink-0"
           >
             <RefreshCw
               className={`h-3 w-3 ${schemaLoading ? "animate-spin" : ""}`}
@@ -988,11 +962,11 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
         }
         renderItem={renderTaskRow}
         ariaLabel="任务执行顺序"
-        className="rounded-xl bg-surface-1/60 p-2"
+        className="rounded-lg bg-surface-1/60 p-2"
         allowCardDrag={true}
         disabled={busy || schemaLoading}
         emptyState={
-          <div className="rounded-xl bg-surface-1 px-3.5 py-5 text-center text-xs leading-5 text-ink-muted">
+          <div className="rounded-lg bg-surface-1 px-3.5 py-5 text-center text-xs leading-5 text-ink-muted">
             {schemaLoading
               ? "正在探测任务序列…"
               : sequenceUnsupported
@@ -1001,6 +975,25 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
           </div>
         }
       />
+
+      {embedded ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-divider pt-3">
+          <span
+            role={error ? "alert" : undefined}
+            className="min-h-[16px] min-w-0 flex-1 text-xs leading-5 text-status-danger"
+          >
+            {error ?? ""}
+          </span>
+          <button
+            type="button"
+            onClick={() => void handleSaveSequence()}
+            disabled={busy || restoring || schemaLoading}
+            className="gab-btn gab-btn-primary shrink-0"
+          >
+            {busy ? "保存中…" : "保存任务序列"}
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 
@@ -1009,7 +1002,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="gab-eyebrow">黑盒模板文件状态</span>
-          <span className="optical-tabular rounded-full bg-surface-1 px-2.5 py-0.5 font-mono text-[10px] text-ink-muted">
+          <span className="optical-tabular gab-badge gab-badge-gray gab-badge-sm font-mono">
             {blackboxStatus.length} 个文件
           </span>
         </div>
@@ -1030,19 +1023,19 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
                   role="listitem"
                   className="optical-luma-item flex flex-wrap items-center gap-2 rounded-lg bg-surface-1 px-3 py-2"
                 >
-                  <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-primary">
+                  <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink-primary">
                     {item.rel_path}
                   </span>
-                  <span className="optical-tabular shrink-0 font-mono text-[10px] text-ink-muted">
+                  <span className="optical-tabular shrink-0 font-mono text-xs text-ink-muted">
                     {formatBytes(item.size_bytes)}
                   </span>
                   <span
-                    className={`shrink-0 rounded-full bg-surface-3 px-2 py-0.5 text-[10px] font-medium ${meta.className}`}
+                    className={`gab-badge gab-badge-sm shrink-0 bg-surface-3 ${meta.className}`}
                   >
                     {meta.label}
                   </span>
                   {item.captured_at ? (
-                    <span className="optical-tabular shrink-0 font-mono text-[10px] text-ink-subtle">
+                    <span className="optical-tabular shrink-0 font-mono text-xs text-ink-subtle">
                       {item.captured_at}
                     </span>
                   ) : null}
@@ -1051,7 +1044,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
             })}
           </div>
         ) : (
-          <p className="mt-2 rounded-xl bg-surface-1 px-3 py-2.5 text-[11px] leading-5 text-ink-muted">
+          <p className="mt-2 rounded-lg bg-surface-1 px-3 py-2.5 text-xs leading-5 text-ink-muted">
             尚未采集黑盒模板。填写下方相对路径后点击「采集/保存黑盒模板」，仅只读捕获磁盘配置文件，不改动原工具文件。
           </p>
         )}
@@ -1086,15 +1079,13 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
                     <span className="block truncate text-xs font-medium text-ink-primary">
                       {slot.label || slot.key}
                     </span>
-                    <span className="block break-all font-mono text-[10px] leading-4 text-ink-subtle">
+                    <span className="block break-all font-mono text-xs leading-4 text-ink-subtle">
                       {slot.path}
                     </span>
                   </span>
                   <span
-                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                      slot.exists
-                        ? "bg-surface-3 text-status-success"
-                        : "bg-surface-2 text-ink-muted"
+                    className={`gab-badge gab-badge-sm shrink-0 ${
+                      slot.exists ? "gab-badge-green" : "gab-badge-gray"
                     }`}
                   >
                     {slot.exists ? "可捕获" : "未找到"}
@@ -1110,22 +1101,20 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
         <label htmlFor={blackboxPathsId} className="gab-eyebrow">
           黑盒模板相对文件路径（支持换行、逗号或分号分隔）
         </label>
-        <div className={`mt-1.5 ${INPUT_FRAME_CLASS}`}>
-          <textarea
-            id={blackboxPathsId}
-            value={blackboxPathsText}
-            onChange={(event) => {
-              setBlackboxPathsText(event.target.value);
-              if (error) setError(null);
-            }}
-            disabled={busy}
-            rows={5}
-            spellCheck={false}
-            placeholder={"例如：\nconfig/settings.json\nuser/profile.yaml"}
-            className="w-full resize-y bg-transparent px-3 py-2 font-mono text-xs leading-5 text-ink-primary outline-none placeholder:font-sans placeholder:text-ink-subtle disabled:opacity-60"
-          />
-        </div>
-        <p className="mt-1.5 text-[11px] leading-4 text-ink-muted">
+        <textarea
+          id={blackboxPathsId}
+          value={blackboxPathsText}
+          onChange={(event) => {
+            setBlackboxPathsText(event.target.value);
+            if (error) setError(null);
+          }}
+          disabled={busy}
+          rows={5}
+          spellCheck={false}
+          placeholder={"例如：\nconfig/settings.json\nuser/profile.yaml"}
+          className="optical-input mt-1.5 w-full resize-y px-3 py-2 font-mono text-xs leading-5 text-ink-primary outline-none disabled:opacity-60"
+        />
+        <p className="mt-1.5 text-xs leading-4 text-ink-muted">
           自定义路径将自动按换行、逗号或分号拆分、去重并去除首尾空白。
         </p>
       </div>
@@ -1135,7 +1124,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
           type="button"
           onClick={() => void handleSaveBlackbox()}
           disabled={busy}
-          className="optical-btn-primary inline-flex h-8 items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+          className="gab-btn gab-btn-primary"
         >
           采集/保存黑盒模板
         </button>
@@ -1143,13 +1132,13 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
           type="button"
           onClick={() => void handleClearBlackbox()}
           disabled={busy}
-          className="optical-btn-tonal inline-flex h-8 items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+          className="gab-btn gab-btn-neutral"
         >
           清除黑盒模板
         </button>
       </div>
 
-      <p className="text-[11px] leading-4 text-ink-muted">
+      <p className="text-xs leading-4 text-ink-muted">
         运行前自动快照当前磁盘配置文件并写入黑盒模板，结束后无损还原；采集模板本身仅只读读取磁盘文件，不修改原工具配置。
       </p>
     </div>
@@ -1193,14 +1182,14 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
       {schemaError ? (
         <p
           role="alert"
-          className="rounded-xl bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-warning"
+          className="rounded-lg bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-warning"
         >
           {schemaError}
         </p>
       ) : null}
 
       {configSlots.length === 0 ? (
-        <div className="rounded-xl bg-surface-1 px-3.5 py-4 text-xs leading-5 text-ink-muted">
+        <div className="rounded-lg bg-surface-1 px-3.5 py-4 text-xs leading-5 text-ink-muted">
           {schemaLoading
             ? "正在探测配置文件槽位…"
             : "当前适配器未声明可直接预览的配置文件槽位。你仍可使用「黑盒模板」按相对路径只读捕获配置文件。"}
@@ -1225,8 +1214,8 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
                     setSelectedSlotKey(slot.key);
                     if (error) setError(null);
                   }}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium transition-colors duration-150 ${
-                    active ? "bg-accent-bg text-ink-primary" : "optical-btn-tonal"
+                  className={`gab-btn gab-btn-sm shrink-0 ${
+                    active ? "gab-btn-blue-outline" : "gab-btn-neutral"
                   }`}
                 >
                   <span>{slot.label || slot.key}</span>
@@ -1242,7 +1231,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="min-w-0 flex-1 text-[11px] leading-4 text-ink-muted">
+            <span className="min-w-0 flex-1 text-xs leading-4 text-ink-muted">
               {selectedSlot
                 ? `${
                     selectedSlot.exists ? "文件存在" : "文件不存在"
@@ -1257,7 +1246,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
               type="button"
               onClick={() => setFileNonce((n) => n + 1)}
               disabled={fileLoading || !selectedSlotKey}
-              className="optical-btn-tonal inline-flex h-7 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
+              className="gab-btn gab-btn-blue-outline gab-btn-sm shrink-0"
             >
               <RefreshCw
                 className={`h-3 w-3 ${fileLoading ? "animate-spin" : ""}`}
@@ -1268,19 +1257,19 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
           </div>
 
           {selectedSlot?.error ? (
-            <p className="text-[11px] leading-4 text-status-warning">
+            <p className="text-xs leading-4 text-status-warning">
               {selectedSlot.error}
             </p>
           ) : null}
 
           {fileLoading ? (
-            <div className="rounded-xl bg-surface-1 px-3.5 py-4 text-xs text-ink-muted">
+            <div className="rounded-lg bg-surface-1 px-3.5 py-4 text-xs text-ink-muted">
               正在读取配置文件…
             </div>
           ) : fileError ? (
             <p
               role="alert"
-              className="rounded-xl bg-surface-1 px-3.5 py-3 text-xs leading-5 text-status-warning"
+              className="rounded-lg bg-surface-1 px-3.5 py-3 text-xs leading-5 text-status-warning"
             >
               {fileError}
             </p>
@@ -1288,22 +1277,22 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
             <>
               <div className="flex flex-wrap items-center gap-2">
                 <span
-                  className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-secondary"
+                  className="min-w-0 flex-1 truncate font-mono text-xs text-ink-secondary"
                   title={fileData.path || selectedSlot?.path}
                 >
                   {fileData.path || selectedSlot?.path || ""}
                 </span>
-                <span className="rounded-full bg-surface-2 px-2 py-0.5 font-mono text-[10px] uppercase text-ink-muted">
+                <span className="gab-badge gab-badge-blue gab-badge-sm font-mono uppercase">
                   {fileData.format || selectedSlot?.format || "text"}
                 </span>
-                <span className="rounded-full bg-surface-1 px-2 py-0.5 text-[10px] font-medium text-ink-muted">
+                <span className="gab-badge gab-badge-gray gab-badge-sm">
                   只读预览
                 </span>
                 <button
                   type="button"
                   onClick={() => void handleCopyFileContent()}
                   disabled={fileLoading || !fileData}
-                  className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                  className="gab-btn gab-btn-neutral gab-btn-sm shrink-0"
                 >
                   <Copy className="h-3 w-3" aria-hidden="true" />
                   复制文件内容
@@ -1311,21 +1300,21 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
               </div>
               <OpticalScrollArea
                 meltSurface="surface-1"
-                className="max-h-[340px] rounded-xl bg-surface-1"
+                className="max-h-[340px] rounded-lg bg-surface-1"
                 viewportClassName="max-h-[340px]"
               >
-                <pre className="whitespace-pre-wrap break-words p-3 font-mono text-[11px] leading-5 text-ink-secondary">
+                <pre className="whitespace-pre-wrap break-words p-3 font-mono text-xs leading-5 text-ink-secondary">
                   {formatConfigFileBody(fileData)}
                 </pre>
               </OpticalScrollArea>
             </>
           ) : (
-            <div className="rounded-xl bg-surface-1 px-3.5 py-4 text-xs text-ink-muted">
+            <div className="rounded-lg bg-surface-1 px-3.5 py-4 text-xs text-ink-muted">
               请选择一个配置文件槽位以只读预览内容。
             </div>
           )}
 
-          <p className="text-[11px] leading-4 text-ink-muted">
+          <p className="text-xs leading-4 text-ink-muted">
             只读模式：仅解析并展示配置文件内容，不会写入磁盘文件。
           </p>
         </>
@@ -1336,14 +1325,14 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
   const renderSnapshotsTab = () => (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="min-w-0 flex-1 text-[11px] leading-4 text-ink-muted">
+        <p className="min-w-0 flex-1 text-xs leading-4 text-ink-muted">
           运行前临时覆写会自动创建快照并在结束后还原；你也可以手动回滚到任意历史快照。
         </p>
         <button
           type="button"
           onClick={() => setSnapshotsNonce((n) => n + 1)}
           disabled={snapshotsLoading}
-          className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
+          className="gab-btn gab-btn-blue-outline gab-btn-sm shrink-0"
         >
           <RefreshCw
             className={`h-3 w-3 ${snapshotsLoading ? "animate-spin" : ""}`}
@@ -1356,18 +1345,18 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
       {snapshotsError ? (
         <p
           role="alert"
-          className="rounded-xl bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-warning"
+          className="rounded-lg bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-warning"
         >
           {snapshotsError}
         </p>
       ) : null}
 
       {snapshotsLoading && snapshots.length === 0 ? (
-        <div className="rounded-xl bg-surface-1 px-3.5 py-4 text-xs text-ink-muted">
+        <div className="rounded-lg bg-surface-1 px-3.5 py-4 text-xs text-ink-muted">
           正在读取配置快照…
         </div>
       ) : snapshots.length === 0 ? (
-        <div className="rounded-xl bg-surface-1 px-3.5 py-4 text-xs leading-5 text-ink-muted">
+        <div className="rounded-lg bg-surface-1 px-3.5 py-4 text-xs leading-5 text-ink-muted">
           暂无配置快照记录。启用任务序列覆写或黑盒模板运行后，会在覆写前自动生成快照。
         </div>
       ) : (
@@ -1384,24 +1373,24 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
             >
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="rounded-full bg-surface-3 px-2 py-0.5 text-[10px] font-medium text-ink-secondary">
+                  <span className="gab-badge gab-badge-blue gab-badge-sm">
                     {snapshotKindLabel(snapshot.kind)}
                   </span>
-                  <span className="optical-tabular font-mono text-[11px] text-ink-primary">
+                  <span className="optical-tabular font-mono text-xs text-ink-primary">
                     {snapshot.created_at || "未知时间"}
                   </span>
-                  <span className="optical-tabular rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[10px] text-ink-muted">
+                  <span className="optical-tabular gab-badge gab-badge-gray gab-badge-sm font-mono">
                     {snapshot.files.length} 个文件
                   </span>
-                  <span className="optical-tabular font-mono text-[10px] text-ink-subtle">
+                  <span className="optical-tabular font-mono text-xs text-ink-subtle">
                     {snapshot.snapshot_id}
                   </span>
                 </div>
-                <p className="mt-1 break-words text-[11px] leading-4 text-ink-secondary">
+                <p className="mt-1 break-words text-xs leading-4 text-ink-secondary">
                   {snapshot.note || "无备注"}
                 </p>
                 {snapshot.files.length > 0 ? (
-                  <p className="mt-0.5 break-all font-mono text-[10px] leading-4 text-ink-subtle">
+                  <p className="mt-0.5 break-all font-mono text-xs leading-4 text-ink-subtle">
                     {snapshot.files.join(" · ")}
                   </p>
                 ) : null}
@@ -1410,7 +1399,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
                 type="button"
                 onClick={() => setConfirmRestore(snapshot)}
                 disabled={busy || restoring}
-                className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center whitespace-nowrap rounded-full px-3 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                className="gab-btn gab-btn-neutral gab-btn-sm shrink-0"
               >
                 回滚恢复
               </button>
@@ -1421,128 +1410,103 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
     </div>
   );
 
-  return createPortal(
-    <>
-      <div
-        className="optical-backdrop optical-backdrop-frosted gab-backdrop-enter"
-        data-open="true"
-        aria-hidden="true"
-        onClick={handleBackdropClick}
-      />
-      <div
-        className="optical-dialog-layer items-center justify-center p-4"
-        data-open="true"
-      >
+  return (
+    <div
+      aria-busy={busy || restoring || undefined}
+      data-tool-config-busy={busy || restoring ? "true" : undefined}
+      className={`flex min-h-0 flex-col gap-4 ${embedded ? "" : "min-h-full"}`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-divider pb-2">
         <div
-          ref={dialogRef}
-          tabIndex={-1}
-          className="optical-dialog gab-modal-enter flex max-h-[min(86dvh,760px)] w-[min(920px,94vw)] flex-col overflow-hidden rounded-2xl bg-surface-2 shadow-2xl outline-none"
-          data-open="true"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby={titleId}
-          aria-busy={busy || restoring || undefined}
+          role="tablist"
+          aria-label="工具配置分区"
+          className="flex flex-wrap items-center gap-1.5"
         >
-          <div className="flex shrink-0 flex-col border-b border-divider bg-surface-2 px-5 py-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="gab-eyebrow">SANDBOX PRESET · 非破坏性配置</p>
-                <h2
-                  id={titleId}
-                  className="mt-1 truncate text-base font-medium text-ink-primary"
-                >
-                  {tool ? tool.name || tool.id : "工具运行配置"}
-                </h2>
-                <p className="mt-1 text-xs leading-5 text-ink-muted">
-                  非破坏性运行预设与配置快照
-                </p>
-                {tool && schemaData?.process_active ? (
-                  <div
-                    role="status"
-                    className="mt-2 inline-flex w-fit max-w-full items-start gap-1.5 rounded-full bg-surface-1 px-2.5 py-1 text-[11px] leading-4 text-status-warning"
-                  >
-                    <ShieldAlert
-                      className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                      aria-hidden="true"
-                    />
-                    <span>
-                      工具进程运行中：仅可只读查看，禁止直接覆写磁盘文件
-                    </span>
-                  </div>
-                ) : null}
-              </div>
+          {TAB_OPTIONS.map((tab) => {
+            const active = activeTab === tab.value;
+            return (
               <button
+                key={tab.value}
                 type="button"
-                onClick={handleClose}
-                disabled={busy || restoring}
-                aria-label="关闭弹窗"
-                title="关闭"
-                className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-50"
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  setActiveTab(tab.value);
+                  setError(null);
+                }}
+                className={`relative inline-flex h-9 min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap border-b-2 px-3 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-fg/40 ${
+                  active
+                    ? "border-status-success font-semibold text-ink-primary"
+                    : "border-transparent font-medium text-ink-secondary hover:text-ink-primary"
+                }`}
               >
-                <X className="h-4 w-4" aria-hidden="true" />
+                {tab.label}
               </button>
-            </div>
-            {tool ? (
-              <div className="mt-3">
-                <OpticalSegmentedControl<ConfigTab>
-                  options={TAB_OPTIONS}
-                  value={activeTab}
-                  onChange={(nextTab) => {
-                    setActiveTab(nextTab);
-                    setError(null);
-                  }}
-                  ariaLabel="工具配置分区"
-                />
-              </div>
-            ) : null}
-          </div>
-
-          <div className="gab-scroll-thin min-h-0 flex-1 overflow-y-auto px-5 py-4">
-            {!tool ? (
-              <div className="rounded-xl bg-surface-1 px-3.5 py-4 text-xs leading-5 text-ink-muted">
-                请先选择一张脚本卡片，再查看或编辑非破坏性运行预设与配置快照。
-              </div>
-            ) : activeTab === "sequence" ? (
-              renderSequenceTab()
-            ) : activeTab === "blackbox" ? (
-              renderBlackboxTab()
-            ) : activeTab === "files" ? (
-              renderFilesTab()
-            ) : (
-              renderSnapshotsTab()
-            )}
-          </div>
-
-          <div className="sticky bottom-0 z-10 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-divider bg-surface-2 px-5 py-3.5">
-            <span
-              className="min-h-[16px] min-w-0 flex-1 text-[11px] leading-4 text-status-danger"
-              role={error ? "alert" : undefined}
-            >
-              {error ?? ""}
-            </span>
-            <div className="flex shrink-0 items-center gap-2">
-              <button
-                type="button"
-                onClick={handleClose}
-                disabled={busy || restoring}
-                className="optical-btn-tonal inline-flex h-8 min-w-[72px] items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                关闭
-              </button>
-              {tool && activeTab === "sequence" ? (
-                <button
-                  type="button"
-                  onClick={() => void handleSaveSequence()}
-                  disabled={busy || restoring || schemaLoading}
-                  className="optical-btn-primary inline-flex h-8 min-w-[112px] items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {busy ? "保存中…" : "保存序列预设"}
-                </button>
-              ) : null}
-            </div>
-          </div>
+            );
+          })}
         </div>
+        {adapter ? (
+          <span className="gab-badge gab-badge-blue gab-badge-sm shrink-0">
+            {adapter.name || adapter.adapter_id}
+          </span>
+        ) : null}
       </div>
+
+      {schemaData?.process_active ? (
+        <div
+          role="status"
+          className="inline-flex w-fit max-w-full items-start gap-1.5 rounded-lg bg-surface-1 px-2.5 py-1 text-xs leading-4 text-status-warning"
+        >
+          <ShieldAlert
+            className="mt-0.5 h-3.5 w-3.5 shrink-0"
+            aria-hidden="true"
+          />
+          <span>
+            工具进程运行中：仅可只读查看，禁止直接覆写磁盘文件
+          </span>
+        </div>
+      ) : null}
+
+      <div className="min-h-0 flex-1">
+        {activeTab === "sequence"
+          ? renderSequenceTab()
+          : activeTab === "blackbox"
+            ? renderBlackboxTab()
+            : activeTab === "files"
+              ? renderFilesTab()
+              : renderSnapshotsTab()}
+      </div>
+
+      {embedded && activeTab !== "sequence" && error ? (
+        <p
+          role="alert"
+          className="rounded-lg bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-danger"
+        >
+          {error}
+        </p>
+      ) : null}
+
+      {!embedded ? (
+        <div className="sticky bottom-0 z-10 -mx-5 -mb-4 mt-auto flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-divider bg-surface-2 px-5 py-3.5">
+          <span
+            className="min-h-[16px] min-w-0 flex-1 text-xs leading-4 text-status-danger"
+            role={error ? "alert" : undefined}
+          >
+            {error ?? ""}
+          </span>
+          {activeTab === "sequence" ? (
+            <button
+              type="button"
+              onClick={() => void handleSaveSequence()}
+              disabled={busy || restoring || schemaLoading}
+              className="gab-btn gab-btn-primary min-w-[112px] shrink-0"
+            >
+              {busy ? "保存中…" : "保存序列预设"}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       {confirmRestore ? (
         <ConfirmDialog
           open
@@ -1551,7 +1515,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
             <>
               确定将工具{" "}
               <span className="font-medium text-ink-primary">
-                {tool?.name || tool?.id || ""}
+                {tool.name || tool.id}
               </span>{" "}
               的本地配置文件回滚至快照{" "}
               <span className="font-mono">{confirmRestore.snapshot_id}</span>{" "}
@@ -1573,6 +1537,137 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
           }}
         />
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * Non-destructive running config, task sequence preset, blackbox profile,
+ * read-only config file preview and config snapshot restore modal.
+ * Rendered as a body portal pair: frosted Z3.5 backdrop +
+ * `.optical-dialog-layer` wrapping a borderless Z2 `bg-surface-2` surface.
+ */
+export function ToolConfigModal({
+  open,
+  tool,
+  onClose,
+  adapter = null,
+}: ToolConfigModalProps) {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const optical = useOpticalContext();
+  const setOverlayOpen = optical?.setOverlayOpen ?? setViewportOverlayState;
+
+  useEffect(() => {
+    if (!open) return;
+    setOverlayOpen(true);
+    return () => {
+      setOverlayOpen(false);
+    };
+  }, [open, setOverlayOpen]);
+
+  // Escape-to-close (nested ConfirmDialog handles its own Escape first).
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (
+        document.querySelectorAll('[role="dialog"][aria-modal="true"]').length >
+        1
+      ) {
+        return;
+      }
+      if (dialogRef.current?.querySelector('[data-tool-config-busy="true"]')) {
+        return;
+      }
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+    const frame = window.requestAnimationFrame(() => {
+      dialogRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [open]);
+
+  if (!open) return null;
+  if (typeof document === "undefined") return null;
+
+  const handleClose = () => {
+    onClose();
+  };
+
+  const handleBackdropClick = () => {
+    handleClose();
+  };
+
+  return createPortal(
+    <>
+      <div
+        className="optical-backdrop optical-backdrop-frosted gab-backdrop-enter"
+        data-open="true"
+        aria-hidden="true"
+        onClick={handleBackdropClick}
+      />
+      <div
+        className="optical-dialog-layer items-center justify-center p-4"
+        data-open="true"
+      >
+        <div
+          ref={dialogRef}
+          tabIndex={-1}
+          className="optical-dialog gab-modal-enter flex max-h-[min(86dvh,760px)] w-[min(920px,94vw)] flex-col overflow-hidden rounded-lg bg-surface-2 shadow-2xl outline-none"
+          data-open="true"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
+        >
+          <div className="flex shrink-0 flex-col border-b border-divider bg-surface-2 px-5 py-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="gab-eyebrow">SANDBOX PRESET · 非破坏性配置</p>
+                <h2
+                  id={titleId}
+                  className="mt-1 truncate text-base font-medium text-ink-primary"
+                >
+                  {tool ? tool.name || tool.id : "工具运行配置"}
+                </h2>
+                <p className="mt-1 text-xs leading-5 text-ink-muted">
+                  非破坏性运行预设与配置快照
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleClose}
+                aria-label="关闭弹窗"
+                title="关闭"
+                className="gab-btn gab-btn-neutral gab-btn-sm shrink-0"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          <div className="gab-scroll-thin min-h-0 flex-1 overflow-y-auto px-5 py-4">
+            {tool ? (
+              <ToolConfigPanel
+                tool={tool}
+                adapter={adapter}
+                embedded={false}
+              />
+            ) : (
+              <div className="rounded-lg bg-surface-1 px-3.5 py-4 text-xs leading-5 text-ink-muted">
+                请先选择一张脚本卡片，再查看或编辑非破坏性运行预设与配置快照。
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
     </>,
     document.body
   );

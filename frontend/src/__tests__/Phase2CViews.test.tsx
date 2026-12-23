@@ -145,7 +145,7 @@ vi.mock("../store/realtimeStore.js", () => ({
 
 const OPTICAL_DEFAULTS: OpticalConfig = {
   theme: "oled",
-  prism: "on",
+  prism: "apo",
   ambient: "off",
   font: "geist",
 };
@@ -662,6 +662,7 @@ describe("GeneralSettingsTab", () => {
     await waitFor(() => {
       expect(document.documentElement.getAttribute("data-theme")).toBe("oled");
     });
+    expect(document.documentElement.getAttribute("data-prism")).toBe("apo");
 
     const themeGroup = screen.getByRole("radiogroup", { name: "表面阶梯" });
     expect(within(themeGroup).getAllByRole("radio")).toHaveLength(4);
@@ -687,17 +688,12 @@ describe("GeneralSettingsTab", () => {
       expect(document.documentElement.getAttribute("data-font")).toBe("inter");
     });
 
-    const prismGroup = screen.getByRole("radiogroup", { name: "APO 色散" });
-    fireEvent.click(within(prismGroup).getByRole("radio", { name: "开启" }));
-    await waitFor(() => {
-      expect(document.documentElement.getAttribute("data-prism")).toBe("apo");
-    });
-
-    const ambientGroup = screen.getByRole("radiogroup", { name: "环境光晕" });
-    fireEvent.click(within(ambientGroup).getByRole("radio", { name: "开启" }));
-    await waitFor(() => {
-      expect(document.documentElement.getAttribute("data-ambient")).toBe("on");
-    });
+    expect(
+      screen.queryByRole("radiogroup", { name: "APO 色散" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("radiogroup", { name: "环境光晕" }),
+    ).not.toBeInTheDocument();
 
     const motionGroup = screen.getByRole("radiogroup", { name: "界面动效" });
     expect(
@@ -710,6 +706,7 @@ describe("GeneralSettingsTab", () => {
     expect(
       within(motionGroup).getByRole("radio", { name: "减弱" }),
     ).toHaveAttribute("aria-checked", "true");
+    expect(document.documentElement.getAttribute("data-prism")).toBe("apo");
   });
 
   it("saves toggled general settings and surfaces the autostart_sync warning", async () => {

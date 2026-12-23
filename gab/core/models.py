@@ -38,6 +38,10 @@ class ProcessControlPolicy(str, Enum):
     CUSTOM = "custom"             # 自定义管控细节
 
 
+ProcessPolicyType = ProcessControlPolicy
+ProcessPolicyCustomConfig = Dict[str, Any]
+
+
 _LEGACY_CUSTOM_SUCCESS_MAP = {"close_emulator": "close_all", "close_game": "close_game_only"}
 _LEGACY_CUSTOM_FAIL_MAP = {"terminate_all": "kill_all"}
 _LEGACY_QUEUE_POST_ACTION_MAP = {"close_tools": "close_games", "sleep_pc": "system_sleep"}
@@ -122,6 +126,9 @@ class WindowControlConfig(BaseModel):
     def _normalize_emu_lock_window(cls, v: Any) -> str:
         norm = str(v or "keep").strip().lower()
         return norm if norm in ("keep", "lock", "unlock") else "keep"
+
+
+GameWindowControlConfig = WindowControlConfig
 
 
 class GameEntry(BaseModel):
@@ -279,6 +286,29 @@ class ToolConfig(BaseModel):
     auto_start_emulator: bool = Field(default=False, description="任务启动前若模拟器未运行，是否自动启动并等待 ADB 就绪")
     close_emulator_after: bool = Field(default=False, description="任务完成后是否自动关闭模拟器释放内存")
     process_policy: str = Field(default="standard", description="进程管控策略预设 (standard/pipeline/keep_alive/night_idle/custom)")
+    process_policy_override: Optional[ProcessPolicyType] = Field(
+        default=None,
+        description="可选：流程卡级进程管控策略覆盖（为空则跟随所属游戏默认）",
+    )
+    policy_custom_config_override: Optional[ProcessPolicyCustomConfig] = Field(
+        default=None,
+        description="可选：流程卡级自定义进程管控细节覆盖（仅生效策略为 custom 时使用）",
+    )
+    window_control_override: Optional[WindowControlConfig] = Field(
+        default=None,
+        description="可选：流程卡级窗口控制与自启动参数覆盖（为空则跟随所属游戏默认）",
+    )
+
+    @field_validator("process_policy_override", mode="before")
+    @classmethod
+    def _normalize_process_policy_override(cls, v: Any) -> Optional[str]:
+        if v is None:
+            return None
+        raw = v.value if isinstance(v, Enum) else v
+        norm = str(raw or "").strip().lower()
+        if not norm:
+            return None
+        return norm if norm in ("standard", "pipeline", "keep_alive", "custom") else None
 
     # 卡片级运行流程预设：非破坏性任务序列覆写 / 黑盒配置模板（运行前快照 -> 临时覆写 -> 结束后自动还原）
     config_override_enabled: bool = Field(default=False, description="是否启用卡片级配置沙盒预设（运行前临时覆写，跑完还原）")

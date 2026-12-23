@@ -4,9 +4,10 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { FolderOpen, RefreshCw, Search, Smartphone, X } from "lucide-react";
+import { ChevronDown, FolderOpen, RefreshCw, Search, Smartphone, X } from "lucide-react";
 import * as apiClient from "../../api/client.js";
 import {
   ApiError,
@@ -21,10 +22,12 @@ import type {
   GamePlatform,
   ProbeProcessesResponse,
   ProcessControlPolicy,
+  WindowControlConfig,
 } from "../../api/types.js";
 import { GameIcon, type GameIconLoadStatus } from "../../lib/icons.js";
 import { setViewportOverlayState } from "../../optical/core/optical-engine.js";
 import {
+  OpticalCollapse,
   OpticalSegmentedControl,
   OpticalSelect,
   type OpticalSegmentedOption,
@@ -32,6 +35,7 @@ import {
 } from "../../optical/react/index.js";
 import { useOpticalContext } from "../../optical/react/OpticalProvider.js";
 import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
+import { GameWindowPanel } from "./GameWindowPanel.js";
 import {
   PROCESS_POLICY_OPTIONS,
   createDefaultWindowControl,
@@ -57,11 +61,53 @@ const POLICY_SELECT_OPTIONS: readonly OpticalSelectOption<ProcessControlPolicy>[
     label: option.label,
   }));
 
-const INPUT_WRAPPER_CLASS =
-  "optical-prism prism-focus-within min-w-0 flex-1 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-2";
+const INPUT_WRAPPER_CLASS = "min-w-0 flex-1";
 const INPUT_CLASS =
-  "w-full bg-transparent px-2.5 py-1.5 text-xs text-ink-primary outline-none placeholder:text-ink-subtle disabled:cursor-not-allowed disabled:opacity-60";
+  "optical-input h-8 w-full px-2.5 text-xs text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-muted disabled:cursor-not-allowed disabled:opacity-60";
 const INPUT_MONO_CLASS = `${INPUT_CLASS} font-mono`;
+const NEUTRAL_BTN_CLASS = "gab-btn gab-btn-neutral rounded-lg shrink-0";
+
+function ModalDisclosure({
+  title,
+  hint,
+  open,
+  onToggle,
+  children,
+}: {
+  title: string;
+  hint: string;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <section className="min-w-0 border-t border-divider pt-3">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        aria-label={title}
+        className="flex w-full items-center justify-between gap-3 rounded-lg px-0.5 py-1 text-left transition-colors duration-150 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40"
+      >
+        <span className="min-w-0">
+          <span className="block text-[13px] font-semibold text-ink-primary">
+            {title}
+          </span>
+          <span className="mt-0.5 block text-xs leading-5 text-ink-muted">{hint}</span>
+        </span>
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 text-ink-muted transition-transform duration-200 ${
+            open ? "" : "-rotate-90"
+          }`.trim()}
+          aria-hidden="true"
+        />
+      </button>
+      <OpticalCollapse open={open} allowOverflowWhenSettled>
+        <div className="gab-subpanel mt-3 p-3">{children}</div>
+      </OpticalCollapse>
+    </section>
+  );
+}
 
 function errorMessage(error: unknown, fallback: string): string {
   if (error instanceof ApiError) return error.message || fallback;
@@ -234,6 +280,9 @@ export function GameModal({
   const [customPolicy, setCustomPolicy] = useState<CustomPolicyState>(() =>
     createDefaultCustomPolicy("emulator")
   );
+  const [windowDraft, setWindowDraft] = useState<WindowControlConfig | null>(null);
+  const [policyExpanded, setPolicyExpanded] = useState(false);
+  const [windowExpanded, setWindowExpanded] = useState(false);
   const [previewRev, setPreviewRev] = useState(0);
   const [iconLoadStatus, setIconLoadStatus] = useState<GameIconLoadStatus | null>(null);
 
@@ -268,6 +317,9 @@ export function GameModal({
     setCustomPolicy(
       readCustomPolicy(base.policy_custom_config, base.game_process_names ?? [])
     );
+    setWindowDraft(initialGame?.window_control ?? null);
+    setPolicyExpanded(false);
+    setWindowExpanded(false);
     setPreviewRev(0);
     setIconLoadStatus(null);
     setError(null);
@@ -594,7 +646,10 @@ export function GameModal({
           ? customPolicyConfig
           : initialGame?.policy_custom_config ?? base.policy_custom_config ?? {},
       window_control:
-        initialGame?.window_control ?? base.window_control ?? createDefaultWindowControl(),
+        windowDraft ??
+        initialGame?.window_control ??
+        base.window_control ??
+        createDefaultWindowControl(),
       enabled: base.enabled ?? true,
     };
 
@@ -637,7 +692,7 @@ export function GameModal({
         <div
           ref={dialogRef}
           tabIndex={-1}
-          className="optical-dialog gab-modal-enter flex max-h-[88vh] w-full max-w-[640px] flex-col overflow-hidden rounded-2xl bg-surface-2 shadow-2xl outline-none"
+          className="optical-dialog gab-modal-enter flex max-h-[88vh] w-full max-w-[640px] flex-col overflow-hidden rounded-xl bg-surface-2 shadow-2xl outline-none"
           data-open="true"
           role="dialog"
           aria-modal="true"
@@ -668,7 +723,7 @@ export function GameModal({
                 disabled={busy}
                 aria-label="关闭弹窗"
                 title="关闭"
-                className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-50"
+                className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -723,10 +778,10 @@ export function GameModal({
                     />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className={`text-[11px] leading-4 ${iconPreviewHintClass}`}>
+                    <p className={`text-xs leading-4 ${iconPreviewHintClass}`}>
                       {iconPreviewHint}
                     </p>
-                    <p className="mt-0.5 text-[10px] leading-4 text-ink-subtle">
+                    <p className="mt-0.5 text-xs leading-4 text-ink-subtle">
                       支持 .exe / .lnk / .ico / .png 路径或模拟器 Android 包名提取。
                     </p>
                   </div>
@@ -737,7 +792,7 @@ export function GameModal({
                       setPreviewRev((prev) => prev + 1);
                     }}
                     disabled={busy}
-                    className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                    className={NEUTRAL_BTN_CLASS}
                   >
                     <RefreshCw className="h-3 w-3" aria-hidden="true" />
                     刷新图标
@@ -755,7 +810,7 @@ export function GameModal({
                     ariaLabel="运行平台"
                   />
                 </div>
-                <p className="mt-1.5 text-[11px] leading-4 text-ink-muted">
+                <p className="mt-1.5 text-xs leading-4 text-ink-muted">
                   {platform === "pc"
                     ? "直接启动 PC 游戏客户端并通过进程名联动监控与关闭。"
                     : "通过模拟器多开实例、ADB 地址与 Android 包名定位并管控手游。"}
@@ -788,13 +843,13 @@ export function GameModal({
                       type="button"
                       onClick={() => void handlePickExecPath()}
                       disabled={busy || pickingExec}
-                      className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                      className={NEUTRAL_BTN_CLASS}
                     >
                       <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
                       {pickingExec ? "选择中…" : "选择文件"}
                     </button>
                   </div>
-                  <p className="mt-1.5 text-[11px] leading-4 text-ink-muted">
+                  <p className="mt-1.5 text-xs leading-4 text-ink-muted">
                     支持 .exe 主程序或启动器快捷方式；选择后可用于提取游戏图标与探测候选进程。
                   </p>
                 </div>
@@ -825,13 +880,13 @@ export function GameModal({
                         type="button"
                         onClick={() => void handlePickExecPath()}
                         disabled={busy || pickingExec}
-                        className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                        className={NEUTRAL_BTN_CLASS}
                       >
                         <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
                         {pickingExec ? "选择中…" : "选择文件"}
                       </button>
                     </div>
-                    <p className="mt-1.5 text-[11px] leading-4 text-ink-muted">
+                    <p className="mt-1.5 text-xs leading-4 text-ink-muted">
                       模拟器游戏将优先通过下方「模拟器目录 + 实例索引 + Android 包名」启动，此处仅用于读取游戏图标。
                     </p>
                   </div>
@@ -861,7 +916,7 @@ export function GameModal({
                         type="button"
                         onClick={() => void handlePickEmulatorDir()}
                         disabled={busy || pickingEmuDir}
-                        className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                        className={NEUTRAL_BTN_CLASS}
                       >
                         <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
                         {pickingEmuDir ? "选择中…" : "选择目录"}
@@ -934,7 +989,7 @@ export function GameModal({
                         type="button"
                         onClick={() => void handleScanPackages()}
                         disabled={busy || scanningPackages}
-                        className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                        className={NEUTRAL_BTN_CLASS}
                       >
                         {scanningPackages ? (
                           <RefreshCw
@@ -950,7 +1005,7 @@ export function GameModal({
 
                     {packageError ? (
                       <p
-                        className="mt-1.5 text-[11px] leading-4 text-status-warning"
+                        className="mt-1.5 text-xs leading-4 text-status-warning"
                         role="alert"
                       >
                         {packageError}
@@ -960,12 +1015,12 @@ export function GameModal({
                     {packageResult ? (
                       <div className="mt-2.5 rounded-xl bg-surface-1 p-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-[11px] font-medium text-ink-secondary">
+                          <span className="gab-badge gab-badge-gray gab-badge-sm">
                             发现 {scannedPackages.length} 个第三方应用包
                           </span>
                           {packageResult.adb_address ? (
                             <span
-                              className="truncate font-mono text-[10px] text-ink-muted"
+                              className="truncate font-mono text-xs text-ink-muted"
                               title={packageResult.adb_address}
                             >
                               {packageResult.adb_address}
@@ -991,15 +1046,15 @@ export function GameModal({
                                   aria-pressed={isSelected}
                                   title={isForeground ? `${pkg}（当前前台）` : pkg}
                                   className={[
-                                    "inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors duration-150 cursor-pointer",
+                                    "gab-badge max-w-full cursor-pointer transition-colors duration-150",
                                     isSelected || isForeground
-                                      ? "bg-accent-bg text-ink-primary"
-                                      : "bg-surface-3 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary",
+                                      ? "gab-badge-blue"
+                                      : "gab-badge-gray",
                                   ].join(" ")}
                                 >
                                   <span className="truncate font-mono">{pkg}</span>
                                   {isForeground ? (
-                                    <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-medium text-accent-fg">
+                                    <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-accent-fg">
                                       <span
                                         className="h-1.5 w-1.5 rounded-full bg-accent-fg"
                                         aria-hidden="true"
@@ -1012,7 +1067,7 @@ export function GameModal({
                             })}
                           </div>
                         ) : (
-                          <p className="mt-1.5 text-[11px] leading-4 text-ink-muted">
+                          <p className="mt-1.5 text-xs leading-4 text-ink-muted">
                             未在模拟器
                             {packageResult.adb_address
                               ? ` (${packageResult.adb_address})`
@@ -1049,7 +1104,7 @@ export function GameModal({
                     type="button"
                     onClick={() => void handleProbeProcesses()}
                     disabled={busy || probingProcesses}
-                    className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                    className={NEUTRAL_BTN_CLASS}
                   >
                     {probingProcesses ? (
                       <RefreshCw
@@ -1062,13 +1117,13 @@ export function GameModal({
                     {probingProcesses ? "探测中…" : "探测候选进程"}
                   </button>
                 </div>
-                <p className="mt-1.5 text-[11px] leading-4 text-ink-muted">
+                <p className="mt-1.5 text-xs leading-4 text-ink-muted">
                   用于监控游戏进程存活与运行结束后清理；可在下方点击探测到的候选进程快速添加或移除。
                 </p>
 
                 {probeError ? (
                   <p
-                    className="mt-1.5 text-[11px] leading-4 text-status-warning"
+                    className="mt-1.5 text-xs leading-4 text-status-warning"
                     role="alert"
                   >
                     {probeError}
@@ -1078,14 +1133,14 @@ export function GameModal({
                 {probeResult ? (
                   <div className="mt-2.5 rounded-xl bg-surface-1 p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] font-medium text-ink-secondary">
+                      <span className="gab-badge gab-badge-gray gab-badge-sm">
                         检测到 {probeCandidates.length} 个候选宿主机进程
                         <span className="ml-1.5 font-normal text-ink-muted">
                           · 点击可添加或移除
                         </span>
                       </span>
                       {probeResult.driver ? (
-                        <span className="truncate font-mono text-[10px] text-ink-muted">
+                        <span className="truncate font-mono text-xs text-ink-muted">
                           驱动: {probeResult.driver}
                         </span>
                       ) : null}
@@ -1115,20 +1170,18 @@ export function GameModal({
                               aria-pressed={isActive}
                               title={titleParts.join(" · ")}
                               className={[
-                                "inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors duration-150 cursor-pointer",
-                                isActive
-                                  ? "bg-accent-bg text-ink-primary"
-                                  : "bg-surface-3 text-ink-secondary hover:bg-surface-2 hover:text-ink-primary",
+                                "gab-badge max-w-full cursor-pointer transition-colors duration-150",
+                                isActive ? "gab-badge-blue" : "gab-badge-gray",
                               ].join(" ")}
                             >
                               <span className="truncate font-mono">{candidate.name}</span>
                               {candidate.label && candidate.label !== candidate.name ? (
-                                <span className="truncate text-[10px] opacity-80">
+                                <span className="truncate text-xs opacity-80">
                                   {candidate.label}
                                 </span>
                               ) : null}
                               {candidate.running ? (
-                                <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-medium">
+                                <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium">
                                   <span
                                     className="h-1.5 w-1.5 rounded-full bg-status-success"
                                     aria-hidden="true"
@@ -1144,7 +1197,7 @@ export function GameModal({
                         })}
                       </div>
                     ) : (
-                      <p className="mt-1.5 text-[11px] leading-4 text-ink-muted">
+                      <p className="mt-1.5 text-xs leading-4 text-ink-muted">
                         未检测到候选进程，请先启动游戏或模拟器，填写路径后再试。
                       </p>
                     )}
@@ -1152,28 +1205,34 @@ export function GameModal({
                 ) : null}
               </div>
 
-              <div>
-                <span className="gab-eyebrow">进程管控策略 (process_policy)</span>
-                <OpticalSelect<ProcessControlPolicy>
-                  options={POLICY_SELECT_OPTIONS}
-                  value={processPolicy}
-                  onChange={setProcessPolicy}
-                  ariaLabel="进程管控策略"
-                  placeholder="选择进程管控策略"
-                  disabled={busy}
-                  size="md"
-                  className="mt-1.5 w-full"
-                  triggerClassName="w-full"
-                />
-                {selectedPolicyDescription ? (
-                  <p className="mt-1.5 text-[11px] leading-4 text-ink-muted">
-                    {selectedPolicyDescription}
-                  </p>
-                ) : null}
-                {processPolicy === "custom" ? (
-                  <div className="mt-3 space-y-3 rounded-xl bg-surface-1 p-3">
+              <ModalDisclosure
+                title="默认启停策略（兜底）"
+                hint="游戏级兜底默认值：当脚本卡片或流程未单独覆盖启停策略与进程清理规则时生效。"
+                open={policyExpanded}
+                onToggle={() => setPolicyExpanded((prev) => !prev)}
+              >
+                <div className="space-y-3">
+                  <span className="gab-eyebrow">进程管控策略 (process_policy)</span>
+                  <OpticalSelect<ProcessControlPolicy>
+                    options={POLICY_SELECT_OPTIONS}
+                    value={processPolicy}
+                    onChange={setProcessPolicy}
+                    ariaLabel="进程管控策略"
+                    placeholder="选择进程管控策略"
+                    disabled={busy}
+                    size="md"
+                    className="w-full"
+                    triggerClassName="w-full"
+                  />
+                  {selectedPolicyDescription ? (
+                    <p className="text-xs leading-4 text-ink-muted">
+                      {selectedPolicyDescription}
+                    </p>
+                  ) : null}
+                  {processPolicy === "custom" ? (
+                    <div className="space-y-3 rounded-lg bg-surface-1 p-3">
                     <div className="flex flex-wrap gap-x-4 gap-y-2">
-                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-ink-secondary">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-ink-secondary">
                         <input
                           type="checkbox"
                           checked={customPolicy.preStartEmulator}
@@ -1189,7 +1248,7 @@ export function GameModal({
                         />
                         拉起模拟器与游戏 (pre_start_emulator)
                       </label>
-                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-ink-secondary">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-ink-secondary">
                         <input
                           type="checkbox"
                           checked={customPolicy.preKillStale}
@@ -1363,17 +1422,44 @@ export function GameModal({
                         </div>
                       </div>
                     </div>
-                  </div>
-                ) : null}
-                <p className="mt-1 text-[11px] leading-4 text-ink-subtle">
-                  编辑已有游戏时会完整保留已有的自定义管控配置与窗口控制预设。
-                </p>
-              </div>
+                    </div>
+                  ) : null}
+                  <p className="text-xs leading-4 text-ink-muted">
+                    编辑已有游戏时会完整保留已有的自定义管控配置与窗口控制预设。
+                  </p>
+                </div>
+              </ModalDisclosure>
+
+              <ModalDisclosure
+                title="默认窗口控制（兜底）"
+                hint="游戏级兜底默认值：当脚本卡片或流程未单独覆盖窗口模式、分辨率与位置校准时生效。"
+                open={windowExpanded}
+                onToggle={() => setWindowExpanded((prev) => !prev)}
+              >
+                {initialGame ? (
+                  <GameWindowPanel
+                    game={initialGame}
+                    open={windowExpanded}
+                    embedded
+                    windowControl={windowDraft}
+                    saveLabel="保存默认窗口设置"
+                    onSave={async (nextWin) => {
+                      setWindowDraft(nextWin);
+                      await saveGame({ ...initialGame, window_control: nextWin });
+                      await refreshState();
+                    }}
+                  />
+                ) : (
+                  <p className="text-xs leading-5 text-ink-muted">
+                    请先保存游戏条目，再为其配置游戏级默认窗口控制参数。
+                  </p>
+                )}
+              </ModalDisclosure>
             </div>
 
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-divider bg-surface-2 px-5 py-3.5">
               <span
-                className="min-h-[16px] min-w-0 flex-1 text-[11px] leading-4 text-status-danger"
+                className="min-h-[16px] min-w-0 flex-1 text-xs leading-4 text-status-danger"
                 role={error ? "alert" : undefined}
               >
                 {error ?? ""}
@@ -1383,14 +1469,14 @@ export function GameModal({
                   type="button"
                   onClick={handleClose}
                   disabled={busy}
-                  className="optical-btn-tonal inline-flex h-8 min-w-[72px] items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                  className="gab-btn gab-btn-neutral min-w-[72px] rounded-lg"
                 >
                   取消
                 </button>
                 <button
                   type="submit"
                   disabled={busy}
-                  className="optical-btn-primary inline-flex h-8 min-w-[96px] items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                  className="gab-btn gab-btn-primary min-w-[96px] rounded-lg"
                 >
                   {busy ? "保存中…" : isEdit ? "保存修改" : "创建游戏"}
                 </button>

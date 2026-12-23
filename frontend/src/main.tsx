@@ -7,7 +7,7 @@ import "./styles/app.css";
 
 const GAB_OPTICAL_DEFAULTS: OpticalConfig = {
   theme: "oled",
-  prism: "on",
+  prism: "apo",
   ambient: "off",
   font: "geist",
 };

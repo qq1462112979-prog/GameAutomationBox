@@ -291,6 +291,8 @@ export type ProcessControlPolicy =
   | "keep_alive"
   | "custom";
 
+export type ProcessPolicyKey = ProcessControlPolicy;
+
 export type WindowApplyScope = "off" | "automation_only" | "always";
 
 export type WindowEngineHint = "auto" | "unity" | "unreal" | "custom";
@@ -486,6 +488,9 @@ export interface ToolConfigSummary {
   auto_start_emulator?: boolean;
   close_emulator_after?: boolean;
   process_policy?: ProcessControlPolicy;
+  process_policy_override?: ProcessPolicyKey | "" | null;
+  policy_custom_config_override?: Record<string, unknown> | null;
+  window_control_override?: WindowControlConfig | null;
   config_override_enabled?: boolean;
   config_override_mode?: ConfigOverrideMode;
   config_sequence_key?: string;
@@ -858,6 +863,66 @@ export interface ToolUpdateExecuteResponse {
   message?: string;
   error?: string;
 }
+
+export interface ManagedToolProcessSummary {
+  id: string;
+  name: string;
+  enabled: boolean;
+  execution_mode_override: ExecutionModeOverride;
+  last_status: string;
+  last_run_time: string | null;
+  has_policy_override: boolean;
+  has_window_override: boolean;
+}
+
+export interface ManagedToolUnit {
+  group_key: string;
+  game_id: string;
+  display_name: string;
+  adapter_id: string;
+  root_dir: string;
+  is_in_tools_dir: boolean;
+  cli_exec_path: string;
+  gui_exec_path: string;
+  web_ui_url: string;
+  require_admin: boolean;
+  update: ToolUpdateConfig;
+  representative_tool_id: string;
+  process_ids: string[];
+  process_count: number;
+  processes: ManagedToolProcessSummary[];
+}
+
+export interface ManagedToolsListResponse {
+  success: boolean;
+  tools: ManagedToolUnit[];
+  managed_tools: ManagedToolUnit[];
+  count: number;
+}
+
+export interface ManagedToolSavePayload {
+  representative_tool_id: string;
+  adapter_id?: string | null;
+  root_dir?: string | null;
+  cli_exec_path?: string | null;
+  gui_exec_path?: string | null;
+  web_ui_url?: string | null;
+  require_admin?: boolean | null;
+  update?: ToolUpdateConfig | null;
+}
+
+export interface ManagedToolSaveResponse {
+  success: boolean;
+  synced_tool_ids: string[];
+  root_dir: string;
+  tool_unit: ManagedToolUnit | null;
+}
+
+export interface ManagedToolUpdateCheckResponse extends ToolUpdateCheckResponse {
+  synced_tool_ids: string[];
+}
+
+export type ManagedToolUpdateExecuteResponse = ToolUpdateExecuteResponse;
 
 export interface ToolLaunchGuiResponse {
   success: boolean;
