@@ -344,7 +344,13 @@ export function SortableList<T>({
       stripGhostAttributes(ghost);
       ghost.setAttribute("aria-hidden", "true");
       ghost.setAttribute("data-sortable-ghost", "true");
-      ghost.classList.add("pointer-events-none", "select-none");
+      ghost.classList.add(
+        "pointer-events-none",
+        "select-none",
+        "rounded-xl",
+        "overflow-hidden",
+        "shadow-2xl"
+      );
       ghost.style.position = "fixed";
       ghost.style.left = `${clientX - offsetX}px`;
       ghost.style.top = `${clientY - offsetY}px`;
@@ -360,8 +366,6 @@ export function SortableList<T>({
       ghost.style.transform = "scale(1.01)";
       ghost.style.transformOrigin = "center";
       ghost.style.willChange = "left, top";
-      ghost.style.boxShadow =
-        "0 18px 40px -12px rgba(0, 0, 0, 0.45), 0 8px 18px -8px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.06)";
       ghost.style.transition = "box-shadow 120ms ease, opacity 120ms ease";
       document.body.appendChild(ghost);
       return ghost;
@@ -611,6 +615,7 @@ export function SortableList<T>({
   });
 
   const containerClassName = [
+    "flex flex-col gap-1.5",
     lumaFocus ? "optical-luma-list" : null,
     className ?? null,
   ]
@@ -675,13 +680,13 @@ export function SortableList<T>({
                   event.stopPropagation();
                 }}
                 className={[
-                  "relative",
+                  "relative rounded-xl",
                   lumaFocus ? "optical-luma-item" : null,
                   isDragging
-                    ? "z-10 border border-dashed border-accent/60 border-accent-fg/60 opacity-45"
+                    ? "z-10 rounded-xl border border-dashed border-accent/60 border-accent-fg/60 opacity-45"
                     : null,
                   isDropTarget
-                    ? "z-10 bg-surface-3/80 ring-1 ring-accent/35 ring-accent-fg/35"
+                    ? "z-10 rounded-xl bg-surface-3/80 ring-1 ring-accent/35 ring-accent-fg/35"
                     : null,
                   itemClassName ?? null,
                 ]

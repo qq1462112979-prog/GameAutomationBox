@@ -505,7 +505,7 @@ export function ToolDiscoveryModal({
   return createPortal(
     <>
       <div
-        className="optical-backdrop optical-backdrop-frosted"
+        className="optical-backdrop optical-backdrop-frosted gab-backdrop-enter"
         data-open="true"
         aria-hidden="true"
         onClick={handleBackdropClick}
@@ -514,7 +514,7 @@ export function ToolDiscoveryModal({
         <div
           ref={dialogRef}
           tabIndex={-1}
-          className="optical-dialog max-h-[calc(86vh-1rem)] w-full max-w-[760px] overflow-y-auto rounded-2xl bg-surface-2 shadow-2xl outline-none"
+          className="optical-dialog gab-modal-enter flex max-h-[88vh] w-full max-w-[760px] flex-col overflow-hidden rounded-2xl bg-surface-2 shadow-2xl outline-none"
           data-open="true"
           role="dialog"
           aria-modal="true"
@@ -522,7 +522,7 @@ export function ToolDiscoveryModal({
           aria-describedby={descId}
           aria-busy={loading || importing || undefined}
         >
-          <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-divider bg-surface-2 px-5 py-4">
+          <div className="flex shrink-0 items-start justify-between gap-3 border-b border-divider bg-surface-2 px-5 py-4">
             <div className="min-w-0">
               <p className="gab-eyebrow">LOCAL TOOLS DISCOVERY · 本地脚本发现</p>
               <h2 id={titleId} className="mt-1 text-base font-medium text-ink-primary">
@@ -544,7 +544,7 @@ export function ToolDiscoveryModal({
             </button>
           </div>
 
-          <div className="space-y-3 px-5 py-4">
+          <div className="gab-scroll-thin min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4">
             <div className="rounded-xl bg-surface-1 p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="min-w-0 flex-1">
@@ -779,7 +779,7 @@ export function ToolDiscoveryModal({
                                 >
                                   卡片名称
                                 </label>
-                                <div className="optical-prism prism-focus-within mt-1.5 rounded-opt-md bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover">
+                                <div className="optical-prism prism-focus-within mt-1.5 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover">
                                   <input
                                     id={nameInputId}
                                     type="text"
@@ -847,7 +847,7 @@ export function ToolDiscoveryModal({
             )}
           </div>
 
-          <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 border-t border-divider bg-surface-2 px-5 py-3.5">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-divider bg-surface-2 px-5 py-3.5">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1 text-xs text-ink-secondary">
                 已选

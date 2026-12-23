@@ -1,12 +1,5 @@
 import { useState } from "react";
-import {
-  Activity,
-  Download,
-  Minus,
-  Smartphone,
-  Square,
-  X,
-} from "lucide-react";
+import { Download, Minus, Smartphone, Square, X } from "lucide-react";
 import type { NavView, RealtimeConnectionState } from "../../api/types.js";
 import {
   executeTauriCloseFlow,
@@ -14,28 +7,13 @@ import {
   minimizeTauriWindow,
   toggleMaximizeTauriWindow,
 } from "../../lib/tauri.js";
-import {
-  OpticalSegmentedControl,
-  useOpticalConfig,
-  type OpticalSegmentedOption,
-  type OpticalTheme,
-} from "../../optical/react/index.js";
 import { useGabStore } from "../../store/realtimeStore.js";
 
 export interface TopBarProps {
   onNavigate?: (view: NavView) => void;
   onOpenRemote?: () => void;
-  diagnosticsOpen?: boolean;
-  onToggleDiagnostics?: () => void;
   onAskClose?: () => void | Promise<void>;
 }
-
-const THEME_OPTIONS: readonly OpticalSegmentedOption<OpticalTheme>[] = [
-  { value: "oled", label: "OLED" },
-  { value: "white", label: "White" },
-  { value: "deep-cyan", label: "Deep Cyan" },
-  { value: "eclipse-red", label: "Eclipse Red" },
-];
 
 const CONNECTION_META: Record<
   RealtimeConnectionState,
@@ -47,13 +25,6 @@ const CONNECTION_META: Record<
   polling: { label: "轮询模式", dot: "bg-status-info" },
   disconnected: { label: "已断开", dot: "bg-status-danger" },
 };
-
-function togglePillClass(active: boolean): string {
-  return [
-    "optical-tabular inline-flex h-7 min-w-[4.5rem] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium transition-colors duration-150 cursor-pointer",
-    active ? "bg-accent-bg text-ink-primary" : "optical-btn-tonal",
-  ].join(" ");
-}
 
 function normalizeVersionLabel(raw: string | undefined): string {
   const trimmed = (raw ?? "").trim();
@@ -68,13 +39,10 @@ function normalizeVersionLabel(raw: string | undefined): string {
 export function TopBar({
   onNavigate,
   onOpenRemote,
-  diagnosticsOpen = false,
-  onToggleDiagnostics,
   onAskClose,
 }: TopBarProps) {
   const { state, selfUpdate, connectionState, authStatus, openSettingsTab } =
     useGabStore();
-  const { config, updateConfig } = useOpticalConfig();
   const [brandIconFailed, setBrandIconFailed] = useState(false);
 
   const tauriShell = isTauriShell();
@@ -88,19 +56,6 @@ export function TopBar({
   const remoteEnabled = Boolean(
     state.config?.remote?.enabled ?? authStatus?.remote_enabled
   );
-  const anomalyCount = state.anomalies?.length ?? 0;
-
-  const handleThemeChange = (theme: OpticalTheme) => {
-    updateConfig({ theme });
-  };
-
-  const togglePrism = () => {
-    updateConfig({ prism: config.prism === "apo" ? "on" : "apo" });
-  };
-
-  const toggleAmbient = () => {
-    updateConfig({ ambient: config.ambient === "on" ? "off" : "on" });
-  };
 
   const handleOpenRemote = () => {
     if (onOpenRemote) {
@@ -217,70 +172,6 @@ export function TopBar({
                   : "bg-ink-subtle"
               }`}
             />
-          </button>
-
-          <div data-tauri-drag-region="false" className="shrink-0">
-            <OpticalSegmentedControl
-              options={THEME_OPTIONS}
-              value={config.theme}
-              onChange={handleThemeChange}
-              ariaLabel="主题模式"
-              tabClassName="text-[11px]"
-            />
-          </div>
-
-          <button
-            type="button"
-            data-tauri-drag-region="false"
-            aria-pressed={config.prism === "apo"}
-            onClick={togglePrism}
-            className={togglePillClass(config.prism === "apo")}
-            title={`切换色散棱镜 / APO 单色聚光（当前：${config.prism === "apo" ? "apo" : "on"}）`}
-          >
-            <span
-              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                config.prism === "apo" ? "bg-accent-fg" : "bg-ink-subtle"
-              }`}
-              aria-hidden="true"
-            />
-            APO
-          </button>
-
-          <button
-            type="button"
-            data-tauri-drag-region="false"
-            aria-pressed={config.ambient === "on"}
-            onClick={toggleAmbient}
-            className={togglePillClass(config.ambient === "on")}
-            title={`切换环境光谱呼吸（当前：${config.ambient}）`}
-          >
-            <span
-              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                config.ambient === "on" ? "bg-accent-fg" : "bg-ink-subtle"
-              }`}
-              aria-hidden="true"
-            />
-            Ambient
-          </button>
-
-          <button
-            type="button"
-            data-tauri-drag-region="false"
-            aria-label="切换诊断侧栏"
-            aria-pressed={diagnosticsOpen}
-            title="切换右侧诊断侧栏"
-            onClick={() => onToggleDiagnostics?.()}
-            className={`inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium transition-colors duration-150 ${
-              diagnosticsOpen ? "bg-accent-bg text-ink-primary" : "optical-btn-tonal"
-            }`}
-          >
-            <Activity className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">诊断</span>
-            {anomalyCount > 0 ? (
-              <span className="optical-tabular inline-flex h-5 min-w-[20px] items-center justify-center whitespace-nowrap rounded-full bg-status-danger px-1.5 font-mono text-[10px] font-semibold text-canvas">
-                {anomalyCount}
-              </span>
-            ) : null}
           </button>
 
           {tauriShell ? (

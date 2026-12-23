@@ -7,12 +7,12 @@ import {
 } from "react";
 import {
   Activity,
+  ChevronLeft,
   Cpu,
   LayoutDashboard,
   ListChecks,
   PanelLeftClose,
   PanelLeftOpen,
-  PanelRightOpen,
   RefreshCw,
   Settings,
   SlidersHorizontal,
@@ -255,10 +255,7 @@ function AppShell() {
     sidebarCollapsed,
   ]);
 
-  const handleToggleRail = useCallback(() => {
-    setRightRailCollapsed(!rightRailCollapsed);
-  }, [rightRailCollapsed, setRightRailCollapsed]);
-
+  const anomalyCount = (state.anomalies ?? []).length;
   const handleToggleSidebar = useCallback(() => {
     setSidebarCollapsed((prev) => !prev);
   }, [setSidebarCollapsed]);
@@ -361,8 +358,6 @@ function AppShell() {
       <TopBar
         onNavigate={setActiveView}
         onOpenRemote={() => openSettingsTab("remote")}
-        diagnosticsOpen={!rightRailCollapsed}
-        onToggleDiagnostics={handleToggleRail}
         onAskClose={handleAskClose}
       />
 
@@ -372,7 +367,7 @@ function AppShell() {
       >
         <ShutdownBanner />
 
-        <div className="flex min-h-0 flex-1 flex-col lg:flex-row lg:items-stretch">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row lg:items-stretch">
           <LeftNav
             activeView={activeView}
             onNavigate={setActiveView}
@@ -386,7 +381,7 @@ function AppShell() {
           >
             <div
               key={activeView}
-              className="gab-tab-fade-enter min-w-0"
+              className="gab-view-enter min-w-0"
               data-active-view={activeView}
             >
               {activeView === "dashboard" ? (
@@ -405,12 +400,12 @@ function AppShell() {
           </main>
 
           <div
-            className={`shrink-0 ${
+            className={`min-w-0 shrink-0 transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               rightRailCollapsed
                 ? "w-full lg:w-[44px]"
                 : rightRailWide
-                  ? "w-full lg:w-[620px] xl:w-[660px]"
-                  : "w-full lg:w-[440px] xl:w-[480px]"
+                  ? "w-full lg:max-w-[48vw] lg:w-[540px] xl:w-[600px]"
+                  : "w-full lg:max-w-[48vw] lg:w-[400px] xl:w-[440px]"
             }`}
             data-rail-collapsed={rightRailCollapsed ? "true" : "false"}
             data-rail-wide={rightRailWide ? "true" : "false"}
@@ -418,7 +413,7 @@ function AppShell() {
             {rightRailCollapsed ? (
               <aside
                 aria-label="折叠的右侧诊断栏"
-                className="flex w-full shrink-0 flex-row items-center gap-1 border-t border-divider bg-surface-1 px-2 py-2 lg:h-[calc(100dvh_-_3rem)] lg:w-[44px] lg:flex-col lg:border-l lg:border-t-0 lg:px-0 lg:py-3"
+                className="flex w-full min-w-0 shrink-0 flex-row items-center gap-1 border-t border-divider bg-surface-1 px-2 py-2 lg:h-[calc(100dvh_-_3rem)] lg:w-[44px] lg:flex-col lg:border-l lg:border-t-0 lg:px-0 lg:py-3"
               >
                 <button
                   type="button"
@@ -427,7 +422,7 @@ function AppShell() {
                   onClick={() => setRightRailCollapsed(false)}
                   className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full"
                 >
-                  <PanelRightOpen className="h-4 w-4" aria-hidden="true" />
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                 </button>
                 <div
                   className="mx-1 h-5 w-px shrink-0 bg-divider lg:mx-0 lg:my-1 lg:h-px lg:w-5"
@@ -453,6 +448,18 @@ function AppShell() {
                     </button>
                   );
                 })}
+                {anomalyCount > 0 ? (
+                  <span
+                    className="optical-tabular inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-status-danger/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-status-danger lg:mt-1"
+                    title={`${anomalyCount} 条异常`}
+                    aria-label={`${anomalyCount} 条异常`}
+                  >
+                    {anomalyCount > 99 ? "99+" : anomalyCount}
+                  </span>
+                ) : null}
+                <span className="hidden min-w-0 select-none text-[11px] font-medium tracking-[0.2em] text-ink-secondary [writing-mode:vertical-rl] lg:mt-1 lg:block">
+                  监控诊断
+                </span>
               </aside>
             ) : null}
 
@@ -460,7 +467,7 @@ function AppShell() {
               className={
                 rightRailCollapsed
                   ? "hidden"
-                  : "gab-rail-pane lg:sticky lg:top-12 lg:h-[calc(100dvh_-_3rem)] lg:overflow-y-auto"
+                  : "min-w-0 lg:sticky lg:top-12 lg:h-[calc(100dvh_-_3rem)] lg:w-full lg:overflow-hidden"
               }
               data-testid={
                 rightRailCollapsed ? undefined : "gab-diagnostics-rail"

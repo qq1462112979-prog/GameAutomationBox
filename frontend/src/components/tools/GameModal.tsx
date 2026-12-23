@@ -58,7 +58,7 @@ const POLICY_SELECT_OPTIONS: readonly OpticalSelectOption<ProcessControlPolicy>[
   }));
 
 const INPUT_WRAPPER_CLASS =
-  "optical-prism prism-focus-within min-w-0 flex-1 rounded-opt-md bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover";
+  "optical-prism prism-focus-within min-w-0 flex-1 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover";
 const INPUT_CLASS =
   "w-full bg-transparent px-2.5 py-1.5 text-xs text-ink-primary outline-none placeholder:text-ink-subtle disabled:cursor-not-allowed disabled:opacity-60";
 const INPUT_MONO_CLASS = `${INPUT_CLASS} font-mono`;
@@ -628,7 +628,7 @@ export function GameModal({
   return createPortal(
     <>
       <div
-        className="optical-backdrop optical-backdrop-frosted"
+        className="optical-backdrop optical-backdrop-frosted gab-backdrop-enter"
         data-open="true"
         aria-hidden="true"
         onClick={handleClose}
@@ -637,7 +637,7 @@ export function GameModal({
         <div
           ref={dialogRef}
           tabIndex={-1}
-          className="optical-dialog flex max-h-[calc(88dvh-1rem)] w-full max-w-[640px] flex-col overflow-hidden rounded-2xl bg-surface-2 shadow-2xl outline-none"
+          className="optical-dialog gab-modal-enter flex max-h-[88vh] w-full max-w-[640px] flex-col overflow-hidden rounded-2xl bg-surface-2 shadow-2xl outline-none"
           data-open="true"
           role="dialog"
           aria-modal="true"
@@ -674,7 +674,7 @@ export function GameModal({
               </button>
             </div>
 
-            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            <div className="gab-scroll-thin min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
               <div>
                 <label htmlFor={nameId} className="gab-eyebrow">
                   游戏名称 (name)
@@ -699,11 +699,11 @@ export function GameModal({
 
               <div>
                 <span className="gab-eyebrow">游戏图标预览 (live extraction)</span>
-                <div className="mt-1.5 flex items-center gap-3 rounded-opt-md bg-surface-1 p-2.5">
+                <div className="mt-1.5 flex items-center gap-3 rounded-xl bg-surface-1 p-2.5">
                   <div
                     ref={previewBoxRef}
                     id="modalGameIconPreview"
-                    className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-opt-md bg-surface-3"
+                    className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-surface-3"
                   >
                     <GameIcon
                       game={{
@@ -958,7 +958,7 @@ export function GameModal({
                     ) : null}
 
                     {packageResult ? (
-                      <div className="mt-2.5 rounded-opt-md bg-surface-1 p-3">
+                      <div className="mt-2.5 rounded-xl bg-surface-1 p-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-[11px] font-medium text-ink-secondary">
                             发现 {scannedPackages.length} 个第三方应用包
@@ -1076,7 +1076,7 @@ export function GameModal({
                 ) : null}
 
                 {probeResult ? (
-                  <div className="mt-2.5 rounded-opt-md bg-surface-1 p-3">
+                  <div className="mt-2.5 rounded-xl bg-surface-1 p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] font-medium text-ink-secondary">
                         检测到 {probeCandidates.length} 个候选宿主机进程
@@ -1171,7 +1171,7 @@ export function GameModal({
                   </p>
                 ) : null}
                 {processPolicy === "custom" ? (
-                  <div className="mt-3 space-y-3 rounded-opt-md bg-surface-1 p-3">
+                  <div className="mt-3 space-y-3 rounded-xl bg-surface-1 p-3">
                     <div className="flex flex-wrap gap-x-4 gap-y-2">
                       <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-ink-secondary">
                         <input

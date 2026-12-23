@@ -90,7 +90,7 @@ const TONAL_BTN_CLASS =
 const ACTIVE_TAB_CLASS = "bg-accent-bg text-ink-primary";
 const MENU_ICON_CLASS = "h-3.5 w-3.5 shrink-0";
 const INPUT_FRAME_CLASS =
-  "optical-prism prism-focus-within mt-1.5 rounded-opt-md bg-surface-2 transition-colors duration-150 focus-within:bg-surface-hover";
+  "optical-prism prism-focus-within mt-1.5 rounded-lg bg-surface-2 transition-colors duration-150 focus-within:bg-surface-hover";
 const INPUT_CLASS =
   "w-full bg-transparent px-2.5 py-1.5 text-xs text-ink-primary outline-none placeholder:text-ink-subtle disabled:cursor-not-allowed disabled:opacity-60";
 const INPUT_NUMBER_CLASS = `${INPUT_CLASS} optical-tabular font-mono`;
@@ -541,7 +541,7 @@ function FallbackGameContextMenu({
         data-context-menu="true"
         data-context-menu-key="game"
         style={{ left: menu.x, top: menu.y }}
-        className="fixed max-h-[min(420px,calc(100vh-16px))] min-w-[188px] max-w-[280px] overflow-y-auto rounded-xl border border-border-subtle border-divider bg-surface-2 p-1 text-ink-primary shadow-2xl"
+        className="gab-popover-enter fixed max-h-[min(420px,calc(100vh-16px))] min-w-[188px] max-w-[280px] overflow-y-auto rounded-xl border border-border-subtle border-divider bg-surface-2 p-1 text-ink-primary shadow-2xl"
         onPointerDown={(event) => event.stopPropagation()}
       >
         <div className="border-b border-divider/60 px-2.5 py-1.5">
@@ -733,17 +733,23 @@ function GamePolicyBar({ game }: { game: GameEntry }) {
       data-policy-bar="true"
       data-policy-preset={form.preset}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <button
-          type="button"
-          aria-expanded={open}
-          title={open ? "收起起停规则" : "展开起停规则"}
-          onClick={() => setOpen((prev) => !prev)}
-          className="flex min-w-0 flex-wrap items-center gap-1.5 rounded-full text-left"
-        >
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        title={open ? "收起起停规则" : "展开起停规则"}
+        onClick={() => setOpen((prev) => !prev)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          setOpen((prev) => !prev);
+        }}
+        className="flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-xl px-1 py-1 text-left transition-colors duration-150 hover:bg-surface-2/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40"
+      >
+        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
           <ChevronDown
             className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
-              open ? "rotate-180" : ""
+              open ? "" : "-rotate-90"
             }`.trim()}
             aria-hidden="true"
           />
@@ -767,7 +773,7 @@ function GamePolicyBar({ game }: { game: GameEntry }) {
           <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-muted">
             受控进程 {killProcessCount}
           </span>
-        </button>
+        </span>
         <span className="text-[10px] text-ink-subtle">
           仅管游戏/模拟器；脚本重试与看门狗在脚本卡配置
         </span>
@@ -1045,6 +1051,10 @@ export function ToolsWorkspaceView() {
   const [tabsMenuOpen, setTabsMenuOpen] = useState(false);
   const tabsMenuRef = useRef<HTMLDivElement | null>(null);
   const [windowPanelOpen, setWindowPanelOpen] = useState(false);
+  const [collapseAllSignal, setCollapseAllSignal] = useState<{
+    seq: number;
+    open: boolean;
+  }>({ seq: 0, open: true });
 
   const [gameModalOpen, setGameModalOpen] = useState(false);
   const [editingGame, setEditingGame] = useState<GameEntry | null>(null);
@@ -1437,9 +1447,10 @@ export function ToolsWorkspaceView() {
 
   const handleToggleAllCollapse = useCallback(
     (collapsed: boolean) => {
-      setCollapseStatesBatch(buildToolCollapseBatch(tools, collapsed));
+      setCollapseStatesBatch(buildToolCollapseBatch(visibleTools, collapsed));
+      setCollapseAllSignal((prev) => ({ seq: prev.seq + 1, open: !collapsed }));
     },
-    [tools]
+    [visibleTools]
   );
 
   const openGameContextMenu = useCallback(
@@ -1564,6 +1575,7 @@ export function ToolsWorkspaceView() {
         setConfigTool((prev) => (prev?.id === toolId ? null : prev));
         setAdapterTool((prev) => (prev?.id === toolId ? null : prev));
       }}
+      collapseAllSignal={collapseAllSignal}
     />
   );
 
@@ -1748,7 +1760,7 @@ export function ToolsWorkspaceView() {
               <div
                 role="menu"
                 aria-label="切换游戏标签"
-                className="absolute right-0 top-full z-30 mt-1 w-64 rounded-xl border border-border-subtle border-divider bg-surface-2 p-1 text-ink-primary shadow-2xl"
+                className="gab-popover-enter absolute right-0 top-full z-30 mt-1 w-64 rounded-xl border border-border-subtle border-divider bg-surface-2 p-1 text-ink-primary shadow-2xl"
               >
                 <p className="px-2.5 py-1 text-[10px] font-medium uppercase tracking-wider text-ink-muted">
                   切换游戏标签 ({totalTabCount})
@@ -1927,17 +1939,6 @@ export function ToolsWorkspaceView() {
                 </button>
                 <button
                   type="button"
-                  aria-pressed={windowPanelOpen}
-                  onClick={() => setWindowPanelOpen((prev) => !prev)}
-                  className={`inline-flex h-8 min-w-[84px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
-                    windowPanelOpen ? ACTIVE_TAB_CLASS : "optical-btn-tonal"
-                  }`}
-                >
-                  <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-                  窗口校准
-                </button>
-                <button
-                  type="button"
                   onClick={() => openEditGame(activeGame)}
                   className={TONAL_BTN_CLASS}
                 >
@@ -1972,17 +1973,24 @@ export function ToolsWorkspaceView() {
             <GamePolicyBar key={activeGame.id} game={activeGame} />
 
             {activeWindowSummary ? (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-divider/60 pt-3">
-                <button
-                  type="button"
-                  aria-expanded={windowPanelOpen}
-                  title={windowPanelOpen ? "收起窗口控制" : "展开窗口控制"}
-                  onClick={() => setWindowPanelOpen((prev) => !prev)}
-                  className="inline-flex min-w-0 shrink-0 items-center gap-1.5 rounded-full text-left"
-                >
+              <div
+                role="button"
+                tabIndex={0}
+                aria-expanded={windowPanelOpen}
+                aria-label={windowPanelOpen ? "收起窗口控制与校准" : "展开窗口控制与校准"}
+                title={windowPanelOpen ? "收起窗口控制与校准" : "展开窗口控制与校准"}
+                onClick={() => setWindowPanelOpen((prev) => !prev)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" && event.key !== " ") return;
+                  event.preventDefault();
+                  setWindowPanelOpen((prev) => !prev);
+                }}
+                className="mt-3 flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-xl border-t border-divider/60 px-1 py-1.5 pt-3 transition-colors duration-150 hover:bg-surface-2/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40"
+              >
+                <span className="inline-flex min-w-0 shrink-0 items-center gap-1.5">
                   <ChevronDown
                     className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
-                      windowPanelOpen ? "rotate-180" : ""
+                      windowPanelOpen ? "" : "-rotate-90"
                     }`.trim()}
                     aria-hidden="true"
                   />
@@ -1991,10 +1999,10 @@ export function ToolsWorkspaceView() {
                     aria-hidden="true"
                   />
                   <span className="text-xs font-semibold text-ink-primary">
-                    窗口控制
+                    窗口控制与校准
                   </span>
-                </button>
-                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                </span>
+                <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                   <span
                     className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-ink-muted"
                     title={`目标分辨率：${activeWindowSummary.resolution}`}
@@ -2019,7 +2027,7 @@ export function ToolsWorkspaceView() {
                   >
                     范围 {activeWindowSummary.scope}
                   </span>
-                </div>
+                </span>
               </div>
             ) : null}
           </section>

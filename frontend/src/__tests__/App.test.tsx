@@ -267,15 +267,23 @@ describe("GAB Phase 1 Optical Console Shell", () => {
       expect(screen.getByText(/2 个进程/)).toHaveTextContent("512 MB");
     });
 
-    const railToggle = within(topbar).getByRole("button", { name: "切换诊断侧栏" });
-    expect(railToggle).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(railToggle);
+    expect(within(topbar).queryByRole("button", { name: "切换诊断侧栏" })).not.toBeInTheDocument();
+    expect(within(topbar).queryByRole("radiogroup", { name: "主题模式" })).not.toBeInTheDocument();
+    expect(within(topbar).queryAllByRole("radio")).toHaveLength(0);
+    expect(within(topbar).queryByRole("button", { name: "APO" })).not.toBeInTheDocument();
+    expect(within(topbar).queryByRole("button", { name: "Ambient" })).not.toBeInTheDocument();
+
+    const rail = await screen.findByTestId("gab-diagnostics-rail");
+    fireEvent.click(within(rail).getByRole("button", { name: "收起诊断侧栏" }));
     await waitFor(() => {
       expect(screen.queryByTestId("gab-diagnostics-rail")).not.toBeInTheDocument();
     });
+    expect(
+      screen.getByRole("complementary", { name: "折叠的右侧诊断栏" })
+    ).toBeInTheDocument();
     expect(window.localStorage.getItem("gab_next_rail_open")).toBe("false");
 
-    fireEvent.click(railToggle);
+    fireEvent.click(screen.getByRole("button", { name: "展开右侧诊断栏" }));
     expect(await screen.findByTestId("gab-diagnostics-rail")).toBeInTheDocument();
     expect(window.localStorage.getItem("gab_next_rail_open")).toBe("true");
   });
@@ -293,7 +301,7 @@ describe("GAB Phase 1 Optical Console Shell", () => {
     ).toBeInTheDocument();
     expect(await screen.findByTestId("general-settings-tab")).toBeInTheDocument();
     expect(
-      await screen.findByRole("heading", { name: "4D 光学主题实验室" })
+      await screen.findByRole("heading", { name: "外观与 4D 光学主题" })
     ).toBeInTheDocument();
     expect(window.localStorage.getItem("gab_next_active_view")).toBe("settings");
     expect(within(nav).getByRole("button", { name: /全局设置/ })).toHaveAttribute(
@@ -302,17 +310,29 @@ describe("GAB Phase 1 Optical Console Shell", () => {
     );
   });
 
-  it("updates data-theme when switching via the TopBar OpticalSegmentedControl", async () => {
+  it("updates data-theme when switching unified theme presets in GeneralSettingsTab", async () => {
     installFetchMock();
     renderShell();
 
     expect(document.documentElement.dataset.theme).toBe("oled");
+    expect(within(screen.getByTestId("gab-topbar")).queryAllByRole("radio")).toHaveLength(0);
 
-    const topbar = screen.getByTestId("gab-topbar");
-    fireEvent.click(within(topbar).getByRole("radio", { name: "White" }));
+    const nav = screen.getByTestId("gab-left-nav");
+    fireEvent.click(within(nav).getByRole("button", { name: /全局设置/ }));
+    expect(await screen.findByTestId("general-settings-tab")).toBeInTheDocument();
 
+    const themeGroup = await screen.findByRole("radiogroup", { name: "表面阶梯" });
+    fireEvent.click(within(themeGroup).getByRole("radio", { name: "Alabaster 亮色" }));
     await waitFor(() => {
       expect(document.documentElement.dataset.theme).toBe("white");
+    });
+    expect(
+      within(themeGroup).getByRole("radio", { name: "Alabaster 亮色" })
+    ).toHaveAttribute("aria-checked", "true");
+
+    fireEvent.click(within(themeGroup).getByRole("radio", { name: "Eclipse Red" }));
+    await waitFor(() => {
+      expect(document.documentElement.dataset.theme).toBe("eclipse-red");
     });
   });
 

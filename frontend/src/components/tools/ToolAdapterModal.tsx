@@ -1126,7 +1126,7 @@ export function ToolAdapterModal({
   return createPortal(
     <>
       <div
-        className="optical-backdrop optical-backdrop-frosted"
+        className="optical-backdrop optical-backdrop-frosted gab-backdrop-enter"
         data-open="true"
         aria-hidden="true"
         onClick={handleClose}
@@ -1135,7 +1135,7 @@ export function ToolAdapterModal({
         <div
           ref={dialogRef}
           tabIndex={-1}
-          className="optical-dialog flex max-h-[calc(88dvh-1rem)] w-full max-w-[740px] flex-col overflow-hidden rounded-2xl bg-surface-2 shadow-2xl outline-none"
+          className="optical-dialog gab-modal-enter flex max-h-[88vh] w-full max-w-[740px] flex-col overflow-hidden rounded-2xl bg-surface-2 shadow-2xl outline-none"
           data-open="true"
           role="dialog"
           aria-modal="true"
@@ -1174,9 +1174,9 @@ export function ToolAdapterModal({
               </button>
             </div>
 
-            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            <div className="gab-scroll-thin min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
               {!tool ? (
-                <p className="rounded-opt-md bg-surface-1 px-3 py-2.5 text-xs text-status-warning">
+                <p className="rounded-xl bg-surface-1 px-3 py-2.5 text-xs text-status-warning">
                   请先选择一张脚本卡片，再绑定适配器并探测目录。
                 </p>
               ) : null}
@@ -1186,7 +1186,7 @@ export function ToolAdapterModal({
                   脚本根目录 (root_dir)
                 </label>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                  <div className="optical-prism prism-focus-within min-w-[220px] flex-1 rounded-opt-md bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover">
+                  <div className="optical-prism prism-focus-within min-w-[220px] flex-1 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover">
                     <input
                       id={rootDirId}
                       type="text"
@@ -1281,9 +1281,9 @@ export function ToolAdapterModal({
                     7 维契约
                   </span>
                 </div>
-                <div className="mt-1.5 rounded-opt-md bg-surface-1 p-3">
+                <div className="mt-1.5 rounded-xl bg-surface-1 p-3">
                   {!trimmedAdapterId ? (
-                    <div className="rounded-opt-md bg-surface-2 p-3">
+                    <div className="rounded-lg bg-surface-2 p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="text-xs font-medium text-ink-primary">
                           自动识别匹配适配器
@@ -1312,7 +1312,7 @@ export function ToolAdapterModal({
                       {contractSections.map((section, index) => (
                         <section
                           key={section.key}
-                          className={`min-w-0 rounded-opt-md bg-surface-2 p-2.5 ${
+                          className={`min-w-0 rounded-lg bg-surface-2 p-2.5 ${
                             section.key === "takeover" ||
                             section.key === "config"
                               ? "sm:col-span-2"
@@ -1362,7 +1362,7 @@ export function ToolAdapterModal({
 
               <div>
                 <span className="gab-eyebrow">探测回填预览区</span>
-                <div className="mt-1.5 rounded-opt-md bg-surface-1 p-3">
+                <div className="mt-1.5 rounded-xl bg-surface-1 p-3">
                   {!inspectResult ? (
                     <p className="text-[11px] leading-4 text-ink-muted">
                       点击「探测目录」后，将在此处显示自动探测到的适配器、可执行路径、默认参数与更新源。

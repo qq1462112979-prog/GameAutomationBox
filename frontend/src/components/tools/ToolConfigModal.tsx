@@ -8,8 +8,6 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
-  ChevronDown,
-  ChevronUp,
   Copy,
   GripVertical,
   RefreshCw,
@@ -78,7 +76,7 @@ const BLACKBOX_STATUS_META: Record<
 };
 
 const INPUT_FRAME_CLASS =
-  "optical-prism prism-focus-within rounded-opt-md bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover";
+  "optical-prism prism-focus-within rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover";
 
 function errorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim()) {
@@ -773,30 +771,6 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
         <span className="optical-tabular inline-flex h-7 min-w-[28px] shrink-0 items-center justify-center rounded-full bg-surface-3 px-1.5 font-mono text-[11px] font-medium text-ink-secondary">
           {orderLabel}
         </span>
-        <div className="flex shrink-0 flex-col items-center">
-          <button
-            type="button"
-            onClick={controls.moveUp}
-            disabled={controls.disabled || controls.index === 0}
-            aria-label={`上移任务 ${taskLabel}`}
-            title="上移"
-            className="optical-btn-ghost inline-flex h-4 w-6 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-30"
-          >
-            <ChevronUp className="h-3 w-3" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={controls.moveDown}
-            disabled={
-              controls.disabled || controls.index === controls.count - 1
-            }
-            aria-label={`下移任务 ${taskLabel}`}
-            title="下移"
-            className="optical-btn-ghost inline-flex h-4 w-6 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-30"
-          >
-            <ChevronDown className="h-3 w-3" aria-hidden="true" />
-          </button>
-        </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <p className="min-w-0 truncate text-xs font-medium text-ink-primary">
@@ -861,7 +835,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
 
   const renderSequenceTab = () => (
     <div className="space-y-4">
-      <div className="flex items-start justify-between gap-3 rounded-opt-md bg-surface-1 px-3.5 py-3">
+      <div className="flex items-start justify-between gap-3 rounded-xl bg-surface-1 px-3.5 py-3">
         <div className="min-w-0">
           <p className="text-xs font-medium text-ink-primary">
             启用本卡非破坏性任务序列覆写
@@ -885,14 +859,14 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
       {schemaError ? (
         <p
           role="alert"
-          className="rounded-opt-md bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-warning"
+          className="rounded-xl bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-warning"
         >
           {schemaError}
         </p>
       ) : null}
 
       {!schemaLoading && !schemaError && schemaData && sequenceUnsupported ? (
-        <div className="rounded-opt-md bg-surface-1 px-3.5 py-3 text-[11px] leading-5 text-ink-muted">
+        <div className="rounded-xl bg-surface-1 px-3.5 py-3 text-[11px] leading-5 text-ink-muted">
           当前适配器（{schemaData.adapter_name || schemaData.adapter_id}
           ）未声明结构化任务序列契约，无法在此编辑任务顺序。你仍可使用「黑盒模板」将关键配置文件纳入运行前快照覆写，或在「配置文件只读」中查看已声明配置槽位。
         </div>
@@ -901,7 +875,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
       {!schemaLoading && !schemaError && sequenceNotFound ? (
         <p
           role="status"
-          className="rounded-opt-md bg-surface-1 px-3.5 py-2.5 text-[11px] leading-5 text-status-warning"
+          className="rounded-xl bg-surface-1 px-3.5 py-2.5 text-[11px] leading-5 text-status-warning"
         >
           {sequence?.error ||
             "未在工具磁盘配置中定位到任务序列，请确认脚本根目录与适配器绑定是否正确。"}
@@ -1014,6 +988,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
         }
         renderItem={renderTaskRow}
         ariaLabel="任务执行顺序"
+        className="rounded-xl bg-surface-1/60 p-2"
         allowCardDrag={true}
         disabled={busy || schemaLoading}
         emptyState={
@@ -1040,7 +1015,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
         </div>
         {blackboxStatus.length > 0 ? (
           <div
-            className="optical-luma-list mt-2 space-y-0.5"
+            className="optical-luma-list mt-2 flex flex-col gap-1.5"
             role="list"
             aria-label="黑盒模板文件状态"
           >
@@ -1053,7 +1028,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
                 <div
                   key={item.rel_path}
                   role="listitem"
-                  className="optical-luma-item flex flex-wrap items-center gap-2 rounded-opt-sm bg-surface-1 px-3 py-2"
+                  className="optical-luma-item flex flex-wrap items-center gap-2 rounded-lg bg-surface-1 px-3 py-2"
                 >
                   <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-primary">
                     {item.rel_path}
@@ -1076,7 +1051,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
             })}
           </div>
         ) : (
-          <p className="mt-2 rounded-opt-md bg-surface-1 px-3 py-2.5 text-[11px] leading-5 text-ink-muted">
+          <p className="mt-2 rounded-xl bg-surface-1 px-3 py-2.5 text-[11px] leading-5 text-ink-muted">
             尚未采集黑盒模板。填写下方相对路径后点击「采集/保存黑盒模板」，仅只读捕获磁盘配置文件，不改动原工具文件。
           </p>
         )}
@@ -1086,7 +1061,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
         <div>
           <span className="gab-eyebrow">已声明配置槽位（勾选后可捕获）</span>
           <div
-            className="mt-2 space-y-0.5"
+            className="mt-2 flex flex-col gap-1.5"
             role="list"
             aria-label="黑盒模板配置槽位"
           >
@@ -1095,7 +1070,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
               return (
                 <label
                   key={slot.key}
-                  className={`flex items-center gap-2.5 rounded-opt-sm bg-surface-1 px-3 py-2 ${
+                  className={`flex items-center gap-2.5 rounded-lg bg-surface-1 px-3 py-2 ${
                     slot.exists ? "cursor-pointer" : "cursor-not-allowed opacity-60"
                   }`}
                 >
@@ -1218,14 +1193,14 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
       {schemaError ? (
         <p
           role="alert"
-          className="rounded-opt-md bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-warning"
+          className="rounded-xl bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-warning"
         >
           {schemaError}
         </p>
       ) : null}
 
       {configSlots.length === 0 ? (
-        <div className="rounded-opt-md bg-surface-1 px-3.5 py-4 text-xs leading-5 text-ink-muted">
+        <div className="rounded-xl bg-surface-1 px-3.5 py-4 text-xs leading-5 text-ink-muted">
           {schemaLoading
             ? "正在探测配置文件槽位…"
             : "当前适配器未声明可直接预览的配置文件槽位。你仍可使用「黑盒模板」按相对路径只读捕获配置文件。"}
@@ -1299,13 +1274,13 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
           ) : null}
 
           {fileLoading ? (
-            <div className="rounded-opt-md bg-surface-1 px-3.5 py-4 text-xs text-ink-muted">
+            <div className="rounded-xl bg-surface-1 px-3.5 py-4 text-xs text-ink-muted">
               正在读取配置文件…
             </div>
           ) : fileError ? (
             <p
               role="alert"
-              className="rounded-opt-md bg-surface-1 px-3.5 py-3 text-xs leading-5 text-status-warning"
+              className="rounded-xl bg-surface-1 px-3.5 py-3 text-xs leading-5 text-status-warning"
             >
               {fileError}
             </p>
@@ -1336,7 +1311,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
               </div>
               <OpticalScrollArea
                 meltSurface="surface-1"
-                className="max-h-[340px] rounded-opt-md bg-surface-1"
+                className="max-h-[340px] rounded-xl bg-surface-1"
                 viewportClassName="max-h-[340px]"
               >
                 <pre className="whitespace-pre-wrap break-words p-3 font-mono text-[11px] leading-5 text-ink-secondary">
@@ -1345,7 +1320,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
               </OpticalScrollArea>
             </>
           ) : (
-            <div className="rounded-opt-md bg-surface-1 px-3.5 py-4 text-xs text-ink-muted">
+            <div className="rounded-xl bg-surface-1 px-3.5 py-4 text-xs text-ink-muted">
               请选择一个配置文件槽位以只读预览内容。
             </div>
           )}
@@ -1381,23 +1356,23 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
       {snapshotsError ? (
         <p
           role="alert"
-          className="rounded-opt-md bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-warning"
+          className="rounded-xl bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-warning"
         >
           {snapshotsError}
         </p>
       ) : null}
 
       {snapshotsLoading && snapshots.length === 0 ? (
-        <div className="rounded-opt-md bg-surface-1 px-3.5 py-4 text-xs text-ink-muted">
+        <div className="rounded-xl bg-surface-1 px-3.5 py-4 text-xs text-ink-muted">
           正在读取配置快照…
         </div>
       ) : snapshots.length === 0 ? (
-        <div className="rounded-opt-md bg-surface-1 px-3.5 py-4 text-xs leading-5 text-ink-muted">
+        <div className="rounded-xl bg-surface-1 px-3.5 py-4 text-xs leading-5 text-ink-muted">
           暂无配置快照记录。启用任务序列覆写或黑盒模板运行后，会在覆写前自动生成快照。
         </div>
       ) : (
         <div
-          className="optical-luma-list space-y-0.5"
+          className="optical-luma-list flex flex-col gap-1.5"
           role="list"
           aria-label="配置快照列表"
         >
@@ -1405,7 +1380,7 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
             <div
               key={snapshot.snapshot_id}
               role="listitem"
-              className="optical-luma-item flex flex-wrap items-center gap-2.5 rounded-opt-sm bg-surface-1 px-3 py-2.5"
+              className="optical-luma-item flex flex-wrap items-center gap-2.5 rounded-lg bg-surface-1 px-3 py-2.5"
             >
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -1449,16 +1424,19 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
   return createPortal(
     <>
       <div
-        className="optical-backdrop optical-backdrop-frosted"
+        className="optical-backdrop optical-backdrop-frosted gab-backdrop-enter"
         data-open="true"
         aria-hidden="true"
         onClick={handleBackdropClick}
       />
-      <div className="optical-dialog-layer" data-open="true">
+      <div
+        className="optical-dialog-layer items-center justify-center p-4"
+        data-open="true"
+      >
         <div
           ref={dialogRef}
           tabIndex={-1}
-          className="optical-dialog flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-surface-2 shadow-2xl outline-none"
+          className="optical-dialog gab-modal-enter flex max-h-[min(86dvh,760px)] w-[min(920px,94vw)] flex-col overflow-hidden rounded-2xl bg-surface-2 shadow-2xl outline-none"
           data-open="true"
           role="dialog"
           aria-modal="true"
@@ -1519,9 +1497,9 @@ export function ToolConfigModal({ open, tool, onClose }: ToolConfigModalProps) {
             ) : null}
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          <div className="gab-scroll-thin min-h-0 flex-1 overflow-y-auto px-5 py-4">
             {!tool ? (
-              <div className="rounded-opt-md bg-surface-1 px-3.5 py-4 text-xs leading-5 text-ink-muted">
+              <div className="rounded-xl bg-surface-1 px-3.5 py-4 text-xs leading-5 text-ink-muted">
                 请先选择一张脚本卡片，再查看或编辑非破坏性运行预设与配置快照。
               </div>
             ) : activeTab === "sequence" ? (

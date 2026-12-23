@@ -234,7 +234,7 @@ function NumberField({
         {label}
       </label>
       <div
-        className={`optical-prism prism-focus-within mt-1.5 rounded-opt-md bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover ${
+        className={`optical-prism prism-focus-within mt-1.5 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover ${
           disabled ? "opacity-60" : ""
         }`.trim()}
       >
@@ -305,7 +305,7 @@ function CommaListField<T extends string | number>({
         {label}
       </label>
       <div
-        className={`optical-prism prism-focus-within mt-1.5 rounded-opt-md bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover ${
+        className={`optical-prism prism-focus-within mt-1.5 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover ${
           disabled ? "opacity-60" : ""
         }`.trim()}
       >
@@ -350,7 +350,19 @@ export function ToolWatchdogSection({
 
   return (
     <section className="min-w-0">
-      <div className="flex items-center justify-between gap-3 rounded-xl bg-surface-1/80 px-3.5 py-2.5">
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={expanded}
+        aria-label={expanded ? "收起看门狗设置" : "展开看门狗设置"}
+        onClick={() => setExpanded((prev) => !prev)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          setExpanded((prev) => !prev);
+        }}
+        className="flex cursor-pointer items-center justify-between gap-3 rounded-xl bg-surface-1/80 px-3.5 py-2.5 transition-colors duration-150 hover:bg-surface-2/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40"
+      >
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="text-xs font-semibold text-ink-primary">
@@ -371,23 +383,19 @@ export function ToolWatchdogSection({
             aria-checked={value.enabled}
             aria-label="启用看门狗监控"
             disabled={disabled}
-            onClick={() => update({ enabled: !value.enabled })}
+            onClick={(event) => {
+              event.stopPropagation();
+              update({ enabled: !value.enabled });
+            }}
+            onKeyDown={(event) => event.stopPropagation()}
             className="optical-switch shrink-0 disabled:cursor-not-allowed disabled:opacity-50"
           />
-          <button
-            type="button"
-            aria-expanded={expanded}
-            aria-label={expanded ? "收起看门狗设置" : "展开看门狗设置"}
-            onClick={() => setExpanded((prev) => !prev)}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface-2 text-ink-muted transition-colors duration-150 hover:bg-surface-3 hover:text-ink-primary"
-          >
-            <ChevronDown
-              className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                expanded ? "rotate-180" : ""
-              }`.trim()}
-              aria-hidden="true"
-            />
-          </button>
+          <ChevronDown
+            className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
+              expanded ? "" : "-rotate-90"
+            }`.trim()}
+            aria-hidden="true"
+          />
         </div>
       </div>
 

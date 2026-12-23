@@ -15,7 +15,10 @@ import {
   useRef,
   useState,
 } from "react";
-import type { MouseEvent as ReactMouseEvent } from "react";
+import type {
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   ApiError,
@@ -30,6 +33,7 @@ import type { RunningToolSnapshot } from "../../api/types.js";
 import { classifyLogSeverity, matchesLogFilter } from "../../lib/logFormat.js";
 import { useCollapseMemory } from "../../lib/uiMemory.js";
 import {
+  OpticalCollapse,
   OpticalScrollArea,
   OpticalSelect,
   type OpticalSelectOption,
@@ -45,6 +49,8 @@ import type { ConfirmRequest } from "./DiagnosticsRail.js";
 
 export interface TerminalPanelProps {
   onRequestConfirm: (request: ConfirmRequest) => void;
+  /** When true the panel owns the dedicated terminal tab and can grow taller. */
+  standalone?: boolean;
 }
 
 const MAX_VISIBLE_LINES = 500;
@@ -123,12 +129,23 @@ async function writeClipboardText(text: string): Promise<boolean> {
   }
 }
 
-export function TerminalPanel({ onRequestConfirm }: TerminalPanelProps) {
+export function TerminalPanel({ onRequestConfirm, standalone = false }: TerminalPanelProps) {
   const { state, refreshState } = useGabStore();
   const toast = useGabToast();
   const contextMenu = useOptionalContextMenu();
   const [fallbackMenu, setFallbackMenu] = useState<FallbackMenuState | null>(null);
   const [open, setIsOpen] = useCollapseMemory("terminal", true);
+  const toggleOpen = useCallback(() => setIsOpen((prev) => !prev), [setIsOpen]);
+  const handleHeaderKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (event.target !== event.currentTarget) return;
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        toggleOpen();
+      }
+    },
+    [toggleOpen]
+  );
 
   const [filter, setFilter] = useState("all");
   const [autoScrollOverride, setAutoScrollOverride] = useState<boolean | null>(null);
@@ -540,47 +557,60 @@ export function TerminalPanel({ onRequestConfirm }: TerminalPanelProps) {
     [autoScroll, clearing, contextMenu, handleClear, state.logs, toast, toggleAutoScroll]
   );
 
+  const viewportHeightClass = standalone
+    ? "h-[calc(100dvh_-_17rem)] min-h-[260px]"
+    : "h-[240px]";
+
   return (
     <section
-      className="rounded-2xl bg-surface-1 p-4"
+      className="overflow-hidden rounded-xl bg-surface-2"
       aria-label="终端日志"
       onContextMenu={handleTerminalContextMenu}
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="gab-eyebrow">Terminal</p>
-          <h2 className="mt-1 text-sm font-medium text-ink-primary">终端日志</h2>
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        onClick={toggleOpen}
+        onKeyDown={handleHeaderKeyDown}
+        className="flex w-full cursor-pointer select-none items-center justify-between gap-2 px-3.5 py-2.5 transition-colors hover:bg-surface-3/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-status-success/50"
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <ChevronDown
+            className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
+              open ? "rotate-0" : "-rotate-90"
+            }`}
+            aria-hidden="true"
+          />
+          <TerminalIcon className="h-[15px] w-[15px] shrink-0 text-ink-muted" aria-hidden="true" />
+          <h2 className="truncate text-sm font-semibold text-ink-primary">终端日志</h2>
+          <span className="optical-tabular inline-flex shrink-0 items-center rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[10px] font-medium text-ink-muted">
+            {state.logs.length} 条
+          </span>
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-1.5">
-          <button
-            type="button"
-            aria-expanded={open}
-            onClick={() => setIsOpen((prev) => !prev)}
-            className="optical-btn-ghost inline-flex h-7 w-7 items-center justify-center rounded-full"
-            aria-label={open ? "收起终端日志" : "展开终端日志"}
-            title={open ? "收起终端日志" : "展开终端日志"}
-          >
-            <ChevronDown
-              className={`h-3.5 w-3.5 transition-transform duration-200 ${open ? "rotate-180" : ""}`}
-              aria-hidden="true"
-            />
-          </button>
+        <div
+          className="flex shrink-0 items-center gap-1"
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
           {hasStoppable ? (
             <button
               type="button"
               onClick={handleQuickStop}
-              className="optical-btn-tonal inline-flex h-7 items-center justify-center gap-1 rounded-full px-2.5 text-[11px] font-medium"
+              className="optical-btn-tonal inline-flex h-7 items-center justify-center gap-1 rounded-lg px-2 text-[11px] font-medium"
+              aria-label="终止运行"
               title="终止当前正在执行的任务"
             >
               <Square className="h-3 w-3" aria-hidden="true" />
-              终止运行
+              终止
             </button>
           ) : null}
           <button
             type="button"
             aria-pressed={autoScroll}
+            aria-label="自动滚屏"
             onClick={toggleAutoScroll}
-            className="optical-btn-tonal inline-flex h-7 min-w-[76px] items-center justify-center gap-1 rounded-full px-2.5 text-[11px] font-medium"
+            className="optical-btn-tonal inline-flex h-7 items-center justify-center gap-1 rounded-lg px-2 text-[11px] font-medium"
             title="新日志自动滚动到底部"
           >
             <ArrowDownToLine className="h-3 w-3" aria-hidden="true" />
@@ -593,7 +623,7 @@ export function TerminalPanel({ onRequestConfirm }: TerminalPanelProps) {
             ariaLabel="日志筛选"
             size="xs"
             className="min-w-0"
-            triggerClassName="max-w-[150px]"
+            triggerClassName="max-w-[92px]"
           />
           <button
             type="button"
@@ -601,7 +631,7 @@ export function TerminalPanel({ onRequestConfirm }: TerminalPanelProps) {
               void handleClear();
             }}
             disabled={clearing}
-            className="optical-btn-ghost inline-flex h-7 w-7 items-center justify-center rounded-full disabled:opacity-50"
+            className="optical-btn-ghost inline-flex h-7 w-7 items-center justify-center rounded-lg disabled:opacity-50"
             aria-label="清空日志"
             title="清空日志"
           >
@@ -610,16 +640,15 @@ export function TerminalPanel({ onRequestConfirm }: TerminalPanelProps) {
         </div>
       </div>
 
-      {open ? (
-        <>
+      <OpticalCollapse open={open}>
+        <div className="px-3 pb-3 pt-1">
           <div
             ref={scrollWrapRef}
-            className="mt-3"
             style={{ fontSize: "var(--gab-terminal-font-size, 12px)" }}
           >
             <OpticalScrollArea
-              className="rounded-xl bg-surface-2"
-              viewportClassName="h-[280px] p-3 font-mono leading-relaxed"
+              className="rounded-lg bg-canvas"
+              viewportClassName={`${viewportHeightClass} p-2.5 font-mono leading-relaxed`}
             >
               {visibleLines.length === 0 ? (
                 <p className="text-[11px] text-ink-subtle">暂无日志输出</p>
@@ -646,9 +675,9 @@ export function TerminalPanel({ onRequestConfirm }: TerminalPanelProps) {
               disabled={targetOptions.length === 0}
               size="xs"
               className="min-w-0 shrink-0"
-              triggerClassName="max-w-[120px]"
+              triggerClassName="max-w-[116px]"
             />
-            <div className="optical-prism prism-focus-within min-w-0 flex-1 rounded-opt-md bg-surface-2 transition-colors duration-150 focus-within:bg-surface-3">
+            <div className="optical-prism prism-focus-within min-w-0 flex-1 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover">
               <input
                 type="text"
                 value={stdinText}
@@ -661,7 +690,7 @@ export function TerminalPanel({ onRequestConfirm }: TerminalPanelProps) {
                 }}
                 placeholder="交互指令 (回车发送)..."
                 aria-label="交互指令"
-                className="w-full bg-surface-2 px-2.5 py-1.5 text-xs text-ink-primary placeholder:text-ink-subtle focus:bg-surface-3"
+                className="w-full bg-transparent px-2.5 py-1.5 text-xs text-ink-primary placeholder:text-ink-subtle"
               />
             </div>
             <button
@@ -670,7 +699,7 @@ export function TerminalPanel({ onRequestConfirm }: TerminalPanelProps) {
                 void submitStdin();
               }}
               disabled={!effectiveTarget || stdinText.length === 0 || sending}
-              className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full px-2.5 text-[11px] font-medium disabled:opacity-50"
+              className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-lg px-2.5 text-[11px] font-medium disabled:opacity-50"
               aria-label="发送指令"
               title="发送指令"
             >
@@ -678,8 +707,8 @@ export function TerminalPanel({ onRequestConfirm }: TerminalPanelProps) {
               发送
             </button>
           </div>
-        </>
-      ) : null}
+        </div>
+      </OpticalCollapse>
 
       {fallbackMenu && typeof document !== "undefined"
         ? createPortal(

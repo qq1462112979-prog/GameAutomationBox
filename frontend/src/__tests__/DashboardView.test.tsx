@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppStatePayload, ScheduleItem, SequenceStep } from "../api/types.js";
+import { DashboardView } from "../components/dashboard/DashboardView.js";
 import { PipelineSection } from "../components/dashboard/PipelineSection.js";
 import { SchedulesSection } from "../components/dashboard/SchedulesSection.js";
 import { formatScheduleSummary } from "../components/dashboard/dashboardConstants.js";
@@ -28,6 +29,10 @@ const apiMock = vi.hoisted(() => {
     deleteSchedule: vi.fn(),
     stopActiveSchedule: vi.fn(),
     triggerSchedule: vi.fn(),
+    fetchHistoryLog: vi.fn(),
+    openHistoryLogFile: vi.fn(),
+    getGameIconUrl: vi.fn(),
+    getToolIconUrl: vi.fn(),
   };
 });
 
@@ -46,6 +51,10 @@ vi.mock("../api/client.js", () => ({
   deleteSchedule: apiMock.deleteSchedule,
   stopActiveSchedule: apiMock.stopActiveSchedule,
   triggerSchedule: apiMock.triggerSchedule,
+  fetchHistoryLog: apiMock.fetchHistoryLog,
+  openHistoryLogFile: apiMock.openHistoryLogFile,
+  getGameIconUrl: apiMock.getGameIconUrl,
+  getToolIconUrl: apiMock.getToolIconUrl,
 }));
 
 vi.mock("../store/realtimeStore.js", () => ({
@@ -151,6 +160,7 @@ interface StateOptions {
   queues?: AppStatePayload["config"]["queues"];
   schedules?: ScheduleItem[];
   queue_state?: AppStatePayload["queue_state"];
+  history?: AppStatePayload["history"];
 }
 
 function makeState(options: StateOptions = {}): AppStatePayload {
@@ -168,7 +178,7 @@ function makeState(options: StateOptions = {}): AppStatePayload {
     queue_state: options.queue_state ?? { running: false },
     schedule_states: {},
     shutdown_remaining_seconds: 0,
-    history: [],
+    history: options.history ?? [],
     anomalies: [],
     logs: [],
     tray_status: { supported: false, active: false },
@@ -220,6 +230,23 @@ beforeEach(() => {
 
   apiMock.stopActiveSchedule.mockReset();
   apiMock.triggerSchedule.mockReset();
+
+  apiMock.fetchHistoryLog.mockReset();
+  apiMock.fetchHistoryLog.mockResolvedValue({
+    success: true,
+    run_id: "run-1",
+    tool_name: "每日签到",
+    status: "success",
+    content: "每日签到日志内容",
+  });
+  apiMock.openHistoryLogFile.mockReset();
+  apiMock.openHistoryLogFile.mockResolvedValue({ success: true });
+  apiMock.getGameIconUrl.mockReset();
+  apiMock.getGameIconUrl.mockReturnValue("/api/games/icon");
+  apiMock.getToolIconUrl.mockReset();
+  apiMock.getToolIconUrl.mockImplementation((toolId: unknown) =>
+    `/api/tools/${encodeURIComponent(String(toolId))}/icon`,
+  );
 });
 
 afterEach(() => {
@@ -261,6 +288,9 @@ describe("PipelineSection + PipelineStepModal", () => {
     expect(within(customRow).getByText("独立覆写")).toBeInTheDocument();
     expect(within(customRow).getByText("<显式空参>")).toBeInTheDocument();
     expect(within(customRow).getByText("+25s")).toBeInTheDocument();
+
+    expect(screen.queryByRole("button", { name: /上移步骤/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /下移步骤/ })).not.toBeInTheDocument();
   });
 
   it("adds a custom-mode step with explicit empty override_args and saves that exact step", async () => {
@@ -410,6 +440,43 @@ describe("PipelineSection + PipelineStepModal", () => {
         expect.objectContaining({ type: "success", title: "已请求停止队列" }),
       );
     });
+  });
+});
+
+describe("DashboardView · history table & centered log modal", () => {
+  it("uses .optical-table rows without inline 查看日志 buttons and opens the centered log modal on row click", async () => {
+    storeMock.state = makeState({
+      history: [
+        {
+          run_id: "run-1",
+          tool_id: "t1",
+          tool_name: "每日签到",
+          start_time: "2026-12-23 08:00:00",
+          end_time: "2026-12-23 08:01:00",
+          status: "success",
+          duration_seconds: 60,
+          exit_code: 0,
+        },
+      ],
+    });
+
+    const { container } = renderWithOptical(<DashboardView />);
+
+    expect(container.querySelector("table.optical-table")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "查看日志" })).not.toBeInTheDocument();
+    expect(screen.queryByText("查看日志")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /上移步骤/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /下移步骤/ })).not.toBeInTheDocument();
+
+    const row = screen.getByRole("button", { name: "查看 每日签到 运行日志" });
+    fireEvent.click(row);
+
+    const dialog = await screen.findByRole("dialog", {
+      name: /运行历史日志 · 每日签到/,
+    });
+    expect(within(dialog).getByText("Run History Log")).toBeInTheDocument();
+    expect(await within(dialog).findByText("每日签到日志内容")).toBeInTheDocument();
+    expect(apiMock.fetchHistoryLog).toHaveBeenCalledWith("run-1");
   });
 });
 

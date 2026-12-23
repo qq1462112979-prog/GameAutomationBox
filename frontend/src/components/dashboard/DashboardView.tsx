@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import {
   Activity,
   ChevronDown,
-  FileText,
+  ChevronRight,
   RefreshCw,
 } from "lucide-react";
 import type { NavView, RunHistoryRecord } from "../../api/types.js";
@@ -349,7 +349,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
             </span>
             <ChevronDown
               className={`mt-1 h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
-                historyOpen ? "rotate-180" : ""
+                historyOpen ? "" : "-rotate-90"
               }`}
               aria-hidden="true"
             />
@@ -369,31 +369,33 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
 
         <OpticalCollapse open={historyOpen}>
           <div id={historyBodyId} className="pt-3">
-            <div className="overflow-x-auto rounded-xl bg-surface-2">
-              <table className="w-full min-w-[760px] border-collapse text-left text-[11px]">
-                <thead>
-                  <tr className="text-[10px] text-ink-muted">
-                    <th scope="col" className="px-3 py-2 font-medium">
+            <div className="overflow-x-auto gab-scroll-thin rounded-xl bg-surface-1/60">
+              <table className="optical-table w-full min-w-[720px] border-collapse text-left text-xs">
+                <thead className="bg-surface-2/60 text-[11px] font-medium tracking-wider text-text-muted">
+                  <tr>
+                    <th scope="col" className="px-3 py-2.5">
                       脚本工具
                     </th>
-                    <th scope="col" className="px-3 py-2 font-medium">
+                    <th scope="col" className="px-3 py-2.5">
                       启动时间
                     </th>
-                    <th scope="col" className="px-3 py-2 font-medium">
+                    <th scope="col" className="px-3 py-2.5">
                       结束时间
                     </th>
-                    <th scope="col" className="px-3 py-2 font-medium">
+                    <th scope="col" className="px-3 py-2.5">
                       耗时
                     </th>
-                    <th scope="col" className="px-3 py-2 font-medium">
-                      命令/参数
+                    <th scope="col" className="px-3 py-2.5">
+                      命令 / 参数
                     </th>
-                    <th scope="col" className="px-3 py-2 font-medium">
-                      状态/退出码
+                    <th scope="col" className="px-3 py-2.5">
+                      状态
                     </th>
-                    <th scope="col" className="px-3 py-2 text-right font-medium">
-                      操作
-                    </th>
+                    <th
+                      scope="col"
+                      className="w-8 px-2 py-2.5"
+                      aria-label="日志"
+                    />
                   </tr>
                 </thead>
                 <tbody>
@@ -427,7 +429,17 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                       return (
                         <tr
                           key={record.run_id}
-                          className="border-t border-divider/60"
+                          onClick={() => setSelectedHistory(record)}
+                          tabIndex={0}
+                          role="button"
+                          aria-label={`查看 ${record.tool_name || record.tool_id || "未知任务"} 运行日志`}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              setSelectedHistory(record);
+                            }
+                          }}
+                          className="group cursor-pointer border-t border-divider/60 focus-visible:outline-none focus-visible:bg-surface-hover"
                         >
                           <td className="px-3 py-2.5 align-middle">
                             <div className="flex min-w-0 items-center gap-2">
@@ -444,13 +456,13 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                               </span>
                             </div>
                           </td>
-                          <td className="optical-tabular whitespace-nowrap px-3 py-2.5 align-middle font-mono text-[10px] text-ink-secondary">
+                          <td className="optical-tabular whitespace-nowrap px-3 py-2.5 align-middle font-mono text-[11px] tabular-nums text-ink-secondary">
                             {record.start_time || "-"}
                           </td>
-                          <td className="optical-tabular whitespace-nowrap px-3 py-2.5 align-middle font-mono text-[10px] text-ink-secondary">
+                          <td className="optical-tabular whitespace-nowrap px-3 py-2.5 align-middle font-mono text-[11px] tabular-nums text-ink-secondary">
                             {record.end_time || "-"}
                           </td>
-                          <td className="optical-tabular whitespace-nowrap px-3 py-2.5 align-middle font-mono text-[10px] text-ink-secondary">
+                          <td className="optical-tabular whitespace-nowrap px-3 py-2.5 align-middle font-mono text-[11px] tabular-nums text-ink-secondary">
                             {formatHistoryDuration(record.duration_seconds)}
                           </td>
                           <td className="px-3 py-2.5 align-middle">
@@ -472,17 +484,11 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                               {statusMeta.label}
                             </span>
                           </td>
-                          <td className="px-3 py-2.5 text-right align-middle">
-                            <button
-                              type="button"
-                              onClick={() => setSelectedHistory(record)}
-                              className="optical-btn-tonal inline-flex h-7 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium"
-                              aria-label={`查看日志 ${record.tool_name || record.run_id}`}
-                              title="查看本次运行的监控终端完整留档"
-                            >
-                              <FileText className="h-3 w-3" aria-hidden="true" />
-                              查看日志
-                            </button>
+                          <td className="w-8 px-2 py-2.5 align-middle">
+                            <ChevronRight
+                              className="h-3.5 w-3.5 text-text-muted/60 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-text-primary"
+                              aria-hidden="true"
+                            />
                           </td>
                         </tr>
                       );

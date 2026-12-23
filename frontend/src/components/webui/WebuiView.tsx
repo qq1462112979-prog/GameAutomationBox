@@ -17,11 +17,11 @@ import {
 import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
 
 const PRIMARY_BTN_CLASS =
-  "optical-btn-primary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50";
+  "optical-btn-primary inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50";
 const GHOST_BTN_CLASS =
-  "optical-btn-ghost inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50";
+  "optical-btn-ghost inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50";
 const DANGER_BTN_CLASS =
-  "optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium text-status-danger disabled:cursor-not-allowed disabled:opacity-50";
+  "optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium text-status-danger disabled:cursor-not-allowed disabled:opacity-50";
 
 interface WebSessionState {
   ready: boolean;
@@ -204,7 +204,9 @@ export function WebuiView() {
     ? "内嵌受限"
     : isOnline
       ? "服务在线"
-      : "未连接";
+      : busy === "takeover"
+        ? "检测中"
+        : "未连接";
   const statusDotClass = !embeddable
     ? "bg-status-warning"
     : isOnline
@@ -511,126 +513,86 @@ export function WebuiView() {
   }, [activeTool, busy, refreshPresence, refreshState, toast]);
 
   const nonCapableCount = tools.length - capableTools.length;
+  const hasTabStrip = visibleTools.length > 0 || nonCapableCount > 0;
 
   return (
-    <div className="space-y-4" data-testid="view-webui">
-      <header className="space-y-1">
-        <p className="gab-eyebrow">PHASE 2C · WEBUI TAKEOVER</p>
-        <h1 className="text-lg font-semibold text-ink-primary">WebUI 接管</h1>
-        <p className="text-xs leading-5 text-ink-muted">
-          选择已绑定 WebUI 的脚本，一键接管并启动本机 Web 服务；桌面端优先使用原生
-          Tauri 子 WebView，浏览器端自动回退为内嵌框架。
-        </p>
-      </header>
+    <div
+      className="flex h-[calc(100dvh_-_5.75rem)] min-h-[460px] flex-col overflow-hidden rounded-2xl bg-surface-1"
+      data-testid="view-webui"
+    >
+      {hasTabStrip ? (
+        <div className="flex shrink-0 flex-col border-b border-divider/40 bg-surface-1">
+          <div className="flex items-center gap-1.5 px-2.5 pb-1.5 pt-2">
+            <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:thin]">
+              {visibleTools.map((tool) => {
+                const snap = runningTools[tool.id];
+                const session = sessions[tool.id];
+                const online =
+                  Boolean(session?.ready) ||
+                  isServiceRunning(snap) ||
+                  isPresenceWebRunning(toolPresence[tool.id]);
+                const port =
+                  session?.port ??
+                  (snap && typeof snap.web_port === "number"
+                    ? snap.web_port
+                    : null) ??
+                  parsePortFromUrl(session?.url || tool.web_ui_url);
+                const selected = activeTool?.id === tool.id;
+                return (
+                  <button
+                    key={tool.id}
+                    type="button"
+                    onClick={() => setSelectedToolId(tool.id)}
+                    aria-pressed={selected}
+                    className={`inline-flex h-7 max-w-full shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors ${
+                      selected
+                        ? "bg-surface-2 text-ink-primary shadow-sm"
+                        : "text-ink-secondary hover:bg-surface-2/60 hover:text-ink-primary"
+                    }`}
+                  >
+                    {toolIconApiAvailable ? (
+                      <ToolAvatar
+                        tool={tool}
+                        size={16}
+                        revision={toolIconRevisions[tool.id]}
+                      />
+                    ) : null}
+                    <span className="max-w-[160px] truncate">
+                      {tool.name || tool.id}
+                    </span>
+                    <span
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                        online ? "bg-status-success" : "bg-ink-subtle"
+                      }`}
+                      aria-hidden="true"
+                    />
+                    {port !== null ? (
+                      <span className="optical-tabular shrink-0 font-mono text-[11px] text-ink-muted">
+                        :{port}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+            {nonCapableCount > 0 ? (
+              <div className="flex shrink-0 items-center gap-1.5 border-l border-divider/40 pl-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAllTools((prev) => !prev)}
+                  aria-pressed={showAllTools}
+                  className="optical-btn-ghost inline-flex h-7 shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-full px-2.5 text-xs font-medium"
+                >
+                  {showAllTools ? "仅显示 WebUI 脚本" : "显示全部脚本"}
+                </button>
+              </div>
+            ) : null}
+          </div>
 
-      {capableTools.length > 0 || (showAllTools && tools.length > 0) ? (
-        <div
-          key={`webui-tabs-${activeToolId}`}
-          className="gab-tab-fade-enter flex flex-wrap items-center gap-1.5 rounded-2xl bg-surface-1 p-2"
-        >
-          {visibleTools.map((tool) => {
-            const snap = runningTools[tool.id];
-            const session = sessions[tool.id];
-            const online =
-              Boolean(session?.ready) ||
-              isServiceRunning(snap) ||
-              isPresenceWebRunning(toolPresence[tool.id]);
-            const port =
-              session?.port ??
-              (snap && typeof snap.web_port === "number" ? snap.web_port : null) ??
-              parsePortFromUrl(session?.url || tool.web_ui_url);
-            const selected = activeTool?.id === tool.id;
-            return (
-              <button
-                key={tool.id}
-                type="button"
-                onClick={() => setSelectedToolId(tool.id)}
-                aria-pressed={selected}
-                className={`inline-flex h-8 max-w-full shrink-0 cursor-pointer items-center gap-2 rounded-full px-3.5 text-xs font-medium transition-colors ${
-                  selected
-                    ? "bg-accent-bg text-ink-primary"
-                    : "bg-surface-2 text-ink-secondary hover:bg-surface-hover hover:text-ink-primary"
-                }`}
-              >
-                {toolIconApiAvailable ? (
-                  <ToolAvatar
-                    tool={tool}
-                    size={20}
-                    revision={toolIconRevisions[tool.id]}
-                  />
-                ) : null}
-                <span
-                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                    online ? "bg-status-success" : "bg-ink-subtle"
-                  }`}
-                  aria-hidden="true"
-                />
-                <span className="max-w-[180px] truncate">
-                  {tool.name || tool.id}
-                </span>
-                {port !== null ? (
-                  <span className="optical-tabular font-mono text-[11px] text-ink-muted">
-                    :{port}
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
-          {nonCapableCount > 0 ? (
-            <button
-              type="button"
-              onClick={() => setShowAllTools((prev) => !prev)}
-              aria-pressed={showAllTools}
-              className="optical-btn-ghost ml-auto inline-flex h-8 shrink-0 cursor-pointer items-center justify-center rounded-full px-3.5 text-xs font-medium"
-            >
-              {showAllTools ? "仅显示 WebUI 脚本" : "显示全部脚本"}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-
-      {capableTools.length === 0 && !showAllTools ? (
-        <section className="rounded-2xl bg-surface-1 px-6 py-12 text-center">
-          <Globe
-            className="mx-auto h-8 w-8 text-ink-subtle"
-            aria-hidden="true"
-          />
-          <h2 className="mt-3 text-sm font-medium text-ink-primary">
-            尚未配置 WebUI 工具
-          </h2>
-          <p className="mx-auto mt-1.5 max-w-lg text-xs leading-5 text-ink-muted">
-            请先前往「游戏与脚本」工作区，为脚本卡片绑定支持 WebUI 的适配器，或在卡片配置中填写{" "}
-            <span className="font-mono text-[11px] text-ink-secondary">
-              web_ui_url
-            </span>{" "}
-            （例如{" "}
-            <span className="font-mono text-[11px] text-ink-secondary">
-              http://127.0.0.1:8080
-            </span>
-            ）。配置完成后即可在此一键接管并启动 Web 服务。
-          </p>
-        </section>
-      ) : null}
-
-      {activeTool ? (
-        <div
-          key={`webui-active-${activeToolId}`}
-          className="gab-tab-fade-enter space-y-4"
-        >
-          <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-1 px-4 py-3">
-            <div className="min-w-0 flex-1">
-              <div className="flex min-w-0 items-center gap-2">
-                {toolIconApiAvailable ? (
-                  <ToolAvatar
-                    tool={activeTool}
-                    size={24}
-                    revision={toolIconRevisions[activeTool.id]}
-                  />
-                ) : null}
-                <h2 className="min-w-0 truncate text-sm font-medium text-ink-primary">
-                  {activeTool.name || activeTool.id}
-                </h2>
-                <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-surface-2 px-2.5 py-0.5 text-[11px] text-ink-secondary">
+          {activeTool ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-divider/30 bg-surface-2/50 px-3 py-1.5">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-surface-1 px-2 py-0.5 text-[11px] font-medium text-ink-secondary">
                   <span
                     className={`h-1.5 w-1.5 rounded-full ${statusDotClass}`}
                     aria-hidden="true"
@@ -638,150 +600,26 @@ export function WebuiView() {
                   {statusLabel}
                 </span>
                 {managedByGab ? (
-                  <span className="shrink-0 whitespace-nowrap rounded-full bg-surface-2 px-2.5 py-0.5 text-[11px] text-ink-muted">
+                  <span className="shrink-0 whitespace-nowrap rounded-full bg-surface-1 px-2 py-0.5 text-[11px] text-ink-muted">
                     GAB 托管
                   </span>
                 ) : null}
-              </div>
-              <p
-                className="optical-tabular mt-0.5 truncate font-mono text-[11px] text-ink-muted"
-                title={resolvedUrl}
-              >
-                {resolvedUrl || "尚未解析到 WebUI 地址"}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  void handleTakeover();
-                }}
-                disabled={busy !== null}
-                className={PRIMARY_BTN_CLASS}
-              >
-                {busy === "takeover" ? (
-                  <Loader2
-                    className="h-3.5 w-3.5 animate-spin"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                接管 / 启动 WebUI
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  void handleReload();
-                }}
-                disabled={!isOnline || busy !== null || embedBlocked}
-                className={GHOST_BTN_CLASS}
-              >
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                重新加载
-              </button>
-              <button
-                type="button"
-                onClick={handleOpenExternal}
-                disabled={!resolvedUrl}
-                className={GHOST_BTN_CLASS}
-              >
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                浏览器打开
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  void handleStop();
-                }}
-                disabled={!canStop || busy !== null}
-                className={DANGER_BTN_CLASS}
-              >
-                {busy === "stop" ? (
-                  <Loader2
-                    className="h-3.5 w-3.5 animate-spin"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <Square className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                停止 Web 服务
-              </button>
-            </div>
-          </section>
-
-          <section
-            ref={viewportRef}
-            className="relative h-[calc(100vh-260px)] min-h-[540px] overflow-hidden rounded-2xl bg-surface-1"
-          >
-            {nativeModeActive ? (
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
-                <p className="optical-tabular max-w-lg break-all text-center font-mono text-[11px] text-ink-muted">
-                  原生 Tauri WebView 已挂载 ({resolvedUrl})
-                </p>
-              </div>
-            ) : iframeModeActive ? (
-              <>
-                {nativeFallback ? (
-                  <div
-                    className="absolute left-1/2 top-3 z-10 max-w-[90%] -translate-x-1/2 rounded-full bg-surface-2 px-3 py-1.5 text-center text-[11px] text-status-warning"
-                    role="status"
-                  >
-                    原生子 WebView 挂载失败，已自动回退为内嵌框架模式
-                  </div>
-                ) : null}
-                <iframe
-                  key={iframeKey}
-                  title={activeTool.name || activeTool.id}
-                  src={resolvedUrl}
-                  className="h-full w-full border-0 bg-canvas"
-                />
-              </>
-            ) : embedBlocked ? (
-              <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center">
-                <Globe
-                  className="h-8 w-8 text-ink-subtle"
-                  aria-hidden="true"
-                />
-                <h3 className="mt-3 text-sm font-medium text-ink-primary">
-                  目标服务禁止内嵌
-                </h3>
-                <p className="mx-auto mt-1.5 max-w-lg break-words text-xs leading-5 text-ink-muted">
-                  {blockReason ||
-                    "目标服务设置了禁止内嵌（X-Frame-Options / CSP）"}
-                </p>
-                <button
-                  type="button"
-                  onClick={handleOpenExternal}
-                  disabled={!resolvedUrl}
-                  className={`${PRIMARY_BTN_CLASS} mt-4`}
+                <span
+                  className="optical-tabular min-w-0 flex-1 truncate font-mono text-[11px] text-ink-muted"
+                  title={resolvedUrl || "尚未解析到 WebUI 地址"}
                 >
-                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                  在系统浏览器中打开
-                </button>
+                  {resolvedUrl || "尚未解析到 WebUI 地址"}
+                </span>
               </div>
-            ) : (
-              <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center">
-                <Globe
-                  className="h-8 w-8 text-ink-subtle"
-                  aria-hidden="true"
-                />
-                <h3 className="mt-3 text-sm font-medium text-ink-primary">
-                  WebUI 服务未连接
-                </h3>
-                <p className="mx-auto mt-1.5 max-w-lg text-xs leading-5 text-ink-muted">
-                  {resolvedUrl
-                    ? `已配置地址 ${resolvedUrl}，点击下方按钮一键接管并启动 Web 服务。`
-                    : "该脚本尚未暴露 Web 服务端口，点击下方按钮尝试接管并自动启动。"}
-                </p>
+
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => {
                     void handleTakeover();
                   }}
                   disabled={busy !== null}
-                  className={`${PRIMARY_BTN_CLASS} mt-4`}
+                  className={isOnline ? GHOST_BTN_CLASS : PRIMARY_BTN_CLASS}
                 >
                   {busy === "takeover" ? (
                     <Loader2
@@ -791,13 +629,171 @@ export function WebuiView() {
                   ) : (
                     <Play className="h-3.5 w-3.5" aria-hidden="true" />
                   )}
-                  一键接管并启动 WebUI
+                  接管 / 启动 WebUI
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handleReload();
+                  }}
+                  disabled={!isOnline || busy !== null || embedBlocked}
+                  className={GHOST_BTN_CLASS}
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  重新加载
+                </button>
+                {!embedBlocked ? (
+                  <button
+                    type="button"
+                    onClick={handleOpenExternal}
+                    disabled={!resolvedUrl}
+                    className={GHOST_BTN_CLASS}
+                  >
+                    <ExternalLink
+                      className="h-3.5 w-3.5"
+                      aria-hidden="true"
+                    />
+                    在系统浏览器中打开
+                  </button>
+                ) : null}
+                {canStop ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void handleStop();
+                    }}
+                    disabled={!canStop || busy !== null}
+                    className={DANGER_BTN_CLASS}
+                  >
+                    {busy === "stop" ? (
+                      <Loader2
+                        className="h-3.5 w-3.5 animate-spin"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Square className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    停止 Web 服务
+                  </button>
+                ) : null}
               </div>
-            )}
-          </section>
+            </div>
+          ) : null}
         </div>
       ) : null}
+
+      <section
+        ref={viewportRef}
+        className="relative min-h-0 flex-1 overflow-hidden bg-canvas"
+      >
+        {!activeTool ? (
+          <div className="flex h-full w-full items-center justify-center p-6">
+            <div className="w-full max-w-sm rounded-xl border border-divider/60 bg-surface-1 px-5 py-5 text-center">
+              <Globe
+                className="mx-auto h-7 w-7 text-ink-subtle"
+                aria-hidden="true"
+              />
+              <h3 className="mt-2.5 text-sm font-medium text-ink-primary">
+                尚未配置 WebUI 工具
+              </h3>
+              <p className="mt-1.5 text-xs leading-5 text-ink-muted">
+                请先在「游戏与脚本」为脚本卡片绑定支持 WebUI 的适配器，或填写
+                <span className="font-mono text-[11px] text-ink-secondary">
+                  {" "}web_ui_url
+                </span>
+                （例如
+                <span className="font-mono text-[11px] text-ink-secondary">
+                  {" "}http://127.0.0.1:8080
+                </span>
+                ）。
+              </p>
+            </div>
+          </div>
+        ) : nativeModeActive ? (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
+            <p className="optical-tabular max-w-lg break-all text-center font-mono text-[11px] text-ink-muted">
+              原生 Tauri WebView 已挂载 ({resolvedUrl})
+            </p>
+          </div>
+        ) : iframeModeActive ? (
+          <>
+            {nativeFallback ? (
+              <div
+                className="absolute left-1/2 top-3 z-10 max-w-[90%] -translate-x-1/2 rounded-full bg-surface-2 px-3 py-1.5 text-center text-[11px] text-status-warning"
+                role="status"
+              >
+                原生子 WebView 挂载失败，已自动回退为内嵌框架模式
+              </div>
+            ) : null}
+            <iframe
+              key={iframeKey}
+              title={activeTool.name || activeTool.id}
+              src={resolvedUrl}
+              className="h-full w-full border-0 bg-white"
+            />
+          </>
+        ) : embedBlocked ? (
+          <div className="flex h-full w-full items-center justify-center p-6">
+            <div className="w-full max-w-md rounded-xl border border-divider/60 bg-surface-1 px-5 py-5 text-center">
+              <Globe
+                className="mx-auto h-7 w-7 text-ink-subtle"
+                aria-hidden="true"
+              />
+              <h3 className="mt-2.5 text-sm font-medium text-ink-primary">
+                目标服务禁止内嵌
+              </h3>
+              <p className="mt-1.5 break-words text-xs leading-5 text-ink-muted">
+                {blockReason ||
+                  "目标服务设置了禁止内嵌（X-Frame-Options / CSP）"}
+              </p>
+              <button
+                type="button"
+                onClick={handleOpenExternal}
+                disabled={!resolvedUrl}
+                className={`${PRIMARY_BTN_CLASS} mt-3`}
+              >
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                在系统浏览器中打开
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex h-full w-full items-center justify-center p-6">
+            <div className="w-full max-w-md rounded-xl border border-divider/60 bg-surface-1 px-5 py-5 text-center">
+              <Globe
+                className="mx-auto h-7 w-7 text-ink-subtle"
+                aria-hidden="true"
+              />
+              <h3 className="mt-2.5 text-sm font-medium text-ink-primary">
+                WebUI 服务未连接
+              </h3>
+              <p className="mt-1.5 text-xs leading-5 text-ink-muted">
+                {resolvedUrl
+                  ? `已配置地址 ${resolvedUrl}，点击下方按钮一键接管并启动 Web 服务。`
+                  : "该脚本尚未暴露 Web 服务端口，点击下方按钮尝试接管并自动启动。"}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  void handleTakeover();
+                }}
+                disabled={busy !== null}
+                className={`${PRIMARY_BTN_CLASS} mt-3`}
+              >
+                {busy === "takeover" ? (
+                  <Loader2
+                    className="h-3.5 w-3.5 animate-spin"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                启动并接管
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

@@ -690,13 +690,19 @@ describe("ToolsWorkspaceView · Games CRUD & window control", () => {
     apiMock.probePcLaunch.mockResolvedValue(probeResponse);
 
     renderWithOptical(<ToolsWorkspaceView />);
-    const calibrateButton = await screen.findByRole("button", {
-      name: "窗口校准",
+    const calibrateHeader = await screen.findByRole("button", {
+      name: "展开窗口控制与校准",
     });
-    fireEvent.click(calibrateButton);
+    expect(screen.queryByRole("button", { name: "窗口校准" })).not.toBeInTheDocument();
+    expect(calibrateHeader).toHaveAttribute("aria-expanded", "false");
+    expect(within(calibrateHeader).getByText("窗口控制与校准")).toBeInTheDocument();
+    fireEvent.click(calibrateHeader);
     await waitFor(() =>
-      expect(calibrateButton).toHaveAttribute("aria-pressed", "true"),
+      expect(calibrateHeader).toHaveAttribute("aria-expanded", "true"),
     );
+    expect(
+      screen.getByRole("button", { name: "收起窗口控制与校准" }),
+    ).toBeInTheDocument();
 
     const probeButton = await screen.findByRole("button", {
       name: "自查启动参数",
@@ -965,10 +971,22 @@ describe("ToolCard · runtime & config invariants", () => {
     });
     renderToolCard(tool);
 
+    const cardHeader = screen.getByRole("button", { name: "收起配置" });
+    expect(cardHeader).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(cardHeader);
+    expect(screen.getByRole("button", { name: "展开配置" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
     fireEvent.click(screen.getByRole("button", { name: "展开配置" }));
+    expect(screen.getByRole("button", { name: "收起配置" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
     const cliInput = await screen.findByLabelText("CLI 参数 (cli_args)");
     fireEvent.change(cliInput, { target: { value: "--new --fast" } });
 
+    fireEvent.click(screen.getByRole("button", { name: /看门狗/ }));
     const watchdogSwitch = screen.getByRole("switch", {
       name: "启用看门狗监控",
     });

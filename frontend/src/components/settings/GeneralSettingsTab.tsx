@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
+  Check,
   Download,
   ExternalLink,
   FolderOpen,
@@ -11,7 +12,6 @@ import {
   Save,
   Settings,
   TriangleAlert,
-  Type,
 } from "lucide-react";
 import * as apiClient from "../../api/client.js";
 import {
@@ -35,6 +35,7 @@ import type {
 } from "../../api/types.js";
 import * as tauriLib from "../../lib/tauri.js";
 import {
+  OpticalCollapse,
   OpticalSegmentedControl,
   OpticalSelect,
   useOpticalConfig,
@@ -49,6 +50,14 @@ import { ConfirmDialog } from "../shell/ConfirmDialog.js";
 type NormalizedSettings = Required<GlobalPresetSettings>;
 type OnOffChoice = "on" | "off";
 type UiDensityChoice = "comfortable" | "compact";
+type MotionChoice = "standard" | "reduced";
+
+interface ThemePresetOption {
+  value: OpticalTheme;
+  label: string;
+  sublabel: string;
+  dots: readonly [string, string, string];
+}
 
 interface LifecyclePromptLike {
   title: string;
@@ -107,10 +116,36 @@ const DEFAULT_SETTINGS: NormalizedSettings = {
   auto_start_on_boot: false,
 };
 
-const THEME_OPTIONS: readonly OpticalSegmentedOption<OpticalTheme>[] = [
-  { value: "oled", label: "OLED 纯黑" },
-  { value: "deep-cyan", label: "Obsidian 暗色" },
-  { value: "white", label: "Alabaster 亮色" },
+const THEME_PRESETS: readonly ThemePresetOption[] = [
+  {
+    value: "oled",
+    label: "OLED 纯黑",
+    sublabel: "纯黑高对比",
+    dots: ["#000000", "#121215", "#e4e4e7"],
+  },
+  {
+    value: "deep-cyan",
+    label: "Obsidian 暗色",
+    sublabel: "Deep Cyan 深青",
+    dots: ["#071014", "#0f232b", "#38bdf8"],
+  },
+  {
+    value: "eclipse-red",
+    label: "Eclipse Red",
+    sublabel: "蚀红低蓝光",
+    dots: ["#110709", "#241015", "#fb7185"],
+  },
+  {
+    value: "white",
+    label: "Alabaster 亮色",
+    sublabel: "柔和浅色",
+    dots: ["#f8fafc", "#e2e8f0", "#0f172a"],
+  },
+];
+
+const MOTION_OPTIONS: readonly OpticalSegmentedOption<MotionChoice>[] = [
+  { value: "standard", label: "标准" },
+  { value: "reduced", label: "减弱" },
 ];
 
 const ON_OFF_OPTIONS: readonly OpticalSegmentedOption<OnOffChoice>[] = [
@@ -154,7 +189,7 @@ const ACTIVE_TASK_STATUSES = new Set([
 const POLL_INTERVAL_MS = 1500;
 
 const INPUT_FRAME_CLASS =
-  "optical-prism prism-focus-within rounded-opt-md bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover";
+  "optical-prism prism-focus-within rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover";
 
 function toText(value: unknown, fallback: string): string {
   return typeof value === "string" ? value : fallback;
@@ -292,7 +327,7 @@ function StatusPill({
 
 function ReadoutTile({ label, value }: { label: string; value: string }) {
   return (
-    <div className="min-w-0 rounded-opt-md bg-surface-2 px-4 py-3">
+    <div className="min-w-0 rounded-xl bg-surface-2 px-4 py-3">
       <p className="gab-eyebrow">{label}</p>
       <p className="optical-tabular mt-1 truncate font-mono text-sm text-ink-primary">
         {value}
@@ -1033,7 +1068,7 @@ export function GeneralSettingsTab() {
   return (
     <div className="space-y-4" data-testid="general-settings-tab">
       {/* ------------------------------------------------------------------ */}
-      {/* Section 1 · 4D Optical Lens Lab                                    */}
+      {/* Section 1 · Appearance & 4D Optical Theme                          */}
       {/* ------------------------------------------------------------------ */}
       <section className="rounded-2xl bg-surface-1 p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1043,12 +1078,12 @@ export function GeneralSettingsTab() {
               aria-hidden="true"
             />
             <div className="min-w-0">
-              <p className="gab-eyebrow">4D OPTICAL LAB · OPTICAL LENS V3.0</p>
+              <p className="gab-eyebrow">APPEARANCE · 4D OPTICAL LENS V3.0</p>
               <h2 className="mt-1 text-base font-medium text-ink-primary">
-                4D 光学主题实验室
+                外观与 4D 光学主题
               </h2>
               <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">
-                Optical Lens v3.0 Live Controls
+                统一管理主题预设、色散、环境光晕、字体与动效偏好，实时生效并自动持久化
               </p>
             </div>
           </div>
@@ -1057,70 +1092,124 @@ export function GeneralSettingsTab() {
           </span>
         </div>
 
-        <div className="mt-4 rounded-opt-md bg-surface-2 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="flex items-center gap-1.5 text-xs font-medium text-ink-primary">
-                <Type className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
-                表面阶梯
-              </p>
-              <p className="mt-0.5 text-[11px] text-ink-muted">
-                data-theme · 切换 Z0–Z3 表面与墨色阶梯
-              </p>
+        {/* 4D optical theme presets */}
+        <div
+          role="radiogroup"
+          aria-label="表面阶梯"
+          className="mt-4 grid grid-cols-2 gap-2.5 lg:grid-cols-4"
+        >
+          {THEME_PRESETS.map((opt) => {
+            const active = config.theme === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                aria-label={opt.label}
+                onClick={() => updateConfig({ theme: opt.value })}
+                className={`relative flex flex-col gap-2.5 rounded-xl p-3 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/50 ${
+                  active
+                    ? "bg-surface-3 ring-2 ring-accent-fg"
+                    : "bg-surface-2 hover:bg-surface-hover"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1" aria-hidden="true">
+                    {opt.dots.map((color) => (
+                      <span
+                        key={color}
+                        className="h-3.5 w-3.5 rounded-full ring-1 ring-inset ring-black/15 dark:ring-white/15"
+                        style={{ backgroundColor: color }}
+                      />
+                    ))}
+                  </span>
+                  {active ? (
+                    <span
+                      className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-accent-bg text-accent-fg"
+                      aria-hidden="true"
+                    >
+                      <Check className="h-3 w-3" />
+                    </span>
+                  ) : null}
+                </div>
+                <span className="min-w-0">
+                  <span className="block truncate text-xs font-medium text-ink-primary">
+                    {opt.label}
+                  </span>
+                  <span className="mt-0.5 block truncate text-[11px] text-ink-muted">
+                    {opt.sublabel}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Optical rendering controls */}
+        <div className="mt-3 grid grid-cols-1 gap-2.5 md:grid-cols-2">
+          <div className="rounded-xl bg-surface-1 p-3.5 ring-1 ring-divider/60">
+            <p className="text-xs font-medium text-ink-primary">APO 色散</p>
+            <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">
+              APO 单色聚光与色散棱镜
+            </p>
+            <div className="mt-2.5">
+              <OpticalSegmentedControl<OnOffChoice>
+                options={ON_OFF_OPTIONS}
+                value={config.prism === "apo" ? "on" : "off"}
+                onChange={(value: OnOffChoice) =>
+                  updateConfig({ prism: value === "on" ? "apo" : "on" })
+                }
+                ariaLabel="APO 色散"
+              />
             </div>
-            <OpticalSegmentedControl
-              options={THEME_OPTIONS}
-              value={config.theme}
-              onChange={(theme: OpticalTheme) => updateConfig({ theme })}
-              ariaLabel="表面阶梯"
-            />
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-divider/60 pt-3">
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-ink-primary">APO 色散</p>
-              <p className="mt-0.5 text-[11px] text-ink-muted">
-                data-prism · APO 单色聚光与色散棱镜
-              </p>
+          <div className="rounded-xl bg-surface-1 p-3.5 ring-1 ring-divider/60">
+            <p className="text-xs font-medium text-ink-primary">环境光晕</p>
+            <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">
+              Ambient 环境光谱呼吸
+            </p>
+            <div className="mt-2.5">
+              <OpticalSegmentedControl<OnOffChoice>
+                options={ON_OFF_OPTIONS}
+                value={config.ambient}
+                onChange={(ambient: OnOffChoice) => updateConfig({ ambient })}
+                ariaLabel="环境光晕"
+              />
             </div>
-            <OpticalSegmentedControl
-              options={ON_OFF_OPTIONS}
-              value={config.prism === "apo" ? "on" : "off"}
-              onChange={(value: OnOffChoice) =>
-                updateConfig({ prism: value === "on" ? "apo" : "on" })
-              }
-              ariaLabel="APO 色散"
-            />
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-divider/60 pt-3">
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-ink-primary">环境光晕</p>
-              <p className="mt-0.5 text-[11px] text-ink-muted">
-                data-ambient · Ambient 环境光谱呼吸
-              </p>
+          <div className="rounded-xl bg-surface-1 p-3.5 ring-1 ring-divider/60">
+            <p className="text-xs font-medium text-ink-primary">字体体系</p>
+            <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">
+              Geist / Inter 字体预设
+            </p>
+            <div className="mt-2.5">
+              <OpticalSegmentedControl<OpticalFontPreset>
+                options={FONT_OPTIONS}
+                value={config.font}
+                onChange={(font: OpticalFontPreset) => updateConfig({ font })}
+                ariaLabel="字体体系"
+              />
             </div>
-            <OpticalSegmentedControl
-              options={ON_OFF_OPTIONS}
-              value={config.ambient}
-              onChange={(ambient: OnOffChoice) => updateConfig({ ambient })}
-              ariaLabel="环境光晕"
-            />
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-divider/60 pt-3">
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-ink-primary">字体体系</p>
-              <p className="mt-0.5 text-[11px] text-ink-muted">
-                data-font · Geist / Inter 字体预设
-              </p>
+          <div className="rounded-xl bg-surface-1 p-3.5 ring-1 ring-divider/60">
+            <p className="text-xs font-medium text-ink-primary">界面动效</p>
+            <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">
+              标准动效或减弱动画与毛玻璃
+            </p>
+            <div className="mt-2.5">
+              <OpticalSegmentedControl<MotionChoice>
+                options={MOTION_OPTIONS}
+                value={config.reduced ? "reduced" : "standard"}
+                onChange={(value: MotionChoice) =>
+                  updateConfig({ reduced: value === "reduced" })
+                }
+                ariaLabel="界面动效"
+              />
             </div>
-            <OpticalSegmentedControl
-              options={FONT_OPTIONS}
-              value={config.font}
-              onChange={(font: OpticalFontPreset) => updateConfig({ font })}
-              ariaLabel="字体体系"
-            />
           </div>
         </div>
       </section>
@@ -1162,7 +1251,7 @@ export function GeneralSettingsTab() {
         ) : null}
 
         {/* Tray & startup */}
-        <div className="mt-4 rounded-opt-md bg-surface-2 p-4">
+        <div className="mt-4 rounded-xl bg-surface-2 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="flex items-center gap-1.5 text-xs font-medium text-ink-primary">
@@ -1232,7 +1321,7 @@ export function GeneralSettingsTab() {
         </div>
 
         {/* Execution & logging preferences */}
-        <div className="mt-3 rounded-opt-md bg-surface-2 p-4">
+        <div className="mt-3 rounded-xl bg-surface-2 p-4">
           <div>
             <p className="text-xs font-medium text-ink-primary">
               执行与日志偏好
@@ -1341,7 +1430,7 @@ export function GeneralSettingsTab() {
         </div>
 
         {/* Default emulator directory */}
-        <div className="mt-3 rounded-opt-md bg-surface-2 p-4">
+        <div className="mt-3 rounded-xl bg-surface-2 p-4">
           <label
             htmlFor="general-default-emulator-dir"
             className="block text-xs font-medium text-ink-primary"
@@ -1382,7 +1471,7 @@ export function GeneralSettingsTab() {
         </div>
 
         {/* Network & proxy */}
-        <div className="mt-3 rounded-opt-md bg-surface-2 p-4">
+        <div className="mt-3 rounded-xl bg-surface-2 p-4">
           <div>
             <p className="text-xs font-medium text-ink-primary">
               网络加速与代理
@@ -1411,7 +1500,7 @@ export function GeneralSettingsTab() {
 
         {autostartWarning ? (
           <p
-            className="mt-3 flex items-start gap-1.5 rounded-opt-md bg-surface-2 px-3 py-2 text-[11px] leading-5 text-status-warning"
+            className="mt-3 flex items-start gap-1.5 rounded-xl bg-surface-2 px-3 py-2 text-[11px] leading-5 text-status-warning"
             role="status"
           >
             <TriangleAlert
@@ -1475,7 +1564,7 @@ export function GeneralSettingsTab() {
           </span>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-opt-md bg-surface-2 p-4">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface-2 p-4">
           <div className="min-w-0">
             <p className="text-xs font-medium text-ink-primary">
               平滑重启与彻底退出
@@ -1570,53 +1659,61 @@ export function GeneralSettingsTab() {
           </p>
         ) : null}
 
-        {releaseNotes ? (
-          <div className="mt-3 rounded-opt-md bg-surface-2 p-3">
-            <p className="gab-eyebrow">RELEASE NOTES</p>
-            <pre className="optical-thin-scroll mt-1.5 max-h-40 overflow-y-auto whitespace-pre-wrap break-words font-sans text-[11px] leading-5 text-ink-secondary">
-              {releaseNotes}
-            </pre>
-          </div>
-        ) : null}
-
-        {showTaskProgress && task ? (
-          <div
-            className="mt-3 rounded-opt-md bg-surface-2 p-3"
-            role="status"
-            aria-live="polite"
-          >
-            <div className="flex items-center justify-between gap-2 text-[11px] leading-4">
-              <span
-                className={`min-w-0 truncate ${
-                  taskStatus === "failed"
-                    ? "text-status-danger"
-                    : "text-ink-muted"
-                }`.trim()}
-              >
-                {task.message ||
-                  (taskStatus === "failed"
-                    ? "GAB 更新失败"
-                    : `GAB 更新中 · ${taskStatus}`)}
-              </span>
-              <span className="optical-tabular shrink-0 font-mono text-ink-secondary">
-                {taskPercent}%
-              </span>
-            </div>
-            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
-              <div
-                className={`h-full rounded-full transition-[width] duration-200 ${
-                  taskStatus === "failed" ? "bg-status-danger" : "bg-accent-fg"
-                }`.trim()}
-                style={{ width: `${taskPercent}%` }}
-              />
-            </div>
-            {task.error ? (
-              <p className="mt-1.5 text-[11px] leading-4 text-status-danger">
-                {task.error}
-              </p>
+        <OpticalCollapse open={Boolean(releaseNotes)}>
+          <div className="pt-3">
+            {releaseNotes ? (
+              <div className="rounded-xl bg-surface-2 p-3">
+                <p className="gab-eyebrow">RELEASE NOTES</p>
+                <pre className="optical-thin-scroll mt-1.5 max-h-40 overflow-y-auto whitespace-pre-wrap break-words font-sans text-[11px] leading-5 text-ink-secondary">
+                  {releaseNotes}
+                </pre>
+              </div>
             ) : null}
           </div>
-        ) : null}
+        </OpticalCollapse>
+
+        <OpticalCollapse open={showTaskProgress}>
+          <div className="pt-3">
+            {showTaskProgress && task ? (
+              <div
+                className="rounded-xl bg-surface-2 p-3"
+                role="status"
+                aria-live="polite"
+              >
+                <div className="flex items-center justify-between gap-2 text-[11px] leading-4">
+                  <span
+                    className={`min-w-0 truncate ${
+                      taskStatus === "failed"
+                        ? "text-status-danger"
+                        : "text-ink-muted"
+                    }`.trim()}
+                  >
+                    {task.message ||
+                      (taskStatus === "failed"
+                        ? "GAB 更新失败"
+                        : `GAB 更新中 · ${taskStatus}`)}
+                  </span>
+                  <span className="optical-tabular shrink-0 font-mono text-ink-secondary">
+                    {taskPercent}%
+                  </span>
+                </div>
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
+                  <div
+                    className={`h-full rounded-full transition-[width] duration-200 ${
+                      taskStatus === "failed" ? "bg-status-danger" : "bg-accent-fg"
+                    }`.trim()}
+                    style={{ width: `${taskPercent}%` }}
+                  />
+                </div>
+                {task.error ? (
+                  <p className="mt-1.5 text-[11px] leading-4 text-status-danger">
+                    {task.error}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        </OpticalCollapse>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-divider/60 pt-4">
           <div className="flex flex-wrap items-center gap-2">
@@ -1659,7 +1756,7 @@ export function GeneralSettingsTab() {
         </div>
         {hasUpdate && applyBlockReason ? (
           <p
-            className="mt-3 flex items-start gap-1.5 rounded-opt-md bg-surface-2 px-3 py-2 text-[11px] leading-5 text-status-warning"
+            className="mt-3 flex items-start gap-1.5 rounded-xl bg-surface-2 px-3 py-2 text-[11px] leading-5 text-status-warning"
             role="status"
           >
             <TriangleAlert

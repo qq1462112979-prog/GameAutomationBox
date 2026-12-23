@@ -1,7 +1,6 @@
 import {
   ChevronLeft,
   ChevronRight,
-  Cpu,
   Maximize2,
   Minimize2,
   ShieldAlert,
@@ -48,40 +47,27 @@ export interface DiagnosticsRailProps {
 export const RIGHT_TAB_STORAGE_KEY = STORAGE_RIGHT_TAB;
 
 const RAIL_TABS: readonly { value: RailTab; label: string }[] = [
-  { value: "all", label: "全部显示" },
-  { value: "processes", label: "进程监控" },
-  { value: "terminal", label: "终端日志" },
-  { value: "diagnostics", label: "异常诊断" },
+  { value: "all", label: "全部" },
+  { value: "processes", label: "进程" },
+  { value: "terminal", label: "终端" },
+  { value: "diagnostics", label: "异常" },
 ];
-
-function renderTabIcon(tab: RailTab) {
-  if (tab === "processes") {
-    return <Cpu className="h-3 w-3 shrink-0" aria-hidden="true" />;
-  }
-  if (tab === "terminal") {
-    return <Terminal className="h-3 w-3 shrink-0" aria-hidden="true" />;
-  }
-  if (tab === "diagnostics") {
-    return <ShieldAlert className="h-3 w-3 shrink-0" aria-hidden="true" />;
-  }
-  return null;
-}
 
 function tabButtonClass(active: boolean): string {
   return [
-    "relative inline-flex h-9 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1 whitespace-nowrap px-1.5 text-[11px] font-medium transition-colors duration-150",
+    "relative flex h-9 min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap border-b-2 px-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-status-success/50",
     active
-      ? "bg-surface-1 text-status-success"
-      : "bg-surface-2 text-ink-muted hover:bg-surface-hover hover:text-ink-primary",
+      ? "border-status-success text-ink-primary"
+      : "border-transparent text-ink-muted hover:text-ink-primary",
   ].join(" ");
 }
 
 function tabBadgeClass(active: boolean, tone: "default" | "danger" = "default"): string {
   if (tone === "danger") {
-    return "optical-tabular inline-flex min-w-4 shrink-0 items-center justify-center rounded-full bg-surface-3 px-1 py-0.5 font-mono text-[9px] font-semibold text-status-danger";
+    return "optical-tabular inline-flex min-w-4 shrink-0 items-center justify-center rounded-full bg-status-danger/15 px-1 py-0.5 font-mono text-[9px] font-semibold leading-none text-status-danger";
   }
   return [
-    "optical-tabular inline-flex min-w-4 shrink-0 items-center justify-center rounded-full px-1 py-0.5 font-mono text-[9px] font-medium",
+    "optical-tabular inline-flex min-w-4 shrink-0 items-center justify-center rounded-full px-1 py-0.5 font-mono text-[9px] font-medium leading-none",
     active ? "bg-accent-bg text-accent-fg" : "bg-surface-3 text-ink-secondary",
   ].join(" ");
 }
@@ -198,32 +184,23 @@ export function DiagnosticsRail({
     return (
       <>
         <aside
-          className="flex w-11 shrink-0 flex-col items-center gap-3 rounded-2xl bg-surface-1 py-3"
+          className="flex h-full min-h-0 w-11 shrink-0 flex-col overflow-hidden border-l border-divider/40 bg-surface-1"
           aria-label="实时诊断边栏"
           data-collapsed="true"
         >
           <button
             type="button"
             onClick={handleExpand}
-            className="optical-btn-tonal inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
-            aria-label="展开诊断边栏"
-            title="展开边栏"
+            className="gab-tab-fade-enter group flex h-full w-full cursor-pointer flex-col items-center gap-3 py-3 transition-colors duration-150 hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-status-success/50"
+            aria-label="展开诊断侧栏"
+            title="展开诊断侧栏"
           >
-            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-          </button>
+            <span className="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-ink-secondary transition-colors duration-150 group-hover:bg-surface-3 group-hover:text-ink-primary">
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            </span>
 
-          {anomalyCount > 0 ? (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  handleTabChange("diagnostics");
-                  handleExpand();
-                }}
-                className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-status-danger/15 text-status-danger transition-colors duration-150 hover:bg-status-danger/25"
-                aria-label={`查看异常诊断：${anomalyCount} 条异常`}
-                title={`${anomalyCount} 条异常 · 点击查看异常诊断`}
-              >
+            {anomalyCount > 0 ? (
+              <span className="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-status-danger/15 text-status-danger">
                 <ShieldAlert className="h-4 w-4" aria-hidden="true" />
                 <span
                   className="optical-tabular absolute -right-1 -top-1 inline-flex min-w-4 items-center justify-center rounded-full bg-status-danger px-1 py-0.5 font-mono text-[9px] font-semibold leading-none text-canvas"
@@ -231,28 +208,21 @@ export function DiagnosticsRail({
                 >
                   {anomalyBadgeText}
                 </span>
-              </button>
-              <span
-                className="optical-tabular inline-flex min-w-5 animate-pulse items-center justify-center rounded-full bg-status-danger px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-canvas"
-                title={`${anomalyCount} 条异常`}
-                aria-label={`${anomalyCount} 条异常`}
-              >
-                {anomalyBadgeText}
               </span>
-            </>
-          ) : null}
+            ) : null}
 
-          {hasRunning ? (
-            <span
-              className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-status-info"
-              title="运行中"
-              aria-label="运行中"
-            />
-          ) : null}
+            {hasRunning ? (
+              <span
+                className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-status-info"
+                title="运行中"
+                aria-label="运行中"
+              />
+            ) : null}
 
-          <div className="select-none text-[11px] font-medium tracking-[0.2em] text-ink-secondary [writing-mode:vertical-rl]">
-            实时诊断
-          </div>
+            <span className="select-none text-[11px] font-medium tracking-[0.2em] text-ink-secondary [writing-mode:vertical-rl]">
+              监控诊断
+            </span>
+          </button>
         </aside>
         {drawer}
       </>
@@ -268,115 +238,124 @@ export function DiagnosticsRail({
   return (
     <>
       <aside
-        className={[
-          "flex w-full shrink-0 flex-col gap-0 rounded-2xl bg-surface-1",
-          effectiveWide ? "xl:w-[660px]" : "xl:w-[480px]",
-        ].join(" ")}
+        className="flex h-full min-h-0 w-full min-w-0 shrink-0 flex-col overflow-hidden border-l border-divider/40 bg-surface-1"
         aria-label="右侧诊断与监控"
         data-collapsed="false"
         data-wide={effectiveWide ? "true" : "false"}
       >
-        <div className="sticky top-0 z-10 rounded-t-2xl bg-surface-1">
-          <header className="flex min-h-11 items-center justify-between gap-2 px-3 py-2">
-            <div className="flex min-w-0 items-center gap-2">
-              <Terminal className="h-4 w-4 shrink-0 text-status-success" aria-hidden="true" />
-              <span className="truncate text-sm font-medium text-ink-primary">
-                实时监控与诊断
+        <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-divider/40 bg-surface-1 px-3.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <Terminal className="h-4 w-4 shrink-0 text-status-success" aria-hidden="true" />
+            <span className="truncate text-sm font-semibold text-ink-primary">
+              实时监控与诊断
+            </span>
+            {runningToolCount > 0 ? (
+              <span className="optical-tabular inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 font-mono text-[10px] text-status-info">
+                <span className="h-1.5 w-1.5 rounded-full bg-status-info" aria-hidden="true" />
+                {runningToolCount} 运行
               </span>
-              {runningToolCount > 0 ? (
-                <span className="optical-tabular inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 font-mono text-[10px] text-status-info">
-                  <span className="h-1.5 w-1.5 rounded-full bg-status-info" aria-hidden="true" />
-                  {runningToolCount} 运行
-                </span>
-              ) : null}
-              {anomalyCount > 0 ? (
-                <span className="optical-tabular inline-flex shrink-0 items-center rounded-full bg-surface-2 px-2 py-0.5 font-mono text-[10px] font-semibold text-status-danger">
-                  {anomalyCount} 异常
-                </span>
-              ) : null}
-            </div>
-
-            <div className="flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                onClick={handleToggleWide}
-                className="optical-btn-ghost inline-flex h-7 items-center justify-center gap-1 rounded-full px-2 text-[10px] font-medium text-ink-secondary"
-                aria-label={effectiveWide ? "切换为窄栏" : "切换为宽栏"}
-                title={`切换边栏宽度 (480px / 660px) · ${effectiveWide ? "窄栏" : "宽栏"}`}
-              >
-                {effectiveWide ? (
-                  <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
-                ) : (
-                  <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                <span>{effectiveWide ? "窄栏" : "宽栏"}</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleCollapse}
-                className="optical-btn-ghost inline-flex h-7 w-7 items-center justify-center rounded-full"
-                aria-label="收起边栏"
-                title="收起边栏"
-              >
-                <ChevronRight className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-          </header>
-
-          <div
-            className="flex h-9 items-stretch overflow-x-auto border-b border-divider bg-surface-2"
-            role="tablist"
-            aria-label="右侧监控面板筛选"
-          >
-            {RAIL_TABS.map((item) => {
-              const active = effectiveTab === item.value;
-              const badge =
-                item.value === "processes"
-                  ? activeProcessCount
-                  : item.value === "diagnostics"
-                    ? anomalyCount
-                    : null;
-              return (
-                <button
-                  key={item.value}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => handleTabChange(item.value)}
-                  className={tabButtonClass(active)}
-                >
-                  {renderTabIcon(item.value)}
-                  <span>{item.label}</span>
-                  {badge !== null ? (
-                    <span
-                      className={tabBadgeClass(
-                        active,
-                        item.value === "diagnostics" && badge > 0 ? "danger" : "default"
-                      )}
-                    >
-                      {badge}
-                    </span>
-                  ) : null}
-                  {active ? (
-                    <span
-                      className="absolute inset-x-0 bottom-0 h-0.5 bg-status-success"
-                      aria-hidden="true"
-                    />
-                  ) : null}
-                </button>
-              );
-            })}
+            ) : null}
+            {anomalyCount > 0 ? (
+              <span className="optical-tabular inline-flex shrink-0 items-center rounded-full bg-status-danger/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-status-danger">
+                {anomalyCount} 异常
+              </span>
+            ) : null}
           </div>
+
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={handleToggleWide}
+              className="optical-btn-ghost inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-lg px-2 text-[11px] font-medium"
+              aria-label={effectiveWide ? "切换为标准宽度" : "切换为宽栏"}
+              title={`切换边栏宽度 (标准 / 宽栏) · 当前${effectiveWide ? "宽栏" : "标准"}`}
+            >
+              {effectiveWide ? (
+                <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>{effectiveWide ? "标准" : "宽栏"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleCollapse}
+              className="optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+              aria-label="收起诊断侧栏"
+              title="收起诊断侧栏"
+            >
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </header>
+
+        <div
+          className="grid shrink-0 grid-cols-4 items-stretch border-b border-divider/40 bg-surface-1 px-2"
+          role="tablist"
+          aria-label="右侧监控面板筛选"
+        >
+          {RAIL_TABS.map((item) => {
+            const active = effectiveTab === item.value;
+            const badge =
+              item.value === "processes"
+                ? activeProcessCount
+                : item.value === "diagnostics"
+                  ? anomalyCount
+                  : null;
+            return (
+              <button
+                key={item.value}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => handleTabChange(item.value)}
+                className={tabButtonClass(active)}
+              >
+                <span className="truncate">{item.label}</span>
+                {badge !== null ? (
+                  <span
+                    className={tabBadgeClass(
+                      active,
+                      item.value === "diagnostics" && badge > 0 ? "danger" : "default"
+                    )}
+                  >
+                    {badge > 99 ? "99+" : badge}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
         </div>
 
         <div
           key={fadeKey}
-          className="gab-tab-fade-enter flex flex-col gap-3 p-2.5"
+          className="gab-scroll-thin gab-tab-fade-enter min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-3 [scrollbar-gutter:stable]"
         >
-          {showCockpit ? <CockpitCard onRequestConfirm={onRequestConfirm} /> : null}
-          {showProcesses ? <ProcessMonitorPanel onRequestConfirm={onRequestConfirm} /> : null}
-          {showTerminal ? <TerminalPanel onRequestConfirm={onRequestConfirm} /> : null}
-          {showDiagnostics ? <AnomaliesPanel onOpenHistoryLog={handleOpenHistoryLog} /> : null}
+          <div className="flex min-w-0 flex-col gap-2.5">
+            {showCockpit ? (
+              <div className="min-w-0 shrink-0">
+                <CockpitCard onRequestConfirm={onRequestConfirm} />
+              </div>
+            ) : null}
+            {showProcesses ? (
+              <div className="min-w-0 shrink-0">
+                <ProcessMonitorPanel onRequestConfirm={onRequestConfirm} />
+              </div>
+            ) : null}
+            {showTerminal ? (
+              <div className="min-w-0 shrink-0">
+                <TerminalPanel
+                  onRequestConfirm={onRequestConfirm}
+                  standalone={effectiveTab === "terminal"}
+                />
+              </div>
+            ) : null}
+            {showDiagnostics ? (
+              <div className="min-w-0 shrink-0">
+                <AnomaliesPanel onOpenHistoryLog={handleOpenHistoryLog} />
+              </div>
+            ) : null}
+          </div>
         </div>
       </aside>
 

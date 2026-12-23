@@ -1,5 +1,12 @@
-import { ChevronDown, RefreshCw, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, Cpu, RefreshCw, Trash2, X } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import {
   ApiError,
   fetchGameProcesses,
@@ -16,7 +23,7 @@ import type {
 import { GameIcon, type GameIconGame } from "../../lib/icons.js";
 import { formatMemoryMb } from "../../lib/logFormat.js";
 import { useCollapseMemory } from "../../lib/uiMemory.js";
-import { OpticalScrollArea } from "../../optical/react/index.js";
+import { OpticalCollapse } from "../../optical/react/index.js";
 import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
 import type { ConfirmRequest } from "./DiagnosticsRail.js";
 
@@ -171,6 +178,17 @@ export function ProcessMonitorPanel({ onRequestConfirm }: ProcessMonitorPanelPro
   } = useGabStore();
   const toast = useGabToast();
   const [open, setIsOpen] = useCollapseMemory("process_monitor", true);
+  const toggleOpen = useCallback(() => setIsOpen((prev) => !prev), [setIsOpen]);
+  const handleHeaderKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (event.target !== event.currentTarget) return;
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        toggleOpen();
+      }
+    },
+    [toggleOpen]
+  );
 
   const [data, setData] = useState<GameProcessesPayload | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -381,36 +399,40 @@ export function ProcessMonitorPanel({ onRequestConfirm }: ProcessMonitorPanelPro
   const totalMemory = summary?.total_memory_mb ?? 0;
 
   return (
-    <section className="rounded-2xl bg-surface-1 p-4" aria-label="游戏与进程监控">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="gab-eyebrow">Process Monitor</p>
-          <h2 className="mt-1 text-sm font-medium text-ink-primary">游戏与进程</h2>
-          <p className="optical-tabular mt-1 font-mono text-[11px] text-ink-muted">
+    <section className="overflow-hidden rounded-xl bg-surface-2" aria-label="游戏与进程监控">
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        onClick={toggleOpen}
+        onKeyDown={handleHeaderKeyDown}
+        className="flex w-full cursor-pointer select-none items-center justify-between gap-2 px-3.5 py-2.5 transition-colors hover:bg-surface-3/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-status-success/50"
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <ChevronDown
+            className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
+              open ? "rotate-0" : "-rotate-90"
+            }`}
+            aria-hidden="true"
+          />
+          <Cpu className="h-[15px] w-[15px] shrink-0 text-ink-muted" aria-hidden="true" />
+          <h2 className="truncate text-sm font-semibold text-ink-primary">进程监控</h2>
+          <span className="optical-tabular inline-flex shrink-0 items-center rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[10px] font-medium text-ink-muted">
             {totalRunning} 个进程 · {formatMemoryMb(totalMemory)}
-          </p>
+          </span>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            aria-expanded={open}
-            onClick={() => setIsOpen((prev) => !prev)}
-            className="optical-btn-ghost inline-flex h-7 w-7 items-center justify-center rounded-full"
-            aria-label={open ? "收起进程监控" : "展开进程监控"}
-            title={open ? "收起进程监控" : "展开进程监控"}
-          >
-            <ChevronDown
-              className={`h-3.5 w-3.5 transition-transform duration-200 ${open ? "rotate-180" : ""}`}
-              aria-hidden="true"
-            />
-          </button>
+        <div
+          className="flex shrink-0 items-center gap-1"
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
           <button
             type="button"
             onClick={() => {
               void loadProcesses(true, true);
             }}
             disabled={refreshing}
-            className="optical-btn-ghost inline-flex h-7 w-7 items-center justify-center rounded-full disabled:opacity-50"
+            className="optical-btn-ghost inline-flex h-7 w-7 items-center justify-center rounded-lg disabled:opacity-50"
             aria-label="刷新进程状态"
             title="刷新进程状态"
           >
@@ -422,7 +444,7 @@ export function ProcessMonitorPanel({ onRequestConfirm }: ProcessMonitorPanelPro
           <button
             type="button"
             onClick={requestKillAll}
-            className="optical-btn-tonal inline-flex h-7 items-center justify-center gap-1 rounded-full px-2.5 text-[11px] font-medium"
+            className="optical-btn-tonal inline-flex h-7 items-center justify-center gap-1 rounded-lg px-2.5 text-[11px] font-medium"
             title="清理全部游戏与模拟器进程"
           >
             <Trash2 className="h-3 w-3" aria-hidden="true" />
@@ -431,36 +453,35 @@ export function ProcessMonitorPanel({ onRequestConfirm }: ProcessMonitorPanelPro
         </div>
       </div>
 
-      {open ? (
-        <>
+      <OpticalCollapse open={open}>
+        <div className="px-3 pb-3 pt-1">
           {error ? (
-            <p className="mt-2 text-[11px] text-status-danger" role="status">
+            <p className="mb-2 text-[11px] text-status-danger" role="status">
               {error}
             </p>
           ) : null}
 
           {data === null && !error ? (
-            <p className="mt-3 rounded-xl bg-surface-2 px-3 py-4 text-center text-xs text-ink-muted">
+            <p className="rounded-xl bg-surface-3/60 px-3 py-4 text-center text-xs text-ink-muted">
               正在读取进程列表…
             </p>
-          ) : grouped.length === 0 ? (
-            <p className="mt-3 rounded-xl bg-surface-2 px-3 py-4 text-center text-xs text-ink-muted">
+          ) : null}
+          {data !== null && grouped.length === 0 ? (
+            <p className="rounded-xl bg-surface-3/60 px-3 py-4 text-center text-xs text-ink-muted">
               当前未检测到相关进程
             </p>
-          ) : (
-            <OpticalScrollArea
-              className="mt-3 rounded-xl bg-surface-2"
-              viewportClassName="max-h-[340px] space-y-2.5 p-2"
-            >
+          ) : null}
+          {grouped.length > 0 ? (
+            <div className="space-y-2.5">
               {grouped.map((group) => (
                 <div key={group.key}>
                   <div className="flex items-center justify-between px-1 pb-1">
-                    <span className="text-[10px] font-medium text-ink-subtle">{group.label}</span>
+                    <span className="text-[10px] font-medium text-ink-muted">{group.label}</span>
                     <span className="optical-tabular font-mono text-[10px] text-ink-subtle">
                       {group.items.length}
                     </span>
                   </div>
-                  <div className="optical-luma-list space-y-0.5" role="list" aria-label={group.label}>
+                  <div className="optical-luma-list space-y-1.5" role="list" aria-label={group.label}>
                     {group.items.map((item) => {
                       const label = item.display_name || item.name;
                       const ports = item.ports ?? [];
@@ -506,7 +527,7 @@ export function ProcessMonitorPanel({ onRequestConfirm }: ProcessMonitorPanelPro
                       return (
                         <div
                           key={`${group.key}-${item.pid}-${item.name}`}
-                          className="optical-luma-item flex items-center gap-2 rounded-opt-sm px-2 py-1.5"
+                          className="optical-luma-item flex items-center gap-2 rounded-xl bg-surface-3/70 px-2.5 py-2"
                           data-selected="false"
                           role="listitem"
                         >
@@ -573,7 +594,7 @@ export function ProcessMonitorPanel({ onRequestConfirm }: ProcessMonitorPanelPro
                                 void handleWebTakeover(toolId);
                               }}
                               disabled={webPending}
-                              className="optical-btn-tonal inline-flex h-6 shrink-0 items-center justify-center rounded-full px-2 text-[10px] font-medium disabled:opacity-50"
+                              className="optical-btn-tonal inline-flex h-6 shrink-0 items-center justify-center rounded-lg px-2 text-[10px] font-medium disabled:opacity-50"
                               title="在 GAB WebUI 面板中接管该服务"
                               aria-label={`接管 ${label} WebUI`}
                             >
@@ -588,7 +609,7 @@ export function ProcessMonitorPanel({ onRequestConfirm }: ProcessMonitorPanelPro
                                   void handleWindowTakeover(toolId, "focus");
                                 }}
                                 disabled={focusPending}
-                                className="optical-btn-tonal inline-flex h-6 shrink-0 items-center justify-center rounded-full px-2 text-[10px] font-medium disabled:opacity-50"
+                                className="optical-btn-tonal inline-flex h-6 shrink-0 items-center justify-center rounded-lg px-2 text-[10px] font-medium disabled:opacity-50"
                                 title="恢复并前置唤起该客户端窗口"
                                 aria-label={`唤起 ${label} 窗口`}
                               >
@@ -600,7 +621,7 @@ export function ProcessMonitorPanel({ onRequestConfirm }: ProcessMonitorPanelPro
                                   void handleWindowTakeover(toolId, "minimize");
                                 }}
                                 disabled={minimizePending}
-                                className="optical-btn-ghost inline-flex h-6 shrink-0 items-center justify-center rounded-full px-2 text-[10px] font-medium disabled:opacity-50"
+                                className="optical-btn-ghost inline-flex h-6 shrink-0 items-center justify-center rounded-lg px-2 text-[10px] font-medium disabled:opacity-50"
                                 title="最小化该客户端窗口"
                                 aria-label={`最小化 ${label} 窗口`}
                               >
@@ -611,7 +632,7 @@ export function ProcessMonitorPanel({ onRequestConfirm }: ProcessMonitorPanelPro
                           <button
                             type="button"
                             onClick={() => requestKillProcess(item, group.label)}
-                            className="optical-btn-ghost inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
+                            className="optical-btn-ghost inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg"
                             aria-label={`结束进程 ${label}`}
                             title={`结束进程 ${label}`}
                           >
@@ -623,10 +644,10 @@ export function ProcessMonitorPanel({ onRequestConfirm }: ProcessMonitorPanelPro
                   </div>
                 </div>
               ))}
-            </OpticalScrollArea>
-          )}
-        </>
-      ) : null}
+            </div>
+          ) : null}
+        </div>
+      </OpticalCollapse>
     </section>
   );
 }

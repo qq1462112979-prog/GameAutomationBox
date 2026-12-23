@@ -74,13 +74,15 @@ export function SettingsView({ initialTab = "general" }: SettingsViewProps) {
         />
       </header>
 
-      {activeTab === "general" ? (
-        <GeneralSettingsTab />
-      ) : activeTab === "remote" ? (
-        <RemotePortalTab />
-      ) : (
-        <AdapterCenterTab />
-      )}
+      <div key={activeTab} className="gab-view-enter min-w-0">
+        {activeTab === "general" ? (
+          <GeneralSettingsTab />
+        ) : activeTab === "remote" ? (
+          <RemotePortalTab />
+        ) : (
+          <AdapterCenterTab />
+        )}
+      </div>
     </div>
   );
 }

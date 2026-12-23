@@ -1,5 +1,10 @@
 import { Activity, ChevronDown, Square } from "lucide-react";
-import { useCallback, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react";
 import {
   ApiError,
   stopActiveQueue,
@@ -67,7 +72,7 @@ function SignalPill({
   return (
     <span
       title={title}
-      className={`inline-flex max-w-full items-center gap-1 truncate rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[10px] ${signalToneClass(tone)}`}
+      className={`inline-flex max-w-full items-center gap-1 truncate rounded-full bg-surface-2 px-2 py-0.5 font-mono text-[10px] ${signalToneClass(tone)}`}
     >
       {children}
     </span>
@@ -87,7 +92,7 @@ function tagClass(tone: TagTone): string {
             : tone === "danger"
               ? "text-status-danger"
               : "text-ink-muted";
-  return `inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[10px] font-medium ${toneClass}`;
+  return `inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 font-mono text-[10px] font-medium ${toneClass}`;
 }
 
 function meterToneClass(percent: number): string {
@@ -122,7 +127,7 @@ function MeterRow({
       </div>
       {hasBar ? (
         <div
-          className="h-1 w-full overflow-hidden rounded-full bg-surface-3"
+          className="h-1 w-full overflow-hidden rounded-full bg-surface-2"
           role="progressbar"
           aria-label={label}
           aria-valuemin={0}
@@ -206,6 +211,17 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
   const toast = useGabToast();
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [open, setOpen] = useCollapseMemory("cockpit", true);
+  const toggleOpen = useCallback(() => setOpen((prev) => !prev), [setOpen]);
+  const handleHeaderKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (event.target !== event.currentTarget) return;
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        toggleOpen();
+      }
+    },
+    [toggleOpen]
+  );
 
   const runningTools = Object.values(state.running_tools ?? {});
   const taskTools = runningTools.filter((tool) => tool.run_kind !== "service");
@@ -383,55 +399,48 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
       : `正在切换序列步骤 (${stepNo}/${totalSteps})...`;
 
   return (
-    <section className="rounded-2xl bg-surface-1 p-4" aria-label="运行驾驶舱">
-      <header className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="gab-eyebrow">Live Cockpit</p>
-          <div className="mt-1 flex min-w-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setOpen((prev) => !prev)}
-              className="optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full"
-              aria-expanded={open}
-              aria-label={open ? "收起运行驾驶舱" : "展开运行驾驶舱"}
-              title={open ? "收起运行驾驶舱" : "展开运行驾驶舱"}
-            >
-              <ChevronDown
-                className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                  open ? "rotate-180" : ""
-                }`.trim()}
-                aria-hidden="true"
-              />
-            </button>
-            <h2 className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-ink-primary">
-              <Activity className="h-3.5 w-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
-              <span className="truncate">运行驾驶舱</span>
-            </h2>
-          </div>
-        </div>
-        <span
-          className={`optical-tabular inline-flex shrink-0 items-center gap-1.5 rounded-full bg-surface-2 px-2.5 py-1 font-mono text-[10px] font-medium ${statusTag.className}`}
-        >
-          <span
-            className={`h-1.5 w-1.5 rounded-full ${
-              isEmpty ? "bg-ink-subtle" : "bg-status-info"
+    <section className="overflow-hidden rounded-xl bg-surface-2" aria-label="运行驾驶舱">
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        onClick={toggleOpen}
+        onKeyDown={handleHeaderKeyDown}
+        className="flex w-full cursor-pointer select-none items-center justify-between gap-2 px-3.5 py-2.5 transition-colors hover:bg-surface-3/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-status-success/50"
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <ChevronDown
+            className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
+              open ? "rotate-0" : "-rotate-90"
             }`}
             aria-hidden="true"
           />
-          {statusTag.label}
-        </span>
-      </header>
+          <Activity className="h-[15px] w-[15px] shrink-0 text-ink-muted" aria-hidden="true" />
+          <h2 className="truncate text-sm font-semibold text-ink-primary">运行驾驶舱</h2>
+          <span
+            className={`optical-tabular inline-flex shrink-0 items-center gap-1.5 rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[10px] font-medium ${statusTag.className}`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                isEmpty ? "bg-ink-subtle" : "bg-status-info"
+              }`}
+              aria-hidden="true"
+            />
+            {statusTag.label}
+          </span>
+        </div>
+      </div>
 
       <OpticalCollapse open={open}>
-        <div className="pt-3">
+        <div className="px-3 pb-3 pt-1">
           {isEmpty ? (
-            <p className="rounded-xl bg-surface-2 px-3 py-4 text-center text-xs text-ink-muted">
+            <p className="rounded-xl bg-surface-3/60 px-3 py-4 text-center text-xs text-ink-muted">
               当前空闲，无运行中任务
             </p>
           ) : (
             <div className="flex flex-col gap-2">
               {showQueueCard ? (
-                <div className="rounded-xl bg-surface-2 p-3">
+                <div className="rounded-xl bg-surface-3 p-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -485,7 +494,7 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
                     const label = schedule.schedule_name || schedule.schedule_id;
                     const stopping = pendingKey === `schedule:${schedule.schedule_id}`;
                     return (
-                      <div key={`schedule-${schedule.schedule_id}`} className="rounded-xl bg-surface-2 p-3">
+                      <div key={`schedule-${schedule.schedule_id}`} className="rounded-xl bg-surface-3 p-3">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -529,7 +538,7 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
                   const stopping = pendingKey === `service:${tool.tool_id}`;
                   const serviceLabel = serviceKindLabel(tool);
                   return (
-                    <div key={`service-${tool.tool_id}`} className="rounded-xl bg-surface-2 p-3">
+                    <div key={`service-${tool.tool_id}`} className="rounded-xl bg-surface-3 p-3">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -584,7 +593,7 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
                   Boolean(tool.source_label) && tool.trigger_source !== "manual";
 
                 return (
-                  <div key={`tool-${tool.tool_id}`} className="rounded-xl bg-surface-2 p-3">
+                  <div key={`tool-${tool.tool_id}`} className="rounded-xl bg-surface-3 p-3">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex min-w-0 flex-wrap items-center gap-1.5">

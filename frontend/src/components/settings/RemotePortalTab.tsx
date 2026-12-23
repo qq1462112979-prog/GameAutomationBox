@@ -33,6 +33,7 @@ import type {
   RemotePairingQrResponse,
 } from "../../api/types.js";
 import {
+  OpticalCollapse,
   OpticalSelect,
   type OpticalSelectOption,
 } from "../../optical/react/index.js";
@@ -792,7 +793,7 @@ export function RemotePortalTab() {
             </label>
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
               <div
-                className={`optical-prism prism-focus-within flex min-w-[200px] flex-1 items-center gap-1 rounded-opt-md bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover ${
+                className={`optical-prism prism-focus-within flex min-w-[200px] flex-1 items-center gap-1 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover ${
                   !isLocal ? "opacity-60" : ""
                 }`.trim()}
               >
@@ -865,7 +866,7 @@ export function RemotePortalTab() {
                   令牌有效期（小时）
                 </label>
                 <div
-                  className={`optical-prism prism-focus-within mt-1.5 rounded-opt-md bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover ${
+                  className={`optical-prism prism-focus-within mt-1.5 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover ${
                     !isLocal ? "opacity-60" : ""
                   }`.trim()}
                 >
@@ -892,7 +893,7 @@ export function RemotePortalTab() {
                   自定义远程地址（选填）
                 </label>
                 <div
-                  className={`optical-prism prism-focus-within mt-1.5 rounded-opt-md bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover ${
+                  className={`optical-prism prism-focus-within mt-1.5 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover ${
                     !isLocal ? "opacity-60" : ""
                   }`.trim()}
                 >
@@ -1065,67 +1066,71 @@ export function RemotePortalTab() {
                 </p>
               ) : null}
             </div>
-          </div>
 
-          {qrResult ? (
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
-              {qrSrc ? (
-                <div className="inline-flex shrink-0 rounded-xl bg-white p-3">
-                  <img
-                    src={qrSrc}
-                    alt="移动端配对二维码"
-                    width={220}
-                    height={220}
-                    className="block h-[220px] w-[220px] max-w-full"
-                  />
-                </div>
-              ) : null}
-              <div className="min-w-0 flex-1 rounded-xl bg-surface-2 p-4">
-                <p className="gab-eyebrow">Pairing URL</p>
-                <p className="mt-1.5 break-all font-mono text-[11px] leading-4 text-ink-secondary">
-                  {qrResult.url || "—"}
-                </p>
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void handleCopy(
-                        "pairing-url",
-                        qrResult.url ?? "",
-                        "配对链接"
-                      );
-                    }}
-                    disabled={!qrResult.url}
-                    aria-label="复制配对链接"
-                    className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {copiedKey === "pairing-url" ? (
-                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                    )}
-                    复制配对链接
-                  </button>
-                  <span
-                    className="optical-tabular rounded-full bg-surface-3 px-2.5 py-1 font-mono text-[10px] text-ink-secondary"
-                    title="一次性配对码有效期"
-                  >
-                    {qrRemaining}s
-                  </span>
-                  {(qrResult.ttl_seconds ?? 0) > 0 && qrRemaining === 0 ? (
-                    <span className="text-[11px] text-status-warning">
-                      配对码已过期，请重新生成
-                    </span>
-                  ) : null}
-                </div>
-                {(qrResult.ttl_seconds ?? 0) > 0 ? (
-                  <p className="mt-2 text-[11px] leading-4 text-ink-muted">
-                    一次性免输 PIN 配对码将在倒计时结束后失效。
-                  </p>
+            <OpticalCollapse open={Boolean(qrResult)}>
+              <div className="pt-3">
+                {qrResult ? (
+                  <div className="flex flex-col gap-4 border-t border-divider/60 pt-3 sm:flex-row sm:items-start">
+                    {qrSrc ? (
+                      <div className="inline-flex shrink-0 rounded-xl bg-white p-3">
+                        <img
+                          src={qrSrc}
+                          alt="移动端配对二维码"
+                          width={220}
+                          height={220}
+                          className="block h-[220px] w-[220px] max-w-full"
+                        />
+                      </div>
+                    ) : null}
+                    <div className="min-w-0 flex-1 rounded-xl bg-surface-2 p-4">
+                      <p className="gab-eyebrow">Pairing URL</p>
+                      <p className="mt-1.5 break-all font-mono text-[11px] leading-4 text-ink-secondary">
+                        {qrResult.url || "—"}
+                      </p>
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void handleCopy(
+                              "pairing-url",
+                              qrResult.url ?? "",
+                              "配对链接"
+                            );
+                          }}
+                          disabled={!qrResult.url}
+                          aria-label="复制配对链接"
+                          className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {copiedKey === "pairing-url" ? (
+                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          复制配对链接
+                        </button>
+                        <span
+                          className="optical-tabular rounded-full bg-surface-3 px-2.5 py-1 font-mono text-[10px] text-ink-secondary"
+                          title="一次性配对码有效期"
+                        >
+                          {qrRemaining}s
+                        </span>
+                        {(qrResult.ttl_seconds ?? 0) > 0 && qrRemaining === 0 ? (
+                          <span className="text-[11px] text-status-warning">
+                            配对码已过期，请重新生成
+                          </span>
+                        ) : null}
+                      </div>
+                      {(qrResult.ttl_seconds ?? 0) > 0 ? (
+                        <p className="mt-2 text-[11px] leading-4 text-ink-muted">
+                          一次性免输 PIN 配对码将在倒计时结束后失效。
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
                 ) : null}
               </div>
-            </div>
-          ) : null}
+            </OpticalCollapse>
+          </div>
         </div>
       </section>
 

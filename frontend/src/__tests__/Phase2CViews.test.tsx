@@ -524,8 +524,8 @@ describe("WebuiView", () => {
     expect(screen.getByText("X-Frame-Options: DENY")).toBeInTheDocument();
     expect(screen.getByText("内嵌受限")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "在系统浏览器中打开" }),
-    ).toBeInTheDocument();
+      screen.getAllByRole("button", { name: "在系统浏览器中打开" }),
+    ).toHaveLength(1);
     expect(document.querySelector("iframe")).toBeNull();
   });
 
@@ -615,13 +615,22 @@ describe("GeneralSettingsTab", () => {
     });
 
     const themeGroup = screen.getByRole("radiogroup", { name: "表面阶梯" });
-    fireEvent.click(within(themeGroup).getByRole("radio", { name: "Obsidian 暗色" }));
-    await waitFor(() => {
-      expect(document.documentElement.getAttribute("data-theme")).toBe("deep-cyan");
-    });
-    expect(
-      within(themeGroup).getByRole("radio", { name: "Obsidian 暗色" }),
-    ).toHaveAttribute("aria-checked", "true");
+    expect(within(themeGroup).getAllByRole("radio")).toHaveLength(4);
+    const themePresets = [
+      { label: "Obsidian 暗色", theme: "deep-cyan" },
+      { label: "Eclipse Red", theme: "eclipse-red" },
+      { label: "Alabaster 亮色", theme: "white" },
+      { label: "OLED 纯黑", theme: "oled" },
+    ] as const;
+    for (const preset of themePresets) {
+      fireEvent.click(within(themeGroup).getByRole("radio", { name: preset.label }));
+      await waitFor(() => {
+        expect(document.documentElement.getAttribute("data-theme")).toBe(preset.theme);
+      });
+      expect(
+        within(themeGroup).getByRole("radio", { name: preset.label }),
+      ).toHaveAttribute("aria-checked", "true");
+    }
 
     const fontGroup = screen.getByRole("radiogroup", { name: "字体体系" });
     fireEvent.click(within(fontGroup).getByRole("radio", { name: "Inter" }));
@@ -640,6 +649,18 @@ describe("GeneralSettingsTab", () => {
     await waitFor(() => {
       expect(document.documentElement.getAttribute("data-ambient")).toBe("on");
     });
+
+    const motionGroup = screen.getByRole("radiogroup", { name: "界面动效" });
+    expect(
+      within(motionGroup).getByRole("radio", { name: "标准" }),
+    ).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(motionGroup).getByRole("radio", { name: "减弱" }));
+    await waitFor(() => {
+      expect(document.documentElement.getAttribute("data-optical-reduced")).toBe("true");
+    });
+    expect(
+      within(motionGroup).getByRole("radio", { name: "减弱" }),
+    ).toHaveAttribute("aria-checked", "true");
   });
 
   it("saves toggled general settings and surfaces the autostart_sync warning", async () => {

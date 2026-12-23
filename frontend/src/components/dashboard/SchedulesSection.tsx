@@ -40,6 +40,7 @@ import type {
   WindowsSyncResult,
 } from "../../api/types.js";
 import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
+import { OpticalCollapse } from "../../optical/react/index.js";
 import { ConfirmDialog } from "../shell/ConfirmDialog.js";
 import {
   isEditableContextTarget,
@@ -351,7 +352,7 @@ function FallbackContextMenu({
         data-context-menu="true"
         data-context-menu-key="schedule"
         style={{ left: menu.x, top: menu.y }}
-        className="fixed min-w-[188px] max-w-[280px] overflow-y-auto rounded-xl border border-border-subtle bg-surface-2 p-1 text-ink-primary shadow-2xl"
+        className="gab-popover-enter fixed min-w-[188px] max-w-[280px] overflow-y-auto rounded-xl border border-border-subtle bg-surface-2 p-1 text-ink-primary shadow-2xl"
         onPointerDown={(event) => event.stopPropagation()}
       >
         <div className="border-b border-divider/60 px-2.5 py-1.5">
@@ -493,7 +494,7 @@ function ScheduleCard({
         setDetailsOpen((prev) => !prev);
       }}
       onContextMenu={(event) => onContextMenu(event, schedule)}
-      className={`optical-luma-item flex flex-col gap-3 rounded-xl bg-surface-2 px-4 py-3.5 transition-shadow ${
+      className={`optical-luma-item flex flex-col rounded-xl bg-surface-2 px-4 py-3.5 transition-shadow ${
         running ? "running" : ""
       } ${
         isJustCloned
@@ -623,7 +624,7 @@ function ScheduleCard({
             >
               <ChevronDown
                 className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                  detailsOpen ? "rotate-180" : ""
+                  detailsOpen ? "" : "-rotate-90"
                 }`}
                 aria-hidden="true"
               />
@@ -687,35 +688,37 @@ function ScheduleCard({
         ) : null}
       </div>
 
-      {detailsOpen ? (
-        <div
-          id={drawerId}
-          data-collapsed="false"
-          className="grid gap-2 rounded-lg bg-surface-3/50 px-3 py-2.5 sm:grid-cols-2"
-        >
-          <DetailRow
-            label="目标类型"
-            value={schedule.target_type === "queue" ? "流水线队列" : "单个脚本"}
-          />
-          <DetailRow label="目标标识" value={schedule.target_id || "未设置"} />
-          <DetailRow label="周期模式" value={getScheduleModeLabel(schedule.schedule_mode)} />
-          <DetailRow label="循环窗口" value={formatWindowDetail(schedule)} />
-          <DetailRow label="完成后动作" value={formatPostActionDetail(schedule)} />
-          <DetailRow
-            label="Windows 任务计划"
-            value={
-              schedule.sync_to_windows
-                ? "已托管至 Windows 计划任务"
-                : "仅 GAB 运行时触发"
-            }
-          />
-          <DetailRow
-            label="睡眠/待机唤醒"
-            value={schedule.wake_to_run !== false ? "已开启 (WakeToRun)" : "未开启"}
-          />
-          <DetailRow label="上次触发" value={formatLastTriggered(schedule)} />
+      <OpticalCollapse open={detailsOpen}>
+        <div className="pt-3">
+          <div
+            id={drawerId}
+            data-collapsed={detailsOpen ? "false" : "true"}
+            className="grid gap-2 rounded-lg bg-surface-3/50 px-3 py-2.5 sm:grid-cols-2"
+          >
+            <DetailRow
+              label="目标类型"
+              value={schedule.target_type === "queue" ? "流水线队列" : "单个脚本"}
+            />
+            <DetailRow label="目标标识" value={schedule.target_id || "未设置"} />
+            <DetailRow label="周期模式" value={getScheduleModeLabel(schedule.schedule_mode)} />
+            <DetailRow label="循环窗口" value={formatWindowDetail(schedule)} />
+            <DetailRow label="完成后动作" value={formatPostActionDetail(schedule)} />
+            <DetailRow
+              label="Windows 任务计划"
+              value={
+                schedule.sync_to_windows
+                  ? "已托管至 Windows 计划任务"
+                  : "仅 GAB 运行时触发"
+              }
+            />
+            <DetailRow
+              label="睡眠/待机唤醒"
+              value={schedule.wake_to_run !== false ? "已开启 (WakeToRun)" : "未开启"}
+            />
+            <DetailRow label="上次触发" value={formatLastTriggered(schedule)} />
+          </div>
         </div>
-      ) : null}
+      </OpticalCollapse>
     </div>
   );
 }
@@ -1258,7 +1261,7 @@ export function SchedulesSection() {
             </span>
             <ChevronDown
               className={`mt-1 h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
-                sectionOpen ? "rotate-180" : ""
+                sectionOpen ? "" : "-rotate-90"
               }`}
               aria-hidden="true"
             />
@@ -1279,10 +1282,10 @@ export function SchedulesSection() {
           </div>
         </div>
 
-        {sectionOpen ? (
-          <div id={sectionBodyId}>
+        <OpticalCollapse open={sectionOpen}>
+          <div id={sectionBodyId} className="pt-3">
             {schedules.length === 0 ? (
-              <div className="mt-3 flex flex-col items-center justify-center rounded-xl bg-surface-2 px-4 py-7 text-center">
+              <div className="flex flex-col items-center justify-center rounded-xl bg-surface-2 px-4 py-7 text-center">
                 <span
                   className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-surface-3 text-ink-muted"
                   aria-hidden="true"
@@ -1306,7 +1309,7 @@ export function SchedulesSection() {
               </div>
             ) : (
               <div
-                className="optical-luma-list mt-3 space-y-2"
+                className="optical-luma-list space-y-1.5"
                 role="list"
                 aria-label="定时计划列表"
               >
@@ -1344,7 +1347,7 @@ export function SchedulesSection() {
               </div>
             )}
           </div>
-        ) : null}
+        </OpticalCollapse>
       </section>
 
       <ScheduleEditorModal

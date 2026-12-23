@@ -1,4 +1,4 @@
-import { Check, Copy, ExternalLink, X } from "lucide-react";
+import { Check, Copy, ExternalLink, FileText, Loader2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -17,6 +17,14 @@ import { useGabToast } from "../../store/realtimeStore.js";
 export interface HistoryLogDrawerProps {
   record: RunHistoryRecord | null;
   onClose: () => void;
+}
+
+// Matches ANSI CSI/OSC escape sequences emitted by colored CLI tools.
+const ANSI_REGEX =
+  /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\))/g;
+
+function stripAnsi(text: string): string {
+  return text.replace(ANSI_REGEX, "");
 }
 
 function describeError(error: unknown, fallback: string): string {
@@ -72,7 +80,7 @@ export function HistoryLogDrawer({ record, onClose }: HistoryLogDrawerProps) {
   const [openingFile, setOpeningFile] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
 
-  // Toggle the optical viewport overlay state while the drawer is open.
+  // Toggle the optical viewport overlay state while the modal is open.
   useEffect(() => {
     if (!open) return;
     setOverlayOpen(true);
@@ -118,13 +126,17 @@ export function HistoryLogDrawer({ record, onClose }: HistoryLogDrawerProps) {
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+      }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [open, onClose]);
 
-  const content = logData?.content ?? "";
+  const content = stripAnsi(logData?.content ?? "");
+  const lineCount = content ? content.split(/\r?\n/).length : 0;
 
   const handleCopy = useCallback(async () => {
     if (!content) return;
@@ -183,116 +195,192 @@ export function HistoryLogDrawer({ record, onClose }: HistoryLogDrawerProps) {
   const durationSeconds = logData?.duration_seconds ?? record.duration_seconds;
   const duration =
     typeof durationSeconds === "number" ? formatDuration(durationSeconds) : "—";
+  const startTime = logData?.start_time ?? record.start_time;
+  const endTime = record.end_time;
+  const exitCode = record.exit_code;
   const logPath = logData?.log_path;
   const commandLine = logData?.command_line;
+
+  const footerSummary = loading
+    ? "正在加载日志…"
+    : error
+      ? "日志加载失败"
+      : content
+        ? `共 ${lineCount} 行`
+        : "暂无日志内容";
 
   return createPortal(
     <>
       <div
-        className="optical-backdrop"
+        className="optical-backdrop optical-backdrop-frosted gab-backdrop-enter"
         data-open="true"
         aria-hidden="true"
         onClick={onClose}
       />
-      <aside
-        className="optical-drawer flex w-[min(560px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl bg-surface-2"
+      <div
+        className="optical-dialog-layer items-center justify-center p-4 sm:p-6"
         data-open="true"
-        role="dialog"
-        aria-modal="true"
-        aria-label={`运行历史日志 · ${displayName}`}
       >
-        <div className="flex items-start justify-between gap-3 p-4">
-          <div className="min-w-0">
-            <p className="gab-eyebrow">Run History Log</p>
-            <div className="mt-1 flex flex-wrap items-center gap-2">
-              <h2 className="truncate text-base font-medium text-ink-primary">{displayName}</h2>
+        <div
+          className="optical-dialog flex h-[min(84vh,780px)] w-[min(960px,92vw)] flex-col overflow-hidden rounded-2xl bg-surface-2 shadow-2xl gab-modal-enter"
+          data-open="true"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`运行历史日志 · ${displayName}`}
+        >
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-divider bg-surface-2 px-5 py-3.5 sm:flex-nowrap">
+            <div className="flex min-w-0 items-center gap-2.5">
               <span
-                className={`inline-flex items-center gap-1 rounded-full bg-surface-3 px-2 py-0.5 text-[10px] font-medium ${tone.text}`}
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-surface-3 text-ink-secondary"
+                aria-hidden="true"
               >
-                <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} aria-hidden="true" />
-                {tone.label}
+                <FileText className="h-4 w-4" />
               </span>
-              <span className="optical-tabular font-mono text-[11px] text-ink-muted">
-                {duration}
-              </span>
+              <div className="min-w-0">
+                <p className="gab-eyebrow">Run History Log</p>
+                <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-2">
+                  <h2 className="truncate text-base font-medium text-ink-primary">{displayName}</h2>
+                  <span
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-3 px-2 py-0.5 text-[10px] font-medium ${tone.text}`}
+                  >
+                    <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} aria-hidden="true" />
+                    {tone.label}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  void handleCopy();
+                }}
+                disabled={!content}
+                className="optical-btn-tonal inline-flex h-8 min-w-[84px] items-center justify-center gap-1.5 rounded-full px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                aria-label="复制日志"
+              >
+                {copied ? (
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>{copied ? "已复制" : "复制日志"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void handleOpenFile();
+                }}
+                disabled={openingFile}
+                className="optical-btn-tonal inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                aria-label="本地打开日志文件"
+              >
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>本地打开</span>
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
+                aria-label="关闭"
+                title="关闭"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full"
-            aria-label="关闭日志抽屉"
-            title="关闭"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
 
-        {logPath || commandLine ? (
-          <div className="flex flex-col gap-1 px-4 pb-3 font-mono text-[10px] leading-4 text-ink-subtle">
+          <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-divider bg-surface-1/60 px-5 py-2 text-xs text-ink-muted">
+            <span className="inline-flex min-w-0 items-center gap-1">
+              <span className="text-ink-subtle">运行 ID</span>
+              <span className="truncate font-mono text-ink-secondary">{runId}</span>
+            </span>
+            {startTime ? (
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <span className="text-ink-subtle">开始</span>
+                <span className="optical-tabular font-mono text-ink-secondary">{startTime}</span>
+              </span>
+            ) : null}
+            {endTime ? (
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <span className="text-ink-subtle">结束</span>
+                <span className="optical-tabular font-mono text-ink-secondary">{endTime}</span>
+              </span>
+            ) : null}
+            <span className="inline-flex items-center gap-1">
+              <span className="text-ink-subtle">耗时</span>
+              <span className="optical-tabular font-mono text-ink-secondary">{duration}</span>
+            </span>
+            {typeof exitCode === "number" ? (
+              <span className="inline-flex items-center gap-1">
+                <span className="text-ink-subtle">退出码</span>
+                <span
+                  className={`optical-tabular font-mono ${
+                    exitCode === 0 ? "text-status-success" : "text-status-danger"
+                  }`}
+                >
+                  {exitCode}
+                </span>
+              </span>
+            ) : null}
             {logPath ? (
-              <p className="break-all">
-                <span className="text-ink-muted">log_path</span>{" "}
-                <span className="text-ink-secondary">{logPath}</span>
-              </p>
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <span className="shrink-0 text-ink-subtle">日志路径</span>
+                <span className="min-w-0 break-all font-mono text-ink-secondary">{logPath}</span>
+              </span>
             ) : null}
             {commandLine ? (
-              <p className="break-all">
-                <span className="text-ink-muted">command_line</span>{" "}
-                <span className="text-ink-secondary">{commandLine}</span>
-              </p>
+              <span
+                className="w-full truncate font-mono text-[10px] text-ink-subtle"
+                title={commandLine}
+              >
+                命令 {commandLine}
+              </span>
             ) : null}
           </div>
-        ) : null}
 
-        <OpticalScrollArea
-          className="mx-4 min-h-0 flex-1 rounded-xl bg-surface-3"
-          viewportClassName="h-full p-3 font-mono text-[12px] leading-relaxed text-ink-secondary"
-        >
-          {loading ? (
-            <p className="text-[11px] text-ink-muted">正在加载日志…</p>
-          ) : error ? (
-            <p className="text-[11px] text-status-danger" role="status">
-              {error}
-            </p>
-          ) : content ? (
-            <pre className="whitespace-pre-wrap break-words font-mono">{content}</pre>
-          ) : (
-            <p className="text-[11px] text-ink-muted">日志为空或文件不可用。</p>
-          )}
-        </OpticalScrollArea>
+          <div className="min-h-0 flex-1 overflow-hidden bg-surface-1/40 p-3.5">
+            <OpticalScrollArea
+              className="h-full w-full overflow-hidden rounded-xl bg-canvas"
+              viewportClassName="h-full overflow-y-auto p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words text-ink-primary"
+            >
+              {loading ? (
+                <div
+                  className="flex h-full flex-col items-center justify-center gap-2 text-ink-muted"
+                  role="status"
+                >
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <p className="text-[11px]">正在加载日志…</p>
+                </div>
+              ) : error ? (
+                <div className="flex h-full items-center justify-center" role="status">
+                  <p className="max-w-full break-words rounded-lg bg-surface-3 px-3 py-2 text-[11px] text-status-danger">
+                    {error}
+                  </p>
+                </div>
+              ) : content ? (
+                <pre className="whitespace-pre-wrap break-words font-mono">{content}</pre>
+              ) : (
+                <div className="flex h-full items-center justify-center">
+                  <p className="text-[11px] text-ink-muted">日志为空或文件不可用。</p>
+                </div>
+              )}
+            </OpticalScrollArea>
+          </div>
 
-        <div className="flex items-center justify-end gap-2 p-4">
-          <button
-            type="button"
-            onClick={() => {
-              void handleCopy();
-            }}
-            disabled={!content}
-            className="optical-btn-tonal inline-flex h-8 min-w-[84px] items-center justify-center gap-1.5 rounded-full px-3 text-xs font-medium disabled:opacity-50"
-            aria-label="复制日志"
-          >
-            {copied ? (
-              <Check className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
-            <span>{copied ? "已复制" : "复制日志"}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              void handleOpenFile();
-            }}
-            disabled={openingFile}
-            className="optical-btn-tonal inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-medium disabled:opacity-50"
-            aria-label="本地打开日志文件"
-          >
-            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>本地打开</span>
-          </button>
+          <div className="flex shrink-0 items-center justify-between gap-3 border-t border-divider bg-surface-2 px-5 py-3">
+            <span className="min-w-0 truncate text-[11px] text-ink-muted">{footerSummary}</span>
+            <button
+              type="button"
+              onClick={onClose}
+              className="optical-btn-tonal inline-flex h-8 min-w-[72px] shrink-0 items-center justify-center rounded-full px-3.5 text-xs font-medium"
+            >
+              关闭
+            </button>
+          </div>
         </div>
-      </aside>
+      </div>
     </>,
     document.body
   );

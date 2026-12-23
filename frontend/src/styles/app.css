@@ -36,8 +36,8 @@
   /* Full-height flush sidebar: legacy 204px <-> 60px width transition. */
   .gab-sidebar {
     transition:
-      width 0.22s var(--opt-ease, cubic-bezier(0.22, 1, 0.36, 1)),
-      padding 0.22s var(--opt-ease, cubic-bezier(0.22, 1, 0.36, 1));
+      width 0.3s var(--opt-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+      padding 0.3s var(--opt-ease, cubic-bezier(0.22, 1, 0.36, 1));
   }
 
   .gab-workspace-main {
@@ -47,23 +47,44 @@
     user-select: text;
   }
 
-  .gab-rail-pane {
+  html[data-ui-density="compact"] .gab-workspace-main {
     padding: var(--gab-work-pad-y) var(--gab-work-pad-x);
   }
 
-  html[data-ui-density="compact"] .gab-workspace-main,
-  html[data-ui-density="compact"] .gab-rail-pane {
-    padding: var(--gab-work-pad-y) var(--gab-work-pad-x);
+  /* Subtle thin scrollbar for dense GAB panes without changing platform metrics. */
+  .gab-scroll-thin {
+    scrollbar-width: thin;
+    scrollbar-color: var(--opt-scroll-thumb) transparent;
+    overscroll-behavior: contain;
+  }
+
+  .gab-scroll-thin::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .gab-scroll-thin::-webkit-scrollbar-track,
+  .gab-scroll-thin::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  .gab-scroll-thin::-webkit-scrollbar-thumb {
+    background: var(--opt-scroll-thumb);
+    border-radius: 9999px;
+  }
+
+  .gab-scroll-thin::-webkit-scrollbar-thumb:hover {
+    background: var(--opt-scroll-thumb-hover);
   }
 }
 
 /* These refinements intentionally sit unlayered so they can win over Tailwind
    utility declarations (e.g. `.space-y-4`, `.text-[12px]`) in the utilities layer. */
-html[data-ui-density="compact"] .gab-tab-fade-enter .space-y-4 > :not([hidden]) ~ :not([hidden]) {
+html[data-ui-density="compact"] :is(.gab-tab-fade-enter, .gab-view-enter) .space-y-4 > :not([hidden]) ~ :not([hidden]) {
   margin-top: 10px;
 }
 
-html[data-ui-density="compact"] .gab-tab-fade-enter .space-y-5 > :not([hidden]) ~ :not([hidden]) {
+html[data-ui-density="compact"] :is(.gab-tab-fade-enter, .gab-view-enter) .space-y-5 > :not([hidden]) ~ :not([hidden]) {
   margin-top: 12px;
 }
 
@@ -71,6 +92,73 @@ html[data-ui-density="compact"] .gab-tab-fade-enter .space-y-5 > :not([hidden]) 
 [aria-label="终端日志"] .optical-scroll-viewport,
 [aria-label^="运行历史日志"] .optical-scroll-viewport {
   font-size: var(--gab-terminal-font-size, 13px);
+}
+
+/* GPU-friendly entrance animations (transform + opacity only). */
+.gab-backdrop-enter {
+  animation: gab-backdrop-enter 160ms ease-out both;
+}
+
+@keyframes gab-backdrop-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.gab-modal-enter {
+  animation: gab-modal-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes gab-modal-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.gab-popover-enter {
+  animation: gab-popover-enter 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes gab-popover-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.gab-view-enter {
+  animation: gab-view-enter 180ms ease-out both;
+}
+
+@keyframes gab-view-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.gab-chevron {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.gab-chevron[data-collapsed="true"] {
+  transform: rotate(-90deg);
 }
 
 .gab-tab-fade-enter {
@@ -88,16 +176,52 @@ html[data-ui-density="compact"] .gab-tab-fade-enter .space-y-5 > :not([hidden]) 
   }
 }
 
+/* Global concentric radius hygiene for GAB luma lists (without touching optical core). */
+.optical-luma-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-radius: var(--opt-radius-md, 12px);
+}
+
+.optical-luma-list > :not([hidden]) ~ :not([hidden]),
+.optical-luma-list > :not(:last-child) {
+  margin-top: 0;
+  margin-bottom: 0;
+  margin-block-start: 0;
+  margin-block-end: 0;
+}
+
+.optical-luma-item {
+  border-radius: var(--opt-radius-md, 12px);
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .gab-backdrop-enter,
+  .gab-modal-enter,
+  .gab-popover-enter,
+  .gab-view-enter,
   .gab-tab-fade-enter {
     animation: none;
   }
 
-  .gab-sidebar {
+  .gab-chevron,
+  .gab-sidebar,
+  .gab-collapse-label {
     transition: none;
   }
 }
 
+html[data-optical-reduced="true"] .gab-backdrop-enter,
+html[data-optical-reduced="true"] .gab-modal-enter,
+html[data-optical-reduced="true"] .gab-popover-enter,
+html[data-optical-reduced="true"] .gab-view-enter,
 html[data-optical-reduced="true"] .gab-tab-fade-enter {
   animation: none;
+}
+
+html[data-optical-reduced="true"] .gab-chevron,
+html[data-optical-reduced="true"] .gab-sidebar,
+html[data-optical-reduced="true"] .gab-collapse-label {
+  transition: none;
 }

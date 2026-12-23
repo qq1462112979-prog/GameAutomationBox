@@ -6,13 +6,13 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import {
   ArrowDown,
   ArrowUp,
   ChevronDown,
-  ChevronUp,
   Copy,
   GripVertical,
   ListChecks,
@@ -46,6 +46,7 @@ import { inspectToolCliCached, resolveToolEffectiveArgs } from "../../lib/cliCac
 import { ToolAvatar } from "../../lib/icons.js";
 import { useCollapseMemory } from "../../lib/uiMemory.js";
 import {
+  OpticalCollapse,
   OpticalSegmentedControl,
   OpticalSelect,
   type OpticalSegmentedOption,
@@ -481,26 +482,6 @@ function PipelineStepCard({
           <span className="optical-tabular inline-flex h-7 min-w-[26px] items-center justify-center rounded-full bg-surface-3 px-1.5 font-mono text-[11px] font-medium text-ink-secondary">
             {String(index + 1).padStart(2, "0")}
           </span>
-          <button
-            type="button"
-            onClick={controls.moveUp}
-            disabled={controls.disabled || index === 0}
-            aria-label={`上移步骤 ${index + 1}`}
-            title="上移"
-            className="optical-btn-ghost inline-flex h-7 w-6 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-30"
-          >
-            <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={controls.moveDown}
-            disabled={controls.disabled || index === controls.count - 1}
-            aria-label={`下移步骤 ${index + 1}`}
-            title="下移"
-            className="optical-btn-ghost inline-flex h-7 w-6 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-30"
-          >
-            <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
         </div>
 
         <ToolAvatar tool={tool} size={28} />
@@ -596,8 +577,8 @@ function PipelineStepCard({
             className="optical-btn-ghost inline-flex h-7 w-7 items-center justify-center rounded-full"
           >
             <ChevronDown
-              className={`h-3.5 w-3.5 transition-transform duration-150 ${
-                expanded ? "rotate-180" : ""
+              className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                expanded ? "" : "-rotate-90"
               }`}
               aria-hidden="true"
             />
@@ -625,7 +606,7 @@ function PipelineStepCard({
         </div>
       </div>
 
-      {expanded ? (
+      <OpticalCollapse open={expanded}>
         <div className="border-t border-divider px-3.5 pb-3.5 pt-3">
           <div className="flex flex-wrap items-end gap-2.5">
             <div className="min-w-[200px] flex-1">
@@ -810,7 +791,7 @@ function PipelineStepCard({
             ) : null}
           </div>
         </div>
-      ) : null}
+      </OpticalCollapse>
     </div>
   );
 }
@@ -825,7 +806,30 @@ export function PipelineSection() {
   const { state, refreshState } = useGabStore();
   const toast = useGabToast();
   const queueNameId = useId();
+  const queueBodyId = useId();
   const [sectionOpen, setSectionOpen] = useCollapseMemory("dashboard_pipeline", true);
+
+  const handleSectionHeaderClick = (event: ReactMouseEvent<HTMLElement>) => {
+    const target = event.target;
+    if (
+      target instanceof Element &&
+      target.closest(
+        "input, textarea, select, button, a, label, [role='switch'], [role='combobox'], [role='radio'], [data-no-toggle='true']"
+      )
+    ) {
+      return;
+    }
+    setSectionOpen((prev) => !prev);
+  };
+
+  const handleSectionHeaderKeyDown = (
+    event: ReactKeyboardEvent<HTMLElement>
+  ) => {
+    if (event.target !== event.currentTarget) return;
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    setSectionOpen((prev) => !prev);
+  };
 
   const tools = useMemo<readonly ToolConfigSummary[]>(
     () => state.config?.tools ?? [],
@@ -1350,25 +1354,30 @@ export function PipelineSection() {
       data-testid="pipeline-section"
       aria-label="自动化流水线"
     >
-      <header className="flex flex-wrap items-start justify-between gap-3">
+      <header
+        role="button"
+        tabIndex={0}
+        aria-expanded={sectionOpen}
+        aria-controls={queueBodyId}
+        aria-label={sectionOpen ? "收起自动化流水线" : "展开自动化流水线"}
+        title={sectionOpen ? "收起自动化流水线" : "展开自动化流水线"}
+        onClick={handleSectionHeaderClick}
+        onKeyDown={handleSectionHeaderKeyDown}
+        className="flex flex-wrap items-start justify-between gap-3 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40"
+      >
         <div className="min-w-0 flex-1">
           <p className="gab-eyebrow">PIPELINE QUEUE</p>
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setSectionOpen((prev) => !prev)}
-              aria-expanded={sectionOpen}
-              aria-label={sectionOpen ? "收起自动化流水线" : "展开自动化流水线"}
-              title={sectionOpen ? "收起自动化流水线" : "展开自动化流水线"}
-              className="optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full"
+            <span
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center"
+              aria-hidden="true"
             >
               <ChevronDown
-                className={`h-4 w-4 transition-transform duration-150 ${
-                  sectionOpen ? "rotate-180" : ""
+                className={`h-4 w-4 text-ink-muted transition-transform duration-200 ${
+                  sectionOpen ? "" : "-rotate-90"
                 }`}
-                aria-hidden="true"
               />
-            </button>
+            </span>
             <h2 className="text-base font-medium text-ink-primary">自动化流水线</h2>
             {normalizedQueues.length > 1 ? (
               <OpticalSelect
@@ -1447,7 +1456,10 @@ export function PipelineSection() {
         <div className="flex flex-wrap items-center justify-end gap-1.5">
           <button
             type="button"
-            onClick={openAddModal}
+            onClick={(event) => {
+              event.stopPropagation();
+              openAddModal();
+            }}
             disabled={isQueueRunning}
             className="optical-btn-tonal inline-flex h-8 min-w-[88px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
           >
@@ -1456,7 +1468,8 @@ export function PipelineSection() {
           </button>
           <button
             type="button"
-            onClick={() => {
+            onClick={(event) => {
+              event.stopPropagation();
               void handleSave();
             }}
             disabled={saving || isQueueRunning}
@@ -1473,7 +1486,8 @@ export function PipelineSection() {
           {isQueueRunning ? (
             <button
               type="button"
-              onClick={() => {
+              onClick={(event) => {
+                event.stopPropagation();
                 void handleStopQueue();
               }}
               disabled={stopping}
@@ -1485,7 +1499,8 @@ export function PipelineSection() {
           ) : (
             <button
               type="button"
-              onClick={() => {
+              onClick={(event) => {
+                event.stopPropagation();
                 void handleStartQueue();
               }}
               disabled={starting}
@@ -1498,9 +1513,9 @@ export function PipelineSection() {
         </div>
       </header>
 
-      {sectionOpen ? (
-        <>
-          <div className="mt-3">
+      <OpticalCollapse open={sectionOpen}>
+        <div id={queueBodyId} className="pt-3">
+          <div>
             <SortableList
               items={draft.steps}
               getKey={(step) => step.step_id}
@@ -1571,8 +1586,8 @@ export function PipelineSection() {
                   : "队列完成后按条件执行终局动作"}
             </span>
           </div>
-        </>
-      ) : null}
+        </div>
+      </OpticalCollapse>
 
       <PipelineStepModal
         open={modalState.open}

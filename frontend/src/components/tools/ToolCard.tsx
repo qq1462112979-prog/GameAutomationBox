@@ -96,6 +96,7 @@ export interface ToolCardProps {
   onCloned?: (clonedTool: ToolConfig) => void;
   onDeleted?: (toolId: string) => void;
   onGameChanged?: (savedTool: ToolConfig) => void;
+  collapseAllSignal?: { seq: number; open: boolean };
 }
 
 type PathFieldKey =
@@ -143,16 +144,16 @@ const EXECUTION_MODE_SELECT_OPTIONS: readonly OpticalSelectOption<ExecutionModeO
   }));
 
 const INPUT_FRAME_CLASS =
-  "optical-prism prism-focus-within rounded-opt-md bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover";
+  "optical-prism prism-focus-within rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-hover";
 
 const SMALL_TONAL_BUTTON_CLASS =
-  "optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50";
+  "optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50";
 
 const ICON_ACTION_BUTTON_CLASS =
-  "optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-ink-secondary disabled:cursor-not-allowed disabled:opacity-40";
+  "optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-ink-secondary disabled:cursor-not-allowed disabled:opacity-40";
 
 const ICON_TONAL_ACTION_BUTTON_CLASS =
-  "optical-btn-tonal inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-40";
+  "optical-btn-tonal inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg disabled:cursor-not-allowed disabled:opacity-40";
 
 function errorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim()) {
@@ -369,17 +370,17 @@ function CollapsibleSection({
   children,
 }: CollapsibleSectionProps) {
   return (
-    <section className="min-w-0 border-t border-divider/60 pt-2 first:border-t-0 first:pt-0">
+    <section className="min-w-0 rounded-xl border-t border-divider/60 pt-2 first:border-t-0 first:pt-0">
       <button
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className="flex w-full items-center justify-between gap-2 rounded-lg px-1 py-1.5 text-left transition-colors duration-150 hover:bg-surface-1"
+        className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-1 py-1.5 text-left transition-colors duration-150 hover:bg-surface-1"
       >
         <span className="flex min-w-0 items-center gap-1.5">
           <ChevronDown
             className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
-              open ? "rotate-180" : ""
+              open ? "" : "-rotate-90"
             }`.trim()}
             aria-hidden="true"
           />
@@ -586,6 +587,7 @@ export function ToolCard({
   onCloned,
   onDeleted,
   onGameChanged,
+  collapseAllSignal,
 }: ToolCardProps) {
   const store = useGabStore();
   const { refreshState } = store;
@@ -640,6 +642,12 @@ export function ToolCard({
   const cliRequestSeqRef = useRef(0);
   const emuIndexId = useId();
 
+  const [cardOpen, setCardOpen] = useCollapseMemory(
+    `tool_card_${tool.id}`,
+    true
+  );
+  const [rawHelpOpen, setRawHelpOpen] = useState(false);
+  const lastCollapseSignalSeqRef = useRef(collapseAllSignal?.seq ?? 0);
   const [argsOpen, setArgsOpen] = useCollapseMemory(`tool_args_${tool.id}`, true);
   const [watchdogOpen, setWatchdogOpen] = useCollapseMemory(
     `tool_watchdog_${tool.id}`,
@@ -657,11 +665,15 @@ export function ToolCard({
     `tool_update_${tool.id}`,
     false
   );
-  const allSectionsOpen =
-    argsOpen && watchdogOpen && pathsOpen && basicOpen && updateOpen;
-
   const isDirty = !deepEqual(draft, tool);
   const controlsDisabled = busy || saving || deleting || clearingOverride;
+
+  useEffect(() => {
+    if (!collapseAllSignal) return;
+    if (collapseAllSignal.seq === lastCollapseSignalSeqRef.current) return;
+    lastCollapseSignalSeqRef.current = collapseAllSignal.seq;
+    setCardOpen(collapseAllSignal.open);
+  }, [collapseAllSignal, setCardOpen]);
 
   // Sync draft from saved tool when clean; hard-reset on card switch.
   useEffect(() => {
@@ -958,15 +970,6 @@ export function ToolCard({
     Boolean((draft.web_ui_url ?? "").trim()) ||
     adapterSummary?.web_enabled === true ||
     isWebRunning;
-
-  const handleToggleAllSections = () => {
-    const next = !allSectionsOpen;
-    setArgsOpen(next);
-    setWatchdogOpen(next);
-    setPathsOpen(next);
-    setBasicOpen(next);
-    setUpdateOpen(next);
-  };
 
   const commitDraft = async (): Promise<ToolConfig | null> => {
     try {
@@ -1806,8 +1809,26 @@ export function ToolCard({
       aria-label={`脚本卡片 ${displayName}`}
       onContextMenu={handleContextMenu}
     >
-      <header className="min-w-0">
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={cardOpen}
+        aria-label={cardOpen ? "收起配置" : "展开配置"}
+        onClick={() => setCardOpen((prev) => !prev)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          setCardOpen((prev) => !prev);
+        }}
+        className="min-w-0 cursor-pointer rounded-xl transition-colors duration-150 hover:bg-surface-2/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40"
+      >
         <div className="flex items-start gap-2.5">
+          <ChevronDown
+            className={`mt-1 h-4 w-4 shrink-0 text-ink-muted transition-transform duration-200 ${
+              cardOpen ? "" : "-rotate-90"
+            }`.trim()}
+            aria-hidden="true"
+          />
           <ToolAvatarBoundary
             resetKey={`${tool.id}:${iconRevision ?? 0}`}
             fallback={avatarFallback}
@@ -1892,13 +1913,21 @@ export function ToolCard({
         </div>
 
         {/* Single-row compact action bar (never wraps into multiple rows) */}
-        <div className="mt-3 flex items-center gap-1 overflow-x-auto pb-0.5">
+        <div
+          className="mt-3 flex items-center gap-1 overflow-x-auto pb-0.5"
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
           {isTaskRunning ? (
             <button
               type="button"
-              onClick={() => void handleStop()}
+              onClick={(event) => {
+                event.stopPropagation();
+                void handleStop();
+              }}
+              onKeyDown={(event) => event.stopPropagation()}
               disabled={controlsDisabled}
-              className="inline-flex h-8 min-w-[72px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-status-danger px-3.5 text-xs font-medium text-canvas transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-8 min-w-[72px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-status-danger px-3.5 text-xs font-medium text-canvas transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Square className="h-3.5 w-3.5" aria-hidden="true" />
               停止
@@ -1906,9 +1935,13 @@ export function ToolCard({
           ) : (
             <button
               type="button"
-              onClick={() => void handleRun()}
+              onClick={(event) => {
+                event.stopPropagation();
+                void handleRun();
+              }}
+              onKeyDown={(event) => event.stopPropagation()}
               disabled={hasSiblingRunning || controlsDisabled}
-              className="optical-btn-primary inline-flex h-8 min-w-[72px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+              className="optical-btn-primary inline-flex h-8 min-w-[72px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Play className="h-3.5 w-3.5" aria-hidden="true" />
               运行
@@ -1918,10 +1951,14 @@ export function ToolCard({
           {isWebRunning ? (
             <button
               type="button"
-              onClick={() => void handleStopWebService()}
+              onClick={(event) => {
+                event.stopPropagation();
+                void handleStopWebService();
+              }}
+              onKeyDown={(event) => event.stopPropagation()}
               disabled={controlsDisabled}
               title="停止 Web 后台服务"
-              className="inline-flex h-8 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full bg-status-danger/15 px-2.5 text-[11px] font-medium text-status-danger transition-colors duration-150 hover:bg-status-danger/25 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex h-8 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-status-danger/15 px-2.5 text-[11px] font-medium text-status-danger transition-colors duration-150 hover:bg-status-danger/25 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Square className="h-3 w-3" aria-hidden="true" />
               停止服务
@@ -1930,14 +1967,18 @@ export function ToolCard({
 
           <button
             type="button"
-            onClick={() => void handleLaunchClient()}
+            onClick={(event) => {
+              event.stopPropagation();
+              void handleLaunchClient();
+            }}
+            onKeyDown={(event) => event.stopPropagation()}
             disabled={controlsDisabled}
             title={isGuiRunning ? "客户端运行中（无参前置启动）" : "无参启动脚本客户端"}
             aria-label="启动客户端"
             className={`${
               isGuiRunning
-                ? "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent-bg text-ink-primary"
-                : "optical-btn-tonal inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
+                ? "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-bg text-ink-primary"
+                : "optical-btn-tonal inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
             } disabled:cursor-not-allowed disabled:opacity-50`}
           >
             <Monitor className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1946,7 +1987,11 @@ export function ToolCard({
           {supportsNativeWindow ? (
             <button
               type="button"
-              onClick={() => void handleTakeoverWindow("focus", true)}
+              onClick={(event) => {
+                event.stopPropagation();
+                void handleTakeoverWindow("focus", true);
+              }}
+              onKeyDown={(event) => event.stopPropagation()}
               disabled={controlsDisabled}
               title={
                 isGuiRunning ? "窗口运行中（点击前置唤起）" : "启动并接管原生窗口"
@@ -1961,7 +2006,11 @@ export function ToolCard({
           {supportsNativeWindow && isGuiRunning ? (
             <button
               type="button"
-              onClick={() => void handleTakeoverWindow("minimize", false)}
+              onClick={(event) => {
+                event.stopPropagation();
+                void handleTakeoverWindow("minimize", false);
+              }}
+              onKeyDown={(event) => event.stopPropagation()}
               disabled={controlsDisabled}
               title="最小化脚本窗口"
               aria-label="最小化脚本窗口"
@@ -1974,7 +2023,11 @@ export function ToolCard({
           {supportsWebUi ? (
             <button
               type="button"
-              onClick={() => void handleOpenWebUi()}
+              onClick={(event) => {
+                event.stopPropagation();
+                void handleOpenWebUi();
+              }}
+              onKeyDown={(event) => event.stopPropagation()}
               disabled={controlsDisabled}
               title={
                 isWebRunning
@@ -1984,7 +2037,7 @@ export function ToolCard({
               aria-label="接管 WebUI"
               className={`${
                 isWebRunning
-                  ? "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-bg text-ink-primary"
+                  ? "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-accent-bg text-ink-primary"
                   : ICON_TONAL_ACTION_BUTTON_CLASS
               } disabled:cursor-not-allowed disabled:opacity-40`}
             >
@@ -1994,7 +2047,11 @@ export function ToolCard({
 
           <button
             type="button"
-            onClick={() => onOpenConfig(tool)}
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpenConfig(tool);
+            }}
+            onKeyDown={(event) => event.stopPropagation()}
             disabled={controlsDisabled}
             title="沙盒运行预设 / 黑盒配置模板 / 任务序列"
             aria-label="运行预设"
@@ -2005,7 +2062,11 @@ export function ToolCard({
 
           <button
             type="button"
-            onClick={() => onOpenAdapter(tool)}
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpenAdapter(tool);
+            }}
+            onKeyDown={(event) => event.stopPropagation()}
             disabled={controlsDisabled}
             title="适配器与路径设置"
             aria-label="适配器"
@@ -2021,23 +2082,11 @@ export function ToolCard({
 
           <button
             type="button"
-            aria-expanded={allSectionsOpen}
-            aria-label={allSectionsOpen ? "收起配置" : "展开配置"}
-            title={allSectionsOpen ? "收起全部配置区块" : "展开全部配置区块"}
-            onClick={handleToggleAllSections}
-            className={ICON_ACTION_BUTTON_CLASS}
-          >
-            <ChevronDown
-              className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                allSectionsOpen ? "rotate-180" : ""
-              }`.trim()}
-              aria-hidden="true"
-            />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void handleClone()}
+            onClick={(event) => {
+              event.stopPropagation();
+              void handleClone();
+            }}
+            onKeyDown={(event) => event.stopPropagation()}
             disabled={controlsDisabled}
             title="复制派生卡片 (克隆流程)"
             aria-label="克隆流程"
@@ -2047,7 +2096,11 @@ export function ToolCard({
           </button>
           <button
             type="button"
-            onClick={requestDelete}
+            onClick={(event) => {
+              event.stopPropagation();
+              requestDelete();
+            }}
+            onKeyDown={(event) => event.stopPropagation()}
             disabled={controlsDisabled}
             title="移除脚本卡片"
             aria-label="删除"
@@ -2056,9 +2109,11 @@ export function ToolCard({
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
-      </header>
+      </div>
 
-      <div className="mt-3 space-y-1">
+      <OpticalCollapse open={cardOpen} allowOverflowWhenSettled>
+        <div className="pt-3">
+      <div className="space-y-1">
         {/* 01 · Launch args & CLI reference */}
         <CollapsibleSection
           open={argsOpen}
@@ -2070,7 +2125,7 @@ export function ToolCard({
         >
           <div className="space-y-3">
             {isGuiMode ? (
-              <div className="rounded-opt-md bg-surface-1 px-3 py-2">
+              <div className="rounded-xl bg-surface-1 px-3 py-2">
                 <p className="text-[11px] font-medium text-ink-primary">
                   纯 GUI 观测模式 · 无需填写 CLI 参数
                 </p>
@@ -2250,20 +2305,33 @@ export function ToolCard({
               ) : null}
 
               {cliInspect?.raw_help ? (
-                <details className="mt-2 rounded-opt-md bg-surface-1 px-2.5 py-1.5">
-                  <summary className="cursor-pointer text-[11px] font-medium text-ink-muted">
-                    查看原始 --help 输出
-                  </summary>
-                  <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] leading-4 text-ink-secondary">
-                    {cliInspect.raw_help}
-                  </pre>
-                </details>
+                <div className="mt-2 rounded-xl bg-surface-1 px-2.5 py-1.5">
+                  <button
+                    type="button"
+                    aria-expanded={rawHelpOpen}
+                    onClick={() => setRawHelpOpen((prev) => !prev)}
+                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg py-1 text-left text-[11px] font-medium text-ink-muted transition-colors duration-150 hover:text-ink-primary"
+                  >
+                    <span>查看原始 --help 输出</span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
+                        rawHelpOpen ? "" : "-rotate-90"
+                      }`.trim()}
+                      aria-hidden="true"
+                    />
+                  </button>
+                  <OpticalCollapse open={rawHelpOpen} allowOverflowWhenSettled>
+                    <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all border-t border-divider/60 pt-1.5 font-mono text-[10px] leading-4 text-ink-secondary">
+                      {cliInspect.raw_help}
+                    </pre>
+                  </OpticalCollapse>
+                </div>
               ) : null}
             </div>
 
             {/* Card-level sandbox preset / blackbox status strip */}
             <div
-              className={`rounded-opt-md px-3 py-2.5 ${
+              className={`rounded-xl px-3 py-2.5 ${
                 presetActive ? "bg-accent-bg/60" : "bg-surface-1"
               }`.trim()}
             >
@@ -2736,6 +2804,8 @@ export function ToolCard({
           </div>
         </div>
       </footer>
+        </div>
+      </OpticalCollapse>
 
       {confirmDelete ? (
         <ConfirmDialog

@@ -148,12 +148,12 @@ const WINDOW_LAUNCH_ARGS_SELECT_OPTIONS = toSelectOptions(
 const EMU_LOCK_WINDOW_SELECT_OPTIONS = toSelectOptions(EMU_LOCK_WINDOW_OPTIONS);
 
 const INPUT_CLASS =
-  "h-8 w-full rounded-opt-md bg-surface-3 px-2.5 text-xs text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-subtle focus:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-60";
+  "h-8 w-full rounded-lg bg-surface-3 px-2.5 text-xs text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-subtle focus:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-60";
 const INPUT_NUM_CLASS = `${INPUT_CLASS} optical-tabular font-mono`;
 const INPUT_MONO_CLASS = `${INPUT_CLASS} font-mono`;
 
 const ACTION_BTN_CLASS =
-  "optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50";
+  "optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50";
 
 function buildWindowControlDraft(game: GameEntry): WindowControlConfig {
   return {
@@ -738,7 +738,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                   void handleSave();
                 }}
                 disabled={busy}
-                className="optical-btn-primary inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-3 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                className="optical-btn-primary inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-3 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {saving ? (
                   <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
@@ -753,7 +753,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                   onClick={onClose}
                   aria-label="关闭窗口控制面板"
                   title="关闭"
-                  className="optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full"
+                  className="optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
                 >
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -761,8 +761,10 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
             </div>
           </div>
 
-          {probeResult ? (
-            <div className="mt-3 rounded-xl bg-surface-2 p-3 font-mono text-xs text-ink-secondary">
+          <OpticalCollapse open={Boolean(probeResult)} allowOverflowWhenSettled>
+            <div className="pt-3">
+              {probeResult ? (
+            <div className="rounded-xl bg-surface-2 p-3 font-mono text-xs text-ink-secondary">
               <div className="flex items-start justify-between gap-2">
                 <div
                   className={`min-w-0 flex-1 space-y-1 break-all ${
@@ -780,7 +782,7 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                   onClick={() => setProbeResult(null)}
                   aria-label="关闭探测结果"
                   title="关闭探测结果"
-                  className="optical-btn-ghost inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
+                  className="optical-btn-ghost inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg"
                 >
                   <X className="h-3 w-3" aria-hidden="true" />
                 </button>
@@ -855,10 +857,14 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                 </div>
               ) : null}
             </div>
-          ) : null}
+              ) : null}
+            </div>
+          </OpticalCollapse>
 
-          {testResult ? (
-            <div className="mt-3 rounded-xl bg-surface-2 p-3 font-mono text-xs text-ink-secondary">
+          <OpticalCollapse open={Boolean(testResult)} allowOverflowWhenSettled>
+            <div className="pt-3">
+              {testResult ? (
+            <div className="rounded-xl bg-surface-2 p-3 font-mono text-xs text-ink-secondary">
               <div className="flex items-start justify-between gap-2">
                 <div
                   className={`min-w-0 flex-1 space-y-1 break-all ${
@@ -876,13 +882,15 @@ export function GameWindowPanel({ game, open, onClose }: GameWindowPanelProps) {
                   onClick={() => setTestResult(null)}
                   aria-label="关闭测试结果"
                   title="关闭测试结果"
-                  className="optical-btn-ghost inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
+                  className="optical-btn-ghost inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg"
                 >
                   <X className="h-3 w-3" aria-hidden="true" />
                 </button>
               </div>
             </div>
-          ) : null}
+              ) : null}
+            </div>
+          </OpticalCollapse>
 
           <PanelSection first>
             <div className="grid gap-3 sm:grid-cols-2">

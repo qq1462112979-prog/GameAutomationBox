@@ -31,6 +31,9 @@ interface NavItemDef {
   showDiscoveryDot?: boolean;
 }
 
+const COLLAPSE_MOTION_CLASS =
+  "gab-collapse-label transition-[max-width,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none";
+
 function NavBadge({ value, active }: { value: number; active: boolean }) {
   return (
     <span
@@ -160,31 +163,39 @@ export function LeftNav({
             />
           ) : null}
         </span>
-        {!collapsed ? (
-          <span className="truncate">{item.label}</span>
-        ) : null}
-        {!collapsed ? (
-          <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
-            {item.showDiscoveryDot ? (
-              <span
-                id="navToolsDiscoveryDot"
-                className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-info motion-safe:animate-pulse"
-                title={`本地 tools/ 目录发现 ${localDiscoveryCount} 个未纳管脚本`}
-                aria-label="本地发现未纳管脚本"
-              />
-            ) : null}
-            {hasBadge ? (
-              <NavBadge value={item.badge ?? 0} active={active} />
-            ) : null}
-            {item.showUpdateDot ? (
-              <span
-                className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent-fg"
-                title="有可用更新"
-                aria-label="有可用更新"
-              />
-            ) : null}
-          </span>
-        ) : null}
+        <span
+          className={`min-w-0 truncate overflow-hidden whitespace-nowrap ${COLLAPSE_MOTION_CLASS} ${
+            collapsed ? "max-w-0 opacity-0" : "max-w-[120px] opacity-100"
+          }`}
+          aria-hidden={collapsed || undefined}
+        >
+          {item.label}
+        </span>
+        <span
+          className={`ml-auto inline-flex shrink-0 items-center gap-1.5 overflow-hidden whitespace-nowrap ${COLLAPSE_MOTION_CLASS} ${
+            collapsed ? "max-w-0 opacity-0" : "max-w-20 opacity-100"
+          }`}
+          aria-hidden={collapsed || undefined}
+        >
+          {item.showDiscoveryDot ? (
+            <span
+              id="navToolsDiscoveryDot"
+              className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-info motion-safe:animate-pulse"
+              title={`本地 tools/ 目录发现 ${localDiscoveryCount} 个未纳管脚本`}
+              aria-label="本地发现未纳管脚本"
+            />
+          ) : null}
+          {hasBadge ? (
+            <NavBadge value={item.badge ?? 0} active={active} />
+          ) : null}
+          {item.showUpdateDot ? (
+            <span
+              className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent-fg"
+              title="有可用更新"
+              aria-label="有可用更新"
+            />
+          ) : null}
+        </span>
       </button>
     );
   };
@@ -202,7 +213,7 @@ export function LeftNav({
       aria-label="主导航"
       data-testid="gab-left-nav"
       data-collapsed={collapsed ? "true" : "false"}
-      className={`gab-sidebar sticky top-12 flex h-[calc(100dvh_-_3rem)] shrink-0 flex-col overflow-hidden border-r border-divider bg-surface-1 py-3 ${
+      className={`gab-sidebar sticky top-12 flex h-[calc(100dvh_-_3rem)] shrink-0 flex-col overflow-hidden border-r border-divider bg-surface-1 py-3 transition-[width,padding] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
         collapsed ? "w-[60px] px-1.5" : "w-[204px] px-2.5"
       }`}
     >
@@ -211,9 +222,14 @@ export function LeftNav({
           collapsed ? "justify-center" : "justify-between px-1"
         }`}
       >
-        {!collapsed ? (
-          <span className="gab-eyebrow truncate">工作台</span>
-        ) : null}
+        <span
+          className={`gab-eyebrow min-w-0 overflow-hidden whitespace-nowrap ${COLLAPSE_MOTION_CLASS} ${
+            collapsed ? "max-w-0 opacity-0" : "max-w-[72px] opacity-100"
+          }`}
+          aria-hidden={collapsed || undefined}
+        >
+          工作台
+        </span>
         <button
           type="button"
           aria-label={collapsed ? "展开侧边栏" : "折叠侧边栏"}

@@ -129,7 +129,7 @@ const ACTION_CONDITION_SELECT_OPTIONS: readonly OpticalSelectOption<ActionCondit
   }));
 
 const INPUT_CLASS =
-  "h-9 w-full rounded-opt-md bg-surface-3 px-3 text-xs text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-subtle focus:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-60";
+  "h-9 w-full rounded-lg bg-surface-3 px-3 text-xs text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-subtle focus:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-60";
 const INPUT_MONO_CLASS = `${INPUT_CLASS} optical-tabular font-mono`;
 
 function pad2(value: number): string {
@@ -643,7 +643,7 @@ export function ScheduleEditorModal({
   return createPortal(
     <>
       <div
-        className="optical-backdrop optical-backdrop-frosted"
+        className="optical-backdrop optical-backdrop-frosted gab-backdrop-enter"
         data-open={open ? "true" : "false"}
         aria-hidden="true"
         onClick={handleBackdropClick}
@@ -654,7 +654,7 @@ export function ScheduleEditorModal({
         aria-hidden={open ? undefined : "true"}
       >
         <div
-          className="optical-dialog flex max-h-[82dvh] w-full max-w-[640px] flex-col overflow-hidden rounded-2xl bg-surface-2 shadow-2xl"
+          className="optical-dialog gab-modal-enter flex max-h-[82dvh] w-full max-w-[640px] flex-col overflow-hidden rounded-2xl bg-surface-2 shadow-2xl"
           data-open={open ? "true" : "false"}
           role="dialog"
           aria-modal="true"
@@ -662,7 +662,7 @@ export function ScheduleEditorModal({
           aria-busy={saving || undefined}
         >
           <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
-            <div className="flex items-start justify-between gap-3 px-5 pb-3 pt-5">
+            <div className="flex shrink-0 items-start justify-between gap-3 px-5 pb-3 pt-5">
               <div className="min-w-0">
                 <p className="gab-eyebrow">Schedule Editor</p>
                 <h2 id={titleId} className="mt-1 truncate text-base font-medium text-ink-primary">
@@ -681,7 +681,7 @@ export function ScheduleEditorModal({
               </button>
             </div>
 
-            <div className="optical-thin-scroll min-h-0 flex-1 space-y-4 overflow-y-auto px-5 pb-4">
+            <div className="gab-scroll-thin min-h-0 flex-1 space-y-4 overflow-y-auto px-5 pb-4">
               <div>
                 <FieldLabel htmlFor={nameId}>名称</FieldLabel>
                 <input
@@ -1133,11 +1133,11 @@ export function ScheduleEditorModal({
               </div>
             </div>
 
-            <div className="border-t border-divider px-5 py-3.5">
+            <div className="shrink-0 border-t border-divider px-5 py-3.5">
               {error ? (
                 <div
                   role="alert"
-                  className="mb-3 rounded-opt-md bg-surface-3 px-3 py-2 text-[11px] leading-5 text-status-danger"
+                  className="mb-3 rounded-lg bg-surface-3 px-3 py-2 text-[11px] leading-5 text-status-danger"
                 >
                   {error}
                 </div>
