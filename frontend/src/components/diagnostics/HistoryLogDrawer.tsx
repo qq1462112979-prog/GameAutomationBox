@@ -222,16 +222,16 @@ export function HistoryLogDrawer({ record, onClose }: HistoryLogDrawerProps) {
         data-open="true"
       >
         <div
-          className="optical-dialog flex h-[min(84vh,780px)] w-[min(960px,92vw)] flex-col overflow-hidden rounded-2xl bg-surface-2 shadow-2xl gab-modal-enter"
+          className="optical-dialog flex h-[min(84vh,780px)] w-[min(960px,92vw)] flex-col overflow-hidden rounded-opt-lg bg-surface-2 shadow-[var(--gab-shadow-modal)] gab-modal-enter"
           data-open="true"
           role="dialog"
           aria-modal="true"
           aria-label={`运行历史日志 · ${displayName}`}
         >
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-divider bg-surface-2 px-5 py-3.5 sm:flex-nowrap">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 bg-surface-2 px-5 py-3.5 sm:flex-nowrap">
             <div className="flex min-w-0 items-center gap-2.5">
               <span
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-surface-3 text-ink-secondary"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-opt-md bg-surface-3 text-ink-secondary"
                 aria-hidden="true"
               >
                 <FileText className="h-4 w-4" />
@@ -256,7 +256,7 @@ export function HistoryLogDrawer({ record, onClose }: HistoryLogDrawerProps) {
                   void handleCopy();
                 }}
                 disabled={!content}
-                className="optical-btn-tonal inline-flex h-8 min-w-[84px] items-center justify-center gap-1.5 rounded-full px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                className="optical-btn-tonal inline-flex h-8 min-w-[84px] items-center justify-center gap-1.5 rounded-opt-md px-3 text-xs font-medium disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted"
                 aria-label="复制日志"
               >
                 {copied ? (
@@ -272,7 +272,7 @@ export function HistoryLogDrawer({ record, onClose }: HistoryLogDrawerProps) {
                   void handleOpenFile();
                 }}
                 disabled={openingFile}
-                className="optical-btn-tonal inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                className="optical-btn-tonal inline-flex h-8 items-center justify-center gap-1.5 rounded-opt-md px-3 text-xs font-medium disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted"
                 aria-label="本地打开日志文件"
               >
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -281,7 +281,7 @@ export function HistoryLogDrawer({ record, onClose }: HistoryLogDrawerProps) {
               <button
                 type="button"
                 onClick={onClose}
-                className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
+                className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-opt-md"
                 aria-label="关闭"
                 title="关闭"
               >
@@ -290,30 +290,30 @@ export function HistoryLogDrawer({ record, onClose }: HistoryLogDrawerProps) {
             </div>
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-divider bg-surface-3/60 px-5 py-2 text-xs text-ink-muted">
+          <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 bg-surface-3 px-5 py-2 text-xs text-ink-muted">
             <span className="inline-flex min-w-0 items-center gap-1">
-              <span className="text-ink-subtle">运行 ID</span>
-              <span className="truncate font-mono text-ink-secondary">{runId}</span>
+              <span className="text-ink-muted">运行 ID</span>
+              <span className="truncate font-mono text-ink-primary">{runId}</span>
             </span>
             {startTime ? (
               <span className="inline-flex min-w-0 items-center gap-1">
-                <span className="text-ink-subtle">开始</span>
-                <span className="optical-tabular font-mono text-ink-secondary">{startTime}</span>
+                <span className="text-ink-muted">开始</span>
+                <span className="optical-tabular font-mono text-ink-primary">{startTime}</span>
               </span>
             ) : null}
             {endTime ? (
               <span className="inline-flex min-w-0 items-center gap-1">
-                <span className="text-ink-subtle">结束</span>
-                <span className="optical-tabular font-mono text-ink-secondary">{endTime}</span>
+                <span className="text-ink-muted">结束</span>
+                <span className="optical-tabular font-mono text-ink-primary">{endTime}</span>
               </span>
             ) : null}
             <span className="inline-flex items-center gap-1">
-              <span className="text-ink-subtle">耗时</span>
-              <span className="optical-tabular font-mono text-ink-secondary">{duration}</span>
+              <span className="text-ink-muted">耗时</span>
+              <span className="optical-tabular font-mono text-ink-primary">{duration}</span>
             </span>
             {typeof exitCode === "number" ? (
               <span className="inline-flex items-center gap-1">
-                <span className="text-ink-subtle">退出码</span>
+                <span className="text-ink-muted">退出码</span>
                 <span
                   className={`optical-tabular font-mono ${
                     exitCode === 0 ? "text-status-success" : "text-status-danger"
@@ -325,13 +325,13 @@ export function HistoryLogDrawer({ record, onClose }: HistoryLogDrawerProps) {
             ) : null}
             {logPath ? (
               <span className="inline-flex min-w-0 items-center gap-1">
-                <span className="shrink-0 text-ink-subtle">日志路径</span>
-                <span className="min-w-0 break-all font-mono text-ink-secondary">{logPath}</span>
+                <span className="shrink-0 text-ink-muted">日志路径</span>
+                <span className="min-w-0 break-all font-mono text-ink-primary">{logPath}</span>
               </span>
             ) : null}
             {commandLine ? (
               <span
-                className="w-full truncate font-mono text-[10px] text-ink-subtle"
+                className="w-full truncate font-mono text-[11px] text-ink-muted"
                 title={commandLine}
               >
                 命令 {commandLine}
@@ -339,14 +339,14 @@ export function HistoryLogDrawer({ record, onClose }: HistoryLogDrawerProps) {
             ) : null}
           </div>
 
-          <div className="min-h-0 flex-1 overflow-hidden bg-surface-3/40 p-3.5">
+          <div className="min-h-0 flex-1 overflow-hidden bg-surface-3 p-3.5">
             <OpticalScrollArea
-              className="h-full w-full overflow-hidden rounded-xl bg-canvas"
-              viewportClassName="h-full overflow-y-auto p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words text-ink-primary"
+              className="h-full w-full overflow-hidden rounded-opt-md bg-[var(--gab-bg-terminal)] text-[var(--gab-terminal-fg)]"
+              viewportClassName="h-full overflow-y-auto p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words text-[var(--gab-terminal-fg)]"
             >
               {loading ? (
                 <div
-                  className="flex h-full flex-col items-center justify-center gap-2 text-ink-muted"
+                  className="flex h-full flex-col items-center justify-center gap-2 text-[var(--gab-terminal-fg)]"
                   role="status"
                 >
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -354,7 +354,7 @@ export function HistoryLogDrawer({ record, onClose }: HistoryLogDrawerProps) {
                 </div>
               ) : error ? (
                 <div className="flex h-full items-center justify-center" role="status">
-                  <p className="max-w-full break-words rounded-lg bg-surface-3 px-3 py-2 text-[11px] text-status-danger">
+                  <p className="max-w-full break-words rounded-opt-md bg-surface-3 px-3 py-2 text-[11px] text-status-danger">
                     {error}
                   </p>
                 </div>
@@ -362,18 +362,18 @@ export function HistoryLogDrawer({ record, onClose }: HistoryLogDrawerProps) {
                 <pre className="whitespace-pre-wrap break-words font-mono">{content}</pre>
               ) : (
                 <div className="flex h-full items-center justify-center">
-                  <p className="text-[11px] text-ink-muted">日志为空或文件不可用。</p>
+                  <p className="text-[11px] text-[var(--gab-terminal-fg)]">日志为空或文件不可用。</p>
                 </div>
               )}
             </OpticalScrollArea>
           </div>
 
-          <div className="flex shrink-0 items-center justify-between gap-3 border-t border-divider bg-surface-2 px-5 py-3">
+          <div className="flex shrink-0 items-center justify-between gap-3 bg-surface-2 px-5 py-3">
             <span className="min-w-0 truncate text-[11px] text-ink-muted">{footerSummary}</span>
             <button
               type="button"
               onClick={onClose}
-              className="optical-btn-tonal inline-flex h-8 min-w-[72px] shrink-0 items-center justify-center rounded-full px-3.5 text-xs font-medium"
+              className="optical-btn-tonal inline-flex h-8 min-w-[72px] shrink-0 items-center justify-center rounded-opt-md px-3.5 text-xs font-medium"
             >
               关闭
             </button>

@@ -614,10 +614,10 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
           event.preventDefault();
           event.stopPropagation();
         }}
-        className="fixed z-[9990] max-h-[min(420px,calc(100vh-16px))] min-w-[188px] max-w-[280px] overflow-y-auto rounded-xl border border-divider bg-surface-2 p-1 text-ink-primary shadow-2xl"
+        className="fixed z-[9990] max-h-[min(420px,calc(100vh-16px))] min-w-[188px] max-w-[280px] overflow-y-auto rounded-opt-lg bg-surface-2 p-1 text-ink-primary shadow-[var(--gab-shadow-modal)]"
       >
         {hasHeader ? (
-          <div className="border-b border-divider/60 px-2.5 py-1.5">
+          <div className="px-2.5 py-1.5">
             {menu.meta?.title ? (
               <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-primary">
                 {menu.meta.icon ? (
@@ -629,7 +629,7 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
               </div>
             ) : null}
             {menu.meta?.subtitle ? (
-              <div className="mt-0.5 truncate text-[10px] text-ink-muted">
+              <div className="mt-0.5 truncate text-xs text-ink-muted">
                 {menu.meta.subtitle}
               </div>
             ) : null}
@@ -652,7 +652,7 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
               <div
                 key={key}
                 role="presentation"
-                className="px-2.5 py-1 text-[10px] font-medium uppercase tracking-wider text-ink-muted"
+                className="px-2.5 py-1 text-xs font-medium uppercase tracking-wider text-ink-muted"
               >
                 {item.label ?? ""}
               </div>
@@ -663,14 +663,14 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
           const baseClass =
             "flex w-full items-center gap-2 rounded-opt-sm px-2.5 py-1.5 text-left text-xs transition-colors duration-100 select-none";
           const stateClass = isDisabled
-            ? "cursor-not-allowed text-ink-subtle opacity-50"
+            ? "cursor-not-allowed text-ink-muted"
             : isActive
               ? item.danger
                 ? "cursor-pointer bg-status-danger/15 text-status-danger"
-                : "cursor-pointer bg-accent-bg text-ink-primary"
+                : "cursor-pointer bg-accent-bg text-accent-fg"
               : item.danger
                 ? "cursor-pointer text-status-danger hover:bg-status-danger/10"
-                : "cursor-pointer text-ink-secondary hover:bg-surface-3 hover:text-ink-primary";
+                : "cursor-pointer text-ink-secondary hover:bg-surface-hover hover:text-ink-primary";
           return (
             <button
               key={key}
@@ -707,7 +707,7 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
                 {item.label ?? ""}
               </span>
               {item.hint ? (
-                <span className="ml-auto shrink-0 font-mono text-[10px] text-ink-muted">
+                <span className="ml-auto shrink-0 font-mono text-xs text-ink-muted">
                   {item.hint}
                 </span>
               ) : null}

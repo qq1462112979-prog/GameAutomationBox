@@ -55,7 +55,7 @@ export function SectionHeader({
         onClick: () => onToggle?.(),
         onKeyDown: handleKeyDown,
         className:
-          "cursor-pointer transition-colors hover:bg-surface-2/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/60",
+          "cursor-pointer transition-colors hover:bg-surface-hover focus:outline-none focus-visible:shadow-[var(--gab-focus-ring)]",
       }
     : {};
 

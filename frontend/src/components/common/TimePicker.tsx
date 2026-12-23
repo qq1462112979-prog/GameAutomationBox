@@ -395,10 +395,10 @@ export function TimePicker({
 
   const optionClass = (active: boolean): string =>
     [
-      "optical-tabular inline-flex h-7 w-full shrink-0 cursor-pointer items-center justify-center rounded-full font-mono text-[11px] transition-colors duration-100",
+      "optical-tabular inline-flex h-7 w-full shrink-0 cursor-pointer items-center justify-center rounded-opt-md font-mono text-xs transition-colors duration-100",
       active
-        ? "bg-accent-bg font-semibold text-ink-primary"
-        : "text-ink-secondary hover:bg-surface-3 hover:text-ink-primary",
+        ? "bg-accent-bg font-semibold text-accent-fg"
+        : "text-ink-secondary hover:bg-surface-hover hover:text-ink-primary",
     ].join(" ");
 
   const canPortal = typeof document !== "undefined";
@@ -428,7 +428,7 @@ export function TimePicker({
         onChange={handleInputChange}
         onBlur={handleBlur}
         onKeyDown={handleInputKeyDown}
-        className="optical-tabular h-9 w-full rounded-opt-md bg-surface-3 pl-3 pr-9 font-mono text-xs text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-subtle focus:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-60"
+        className="optical-tabular h-9 w-full rounded-opt-md bg-surface-3 pl-3 pr-9 font-mono text-xs text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-muted hover:bg-surface-hover focus:bg-surface-2 disabled:cursor-not-allowed disabled:text-ink-muted"
       />
       <button
         type="button"
@@ -440,7 +440,7 @@ export function TimePicker({
         aria-expanded={open}
         onMouseDown={stopMouseDown}
         onClick={handleToggle}
-        className="absolute right-1 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-surface-3/80 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg disabled:cursor-not-allowed disabled:opacity-50"
+        className="absolute right-1 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-opt-md text-ink-muted transition-colors duration-150 hover:bg-surface-hover hover:text-ink-primary focus-visible:outline-none focus-visible:shadow-[var(--gab-focus-ring)] disabled:cursor-not-allowed disabled:text-ink-muted"
       >
         <svg
           className="h-3.5 w-3.5"
@@ -467,12 +467,12 @@ export function TimePicker({
               data-placement={menuPos?.placement ?? "bottom"}
               data-timepicker-portal="true"
               onMouseDown={stopMouseDown}
-              className="optical-popover optical-prism prism-hover flex flex-col bg-surface-2 p-1.5"
+              className="optical-popover flex flex-col rounded-opt-lg bg-surface-2 p-1.5 shadow-[var(--gab-shadow-modal)]"
               style={menuStyle}
             >
               <div className="flex min-h-0 flex-1 gap-1 overflow-hidden">
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                  <div className="shrink-0 px-2 pb-1 pt-0.5 text-center text-[10px] font-semibold tracking-wider text-ink-subtle">
+                  <div className="shrink-0 px-2 pb-1 pt-0.5 text-center text-xs font-semibold tracking-wider text-ink-muted">
                     时
                   </div>
                   <div
@@ -500,7 +500,7 @@ export function TimePicker({
                   </div>
                 </div>
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                  <div className="shrink-0 px-2 pb-1 pt-0.5 text-center text-[10px] font-semibold tracking-wider text-ink-subtle">
+                  <div className="shrink-0 px-2 pb-1 pt-0.5 text-center text-xs font-semibold tracking-wider text-ink-muted">
                     分
                   </div>
                   <div

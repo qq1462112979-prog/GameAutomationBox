@@ -399,23 +399,23 @@ export function ProcessMonitorPanel({ onRequestConfirm }: ProcessMonitorPanelPro
   const totalMemory = summary?.total_memory_mb ?? 0;
 
   return (
-    <section className="gab-card overflow-hidden" aria-label="游戏与进程监控">
+    <section className="gab-card overflow-hidden bg-surface-2 rounded-opt-lg" aria-label="游戏与进程监控">
       <div
         role="button"
         tabIndex={0}
         aria-expanded={open}
         onClick={toggleOpen}
         onKeyDown={handleHeaderKeyDown}
-        className="flex w-full cursor-pointer select-none items-center justify-between gap-2 border-b border-divider px-3.5 py-2.5 transition-colors hover:bg-surface-3/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-status-success/50"
+        className="flex w-full cursor-pointer select-none items-center justify-between gap-2 px-3.5 py-2.5 transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:shadow-[var(--gab-focus-ring)]"
       >
         <div className="flex min-w-0 items-center gap-2">
           <ChevronDown
-            className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
+            className={`h-3.5 w-3.5 shrink-0 text-ink-secondary transition-transform duration-200 ${
               open ? "rotate-0" : "-rotate-90"
             }`}
             aria-hidden="true"
           />
-          <Cpu className="h-[15px] w-[15px] shrink-0 text-ink-muted" aria-hidden="true" />
+          <Cpu className="h-[15px] w-[15px] shrink-0 text-ink-secondary" aria-hidden="true" />
           <h2 className="truncate text-sm font-semibold text-ink-primary">进程监控</h2>
           <span
             className={`gab-badge gab-badge-sm optical-tabular shrink-0 font-mono tabular-nums ${
@@ -436,7 +436,7 @@ export function ProcessMonitorPanel({ onRequestConfirm }: ProcessMonitorPanelPro
               void loadProcesses(true, true);
             }}
             disabled={refreshing}
-            className="optical-btn-ghost inline-flex h-7 w-7 items-center justify-center rounded-lg disabled:opacity-50"
+            className="optical-btn-ghost inline-flex h-7 w-7 items-center justify-center rounded-opt-md disabled:bg-surface-3 disabled:text-ink-muted"
             aria-label="刷新进程状态"
             title="刷新进程状态"
           >
@@ -486,7 +486,7 @@ export function ProcessMonitorPanel({ onRequestConfirm }: ProcessMonitorPanelPro
                     </span>
                   </div>
                   <div
-                    className="gab-subpanel overflow-hidden divide-y divide-divider"
+                    className="gab-subpanel flex flex-col gap-0.5 overflow-hidden p-0.5"
                     role="list"
                     aria-label={group.label}
                   >
@@ -535,7 +535,7 @@ export function ProcessMonitorPanel({ onRequestConfirm }: ProcessMonitorPanelPro
                       return (
                         <div
                           key={`${group.key}-${item.pid}-${item.name}`}
-                          className="optical-luma-item flex items-center gap-2 px-2.5 py-2 transition-colors hover:bg-surface-3/70"
+                          className="optical-luma-item flex items-center gap-2 px-2.5 py-2 transition-colors hover:bg-surface-hover"
                           data-selected="false"
                           role="listitem"
                         >
@@ -629,7 +629,7 @@ export function ProcessMonitorPanel({ onRequestConfirm }: ProcessMonitorPanelPro
                                   void handleWindowTakeover(toolId, "minimize");
                                 }}
                                 disabled={minimizePending}
-                                className="optical-btn-ghost inline-flex h-7 shrink-0 items-center justify-center rounded-lg px-2 text-xs font-medium disabled:opacity-50"
+                                className="optical-btn-ghost inline-flex h-7 shrink-0 items-center justify-center rounded-opt-md px-2 text-xs font-medium disabled:bg-surface-3 disabled:text-ink-muted"
                                 title="最小化该客户端窗口"
                                 aria-label={`最小化 ${label} 窗口`}
                               >
@@ -640,7 +640,7 @@ export function ProcessMonitorPanel({ onRequestConfirm }: ProcessMonitorPanelPro
                           <button
                             type="button"
                             onClick={() => requestKillProcess(item, group.label)}
-                            className="optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+                            className="optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-opt-md hover:bg-surface-hover hover:text-ink-primary"
                             aria-label={`结束进程 ${label}`}
                             title={`结束进程 ${label}`}
                           >

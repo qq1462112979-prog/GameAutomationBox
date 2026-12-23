@@ -28,6 +28,7 @@ import { GameIcon, type GameIconLoadStatus } from "../../lib/icons.js";
 import { setViewportOverlayState } from "../../optical/core/optical-engine.js";
 import {
   OpticalCollapse,
+  OpticalScrollArea,
   OpticalSegmentedControl,
   OpticalSelect,
   type OpticalSegmentedOption,
@@ -63,9 +64,10 @@ const POLICY_SELECT_OPTIONS: readonly OpticalSelectOption<ProcessControlPolicy>[
 
 const INPUT_WRAPPER_CLASS = "min-w-0 flex-1";
 const INPUT_CLASS =
-  "optical-input h-8 w-full px-2.5 text-xs text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-muted disabled:cursor-not-allowed disabled:opacity-60";
+  "optical-input h-8 w-full rounded-opt-md px-2.5 text-xs text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-muted disabled:cursor-not-allowed disabled:text-ink-muted";
 const INPUT_MONO_CLASS = `${INPUT_CLASS} font-mono`;
-const NEUTRAL_BTN_CLASS = "gab-btn gab-btn-neutral rounded-lg shrink-0";
+const NEUTRAL_BTN_CLASS =
+  "optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3 text-xs font-medium disabled:cursor-not-allowed";
 
 function ModalDisclosure({
   title,
@@ -81,13 +83,13 @@ function ModalDisclosure({
   children: ReactNode;
 }) {
   return (
-    <section className="min-w-0 border-t border-divider pt-3">
+    <section className="min-w-0 pt-3">
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={open}
         aria-label={title}
-        className="flex w-full items-center justify-between gap-3 rounded-lg px-0.5 py-1 text-left transition-colors duration-150 hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40"
+        className="flex w-full items-center justify-between gap-3 rounded-opt-md px-1 py-1.5 text-left transition-colors duration-150 hover:bg-surface-hover focus-visible:outline-none focus-visible:shadow-[var(--gab-focus-ring)]"
       >
         <span className="min-w-0">
           <span className="block text-[13px] font-semibold text-ink-primary">
@@ -103,7 +105,7 @@ function ModalDisclosure({
         />
       </button>
       <OpticalCollapse open={open} allowOverflowWhenSettled>
-        <div className="gab-subpanel mt-3 p-3">{children}</div>
+        <div className="mt-3 rounded-opt-md bg-surface-3 p-3">{children}</div>
       </OpticalCollapse>
     </section>
   );
@@ -692,7 +694,7 @@ export function GameModal({
         <div
           ref={dialogRef}
           tabIndex={-1}
-          className="optical-dialog gab-modal-enter flex max-h-[88vh] w-full max-w-[640px] flex-col overflow-hidden rounded-xl bg-surface-2 shadow-2xl outline-none"
+          className="gab-modal-enter flex max-h-[88vh] w-full max-w-[640px] flex-col overflow-hidden rounded-opt-xl bg-surface-2 shadow-[var(--gab-shadow-modal)] outline-none"
           data-open="true"
           role="dialog"
           aria-modal="true"
@@ -705,7 +707,7 @@ export function GameModal({
             noValidate
             className="flex min-h-0 flex-1 flex-col"
           >
-            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-divider bg-surface-2 px-5 py-4">
+            <div className="flex shrink-0 items-start justify-between gap-3 bg-surface-2 px-5 py-4">
               <div className="min-w-0">
                 <p className="gab-eyebrow">
                   {isEdit ? "EDIT GAME · 编辑游戏" : "NEW GAME · 新建游戏"}
@@ -723,13 +725,17 @@ export function GameModal({
                 disabled={busy}
                 aria-label="关闭弹窗"
                 title="关闭"
-                className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg disabled:cursor-not-allowed disabled:opacity-50"
+                className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-opt-md disabled:cursor-not-allowed"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="gab-scroll-thin min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            <OpticalScrollArea
+              className="min-h-0 flex-1"
+              viewportClassName="h-full space-y-4 px-5 py-4"
+              meltSurface="surface-2"
+            >
               <div>
                 <label htmlFor={nameId} className="gab-eyebrow">
                   游戏名称 (name)
@@ -754,11 +760,11 @@ export function GameModal({
 
               <div>
                 <span className="gab-eyebrow">游戏图标预览 (live extraction)</span>
-                <div className="mt-1.5 flex items-center gap-3 rounded-xl bg-surface-1 p-2.5">
+                <div className="mt-1.5 flex items-center gap-3 rounded-opt-md bg-surface-1 p-2.5">
                   <div
                     ref={previewBoxRef}
                     id="modalGameIconPreview"
-                    className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-surface-3"
+                    className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-opt-md bg-surface-3"
                   >
                     <GameIcon
                       game={{
@@ -781,7 +787,7 @@ export function GameModal({
                     <p className={`text-xs leading-4 ${iconPreviewHintClass}`}>
                       {iconPreviewHint}
                     </p>
-                    <p className="mt-0.5 text-xs leading-4 text-ink-subtle">
+                    <p className="mt-0.5 text-xs leading-4 text-ink-muted">
                       支持 .exe / .lnk / .ico / .png 路径或模拟器 Android 包名提取。
                     </p>
                   </div>
@@ -1013,7 +1019,7 @@ export function GameModal({
                     ) : null}
 
                     {packageResult ? (
-                      <div className="mt-2.5 rounded-xl bg-surface-1 p-3">
+                      <div className="mt-2.5 rounded-opt-md bg-surface-1 p-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="gab-badge gab-badge-gray gab-badge-sm">
                             发现 {scannedPackages.length} 个第三方应用包
@@ -1056,7 +1062,7 @@ export function GameModal({
                                   {isForeground ? (
                                     <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-accent-fg">
                                       <span
-                                        className="h-1.5 w-1.5 rounded-full bg-accent-fg"
+                                        className="h-1.5 w-1.5 rounded-opt-sm bg-accent-fg"
                                         aria-hidden="true"
                                       />
                                       当前前台
@@ -1131,7 +1137,7 @@ export function GameModal({
                 ) : null}
 
                 {probeResult ? (
-                  <div className="mt-2.5 rounded-xl bg-surface-1 p-3">
+                  <div className="mt-2.5 rounded-opt-md bg-surface-1 p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="gab-badge gab-badge-gray gab-badge-sm">
                         检测到 {probeCandidates.length} 个候选宿主机进程
@@ -1176,14 +1182,14 @@ export function GameModal({
                             >
                               <span className="truncate font-mono">{candidate.name}</span>
                               {candidate.label && candidate.label !== candidate.name ? (
-                                <span className="truncate text-xs opacity-80">
+                                <span className="truncate text-xs text-ink-secondary">
                                   {candidate.label}
                                 </span>
                               ) : null}
                               {candidate.running ? (
                                 <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium">
                                   <span
-                                    className="h-1.5 w-1.5 rounded-full bg-status-success"
+                                    className="h-1.5 w-1.5 rounded-opt-sm bg-status-success"
                                     aria-hidden="true"
                                   />
                                   运行中
@@ -1230,7 +1236,7 @@ export function GameModal({
                     </p>
                   ) : null}
                   {processPolicy === "custom" ? (
-                    <div className="space-y-3 rounded-lg bg-surface-1 p-3">
+                    <div className="space-y-3 rounded-opt-md bg-surface-1 p-3">
                     <div className="flex flex-wrap gap-x-4 gap-y-2">
                       <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-ink-secondary">
                         <input
@@ -1244,7 +1250,7 @@ export function GameModal({
                             }))
                           }
                           aria-label="启动前拉起模拟器与游戏 (pre_start_emulator)"
-                          className="h-3.5 w-3.5 disabled:cursor-not-allowed"
+                          className="h-3.5 w-3.5 accent-accent-fg disabled:cursor-not-allowed"
                         />
                         拉起模拟器与游戏 (pre_start_emulator)
                       </label>
@@ -1260,7 +1266,7 @@ export function GameModal({
                             }))
                           }
                           aria-label="启动前清理旧残留进程 (pre_kill_stale)"
-                          className="h-3.5 w-3.5 disabled:cursor-not-allowed"
+                          className="h-3.5 w-3.5 accent-accent-fg disabled:cursor-not-allowed"
                         />
                         启动前清理旧残留进程 (pre_kill_stale)
                       </label>
@@ -1455,11 +1461,11 @@ export function GameModal({
                   </p>
                 )}
               </ModalDisclosure>
-            </div>
+            </OpticalScrollArea>
 
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-divider bg-surface-2 px-5 py-3.5">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 bg-surface-2 px-5 py-3.5">
               <span
-                className="min-h-[16px] min-w-0 flex-1 text-xs leading-4 text-status-danger"
+                className="optical-field-error min-h-[16px] min-w-0 flex-1 text-xs leading-4"
                 role={error ? "alert" : undefined}
               >
                 {error ?? ""}
@@ -1469,14 +1475,14 @@ export function GameModal({
                   type="button"
                   onClick={handleClose}
                   disabled={busy}
-                  className="gab-btn gab-btn-neutral min-w-[72px] rounded-lg"
+                  className="optical-btn-tonal inline-flex h-8 min-w-[72px] shrink-0 items-center justify-center whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed"
                 >
                   取消
                 </button>
                 <button
                   type="submit"
                   disabled={busy}
-                  className="gab-btn gab-btn-primary min-w-[96px] rounded-lg"
+                  className="optical-btn-primary inline-flex h-8 min-w-[96px] shrink-0 items-center justify-center whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed"
                 >
                   {busy ? "保存中…" : isEdit ? "保存修改" : "创建游戏"}
                 </button>

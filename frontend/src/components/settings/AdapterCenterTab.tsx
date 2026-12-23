@@ -59,16 +59,16 @@ const FILTER_OPTIONS: readonly OpticalSegmentedOption<AdapterFilter>[] = [
 ];
 
 const INPUT_CLASS =
-  "h-8 w-full rounded-lg bg-surface-3 px-2.5 text-xs text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-subtle focus:ring-1 focus:ring-accent-fg/50 disabled:cursor-not-allowed disabled:opacity-60";
+  "h-8 w-full rounded-opt-md bg-surface-3 px-2.5 text-xs text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-muted focus:bg-surface-2 disabled:cursor-not-allowed disabled:text-ink-muted";
 const INPUT_MONO_CLASS = `${INPUT_CLASS} font-mono`;
 const PRIMARY_BTN_CLASS =
-  "optical-btn-primary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50";
+  "optical-btn-primary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed";
 const TONAL_BTN_CLASS =
-  "optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50";
+  "optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed";
 const GHOST_BTN_CLASS =
-  "optical-btn-ghost inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50";
+  "optical-btn-ghost inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3 text-xs font-medium disabled:cursor-not-allowed";
 const DANGER_BTN_CLASS =
-  "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-status-danger px-3.5 text-xs font-medium text-canvas transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md bg-status-danger px-3.5 text-xs font-medium text-canvas transition-colors duration-150 hover:brightness-110 disabled:cursor-not-allowed";
 
 function describeError(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim()) return error.message.trim();
@@ -194,7 +194,7 @@ function ContractCard({
   children: ReactNode;
 }) {
   return (
-    <div className="min-w-0 rounded-xl bg-surface-3 p-3">
+    <div className="min-w-0 rounded-opt-md bg-surface-3 p-3">
       <p className="text-[11px] font-medium text-ink-primary">{title}</p>
       <div className="mt-2 space-y-1.5">{children}</div>
     </div>
@@ -813,7 +813,7 @@ export function AdapterCenterTab() {
     <>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[280px_1fr]">
         {/* Left Pane: adapter list */}
-        <aside className="flex min-w-0 flex-col gap-3 overflow-hidden rounded-2xl bg-surface-1">
+        <aside className="flex min-w-0 flex-col gap-3 overflow-hidden rounded-opt-lg bg-surface-1">
           <SectionHeader
             icon={<Boxes className="h-4 w-4" />}
             title="适配器"
@@ -825,10 +825,10 @@ export function AdapterCenterTab() {
           />
 
           <div className="flex min-w-0 flex-col gap-3 px-3.5 pb-3.5">
-          <div className="space-y-2.5 rounded-xl bg-surface-2 p-3">
+          <div className="space-y-2.5 rounded-opt-md bg-surface-2 p-3">
             <div className="relative">
               <Search
-                className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-subtle"
+                className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
                 aria-hidden="true"
               />
               <input
@@ -860,18 +860,18 @@ export function AdapterCenterTab() {
           </div>
 
           {listError ? (
-            <p className="rounded-xl bg-surface-2 px-3 py-2 text-[11px] leading-5 text-status-danger">
+            <p className="rounded-opt-md bg-surface-2 px-3 py-2 text-[11px] leading-5 text-status-danger">
               {listError}
             </p>
           ) : null}
 
           {listLoading ? (
-            <div className="flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-3 text-xs text-ink-muted">
+            <div className="flex items-center gap-2 rounded-opt-md bg-surface-2 px-3 py-3 text-xs text-ink-muted">
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
               正在加载适配器…
             </div>
           ) : filteredAdapters.length === 0 ? (
-            <p className="rounded-xl bg-surface-2 px-3 py-4 text-[11px] leading-5 text-ink-muted">
+            <p className="rounded-opt-md bg-surface-2 px-3 py-4 text-[11px] leading-5 text-ink-muted">
               {adapters.length === 0
                 ? "尚未发现任何适配器。"
                 : "没有符合当前筛选条件的适配器。"}
@@ -898,7 +898,7 @@ export function AdapterCenterTab() {
                       aria-selected={selected}
                       data-selected={selected ? "true" : "false"}
                       onClick={() => handleSelect(item.adapter_id)}
-                      className="optical-luma-item flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors duration-150"
+                      className="optical-luma-item flex w-full cursor-pointer items-center gap-2.5 rounded-opt-md px-2.5 py-2 text-left transition-colors duration-150"
                     >
                       <Boxes
                         className="h-3.5 w-3.5 shrink-0 text-ink-muted"
@@ -908,7 +908,7 @@ export function AdapterCenterTab() {
                         <span className="block truncate text-xs font-medium text-ink-primary">
                           {item.name || item.adapter_id}
                         </span>
-                        <span className="mt-0.5 block truncate font-mono text-[10px] text-ink-subtle">
+                        <span className="mt-0.5 block truncate font-mono text-[10px] text-ink-muted">
                           {item.adapter_id}
                         </span>
                       </span>
@@ -925,7 +925,7 @@ export function AdapterCenterTab() {
         </aside>
 
         {/* Right Pane: builder or detail/editor */}
-        <section className="min-w-0 overflow-hidden rounded-2xl bg-surface-1">
+        <section className="min-w-0 overflow-hidden rounded-opt-lg bg-surface-1">
           {mode === "builder" ? (
             <>
               <SectionHeader
@@ -933,7 +933,7 @@ export function AdapterCenterTab() {
                 title="生成新适配器草稿"
               />
               <div className="px-4 pb-4">
-                <div className="space-y-4 rounded-xl bg-surface-2 p-4">
+                <div className="space-y-4 rounded-opt-md bg-surface-2 p-4">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label htmlFor={draftIdInputId} className="block">
                   <span className="mb-1 block text-[11px] font-medium text-ink-secondary">
@@ -949,7 +949,7 @@ export function AdapterCenterTab() {
                     autoComplete="off"
                     className={INPUT_MONO_CLASS}
                   />
-                  <span className="mt-1 block text-[10px] text-ink-subtle">
+                  <span className="mt-1 block text-[10px] text-ink-muted">
                     仅允许字母、数字、下划线与连字符，例如 my_script
                   </span>
                 </label>
@@ -979,7 +979,7 @@ export function AdapterCenterTab() {
                   onChange={(event) => setDraftDescription(event.target.value)}
                   rows={2}
                   placeholder="简要说明该适配器面向的脚本工具与识别特征"
-                  className="w-full resize-y rounded-lg bg-surface-3 px-2.5 py-2 text-xs leading-relaxed text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-subtle focus:ring-1 focus:ring-accent-fg/50"
+                  className="w-full resize-y rounded-opt-md bg-surface-3 px-2.5 py-2 text-xs leading-relaxed text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-muted focus:bg-surface-2"
                 />
               </label>
 
@@ -1020,7 +1020,7 @@ export function AdapterCenterTab() {
                     浏览目录
                   </button>
                 </div>
-                <span className="mt-1 block text-[10px] leading-4 text-ink-subtle">
+                <span className="mt-1 block text-[10px] leading-4 text-ink-muted">
                   留空则生成纯骨架草稿；指定目录后会自动探测入口与参数并预填。
                 </span>
               </div>
@@ -1049,12 +1049,12 @@ export function AdapterCenterTab() {
               </div>
             </>
           ) : detailLoading && !detail && !isDraft ? (
-            <div className="m-4 flex items-center gap-2 rounded-xl bg-surface-2 px-4 py-6 text-xs text-ink-muted">
+            <div className="m-4 flex items-center gap-2 rounded-opt-md bg-surface-2 px-4 py-6 text-xs text-ink-muted">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
               正在加载适配器详情…
             </div>
           ) : detailError && !detail && !isDraft ? (
-            <div className="m-4 rounded-xl bg-surface-2 px-4 py-5">
+            <div className="m-4 rounded-opt-md bg-surface-2 px-4 py-5">
               <p className="text-xs font-medium text-status-danger">
                 加载适配器详情失败
               </p>
@@ -1063,7 +1063,7 @@ export function AdapterCenterTab() {
               </p>
             </div>
           ) : !activeId && !isDraft ? (
-            <div className="m-4 rounded-xl bg-surface-2 px-4 py-6 text-xs leading-5 text-ink-muted">
+            <div className="m-4 rounded-opt-md bg-surface-2 px-4 py-6 text-xs leading-5 text-ink-muted">
               请从左侧选择一个适配器查看 YAML 规范，或点击「+ 生成新草稿」创建自定义适配器。
             </div>
           ) : (
@@ -1095,7 +1095,7 @@ export function AdapterCenterTab() {
                 }
               />
               <div className="space-y-4 px-4 pb-4">
-                <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-ink-subtle">
+                <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-ink-muted">
                   <span>{activeId}</span>
                   {displayVersion ? (
                     <span className="optical-tabular">
@@ -1110,7 +1110,7 @@ export function AdapterCenterTab() {
                 </div>
 
               {isProtected ? (
-                <div className="rounded-xl bg-surface-2 px-3.5 py-2.5 text-[11px] leading-5 text-ink-secondary">
+                <div className="rounded-opt-md bg-surface-2 px-3.5 py-2.5 text-[11px] leading-5 text-ink-secondary">
                   <span className="font-mono text-ink-primary">generic</span>{" "}
                   是内置受保护基准适配器，只读且不可删除。如需定制，请点击左侧「+ 生成新草稿」创建自定义适配器。
                 </div>
@@ -1118,17 +1118,17 @@ export function AdapterCenterTab() {
 
               {/* Draft probe summary */}
               {isDraft && probeSummary ? (
-                <div className="rounded-xl bg-surface-2 p-3.5">
+                <div className="rounded-opt-md bg-surface-2 p-3.5">
                   <p className="text-xs font-medium text-ink-primary">目录探测摘要</p>
                   <div className="mt-2.5 grid grid-cols-2 gap-3 sm:grid-cols-4">
                     <div className="min-w-0">
-                      <p className="text-[10px] text-ink-subtle">执行模式</p>
+                      <p className="text-[10px] text-ink-muted">执行模式</p>
                       <p className="mt-0.5 truncate font-mono text-[11px] text-ink-primary">
                         {formatModeLabel(probeSummary.execution_mode)}
                       </p>
                     </div>
                     <div className="min-w-0">
-                      <p className="text-[10px] text-ink-subtle">CLI 参数数量</p>
+                      <p className="text-[10px] text-ink-muted">CLI 参数数量</p>
                       <p className="optical-tabular mt-0.5 font-mono text-[11px] text-ink-primary">
                         {typeof probeSummary.flags_count === "number"
                           ? probeSummary.flags_count
@@ -1136,20 +1136,20 @@ export function AdapterCenterTab() {
                       </p>
                     </div>
                     <div className="min-w-0">
-                      <p className="text-[10px] text-ink-subtle">GitHub 仓库</p>
+                      <p className="text-[10px] text-ink-muted">GitHub 仓库</p>
                       <p className="mt-0.5 truncate font-mono text-[11px] text-ink-primary">
                         {probeSummary.github_repo?.trim() || "—"}
                       </p>
                     </div>
                     <div className="min-w-0">
-                      <p className="text-[10px] text-ink-subtle">版本</p>
+                      <p className="text-[10px] text-ink-muted">版本</p>
                       <p className="optical-tabular mt-0.5 truncate font-mono text-[11px] text-ink-primary">
                         {probeSummary.current_version?.trim() || "—"}
                       </p>
                     </div>
                   </div>
                   {probeSummary.root_dir ? (
-                    <p className="mt-2 truncate font-mono text-[10px] text-ink-subtle">
+                    <p className="mt-2 truncate font-mono text-[10px] text-ink-muted">
                       扫描目录: {probeSummary.root_dir}
                     </p>
                   ) : null}
@@ -1180,7 +1180,7 @@ export function AdapterCenterTab() {
 
               {/* 7-dimension adapter contract preview (renderAdapterContractHtml parity) */}
               {detail ? (
-                <div className="rounded-xl bg-surface-2 p-3.5">
+                <div className="rounded-opt-md bg-surface-2 p-3.5">
                   <SectionHeader
                     icon={<FileCode2 className="h-3.5 w-3.5" />}
                     title="7 维适配器契约预览"
@@ -1503,7 +1503,7 @@ export function AdapterCenterTab() {
               ) : null}
 
               {/* Raw YAML editor */}
-              <div className="rounded-xl bg-surface-2 p-3.5">
+              <div className="rounded-opt-md bg-surface-2 p-3.5">
                 <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                   <label
                     htmlFor={yamlEditorId}
@@ -1527,7 +1527,7 @@ export function AdapterCenterTab() {
                   rows={18}
                   placeholder="在此编辑适配器 YAML 规范…"
                   aria-label="适配器 YAML 源码"
-                  className="min-h-[320px] w-full resize-y rounded-lg bg-canvas p-3 font-mono text-xs leading-relaxed text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-subtle focus:ring-1 focus:ring-accent-fg/50 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="min-h-[320px] w-full resize-y rounded-opt-md bg-canvas p-3 font-mono text-xs leading-relaxed text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-muted focus:bg-surface-1 disabled:cursor-not-allowed disabled:text-ink-muted"
                 />
               </div>
 
@@ -1590,12 +1590,12 @@ export function AdapterCenterTab() {
               </div>
 
               {/* Directory Match Tester strip */}
-              <div className="rounded-xl bg-surface-2 p-3.5">
+              <div className="rounded-opt-md bg-surface-2 p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-[11px] font-medium text-ink-secondary">
                     目录匹配测试
                   </p>
-                  <span className="text-[10px] text-ink-subtle">
+                  <span className="text-[10px] text-ink-muted">
                     使用当前编辑器内 YAML（含未保存修改）即时测试
                   </span>
                 </div>
@@ -1654,7 +1654,7 @@ export function AdapterCenterTab() {
 
                 {testError ? (
                   <p
-                    className="mt-2.5 rounded-lg bg-surface-3 px-3 py-2 text-[11px] leading-5 text-status-danger"
+                    className="mt-2.5 rounded-opt-sm bg-surface-3 px-3 py-2 text-[11px] leading-5 text-status-danger"
                     role="status"
                   >
                     {testError}
@@ -1662,7 +1662,7 @@ export function AdapterCenterTab() {
                 ) : null}
 
                 {testResult ? (
-                  <div className="mt-3 rounded-lg bg-surface-3 p-3">
+                  <div className="mt-3 rounded-opt-sm bg-surface-3 p-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <span
                         className={`inline-flex items-center gap-1.5 rounded-full bg-surface-2 px-2.5 py-0.5 text-[11px] font-medium ${
@@ -1691,7 +1691,7 @@ export function AdapterCenterTab() {
                         </span>
                       </span>
                       {testResult.root_dir ? (
-                        <span className="min-w-0 truncate font-mono text-[10px] text-ink-subtle">
+                        <span className="min-w-0 truncate font-mono text-[10px] text-ink-muted">
                           {testResult.root_dir}
                         </span>
                       ) : null}
@@ -1699,7 +1699,7 @@ export function AdapterCenterTab() {
 
                     {matchedSignatures.length > 0 ? (
                       <div className="mt-2.5">
-                        <p className="text-[10px] text-ink-subtle">
+                        <p className="text-[10px] text-ink-muted">
                           命中签名
                         </p>
                         <div className="mt-1 flex flex-wrap gap-1.5">
@@ -1717,7 +1717,7 @@ export function AdapterCenterTab() {
 
                     <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
                       <div className="min-w-0">
-                        <p className="text-[10px] text-ink-subtle">
+                        <p className="text-[10px] text-ink-muted">
                           发现 CLI 可执行入口
                         </p>
                         {foundCliExecutables.length > 0 ? (
@@ -1736,7 +1736,7 @@ export function AdapterCenterTab() {
                         )}
                       </div>
                       <div className="min-w-0">
-                        <p className="text-[10px] text-ink-subtle">
+                        <p className="text-[10px] text-ink-muted">
                           发现 GUI 可执行入口
                         </p>
                         {foundGuiExecutables.length > 0 ? (
@@ -1758,7 +1758,7 @@ export function AdapterCenterTab() {
 
                     {diagnostics.length > 0 ? (
                       <div className="mt-2.5">
-                        <p className="text-[10px] text-ink-subtle">诊断信息</p>
+                        <p className="text-[10px] text-ink-muted">诊断信息</p>
                         <ul className="mt-1 space-y-1">
                           {diagnostics.map((diagnostic, index) => (
                             <li

@@ -31,9 +31,9 @@ const TONE_META: Record<ConfirmDialogTone, { bar: string; eyebrow: string }> = {
 };
 
 /**
- * Blocking frosted confirmation dialog rendered as a body portal sibling pair:
+ * Blocking borderless confirmation dialog rendered as a body portal sibling pair:
  * `.optical-backdrop.optical-backdrop-frosted` (Z3.5) + `.optical-dialog-layer`
- * wrapping `.optical-dialog.optical-liquid-glass.optical-dialog-frosted` (Z5).
+ * wrapping a solid borderless `bg-surface-2` modal surface.
  */
 export function ConfirmDialog({
   open,
@@ -101,7 +101,7 @@ export function ConfirmDialog({
         aria-hidden={open ? undefined : "true"}
       >
         <div
-          className="optical-dialog optical-liquid-glass optical-dialog-frosted w-full max-w-[440px] rounded-opt-lg"
+          className="w-full max-w-[440px] rounded-opt-xl bg-surface-2 p-5 shadow-[var(--gab-shadow-modal)]"
           data-open={open ? "true" : "false"}
           role="dialog"
           aria-modal="true"
@@ -109,10 +109,9 @@ export function ConfirmDialog({
           aria-describedby={descId}
           aria-busy={busy || undefined}
         >
-          <div className="optical-dialog-surface p-5">
             <div className="flex gap-3.5">
               <span
-                className={`w-[2px] shrink-0 self-stretch rounded-full ${toneMeta.bar}`}
+                className={`w-[2px] shrink-0 self-stretch rounded-opt-md ${toneMeta.bar}`}
                 aria-hidden="true"
               />
               <div className="min-w-0 flex-1">
@@ -135,10 +134,10 @@ export function ConfirmDialog({
                     {details.map((item, index) => (
                       <li
                         key={`${index}-${item}`}
-                        className="flex items-start gap-2 text-[11px] leading-5 text-ink-muted"
+                        className="flex items-start gap-2 text-xs leading-5 text-ink-muted"
                       >
                         <span
-                          className="mt-2 h-1 w-1 shrink-0 rounded-full bg-ink-subtle"
+                          className="mt-2 h-1 w-1 shrink-0 rounded-opt-md bg-ink-muted"
                           aria-hidden="true"
                         />
                         <span className="min-w-0 break-words">{item}</span>
@@ -153,7 +152,7 @@ export function ConfirmDialog({
                       type="button"
                       disabled={busy}
                       onClick={secondaryAction.onClick}
-                      className="optical-btn-tonal inline-flex h-8 items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                      className="optical-btn-tonal inline-flex h-8 items-center justify-center whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed "
                     >
                       {secondaryAction.label}
                     </button>
@@ -163,7 +162,7 @@ export function ConfirmDialog({
                     type="button"
                     disabled={busy}
                     onClick={onCancel}
-                    className="optical-btn-tonal inline-flex h-8 items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                    className="optical-btn-tonal inline-flex h-8 items-center justify-center whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed "
                   >
                     {cancelLabel}
                   </button>
@@ -171,14 +170,13 @@ export function ConfirmDialog({
                     type="button"
                     disabled={busy}
                     onClick={onConfirm}
-                    className="optical-btn-primary inline-flex h-8 items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                    className="optical-btn-primary inline-flex h-8 items-center justify-center whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed "
                   >
                     {busy ? "处理中…" : confirmLabel}
                   </button>
                 </div>
               </div>
             </div>
-          </div>
         </div>
       </div>
     </>,

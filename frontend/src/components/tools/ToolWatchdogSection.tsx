@@ -98,9 +98,9 @@ function StageHeader({ index, title, subtitle }: StageHeaderProps) {
       <span className="optical-tabular font-mono text-[10px] font-semibold tracking-wider text-ink-muted">
         {index}
       </span>
-      <h4 className="text-xs font-semibold text-ink-primary">
+      <h4 className="text-xs font-semibold tracking-tight text-ink-primary">
         {title}
-        <span className="ml-1.5 text-[10px] font-medium uppercase tracking-wider text-ink-muted">
+        <span className="ml-1.5 text-[10px] font-medium uppercase tracking-wider text-ink-secondary">
           {subtitle}
         </span>
       </h4>
@@ -141,7 +141,7 @@ function WatchdogSwitchRow({
         aria-labelledby={labelId}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className="optical-switch mt-0.5 shrink-0 disabled:cursor-not-allowed disabled:opacity-50"
+        className="optical-switch mt-0.5 shrink-0 disabled:cursor-not-allowed"
       />
     </div>
   );
@@ -233,11 +233,7 @@ function NumberField({
       >
         {label}
       </label>
-      <div
-        className={`optical-prism prism-focus-within mt-1.5 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:ring-2 focus-within:ring-accent-fg/40 ${
-          disabled ? "opacity-60" : ""
-        }`.trim()}
-      >
+      <div className="optical-prism prism-focus-within mt-1.5 rounded-opt-md bg-surface-3 transition-colors duration-150 focus-within:ring-2 focus-within:ring-accent-fg/40">
         <input
           id={inputId}
           type="number"
@@ -304,11 +300,7 @@ function CommaListField<T extends string | number>({
       >
         {label}
       </label>
-      <div
-        className={`optical-prism prism-focus-within mt-1.5 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:ring-2 focus-within:ring-accent-fg/40 ${
-          disabled ? "opacity-60" : ""
-        }`.trim()}
-      >
+      <div className="optical-prism prism-focus-within mt-1.5 rounded-opt-md bg-surface-3 transition-colors duration-150 focus-within:ring-2 focus-within:ring-accent-fg/40">
         <input
           id={inputId}
           type="text"
@@ -361,15 +353,15 @@ export function ToolWatchdogSection({
           event.preventDefault();
           setExpanded((prev) => !prev);
         }}
-        className="flex cursor-pointer items-center justify-between gap-3 rounded-xl bg-surface-2 px-3.5 py-2.5 transition-colors duration-150 hover:bg-surface-3/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40"
+        className="flex cursor-pointer items-center justify-between gap-3 rounded-opt-md bg-surface-2 px-3.5 py-2.5 transition-colors duration-150 hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40"
       >
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="text-xs font-semibold text-ink-primary">
+            <span className="text-xs font-semibold tracking-tight text-ink-primary">
               看门狗监控 (Watchdog)
             </span>
             <span
-              className="optical-tabular truncate font-mono text-[10px] text-ink-muted"
+              className="optical-tabular truncate font-mono text-[10px] text-ink-secondary"
               title={summary}
             >
               {summary}
@@ -388,7 +380,7 @@ export function ToolWatchdogSection({
               update({ enabled: !value.enabled });
             }}
             onKeyDown={(event) => event.stopPropagation()}
-            className="optical-switch shrink-0 disabled:cursor-not-allowed disabled:opacity-50"
+            className="optical-switch shrink-0 disabled:cursor-not-allowed"
           />
           <ChevronDown
             className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
@@ -401,12 +393,12 @@ export function ToolWatchdogSection({
 
       <OpticalCollapse open={expanded} allowOverflowWhenSettled>
         <div
-          className={`pt-3 ${
-            controlsDisabled ? "opacity-50" : ""
-          } ${!value.enabled ? "pointer-events-none" : ""}`.trim()}
+          className={`mt-2 space-y-2 ${
+            !value.enabled ? "pointer-events-none" : ""
+          }`.trim()}
         >
           {/* Stage 01 · Monitor */}
-          <div className="pb-3">
+          <div className="rounded-opt-md bg-surface-1 p-3">
             <StageHeader index="01" title="监控采集" subtitle="Monitor" />
             <div className="space-y-1">
               <WatchdogSwitchRow
@@ -439,7 +431,7 @@ export function ToolWatchdogSection({
           </div>
 
           {/* Stage 02 · Judge */}
-          <div className="border-t border-divider/60 pb-3 pt-3">
+          <div className="rounded-opt-md bg-surface-1 p-3">
             <StageHeader index="02" title="判定规则" subtitle="Judge" />
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <NumberField
@@ -553,7 +545,7 @@ export function ToolWatchdogSection({
           </div>
 
           {/* Stage 03 · Action */}
-          <div className="border-t border-divider/60 pt-3">
+          <div className="rounded-opt-md bg-surface-1 p-3">
             <StageHeader index="03" title="响应动作" subtitle="Action" />
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="min-w-0">

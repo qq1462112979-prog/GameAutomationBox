@@ -59,7 +59,7 @@ export function SettingsView({ initialTab = "general" }: SettingsViewProps) {
 
   return (
     <div className="space-y-4" data-testid="view-settings">
-      <header className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-surface-1 p-1.5 pl-4">
+      <header className="flex flex-wrap items-center justify-between gap-2 rounded-opt-lg bg-surface-1 p-1.5 pl-4">
         <h1 className="min-w-0 truncate text-sm font-semibold text-ink-primary">
           系统设置与扩展中心
         </h1>

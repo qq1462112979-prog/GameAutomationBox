@@ -1,6 +1,8 @@
 # GAB 新前端（React / Vite）静态视觉与排版重塑 · 工程交接执行手册
 
-> 本文档是可直接投递给全新对话窗口的**自包含施工规格**。目标：在不改动 `frontend/src/optical/` vendored 基础层的前提下，把新前端（`frontend/`，Vercel × Optical Lens v3.0 外壳）的**静态视觉语言、色阶、边框、语义色、字阶与各模块信息架构**系统性校准到原版 `gab/web/` 的工程可读性水准，并保留 4D 主题与现有功能契约。
+> **完成状态（Finalized Baseline）**：本轮静态视觉重塑已完成并收敛为 **Optical-Lens-native 无边框纯实心色块（Borderless Solid Tonal Block）基线**。vendored `frontend/src/optical/` 保持零改动，全部覆盖落在 `frontend/src/styles/app.css`（unlayered）：4 套主题校准色阶（`oled` / `white` / `deep-cyan` / `eclipse-red`）、无 1px 外轮廓边框、光学圆角与高对比 WCAG AA 字阶、全套 Optical Lens v3.0 原语采用、以及干扰性 hover 兄弟压暗 / DOF / CA 动效全局中和。下方 Wave 1–5 的施工清单保留为历史执行记录；凡与「1px 边框 / 冷蓝灰 `#0b0f19` 旧目标色」冲突之处，均以本完成状态与第 4 节最终基线为准。
+>
+> 本文档是可直接投递给全新对话窗口的**自包含施工规格**（历史规格 + 最终基线）。目标：在不改动 `frontend/src/optical/` vendored 基础层的前提下，把新前端（`frontend/`，Vercel × Optical Lens v3.0 外壳）的**静态视觉语言、色阶、无边框纯色块、语义色、字阶与各模块信息架构**系统性校准，并保留 4D 主题与现有功能契约。
 
 ---
 
@@ -26,18 +28,18 @@
 
 该改动已通过 `tsc --noEmit`（`npm --prefix frontend run typecheck`）与 `vite build`（`npm --prefix frontend run build`），并已重建 `gab/web/dist/`。
 
-### 1.3 尚未解决的静态视觉差距
+### 1.3 静态视觉重塑已解决（最终基线）
 
-新端对比原版 `gab/web/`（`gab/web/tokens.css` + `gab/web/styles.css`），仍明显落后：
+新端静态视觉差距已在最终 Optical-Lens-native 基线中全部关闭：
 
-1. **全局色阶分离不足**：OLED 基底为纯黑 `#000000` / `#0b0b0d` / `#121215` / `#1a1a1f`，层级差过小，卡片“浮不起来”。
-2. **零边框导致轮廓丢失**：卡片/输入/分区边界全靠细微明度差，长时阅读定位困难。
-3. **语义色体系缺失**：状态色、按钮色、徽章色混用（纯白主按钮刺眼、绿/蓝/红/黄分工不清）。
-4. **主按钮眩光**：`.optical-btn-primary` 为纯白底黑字（`--opt-btn-primary-bg: #ffffff`），多卡并排时形成大片白块。
-5. **字阶与对比度偏低**：大量 `text-[10px]` / `text-[11px]` 与暗灰次级文本（`#b4b4bc` / `#8f8f99`），桌面端费眼。
-6. **模块信息架构冗余**：重复的“添加脚本 / 新建脚本卡”“添加步骤 ×2”“Windows 同步 + Win 托管”“已停用”胶囊、默认展开的 `Command:` 原始日志黑框、`01–05` 英文序号副标等。
+1. **4 套主题色阶校准完成**：`oled` canvas `#050507` / s1 `#111115` / s2 `#1a1a20` / s3 `#25252e` / hover `#30303b`；`white` / `deep-cyan` / `eclipse-red` 各自完整定义表面、文本、语义与按钮 Token。
+2. **无边框纯实心色块（Borderless Solid Tonal Block）**：卡片、KPI 瓦片、子面板、按钮、徽章、输入框与弹窗均不加 1px 外轮廓边框，仅靠 Z0–Z3 色阶对比、光学圆角（`rounded-opt-sm/md/lg/xl`）与高对比字阶区分层级；`--gab-border*` 均为 `transparent`。
+3. **语义色体系统一**：accent / success / danger / warning / info 的分工与 `--gab-*-soft` / `--gab-*-fg` 语义变量按主题校准，禁止行/文本使用 `opacity-45/50` 压暗。
+4. **主按钮去眩光**：按主题使用单色/强调实心块——`oled` 为 `#ffffff` 底 / `#09090b` 字（纯单色块），`white` 为 `#090b10` 底 / `#ffffff` 字；`deep-cyan` accent `#22d3ee`，`eclipse-red` accent `#fb7185`。
+5. **字阶与对比度达标**：淘汰 `text-[10px]` 与低对比次级文案，正文 13px / 元信息 12px / 标题 14px / 页面标题 16–18px / KPI 26–28px（`tabular-nums`），文本 Token 达到 WCAG AA。
+6. **vendored Optical Lens v3.0 原语全量采用**：`OpticalProvider`、`OpticalSegmentedControl`、`OpticalSelect`、`OpticalCollapse`、`OpticalScrollArea`、`.optical-btn-primary/tonal/ghost`、`.optical-switch`、`.optical-file-tab`、`.optical-display/.optical-tabular`、`.optical-backdrop-frosted`、`.optical-popover`、`.optical-drawer`、`.optical-field-error`，且 `frontend/src/optical/` 底层保持零改动；干扰性 hover 兄弟压暗 / DOF / CA 动效继续在 `app.css` 中全局中和。
 
-本手册后续各节即为系统性重塑的完整施工规格。
+本手册后续各节保留为完整施工规格与历史记录；最终落地值以第 4 节为准。
 
 ---
 
@@ -80,15 +82,17 @@
 
 > 以下 5 项设计决策均已确认，直接按此执行。
 
-### 决策 1：默认暗色基底取向
+### 决策 1：默认暗色基底取向（最终定稿：Borderless Solid Tonal Block）
 
-- **推荐默认**：在 `frontend/src/styles/app.css` 中把默认暗色主题（`html[data-theme="oled"]`，并同步覆盖 `frontend/index.html` 中 `<meta name="theme-color">` 为 `#0b0f19` 与 `main.tsx` 默认主题）校准为 **原版冷蓝灰高可读工程暗色阶梯 + 1px 细描边**：
-  - Z0 画布 `#0b0f19`、Z1 `#0f172a`、Z2 `#141b2c`、Z3 `#1a2438`、Hover `#1f293d`、输入凹槽 `#080c16`、终端槽 `#070a10`；
-  - 边框 `#1e293b` / `#273549` / `#334155`；
-  - 保留设置页 4 套主题（`oled` / `white` / `deep-cyan` / `eclipse-red`）全部可切换，并统一补齐三套非默认主题的边框与对比度兜底，确保切主题不穿帮。
-- **备选**：保留纯黑 `#000000` 画布，仅拉亮 `surface-1/2/3` 并在卡片/输入上加 1px 描边。
+- **最终定稿**：在 `frontend/src/styles/app.css` 中以 unlayered 规则校准 4 套 Optical Lens v3.0 主题 Token，默认暗色主题 `html[data-theme="oled"]` 采用 **Obsidian Pure Neutral 高对比纯色块阶梯、无 1px 外轮廓边框**：
+  - `oled`：canvas `#050507`、surface-1 `#111115`、surface-2 `#1a1a20`、surface-3 `#25252e`、hover `#30303b`；文本 `#ffffff / #d8d8e0 / #a8a8b5 / #8e8e9c`；主按钮单色块 `#ffffff` 底 / `#09090b` 字。
+  - `white`：canvas `#edf0f5`、surface-1 `#e2e6ef`、surface-2 `#ffffff`、surface-3 `#dce1ec`、hover `#cfd6e5`；文本 `#090b10 / #263143 / #455266 / #5a677c`；主按钮 `#090b10` 底 / `#ffffff` 字。
+  - `deep-cyan`：canvas `#030609`、surface-1 `#0b1218`、surface-2 `#131e28`、surface-3 `#1d2b38`、hover `#273848`、accent `#22d3ee`。
+  - `eclipse-red`：canvas `#060405`、surface-1 `#130e10`、surface-2 `#1e1619`、surface-3 `#2b2024`、hover `#382a30`、accent `#fb7185`。
+  - **无边框原则**：卡片、KPI 瓦片、子面板、按钮、徽章、输入框与弹窗均不得加 1px 外轮廓边框；`--gab-border*` 保持 `transparent`，层级仅由 Z0–Z3 色调对比、光学圆角与 WCAG AA 字阶表达，禁止 `opacity-45/50` 行/文本压暗。保留 `frontend/index.html` 中 `<meta name="theme-color">` 同步为 `#050507` 与 `main.tsx` 默认主题。
+- **历史备选（已弃用）**：早期冷蓝灰 `#0b0f19` 阶梯 + 1px 边框方案已由上述校准 4 主题无边框纯色块基线取代。
 
-> 实施说明：既然 `data-theme` 取值仍保留 `oled`，可以继续复用该属性名作为“默认工程暗色”，仅覆盖其色值；无需重命名枚举值，避免破坏 `optical-engine.ts` 与 localStorage 兼容性。
+> 实施说明：`data-theme` 取值仍保留 `oled`，继续复用该属性名作为“默认暗色”，仅覆盖其色值；无需重命名枚举值，避免破坏 `optical-engine.ts` 与 localStorage 兼容性。
 
 ### 决策 2：设置页 4D Theme Lab 中的 Prism / Ambient 开关
 
@@ -124,221 +128,82 @@
 
 ---
 
-## 4. 全局静态视觉系统重构方案（Wave 1：Tokens / 边框 / 语义色 / 字体 / 圆角）
+## 4. 最终静态视觉基线（Borderless Solid Tonal Block · 已完成）
 
-### 4.0 三方对比表：现状 vs 原版 vs 目标
+> 最终事实源：`frontend/src/styles/app.css` 的 unlayered 覆盖规则；`frontend/src/optical/` 保持零改动。最终口径为 **Optical-Lens-native 无边框纯实心色块**，已取代早期 Wave 1 的「冷蓝灰 `#0b0f19` + 1px 边框」草案。
 
-| 维度 / 变量 | 当前 `optical-tokens.css`（`data-theme="oled"`） | 原版 `gab/web/tokens.css` | 目标：`app.css` 中 GAB 覆盖值（`html[data-theme="oled"]`） |
-| --- | --- | --- | --- |
-| 画布 Z0 | `--opt-canvas: #000000` | `--bg-base: #0b0f19` | `--opt-canvas: #0b0f19` |
-| 侧栏/区块底 Z1 | `--opt-surface-1: #0b0b0d` | `--bg-surface: #0f172a` | `--opt-surface-1: #0f172a` |
-| 主卡片 Z2 | `--opt-surface-2: #121215` | `--bg-card: #141b2c` | `--opt-surface-2: #141b2c` |
-| 抬升/子项 Z3 | `--opt-surface-3: #1a1a1f` | `--bg-card-elevated: #1c2438` / `--bg-card-alt: #1a2338` | `--opt-surface-3: #1a2438` |
-| 悬停 Hover | `--opt-surface-hover: rgba(255,255,255,0.055)` | `--bg-card-hover: #1f293d` | `--opt-surface-hover: #1f293d` |
-| 输入凹槽 | （无独立槽色，沿用 surface-3） | `--bg-input: #080c16` | 新增 `--gab-input-bg: #080c16`（并可用于输入控件） |
-| 终端槽 | （无） | `--bg-terminal: #070a10` | 新增 `--gab-terminal-bg: #070a10` |
-| 细边框 | 无边框策略；`--opt-divider: rgba(255,255,255,0.075)` | `#1e293b` / `#273549` / `#334155` | `--opt-divider: #1e293b`；新增 `--gab-border: #1e293b`、`--gab-border-hover: #273549`、`--gab-border-strong: #334155` |
-| 主文本 | `--opt-text-primary: #ffffff` | `#f1f5f9` | `--opt-text-primary: #f1f5f9`（纯白仅用于数字/强标题） |
-| 次级文本 | `--opt-text-secondary: #b4b4bc` | `#cbd5e1` | `--opt-text-secondary: #cbd5e1` |
-| 弱化文本 | `--opt-text-muted: #8f8f99` | `#94a3b8` | `--opt-text-muted: #94a3b8` |
-| Subtle 文本 | `--opt-text-subtle: #878791` | `#64748b` | `--opt-text-subtle: #64748b` |
-| 主强调色 | `--opt-accent-fg: #3291ff` / `--opt-accent-bg: rgba(0,112,243,0.18)` | `--c-primary: #3b82f6` / `--c-primary-hover: #2563eb` / soft `rgba(59,130,246,0.14)` | `--opt-accent-fg: #3b82f6`（文本场景用 `#60a5fa`/`#93c5fd` 提亮）；`--opt-accent-bg: rgba(59,130,246,0.14)`；新增 `--gab-primary: #3b82f6`、`--gab-primary-hover: #2563eb`、`--gab-primary-soft: rgba(59,130,246,0.14)`、`--gab-primary-border: rgba(59,130,246,0.35)` |
-| 成功/激活 | `--opt-status-success: #34d399`；无自动态 | `--c-active: #10b981` / text `#34d399` / soft `rgba(16,185,129,0.14)` | `--gab-success: #10b981`、`--gab-success-fg: #34d399`、`--gab-success-soft: rgba(16,185,129,0.14)`、`--gab-success-border: rgba(16,185,129,0.35)`；`--opt-status-success: #10b981`（小字用 `#34d399`） |
-| 危险 | `--opt-status-danger: #fb7185` | `--c-danger: #ef4444` / text `#fca5a5` / soft `rgba(239,68,68,0.14)` | `--gab-danger: #ef4444`、`--gab-danger-fg: #f87171`、`--gab-danger-soft: rgba(239,68,68,0.12)`、`--gab-danger-border: rgba(239,68,68,0.35)`；`--opt-status-danger: #ef4444` |
-| 警告 | `--opt-status-warning: #fbbf24` | `--c-warn: #f59e0b` / text `#fbbf24` / soft `rgba(245,158,11,0.14)` | `--gab-warning: #f59e0b`、`--gab-warning-fg: #fbbf24`、`--gab-warning-soft: rgba(245,158,11,0.14)`、`--gab-warning-border: rgba(245,158,11,0.35)`；`--opt-status-warning: #f59e0b` |
-| 信息 | `--opt-status-info: #38bdf8` | `--c-info: #38bdf8` | 保留 `#38bdf8` |
-| 主按钮 | `--opt-btn-primary-bg: #ffffff` / fg `#000000` / hover `#d4d4d8` | `.btn-primary` 强调蓝 `#3b82f6` + 白字，hover `#2563eb` | `--opt-btn-primary-bg: #3b82f6`、`--opt-btn-primary-fg: #ffffff`、`--opt-btn-primary-hover: #2563eb` |
-| Tonal 按钮 | `--opt-btn-tonal-bg: #121215` / hover `#1c1c21` | `--c-neutral-btn: #1e2636` / hover `#283246` | `--opt-btn-tonal-bg: #1e2636`、`--opt-btn-tonal-hover: #283246` |
-| 圆角 | `sm 8px / md 12px / lg 16px / xl 20px` | `lg 8px / md 6px / sm 4px` | 保持 `--opt-radius-*` 供 vendored 组件使用；新增 `--gab-radius-sm: 6px`、`--gab-radius-md: 8px`、`--gab-radius-lg: 12px`（业务层用 `rounded-md` 6px / `rounded-lg` 8px / `rounded-xl` 12px 对齐） |
-| 字体 | `Geist Variable` / `Geist Mono Variable`（中文仅回退到 `PingFang SC` 等，缺少 Windows 明确中文优先项） | `Noto Sans SC` / `Microsoft YaHei` 优先；等宽 `Cascadia Code` / `JetBrains Mono` | 在 `app.css` 中重新声明 `--opt-font-sans` 与 `--opt-font-mono`（见 4.3） |
-| 阴影 | 无卡片阴影 Token | `--shadow-card: 0 2px 10px rgba(0,0,0,0.24)` | 新增 `--gab-shadow-card`、`--gab-shadow-popover` |
+### 4.0 校准后的 4 主题 Token 表
 
-> 注意：以上写入 `app.css` 的变量必须放在 `@layer` 之外（或使用 `!important` 无法用于变量，因此依赖 unlayered 规则在层叠顺序上高于 `@layer base`），并核对 `optical-tokens.css` 中主题选择器为 `html[data-theme="oled"]`（同权重时后加载的 `app.css` 胜出）。
-
-### 4.1 表面阶梯与 1px 克制边框
-
-**4.1.1 变量与默认主题覆写**
-
-在 `frontend/src/styles/app.css` 末尾追加独立分区（建议标题：`GAB Static Visual System Overrides (unlayered)`），对 `html[data-theme="oled"]` 覆写：
-
-```css
-html[data-theme="oled"] {
-  --opt-canvas: #0b0f19;
-  --opt-surface-1: #0f172a;
-  --opt-surface-2: #141b2c;
-  --opt-surface-3: #1a2438;
-  --opt-surface-hover: #1f293d;
-  --opt-divider: #1e293b;
-  --opt-text-primary: #f1f5f9;
-  --opt-text-secondary: #cbd5e1;
-  --opt-text-muted: #94a3b8;
-  --opt-text-subtle: #64748b;
-  --opt-accent-bg: rgba(59, 130, 246, 0.14);
-  --opt-accent-fg: #3b82f6;
-  --opt-status-info: #38bdf8;
-  --opt-status-success: #10b981;
-  --opt-status-warning: #f59e0b;
-  --opt-status-danger: #ef4444;
-  --opt-btn-primary-bg: #3b82f6;
-  --opt-btn-primary-fg: #ffffff;
-  --opt-btn-primary-hover: #2563eb;
-  --opt-btn-tonal-bg: #1e2636;
-  --opt-btn-tonal-hover: #283246;
-}
-```
-
-并在 `:root` 定义 GAB 语义变量（全主题可用，非默认主题在各自选择器内覆盖）：
-
-```css
-:root {
-  --gab-input-bg: #080c16;
-  --gab-terminal-bg: #070a10;
-  --gab-border: #1e293b;
-  --gab-border-hover: #273549;
-  --gab-border-strong: #334155;
-  --gab-primary: #3b82f6;
-  --gab-primary-hover: #2563eb;
-  --gab-primary-fg: #ffffff;
-  --gab-primary-soft: rgba(59, 130, 246, 0.14);
-  --gab-primary-border: rgba(59, 130, 246, 0.35);
-  --gab-success: #10b981;
-  --gab-success-fg: #34d399;
-  --gab-success-soft: rgba(16, 185, 129, 0.14);
-  --gab-success-border: rgba(16, 185, 129, 0.35);
-  --gab-danger: #ef4444;
-  --gab-danger-fg: #f87171;
-  --gab-danger-soft: rgba(239, 68, 68, 0.12);
-  --gab-danger-border: rgba(239, 68, 68, 0.35);
-  --gab-warning: #f59e0b;
-  --gab-warning-fg: #fbbf24;
-  --gab-warning-soft: rgba(245, 158, 11, 0.14);
-  --gab-warning-border: rgba(245, 158, 11, 0.35);
-  --gab-info: #38bdf8;
-  --gab-info-soft: rgba(56, 189, 248, 0.14);
-  --gab-radius-sm: 6px;
-  --gab-radius-md: 8px;
-  --gab-radius-lg: 12px;
-  --gab-shadow-card: 0 2px 10px rgba(0, 0, 0, 0.24);
-  --gab-focus-ring: 0 0 0 2px rgba(59, 130, 246, 0.42);
-}
-```
-
-**4.1.2 1px 边框策略**
-
-- 主卡片（Z2，`bg-surface-2`）：`border: 1px solid var(--gab-border)`；圆角 `12px`（`rounded-xl`）。
-- 抬升/悬浮/子项/输入（Z3，`bg-surface-3`）：`border: 1px solid var(--gab-border-hover)`；hover 可提升到 `--gab-border-strong`。
-- 数据表：表头下方 `1px solid var(--gab-border)`，行间 `1px solid rgba(148,163,184,0.12)`（或 `var(--opt-divider)`）；悬停行背景 `#1f293d`；**不做兄弟行压暗**。
-- 输入/下拉/文本域：统一 `background: var(--gab-input-bg)` + `1px solid var(--gab-border)`；focus 使用 `border-color: var(--gab-primary)` + `box-shadow: var(--gab-focus-ring)`。
-- **容器嵌套红线（≤ 2 层带框容器）**：主卡片（`.card` / `rounded-xl border`）→ 子折叠区（`CollapsibleSection` 容器带 1px 边）为最多带框层级；第 3 层及以下（如折叠区内部行、子面板、抽屉内部）**严禁再套带框卡片**，统一改用水平分隔线（`border-t border-divider`）、留白与标题层级区分。
-- 可提供工具类（`app.css` unlayered）：
-  - `.gab-card { background: var(--opt-surface-2); border: 1px solid var(--gab-border); border-radius: var(--gab-radius-lg); box-shadow: var(--gab-shadow-card); }`
-  - `.gab-subpanel { background: var(--opt-surface-3); border: 1px solid var(--gab-border-hover); border-radius: var(--gab-radius-md); }`
-  - `.gab-inset { background: var(--gab-input-bg); border: 1px solid var(--gab-border); border-radius: var(--gab-radius-md); }`
-
-**4.1.3 非默认主题兜底（确保切主题不穿帮）**
-
-在 `app.css` 中为三套非默认主题分别声明覆盖（同权重后写胜出），保持各自色相特色但补齐 `--gab-*` 变量与边框：
-
-| 主题 | 画布/表面建议 | 边框建议 | 文本兜底 | 主按钮 |
+| Token | `oled`（默认） | `white` | `deep-cyan` | `eclipse-red` |
 | --- | --- | --- | --- | --- |
-| `white`（浅色） | canvas `#f7f8fa` / s1 `#eef1f5` / s2 `#ffffff` / s3 `#e4e8ef`；输入槽 `#f1f5f9`（比卡片略暗） | `#cbd5e1` / `#94a3b8` | primary `#090b10`、secondary `#334155`、muted `#475569`、subtle `#576578` | 保留深色主按钮（`--opt-btn-primary-bg: #1d4ed8` 或 `#090b10` 均可，但对比度需 ≥ 4.5:1；同时把 `--gab-primary` 校准为 `#2563eb`、`--gab-primary-soft: rgba(37,99,235,0.10)`、`--gab-primary-border: rgba(37,99,235,0.35)`，绿 `#047857` / 红 `#be123c` / 黄 `#9a4406` 的 soft/border 同步给浅色值） |
-| `deep-cyan`（深青） | canvas `#020305` / s1 `#090c0f` / s2 `#101419` / s3 `#171d24`；输入槽 `#05080b`；终端 `#030507` | `#1b2a33` / `#27414c` / `#355a68` | primary `#f5f8fa`、secondary `#c3d0d9`、muted `#94a3b0`、subtle `#7a8691` | `--gab-primary: #22d3ee`（暗底配深色字）、`--gab-primary-fg: #031418`、`--gab-primary-soft: rgba(34,211,238,0.13)`、`--gab-primary-border: rgba(34,211,238,0.35)`；`--opt-btn-primary-bg: #22d3ee`、`--opt-btn-primary-fg: #031418`、`--opt-btn-primary-hover: #06b6d4` |
-| `eclipse-red`（暗红） | 保留 vendored canvas `#030202` / s1 `#0d0a0b` / s2 `#141011` / s3 `#1c1618`；输入槽 `#0a0708`；终端 `#060404` | `#2a1d1f` / `#3a292c` / `#4d3639` | primary `#faf5f5`、secondary `#d9c9ca`、muted `#a89597`、subtle `#7f6d6f` | `--gab-primary: #f43f5e` 或保留蓝色强调 `#3b82f6`（二选一，建议**保留强调蓝**保证操作色语义一致，仅表面/边框随主题升温）；`--opt-btn-primary-bg: #3b82f6`、fg `#ffffff`、hover `#2563eb` |
+| `--opt-canvas` (Z0) | `#050507` | `#edf0f5` | `#030609` | `#060405` |
+| `--opt-surface-1` (Z1) | `#111115` | `#e2e6ef` | `#0b1218` | `#130e10` |
+| `--opt-surface-2` (Z2) | `#1a1a20` | `#ffffff` | `#131e28` | `#1e1619` |
+| `--opt-surface-3` (Z3) | `#25252e` | `#dce1ec` | `#1d2b38` | `#2b2024` |
+| `--opt-surface-hover` | `#30303b` | `#cfd6e5` | `#273848` | `#382a30` |
+| `--opt-text-primary` | `#ffffff` | `#090b10` | `#f5fafe` | `#fcf8f8` |
+| `--opt-text-secondary` | `#d8d8e0` | `#263143` | `#c9d8e3` | `#ddd0d2` |
+| `--opt-text-muted` | `#a8a8b5` | `#455266` | `#98aebf` | `#b3a1a5` |
+| `--opt-text-subtle` | `#8e8e9c` | `#5a677c` | `#8299ab` | `#9b888c` |
+| Accent (`--gab-primary` / fg) | `#3b82f6` / `#60a5fa` | `#004bb0` | `#22d3ee` | `#fb7185` |
+| 主按钮 `--opt-btn-primary-bg` / `fg` | `#ffffff` / `#09090b` | `#090b10` / `#ffffff` | `#f0f9ff` / `#030609` | `#faf6f6` / `#060405` |
+| 输入槽 `--gab-bg-input` | `#25252e` | `#e6eaf2` | `#1d2b38` | `#2b2024` |
+| 终端槽 `--gab-bg-terminal` / fg | `#0a0a0e` / `#e4e4ec` | `#12141a` / `#e4e4ec` | `#060b10` / `#e2eff7` | `#0b0708` / `#f3e8ea` |
 
-> 每个非默认主题选择器内需把 `--gab-border / --gab-border-hover / --gab-border-strong / --gab-input-bg / --gab-terminal-bg` 以及 `--gab-success/danger/warning` 四组 soft/border/fg 都显式写全；`--opt-divider` 同步设为对应边框色。不要只改表面色导致按钮/徽章对比度失效。
+- `--gab-border`、`--gab-border-subtle`、`--gab-border-hover` 全部为 `transparent`；`--opt-divider` 仅保留低透明度细线（`rgba(255,255,255,0.08)` 等）用于表格/分隔，不作容器外框。
+- 焦点态统一 `box-shadow: var(--gab-focus-ring)`；hover 使用 `--opt-surface-hover`，不新增轮廓描边。
 
-### 4.2 按钮与语义色体系
+### 4.1 无边框纯实心色块（Borderless Solid Tonal Block）
 
-**4.2.1 主按钮去眩光（覆盖 `.optical-btn-primary`）**
+- **全局红线**：卡片、KPI 瓦片、子面板、按钮、徽章、输入框与弹窗均**不加 1px 外轮廓边框**；层级仅由 Z0–Z3 色调对比、光学圆角（`rounded-opt-sm/md/lg/xl`，映射 `--gab-radius-sm 8px / md 10px / lg 14px`）与高对比 WCAG AA 字阶承担。禁止 `opacity-45/50` 行/文本压暗（仅禁用态允许透明度弱化）。
+- **容器类**（`app.css` unlayered）：
+  - `.gab-card { background: var(--opt-surface-2); border: none; border-radius: var(--gab-radius-lg); }`
+  - `.gab-subpanel { background: var(--opt-surface-3); border: none; border-radius: var(--gab-radius-md); }`
+  - `.gab-inset { background: var(--opt-surface-1); border: none; border-radius: var(--gab-radius-md); }`
+- **嵌套色调容器红线（≤ 2 层表面）**：主卡片（Z2）→ 子面板（Z3）为上限；第 3 层及以下仅用水平分隔线、留白与标题层级区分，严禁再套色块卡片。
+- **表格**：表头/行分隔用低透明度细线或色调块，悬停行 `--opt-surface-hover`，严禁兄弟行压暗。
+- **输入/下拉/文本域**：无边框凹槽底 `--gab-bg-input` + `--gab-radius-md`，hover `--opt-surface-hover`，focus `--gab-focus-ring`；终端输入区例外保持 `--gab-bg-terminal` 与 `--gab-terminal-fg`。
+- **浮层**：`.optical-popover` / `.optical-dialog` / `.optical-drawer` 均 `border: none`，仅靠 `--gab-shadow-popover` / `--gab-shadow-modal` 与层级背景区分（`oled` 卡片阴影为 `none`）。
 
-- 通过覆盖 `--opt-btn-primary-bg/fg/hover` 实现全局生效；同时在 `app.css` 中对 `.optical-btn-primary` 追加：
-  - `border-radius: var(--gab-radius-md)`（8px，工程圆角矩形）；
-  - `min-height: 32px`（与 `二级/幽灵` 按钮统一高度阶梯：sm 28 / md 32 / lg 36）；
-  - `:disabled`：`background: rgba(59,130,246,0.24); color: rgba(255,255,255,0.62); cursor: not-allowed;`（清晰降饱和，不再刺眼）；
-  - `:focus-visible`：`box-shadow: var(--gab-focus-ring)`；移除 hover 的 `scale` 感（若 vendored 存在 `transform: scale` 需 unlayered 覆盖为 `none`，仅保留颜色过渡）。
-- 次按钮 `.optical-btn-tonal` 统一 `#1e2636`（hover `#283246`）+ 1px `var(--gab-border-hover)`；幽灵/图标按钮 `.optical-btn-ghost` 透明底 + hover `rgba(148,163,184,0.10)`。
-- 新增语义按钮类（`app.css`，供业务组件直接使用）：
-  - `.gab-btn`（共享基类：`display:inline-flex; align-items:center; justify-content:center; gap:6px; height:32px; padding:0 12px; border-radius:var(--gab-radius-md); font-size:13px; font-weight:600; border:1px solid transparent; white-space:nowrap; transition: background-color .15s, border-color .15s, color .15s;`）
-  - `.gab-btn-primary`：蓝实心 `#3b82f6` + 白字，hover `#2563eb`，disabled 降饱和。
-  - `.gab-btn-blue-outline`：`color:#93c5fd; border-color: var(--gab-primary-border); background: var(--gab-primary-soft)`；hover 提高蓝底至 `rgba(59,130,246,0.22)`（用于工具卡头部播放按钮、`启动游戏` 的绿描边版见下）。
-  - `.gab-btn-success-outline`：`color:#6ee7b7; border-color: var(--gab-success-border); background: var(--gab-success-soft)`（`启动游戏`、`Win 托管`）。
-  - `.gab-btn-danger-outline`：`color:#fca5a5; border-color: var(--gab-danger-border); background: var(--gab-danger-soft)`（`清理残留`、关机警示）。
-  - `.gab-btn-neutral`：`background:#1e2636; border-color: var(--gab-border-hover); color:#e2e8f0`；hover `#283246`。
-  - `.gab-btn-sm`（h 28px, px 10px, 12px 字）/ `.gab-btn-lg`（h 36px, px 14px）。
-- 徽章语义类：
-  - `.gab-badge`（`inline-flex; align-items:center; gap:4px; height:22px; padding:0 8px; border-radius: var(--gab-radius-sm); font-size:12px; font-weight:600; border:1px solid transparent; line-height:1; white-space:nowrap;`）
-  - `.gab-badge-blue`：`color:#93c5fd; background: var(--gab-primary-soft); border-color: var(--gab-primary-border)`。
-  - `.gab-badge-green`：`color:#6ee7b7; background: var(--gab-success-soft); border-color: var(--gab-success-border)`。
-  - `.gab-badge-red`：`color:#fca5a5; background: var(--gab-danger-soft); border-color: var(--gab-danger-border)`。
-  - `.gab-badge-amber`：`color:#fcd34d; background: var(--gab-warning-soft); border-color: var(--gab-warning-border)`。
-  - `.gab-badge-gray`：`color:#cbd5e1; background: rgba(148,163,184,0.10); border-color: rgba(148,163,184,0.22)`（仅次要元数据，避免滥用胶囊）。
-  - `.gab-badge-sm`（h 20px, px 6px, 11px 字）。
+### 4.2 按钮、语义色、圆角与控件高度
 
-**4.2.2 四色语义分工（全站唯一映射，禁止混用）**
+- **主按钮**：`.optical-btn-primary` / `.gab-btn-primary` 为无边框纯色块，按主题取下表主按钮色：`oled` 为单色 `#ffffff` 底 / `#09090b` 字（hover `#e4e4e7`），`white` 为 `#090b10` 底 / `#ffffff` 字（hover `#272d3a`），`deep-cyan` / `eclipse-red` 使用各自浅色实心块；禁用态回落 `--opt-surface-3` + `--opt-text-muted`。
+- **按钮族**：`.optical-btn-primary / tonal / ghost` 与 `.gab-btn` 系列均 `border: none`、`min-height: 32px`、`--gab-radius-md`、`transition` 仅背景/颜色/焦点阴影；`.gab-btn-blue-outline` / `-success-outline` / `-danger-outline` 保留兼容类名但渲染为无边框柔和语义色块。
+- **徽章族**：`.gab-badge` 无边框色块（高 22px、圆角 6px、12px、`font-weight: 500`），`.gab-badge-sm` 20px / 11px；蓝/绿/红/琥珀/灰分别消费 `--gab-*-soft` 与 `--gab-*-fg`，`gab-badge-gray` 用 `--opt-surface-3` + `--opt-text-secondary`。
+- **语义色分工（OLED 默认；其余主题在各自选择器内覆盖）**：
 
-| 语义色 | 基准值 | 半透明底 / 描边 | 明确归属的 UI 元素 |
+| 语义色 | 基准/文本 | Soft 背景 | 归属 UI |
 | --- | --- | --- | --- |
-| **强调蓝** | `#3b82f6`（文本提亮 `#60a5fa` / `#93c5fd`） | `rgba(59,130,246,0.14)` / `rgba(59,130,246,0.35)` | 主操作按钮（`立即执行`、`+ 新建游戏`、`+ 添加脚本`、`+ 新建定时计划`、终端 `发送`）、导航激活态、策略模式徽章（`标准闭环`、`CLI`、`自定义`）、工具卡播放按钮、`保存配置` 未保存态、可点击链接（`▸ 查看日志快照`） |
-| **翠绿** | `#10b981`（文本 `#34d399` / `#6ee7b7`） | `rgba(16,185,129,0.14)` / `rgba(16,185,129,0.35)` | Switch 启用态（实心绿）、在线/运行状态、`v0.7.3` 版本徽章（浅绿描边）、游戏标签激活下划线、`启动游戏` 描边按钮、`Win 托管` 按钮/徽章、`卡片预设 X/Y`、`卡片黑盒 N 文件`、Watchdog 生效摘要（`40m/18m · 重试1次`）、`自动滚屏` 勾选态、进程活跃摘要（`N 运行 · X.X MB`）、路径 `已绑定` 状态、脚本执行成功日志前缀 |
-| **警示红** | `#ef4444`（文本 `#f87171` / `#fca5a5`） | `rgba(239,68,68,0.12)` / `rgba(239,68,68,0.35)` | 异常计数、错误类型标签（`log_idle_stuck` / `start_failed`）、`清理残留` 防误触描边按钮、关机动作警示、错误日志文本、删除键 hover 态 |
-| **琥珀黄** | `#f59e0b`（文本 `#fbbf24` / `#fcd34d`） | `rgba(245,158,11,0.14)` / `rgba(245,158,11,0.35)` | 警告日志、待更新版本高亮（`最新: v2.0.60` 有新版本时）、`待执行` 中的等待提示可用灰蓝（不滥用黄色） |
+| 强调蓝 | `#3b82f6` / `#93c5fd` | `rgba(50,145,255,0.22)` | 主操作、导航激活、策略徽章、链接 |
+| 翠绿 | `#34d399` / `#6ee7b7` | `rgba(52,211,153,0.20)` | Switch 启用、运行/在线、成功日志、Watchdog 生效 |
+| 危险红 | `#fb7185` / `#fda4af` | `rgba(251,113,133,0.22)` | 异常计数、错误标签、清理/删除警示 |
+| 警告琥珀 | `#fbbf24` / `#fde68a` | `rgba(251,191,36,0.20)` | 警告日志、待更新高亮 |
+| 信息蓝 | `#38bdf8` / `#7dd3fc` | `rgba(56,189,248,0.20)` | 信息提示/元信息 |
 
-**4.2.3 统一圆角与控件高度**
+- **圆角与高度**：按钮/输入 `--gab-radius-md`（10px）、徽章 6px（除 Switch 轨道/状态圆点外禁用 `rounded-full` 药丸）、卡片 `--gab-radius-lg`（14px）；控件高度阶梯 `sm 28 / md 32 / lg 36`，同行控件等高（通常 `h-8`）。
 
-- 按钮：`rounded-lg`（8px），与 `--gab-btn` 8px 一致；小图标按钮（28×28 / 32×32）同样 8px。
-- 小徽章/标签：`rounded-md`（6px），**禁用 `rounded-full` 药丸**（除非是 Switch 轨道或状态圆点）。
-- 主卡片/模态：`rounded-xl`（12px）；折叠区子面板：8px；输入/下拉：8px。
-- 控件高度阶梯：sm 28 / md 32 / lg 36；同一行（toolbar / 标题栏 / 卡片头部）内所有按钮、下拉必须等高（通常 32px，`h-8`）。
-- `.optical-switch` 启用态统一为翠绿实心（覆盖其 track 的 `checked` 背景为 `#10b981`，滑块白色；关闭态 `#334155`）。
+### 4.3 字体、字阶与文本对比度
 
-### 4.3 全局字体与字阶对比度
+- **字体栈**（`app.css` unlayered 覆盖 `--opt-font-sans` / `--opt-font-mono`）：
+  - sans：`"Geist Variable", "Inter Variable", "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Source Han Sans SC", system-ui, -apple-system, "Segoe UI", sans-serif`；`html[data-font="inter"]` 将首选切为 `"Inter Variable", "Inter"` 并保留中文回退顺序。
+  - mono：`"Geist Mono Variable", "JetBrains Mono Variable", "Cascadia Code", "JetBrains Mono", "Consolas", "Noto Sans SC", "Microsoft YaHei UI", ui-monospace, monospace`。
+- **统一字阶**：11px 仅限极次要角标；12px 徽章/元信息/表头/小按钮；13px 正文/输入/标准按钮/日志；14px 卡片与分组标题；16–18px 页面标题；26–28px KPI 数字（`text-[13px]`、`.gab-text-body` 13px/20px、`.gab-text-meta` 12px/16px；数字一律 `.optical-tabular` 或 `tabular-nums`）。
+- **文本对比度**：`oled` 为 `#ffffff / #d8d8e0 / #a8a8b5 / #8e8e9c`；`white` 为 `#090b10 / #263143 / #455266 / #5a677c`；`deep-cyan` 为 `#f5fafe / #c9d8e3 / #98aebf / #8299ab`；`eclipse-red` 为 `#fcf8f8 / #ddd0d2 / #b3a1a5 / #9b888c`。正文最低 `text-ink-muted`，`text-ink-subtle` 仅限禁用/占位。
+- **输入控件**：`.optical-input / .optical-select / select.optical-select / textarea.optical-input / button[role="combobox"].optical-prism` 统一无边框凹槽（`--gab-bg-input`、`--gab-radius-md`、13px、`min-height: 32px`），placeholder 使用 `--opt-text-muted`。
 
-**4.3.1 字体栈（`app.css` unlayered 覆盖 `--opt-font-sans` / `--opt-font-mono`）**
+### 4.4 Optical Lens v3.0 原语全量采用与动效中和
 
-```css
-:root {
-  --opt-font-sans: "Geist Variable", "Inter Variable", "Noto Sans SC", "Microsoft YaHei UI",
-    "Microsoft YaHei", "PingFang SC", "Source Han Sans SC", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --opt-font-mono: "Geist Mono Variable", "JetBrains Mono Variable", "Cascadia Code",
-    "JetBrains Mono", "Consolas", "Noto Sans SC", "Microsoft YaHei UI", ui-monospace, monospace;
-}
-```
-
-- 保留 `data-font="geist|inter"` 切换能力：如需让 `Inter` 选项继续生效，可在 `html[data-font="inter"]` 内重写 `--opt-font-sans` 为 `"Inter Variable", "Inter", "Noto Sans SC", ...`。中文回退顺序保持 `Noto Sans SC` → `Microsoft YaHei UI` → `PingFang SC`。
-- 等宽用于：时间戳、版本号、计数、ID、日志、终端。
-
-**4.3.2 桌面端统一字阶标尺（替换零散 `text-[10px]` / 暗灰 `text-[11px]`）**
-
-| 层级 | 字号 / 行高 | 用途 | Tailwind 写法 |
-| --- | --- | --- | --- |
-| 极次要角标 | 11px / 16px | 仅限极少数辅助角标（如版本号粘贴、计数角标），**禁止正文** | `text-[11px] leading-4`（如需可保留，但需配 `text-ink-muted` 以上亮度） |
-| 徽章 / 元数据 / 表头 | 12px / 16px | 语义徽章、表头、元信息、次级按钮（sm）、`+10s`、`待执行` | `text-xs`（12px）；表头 `text-xs font-medium tracking-wide` |
-| 正文 / 输入 / 按钮 / 终端默认 | 13px / 20px | 正文、输入框、标准按钮、导航项、日志正文、卡片摘要 | `text-[13px] leading-5` 或 `text-base`（核对 tailwind 配置：若 `text-base` 为 16px，则用 `text-[13px]` 或新增 `.gab-text-body`） |
-| 卡片标题 / 子节标题 | 14px / 20px | 卡片标题、折叠区标题、分组标题 | `text-sm font-semibold` |
-| 页面主标题 | 16–18px / 24px | 页面 H1（如 `控制台`、`脚本库`） | `text-base font-semibold` / `text-lg font-semibold` |
-| KPI 大数字 | 26–28px / 32px | 仪表盘 4 张 KPI 卡数字 | `text-[26px] font-semibold tabular-nums leading-8` |
-
-- **硬约束**：
-  - 淘汰 `text-[10px]` 与未提亮的 `text-[11px]`；如需 11px 须是极次要角标。
-  - 所有数字型读数（时长、计数、版本、退出码、MB）加 `tabular-nums`（或 `.optical-tabular`）。
-  - 次级文本亮度：`text-ink-secondary` = `#cbd5e1`、`text-ink-muted` = `#94a3b8`、`text-ink-subtle` = `#64748b`（`subtle` 仅用于禁用/占位，不用于正文说明）。
-  - 禁止正文使用 `text-ink-subtle`；说明文字最低 `text-ink-muted`。
-- 可提供 `.gab-text-body` / `.gab-text-meta` 工具类避免长串 arbitrary 值（可选，但保持与表一致）。
-
-**4.3.3 输入控件统一（补齐凹槽与清晰边框）**
-
-在 `app.css` 中对 vendored 输入/下拉类（`.optical-input`、`.optical-select`、`textarea`、以及项目 `Select` 触发器）补充：
-
-- `background-color: var(--gab-input-bg)`；`border: 1px solid var(--gab-border)`；`border-radius: var(--gab-radius-md)`；`color: var(--opt-text-primary)`；`font-size: 13px`；`min-height: 32px`；
-- `::placeholder { color: #64748b; }`
-- `:hover { border-color: var(--gab-border-hover); }`；`:focus / :focus-visible { border-color: var(--gab-primary); box-shadow: var(--gab-focus-ring); outline: none; }`
-- 终端输入区例外：保持终端槽 `#070a10`。
+- **采用清单**：`OpticalProvider`、`OpticalCollapse`、`OpticalSegmentedControl`、`OpticalSelect`、`OpticalScrollArea`；`.optical-btn-primary / tonal / ghost`、`.optical-switch`、`.optical-file-tab`、`.optical-display / .optical-display-cjk / .optical-tabular`、`.optical-backdrop-frosted`、`.optical-popover`、`.optical-drawer`、`.optical-field-error`。
+- **vendored 边界**：`frontend/src/optical/` 完全未改动；GAB 仅在 `app.css` 校准 Token 与无边框纯色块表现，并在上层组件按 Token 使用。
+- **动效中和**：`.optical-prism` / `.prism-focus-within` / `.prism-hover` / `.prism-active` 聚光伪元素、`.optical-ca-text` 色散、`.optical-dof-*` 景深模糊/压暗、`.optical-table` 兄弟行压暗、`.optical-luma-list` 兄弟项 `opacity: 0.36` 压暗均在 `app.css` unlayered 中全局中和；新组件不得重新引入。
 
 ---
 
 ## 5. 分模块精确改造清单（含文件与行号锚点）
 
-> 所有行号锚点基于提交 `552c902` 的当前工作区；动手前先读对应文件确认实际上下文，行号可能因 Wave 1 改动有 ±数行漂移。**改动一律使用语义 Token / `.gab-*` 类，不引入任意色号。**
+> **最终基线优先**：以下 Wave 2–5 清单为历史施工记录；其中凡出现「1px 边框 / 描边 / `#0b0f19` 旧冷蓝灰 / 旧边框色」的表述，均已被第 4 节最终 **Borderless Solid Tonal Block** 基线取代（组件已改为无边框纯色块 + 4 主题校准 Token + Optical Lens 原语）。实际组件落地以 `frontend/src/styles/app.css` 与各组件现状为准。改动一律使用语义 Token / `.gab-*` 类，不引入任意色号。
+
+> 所有行号锚点基于提交 `552c902` 的当前工作区；动手前先读对应文件确认实际上下文，行号可能因后续改动有漂移。**改动一律使用语义 Token / `.gab-*` 类，不引入任意色号。**
 
 ### Wave 2：全局壳（Shell）+ 控制台（Dashboard）
 
@@ -485,7 +350,7 @@ html[data-theme="oled"] {
 #### 12. `frontend/src/components/settings/GeneralSettingsTab.tsx`（锚点约 L120–L160、L1074–L1207）、`frontend/index.html`（L12–L45）、`frontend/src/main.tsx`（L8–L13）
 
 - 按第 3 节决策 2 执行：
-  - `index.html` 防 FOUC 默认对象：`prism: "apo"`（保留 `ambient: "off"`、`theme: "oled"`、`font: "geist"`）；同时将 `<meta name="theme-color" content="#0b0f19" />` 同步为暗色新画布色。
+  - `index.html` 防 FOUC 默认对象：`prism: "apo"`（保留 `ambient: "off"`、`theme: "oled"`、`font: "geist"`）；同时将 `<meta name="theme-color" content="#050507" />` 同步为最终暗色画布色。
   - `main.tsx` `GAB_OPTICAL_DEFAULTS`：`prism: "apo"`。
   - `GeneralSettingsTab.tsx`：移除 `APO 色散` / `环境光晕` 两张卡片及其 `OnOffChoice` 相关未使用常量/类型（先 grep 确认无其他引用）；保留「主题配色」「字体」「界面动效（减弱动态效果）」「界面密度」「终端字号」。
   - 设置页内卡片统一 `rounded-xl` 12px + 1px `var(--gab-border)` + `var(--opt-surface-2)`；分组说明文字 `12px text-ink-muted`；`text-[11px]` 尽量升到 `12px`。
@@ -512,7 +377,7 @@ html[data-theme="oled"] {
 ### 6.1 串行 + 并行编排建议
 
 1. **第 1 步（可并行）— Wave 1 + 后端 Issue #46**：
-   - **Wave 1（静态视觉基底）**：修改 `frontend/src/styles/app.css`（全局 `--opt-*` / `--gab-*` 变量、边框与卡片类、按钮/徽章语义类、输入凹槽、字体栈、圆角、主题兜底；保留末尾已有的焦点特效屏蔽段不要删除）；同步完成 `frontend/index.html`、`frontend/src/main.tsx`、`frontend/src/components/settings/GeneralSettingsTab.tsx`（决策 2）；运行 `npm --prefix frontend run typecheck` 确认基底无误（同时 grep 自检无新增无效 Token 类名）。
+   - **Wave 1（静态视觉基底，已按第 4 节最终基线完成）**：`frontend/src/styles/app.css` 落地 4 主题校准 `--opt-*` / `--gab-*` Token、无边框纯色块 `.gab-card/.gab-subpanel/.gab-inset`、无边框按钮/徽章/输入凹槽与浮层、光学圆角与字体栈；保留末尾已有的焦点特效屏蔽段（并新增加强）。同步完成 `frontend/index.html`、`frontend/src/main.tsx`、`frontend/src/components/settings/GeneralSettingsTab.tsx`（决策 2）；运行 `npm --prefix frontend run typecheck` 确认基底无误（同时 grep 自检无新增无效 Token 类名）。
    - **后端 Issue #46（6A，文件集与 Wave 1 互不重叠，可并行）**：实施 `gab/core/models.py`、`gab/core/config.py`、新增 `gab/services/tool_manager.py`、`gab/services/updater.py`、`gab/services/game_env.py` / `pc_game_launcher.py` / `emulator_env_lifecycle.py` / `runner.py` 的 override 解析与 `/api/tools/managed*` 接口；完成后运行 Python 相关测试与 `py -m pyrefly check --min-severity warn`。
 
 2. **第 2 步（可并行，文件集互不重叠）— Wave 2 + Wave 4 + 前端 API 类型**：
@@ -560,6 +425,10 @@ py .agents/skills/gab-architecture-audit/scripts/audit_repo.py --scope local
 
 - **静态自检清单**：
   - `frontend/src/optical/` 下 `git diff --stat` 必须为空（未改动 vendored 底层）；
+  - 无边框纯色块红线：`app.css` 中卡片/子面板/按钮/徽章/输入/浮层均为 `border: none` / 无外轮廓 1px 边框，`--gab-border*` 为 `transparent`；grep 确认无 `opacity-45`/`opacity-50` 行/文本压暗（仅允许 `disabled:` 状态）；
+  - 4 主题校准 Token 与 `frontend/src/styles/app.css` 一致（`oled #050507`、`white #edf0f5`、`deep-cyan #030609`、`eclipse-red #060405` 等）；
+  - Optical Lens v3.0 原语已采用（`OpticalProvider` / `OpticalSegmentedControl` / `OpticalSelect` / `OpticalCollapse` / `OpticalScrollArea` 及 `.optical-*` 类）；
+  - 干扰动效仍被 `app.css` unlayered 规则中和（Prism 聚光、`.optical-ca-text`、DOF、表格/Luma 兄弟压暗）；
   - grep 无效 Tailwind Token：`bg-surface-0`、`bg-surface-hover`、`border-border-`、`text-text-` 在 `frontend/src` 中无新增；
   - grep 淘汰模式：英文大写作副标 `ARGS & CLI`、`WATCHDOG`、`PATHS & MODE`、`ATTRIBUTES`、`VERSION`，以及 `01`–`05` 序号副标、`已同步 /api/state`、`Windows 同步`、`+ 新建脚本卡`、`已停用` 胶囊、默认展开首条异常等均已清理；
   - grep 绝对路径：本文件以及被修改的文档中不得出现盘符路径或用户主目录路径；

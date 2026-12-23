@@ -177,10 +177,11 @@ function findSiblingRunningName(
 }
 
 function badgeClass(tone: "blue" | "green" | "gray" | "amber" | "red"): string {
-  return `gab-badge gab-badge-${tone} gab-badge-sm shrink-0 rounded-md`;
+  return `gab-badge gab-badge-${tone} gab-badge-sm shrink-0 rounded-opt-sm`;
 }
 
-const HEADER_BTN_CLASS = "gab-btn gab-btn-sm shrink-0 rounded-lg";
+const HEADER_BTN_CLASS =
+  "inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-2.5 text-xs font-medium disabled:cursor-not-allowed";
 
 /**
  * Tool layer card (Wave 3B): unified tool header with adapter/location/version
@@ -226,7 +227,6 @@ export function ToolGroupCard({
   const prevGroupKeyRef = useRef(groupKey);
   const [busyIds, setBusyIds] = useState<Record<string, boolean>>({});
   const [launchingGui, setLaunchingGui] = useState(false);
-  const [hovered, setHovered] = useState(false);
 
   useEffect(() => {
     if (prevGroupKeyRef.current === groupKey) return;
@@ -444,10 +444,7 @@ export function ToolGroupCard({
 
   return (
     <article
-      className="gab-card overflow-hidden rounded-xl border border-divider bg-surface-2 transition-colors hover:border-[#273549]"
-      style={hovered ? { borderColor: "#273549" } : undefined}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      className="overflow-hidden rounded-opt-lg bg-surface-2"
       data-tool-group={groupKey}
       aria-label={`工具 ${toolName}${game?.name ? ` · ${game.name}` : ""}`}
     >
@@ -459,7 +456,7 @@ export function ToolGroupCard({
           aria-label={expanded ? "收起流程列表" : "展开流程列表"}
           onClick={toggleExpanded}
           onKeyDown={handleGroupKeyDown}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-opt-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40"
         >
           <ChevronDown
             className={`h-4 w-4 shrink-0 text-ink-muted transition-transform duration-200 ${
@@ -476,7 +473,7 @@ export function ToolGroupCard({
 
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-              <h3 className="min-w-0 max-w-full truncate text-sm font-semibold text-ink-primary">
+              <h3 className="min-w-0 max-w-full truncate text-sm font-semibold tracking-tight text-ink-primary">
                 {toolName}
               </h3>
               {onOpenAdapterEditor ? (
@@ -540,9 +537,7 @@ export function ToolGroupCard({
               disabled
               aria-busy="true"
               title={parsedProgress?.message || "正在更新工具本体"}
-              className={`${HEADER_BTN_CLASS} ${
-                hasUpdate ? "gab-btn-blue-outline" : "gab-btn-neutral"
-              }`}
+              className={`${HEADER_BTN_CLASS} optical-btn-tonal`}
             >
               <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
               {`更新中 ${updatePercent}%`}
@@ -552,7 +547,7 @@ export function ToolGroupCard({
               type="button"
               onClick={handleExecuteUpdate}
               disabled={checkingUpdate}
-              className={`${HEADER_BTN_CLASS} gab-btn-blue-outline`}
+              className={`${HEADER_BTN_CLASS} optical-btn-primary`}
             >
               更新本体
             </button>
@@ -562,7 +557,7 @@ export function ToolGroupCard({
               onClick={handleCheckUpdate}
               disabled={checkingUpdate}
               aria-busy={checkingUpdate || undefined}
-              className={`${HEADER_BTN_CLASS} gab-btn-neutral`}
+              className={`${HEADER_BTN_CLASS} optical-btn-tonal`}
             >
               {checkingUpdate ? (
                 <RefreshCw
@@ -577,7 +572,7 @@ export function ToolGroupCard({
           <button
             type="button"
             onClick={() => onCreateProcess(representativeTool)}
-            className={`${HEADER_BTN_CLASS} gab-btn-neutral`}
+            className={`${HEADER_BTN_CLASS} optical-btn-primary`}
           >
             + 新建流程
           </button>
@@ -587,7 +582,7 @@ export function ToolGroupCard({
             onClick={() =>
               onOpenToolSettings(representativeTool, processes.length)
             }
-            className={`${HEADER_BTN_CLASS} gab-btn-neutral`}
+            className={`${HEADER_BTN_CLASS} optical-btn-tonal`}
           >
             工具设置
           </button>
@@ -598,7 +593,7 @@ export function ToolGroupCard({
             disabled={launchingGui}
             aria-busy={launchingGui || undefined}
             title="无参启动原版 GUI 客户端"
-            className={`${HEADER_BTN_CLASS} gab-btn-neutral`}
+            className={`${HEADER_BTN_CLASS} optical-btn-tonal`}
           >
             {launchingGui ? (
               <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -617,7 +612,7 @@ export function ToolGroupCard({
             aria-expanded={expanded}
             aria-label={expanded ? "收起流程列表" : "展开流程列表"}
             title={expanded ? "收起流程列表" : "展开流程列表"}
-            className="optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+            className="optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-opt-md"
           >
             <ChevronDown
               className={`h-4 w-4 transition-transform duration-200 ${
@@ -630,13 +625,14 @@ export function ToolGroupCard({
       </div>
 
       {expanded ? (
-        <div className="border-t border-divider">
+        <div className="px-3 pb-3">
           {processes.length === 0 ? (
-            <p className="px-4 py-4 text-xs text-ink-muted">
+            <p className="rounded-opt-md bg-surface-1 px-3.5 py-4 text-xs text-ink-muted">
               暂无流程，点击「+ 新建流程」创建第一个流程。
             </p>
           ) : (
-            processes.map((proc, index) => {
+            <div className="flex flex-col gap-1">
+              {processes.map((proc) => {
               const procName = (proc.name || proc.id || "未命名流程").trim();
               const runningEntry = findRunningEntry(runningEntries, proc.id);
               const isRunning = Boolean(runningEntry);
@@ -713,9 +709,7 @@ export function ToolGroupCard({
                     event.preventDefault();
                     onSelectProcess(proc.id);
                   }}
-                  className={`flex cursor-pointer flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 transition-colors hover:bg-surface-3/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-fg/40 ${
-                    index > 0 ? "border-t border-divider" : ""
-                  }`.trim()}
+                  className="flex cursor-pointer flex-wrap items-center justify-between gap-2.5 rounded-opt-md bg-surface-1 px-3.5 py-2.5 transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-fg/40"
                 >
                   <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
                     <span
@@ -724,7 +718,7 @@ export function ToolGroupCard({
                       aria-hidden="true"
                     />
                     <span className="sr-only">{statusLabel}</span>
-                    <span className="min-w-0 max-w-full truncate text-[13px] font-semibold text-ink-primary">
+                    <span className="min-w-0 max-w-full truncate text-[13px] font-semibold tracking-tight text-ink-primary">
                       {procName}
                     </span>
 
@@ -773,7 +767,7 @@ export function ToolGroupCard({
                         type="button"
                         onClick={() => void handleStopProcess(proc)}
                         disabled={busy}
-                        className="gab-btn gab-btn-danger-outline gab-btn-sm shrink-0 rounded-lg"
+                        className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-opt-md px-2.5 text-xs font-medium text-status-danger disabled:cursor-not-allowed"
                       >
                         <Square className="h-3.5 w-3.5" aria-hidden="true" />
                         停止
@@ -788,7 +782,7 @@ export function ToolGroupCard({
                             ? `同目录流程「${siblingRunningName}」运行中，暂不可并发`
                             : "运行该流程"
                         }
-                        className="gab-btn gab-btn-blue-outline gab-btn-sm shrink-0 rounded-lg"
+                        className="optical-btn-primary inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-opt-md px-2.5 text-xs font-medium disabled:cursor-not-allowed"
                       >
                         <Play className="h-3.5 w-3.5" aria-hidden="true" />
                         运行
@@ -800,7 +794,7 @@ export function ToolGroupCard({
                         type="button"
                         onClick={() => openWebuiForTool?.(proc.id)}
                         title="打开 WebUI 接管面板"
-                        className="gab-btn gab-btn-neutral gab-btn-sm shrink-0 rounded-lg"
+                        className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-opt-md px-2.5 text-xs font-medium disabled:cursor-not-allowed"
                       >
                         <Globe className="h-3.5 w-3.5" aria-hidden="true" />
                         WebUI
@@ -810,7 +804,7 @@ export function ToolGroupCard({
                     <button
                       type="button"
                       onClick={() => onSelectProcess(proc.id)}
-                      className="gab-btn gab-btn-neutral gab-btn-sm shrink-0 rounded-lg"
+                      className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-opt-md px-2.5 text-xs font-medium disabled:cursor-not-allowed"
                     >
                       配置
                     </button>
@@ -820,7 +814,7 @@ export function ToolGroupCard({
                       onClick={() => onCloneProcess(proc)}
                       title="克隆流程"
                       aria-label={`克隆流程 ${procName}`}
-                      className="optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-ink-secondary"
+                      className="optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-opt-md text-ink-secondary"
                     >
                       <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -830,14 +824,15 @@ export function ToolGroupCard({
                       onClick={() => onDeleteProcess(proc)}
                       title="删除流程"
                       aria-label={`删除流程 ${procName}`}
-                      className="optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-ink-secondary hover:bg-status-danger/10 hover:text-status-danger"
+                      className="optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-opt-md text-ink-secondary hover:bg-status-danger/10 hover:text-status-danger"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                   </div>
                 </div>
               );
-            })
+              })}
+            </div>
           )}
         </div>
       ) : null}

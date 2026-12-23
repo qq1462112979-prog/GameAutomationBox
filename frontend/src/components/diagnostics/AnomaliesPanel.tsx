@@ -18,7 +18,7 @@ import { ApiError, clearAllAnomalies } from "../../api/client.js";
 import type { AnomalyReport, RunHistoryRecord } from "../../api/types.js";
 import { formatDuration } from "../../lib/logFormat.js";
 import { useCollapseMemory } from "../../lib/uiMemory.js";
-import { OpticalCollapse } from "../../optical/react/index.js";
+import { OpticalCollapse, OpticalScrollArea } from "../../optical/react/index.js";
 import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
 import { ConfirmDialog } from "../shell/ConfirmDialog.js";
 
@@ -245,7 +245,7 @@ export function AnomaliesPanel({ onOpenHistoryLog }: AnomaliesPanelProps) {
 
   return (
     <>
-      <section className="gab-card shrink-0 overflow-hidden" aria-label="异常诊断与运行历史">
+      <section className="gab-card shrink-0 overflow-hidden bg-surface-2 rounded-opt-lg" aria-label="异常诊断与运行历史">
         <div
           role="button"
           tabIndex={0}
@@ -253,16 +253,16 @@ export function AnomaliesPanel({ onOpenHistoryLog }: AnomaliesPanelProps) {
           aria-controls={sectionBodyId}
           onClick={toggleSection}
           onKeyDown={handleSectionKeyDown}
-          className="flex w-full cursor-pointer select-none items-center justify-between gap-2 border-b border-divider px-3.5 py-2.5 transition-colors hover:bg-surface-3/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-status-success/50"
+          className="flex w-full cursor-pointer select-none items-center justify-between gap-2 px-3.5 py-2.5 transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:shadow-[var(--gab-focus-ring)]"
         >
           <div className="flex min-w-0 items-center gap-2">
             <ChevronDown
-              className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
+              className={`h-3.5 w-3.5 shrink-0 text-ink-secondary transition-transform duration-200 ${
                 sectionOpen ? "rotate-0" : "-rotate-90"
               }`}
               aria-hidden="true"
             />
-            <ShieldAlert className="h-[15px] w-[15px] shrink-0 text-ink-muted" aria-hidden="true" />
+            <ShieldAlert className="h-[15px] w-[15px] shrink-0 text-ink-secondary" aria-hidden="true" />
             <h2 className="truncate text-sm font-semibold text-ink-primary">异常诊断</h2>
             <span
               className={`gab-badge gab-badge-sm optical-tabular shrink-0 font-mono tabular-nums ${
@@ -367,7 +367,7 @@ export function AnomaliesPanel({ onOpenHistoryLog }: AnomaliesPanelProps) {
                               <button
                                 type="button"
                                 onClick={() => onOpenHistoryLog(linkedHistory)}
-                                className="inline-flex h-6 w-6 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-3 hover:text-ink-primary"
+                                className="inline-flex h-6 w-6 items-center justify-center rounded-opt-sm text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary"
                                 aria-label={`在日志抽屉中打开 ${toolName} 的运行日志`}
                                 title="打开日志"
                               >
@@ -380,14 +380,14 @@ export function AnomaliesPanel({ onOpenHistoryLog }: AnomaliesPanelProps) {
                               aria-expanded={previewOpen}
                               aria-label={`查看异常报告 ${toolName}`}
                               title={reportPath}
-                              className="inline-flex h-6 w-6 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-3 hover:text-ink-primary"
+                              className="inline-flex h-6 w-6 items-center justify-center rounded-opt-sm text-ink-secondary transition-colors hover:bg-surface-hover hover:text-ink-primary"
                             >
                               <FileText className="h-3.5 w-3.5" aria-hidden="true" />
                             </button>
                             <button
                               type="button"
                               onClick={() => dismissAnomaly(anomaly.id)}
-                              className="inline-flex h-6 w-6 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-3 hover:text-ink-primary"
+                              className="inline-flex h-6 w-6 items-center justify-center rounded-opt-sm text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink-primary"
                               aria-label={`忽略异常 ${toolName}`}
                               title="忽略"
                             >
@@ -406,7 +406,7 @@ export function AnomaliesPanel({ onOpenHistoryLog }: AnomaliesPanelProps) {
 
                         <OpticalCollapse open={previewOpen}>
                           <div
-                            className="mt-2 border-t border-divider pt-2"
+                            className="mt-2 rounded-opt-md bg-surface-3 p-2"
                             role="region"
                             aria-label={`异常诊断报告预览 ${toolName}`}
                           >
@@ -419,29 +419,39 @@ export function AnomaliesPanel({ onOpenHistoryLog }: AnomaliesPanelProps) {
                                 onClick={() => togglePreview(anomaly.id)}
                                 aria-label="关闭报告预览"
                                 title="关闭报告预览"
-                                className="inline-flex h-6 w-6 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-3 hover:text-ink-primary"
+                                className="inline-flex h-6 w-6 items-center justify-center rounded-opt-sm text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink-primary"
                               >
                                 <X className="h-3.5 w-3.5" aria-hidden="true" />
                               </button>
                             </div>
                             <p className="mt-1 break-all font-mono text-xs text-ink-muted">
                               报告路径：
-                              <span className="text-ink-secondary">{reportPath}</span>
+                              <span className="text-ink-primary">{reportPath}</span>
                             </p>
-                            <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-divider bg-[var(--gab-terminal-bg)] p-2 font-mono text-xs leading-5 text-ink-primary">
-                              {buildMarkdownReport(anomaly, reportPath)}
-                            </pre>
+                            <OpticalScrollArea
+                              className="mt-2 overflow-hidden rounded-opt-md bg-[var(--gab-bg-terminal)] text-[var(--gab-terminal-fg)]"
+                              viewportClassName="max-h-56 p-2 font-mono text-xs leading-5 text-[var(--gab-terminal-fg)]"
+                            >
+                              <pre className="whitespace-pre-wrap break-words font-mono">
+                                {buildMarkdownReport(anomaly, reportPath)}
+                              </pre>
+                            </OpticalScrollArea>
                           </div>
                         </OpticalCollapse>
 
                         <OpticalCollapse open={expanded}>
                           <div className="pt-2">
                             {tailLogs.length > 0 ? (
-                              <pre className="max-h-52 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-divider bg-[var(--gab-terminal-bg)] p-2.5 font-mono text-xs leading-5 text-ink-primary">
-                                {tailLogs.join("\n")}
-                              </pre>
+                              <OpticalScrollArea
+                                className="overflow-hidden rounded-opt-md bg-[var(--gab-bg-terminal)] text-[var(--gab-terminal-fg)]"
+                                viewportClassName="max-h-52 p-2.5 font-mono text-xs leading-5 text-[var(--gab-terminal-fg)]"
+                              >
+                                <pre className="whitespace-pre-wrap break-words font-mono">
+                                  {tailLogs.join("\n")}
+                                </pre>
+                              </OpticalScrollArea>
                             ) : (
-                              <p className="rounded-lg border border-divider bg-[var(--gab-terminal-bg)] px-2.5 py-2 font-mono text-xs text-ink-muted">
+                              <p className="rounded-opt-md bg-surface-3 px-2.5 py-2 font-mono text-xs text-ink-muted">
                                 无日志快照
                               </p>
                             )}
@@ -494,7 +504,7 @@ export function AnomaliesPanel({ onOpenHistoryLog }: AnomaliesPanelProps) {
                     </p>
                   ) : (
                     <div
-                      className="gab-subpanel overflow-hidden divide-y divide-divider"
+                      className="gab-subpanel flex flex-col gap-0.5 overflow-hidden p-0.5"
                       role="list"
                       aria-label="最近运行历史"
                     >
@@ -512,7 +522,7 @@ export function AnomaliesPanel({ onOpenHistoryLog }: AnomaliesPanelProps) {
                             data-selected="false"
                             onClick={() => onOpenHistoryLog(record)}
                             title={`${record.tool_name || record.tool_id || "未命名任务"} · ${status}`}
-                            className="optical-luma-item flex w-full cursor-pointer items-center gap-2 px-2.5 py-2 text-left transition-colors hover:bg-surface-3/70"
+                            className="optical-luma-item flex w-full cursor-pointer items-center gap-2 px-2.5 py-2 text-left transition-colors hover:bg-surface-hover"
                           >
                             <span
                               className={`h-1.5 w-1.5 shrink-0 rounded-full ${historyDotClass(status)}`}

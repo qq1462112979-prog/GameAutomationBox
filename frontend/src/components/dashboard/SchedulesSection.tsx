@@ -77,8 +77,7 @@ const SCHEDULE_MODES: readonly ScheduleMode[] = [
 
 const MENU_ICON_CLASS = "h-3.5 w-3.5 shrink-0";
 const SCHEDULE_ICON_BTN_CLASS =
-  "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-transparent text-ink-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40 disabled:cursor-not-allowed disabled:opacity-50";
-const SCHEDULE_ICON_BTN_HOVER_CLASS = "hover:bg-surface-3 hover:text-ink-primary";
+  "optical-btn-ghost inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-opt-md disabled:cursor-not-allowed disabled:bg-transparent disabled:text-ink-subtle disabled:hover:bg-transparent";
 
 interface FallbackMenuState {
   x: number;
@@ -319,10 +318,10 @@ function FallbackContextMenu({
         data-context-menu="true"
         data-context-menu-key="schedule"
         style={{ left: menu.x, top: menu.y }}
-        className="gab-popover-enter fixed min-w-[188px] max-w-[280px] overflow-y-auto rounded-xl border border-divider bg-surface-2 p-1 text-ink-primary shadow-2xl"
+        className="gab-popover-enter fixed min-w-[188px] max-w-[280px] overflow-y-auto rounded-opt-lg bg-surface-2 p-1 text-ink-primary shadow-[var(--gab-shadow-popover)]"
         onPointerDown={(event) => event.stopPropagation()}
       >
-        <div className="border-b border-divider/60 px-2.5 py-1.5">
+        <div className="px-2.5 py-1.5">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-primary">
             <ListChecks className="h-3.5 w-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
             <span className="truncate">{menu.title}</span>
@@ -333,7 +332,7 @@ function FallbackContextMenu({
           const itemType = item.type ?? "item";
           const key = item.id ?? `${itemType}-${index}`;
           if (itemType === "divider") {
-            return <div key={key} role="separator" className="my-1 h-px bg-divider" />;
+            return <div key={key} role="separator" className="my-1 h-px bg-surface-3" />;
           }
           if (itemType === "label") {
             return (
@@ -361,9 +360,9 @@ function FallbackContextMenu({
               }}
               className={`flex w-full items-center gap-2 rounded-opt-sm px-2.5 py-1.5 text-left text-xs transition-colors duration-100 select-none ${
                 disabled
-                  ? "cursor-not-allowed text-ink-muted opacity-50"
+                  ? "cursor-not-allowed text-ink-muted"
                   : item.danger
-                    ? "cursor-pointer text-status-danger hover:bg-status-danger/10"
+                    ? "cursor-pointer text-status-danger hover:bg-surface-hover"
                     : "cursor-pointer text-ink-secondary hover:bg-surface-3 hover:text-ink-primary"
               }`}
             >
@@ -467,10 +466,12 @@ function ScheduleCard({
       data-schedule-id={schedule.id}
       aria-busy={busy || undefined}
       onContextMenu={(event) => onContextMenu(event, schedule)}
-      className={`flex flex-col border-t border-divider transition-colors duration-150 first:border-t-0 ${
+      className={`flex flex-col rounded-opt-md transition-colors duration-150 ${
         isJustCloned
-          ? "bg-accent-bg ring-1 ring-inset ring-accent-fg/50"
-          : ""
+          ? "bg-accent-bg"
+          : schedule.enabled
+            ? "bg-surface-3"
+            : "bg-surface-1"
       }`}
     >
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 px-4 py-3 sm:flex-nowrap">
@@ -485,7 +486,7 @@ function ScheduleCard({
             event.stopPropagation();
             onToggleEnabled(schedule);
           }}
-          className="optical-switch relative shrink-0 before:absolute before:-inset-1.5 before:content-[''] disabled:cursor-not-allowed disabled:opacity-50"
+          className="optical-switch relative shrink-0 before:absolute before:-inset-1.5 before:content-[''] disabled:cursor-not-allowed disabled:bg-surface-3 disabled:after:bg-ink-subtle"
         />
 
         <div
@@ -497,7 +498,7 @@ function ScheduleCard({
           title={isExpanded ? "收起编辑" : "点击展开编辑"}
           onClick={() => setIsExpanded((prev) => !prev)}
           onKeyDown={handleHeaderKeyDown}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-opt-md text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40"
         >
           <ChevronDown
             className={`h-4 w-4 shrink-0 text-ink-muted transition-transform duration-200 ${
@@ -508,9 +509,7 @@ function ScheduleCard({
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               <span
-                className={`min-w-0 truncate text-[13px] font-semibold ${
-                  schedule.enabled ? "text-ink-primary" : "text-ink-muted"
-                }`}
+                className="min-w-0 truncate text-[13px] font-semibold text-ink-primary"
                 title={schedule.name}
               >
                 {schedule.name}
@@ -526,7 +525,7 @@ function ScheduleCard({
               ) : null}
             </div>
 
-            <div className="mt-0.5 flex min-w-0 items-center gap-x-2 overflow-hidden whitespace-nowrap text-xs text-ink-secondary">
+            <div className="mt-0.5 flex min-w-0 items-center gap-x-2 overflow-hidden whitespace-nowrap text-xs text-ink-muted">
               <span className="optical-tabular shrink-0 whitespace-nowrap font-mono text-xs tabular-nums text-ink-secondary">
                 {formatScheduleSummary(schedule)}
               </span>
@@ -562,7 +561,7 @@ function ScheduleCard({
                   </span>
                 ) : (
                   <span
-                    className="inline-flex shrink-0 items-center rounded-md bg-surface-3 px-1.5 py-0.5 text-xs text-ink-muted"
+                    className="inline-flex shrink-0 items-center rounded-opt-sm bg-surface-2 px-1.5 py-0.5 text-xs text-ink-muted"
                     title={`触发条件：${getActionConditionLabel(schedule.action_condition)}`}
                   >
                     {getPostActionLabel(schedule.post_action)} ·{" "}
@@ -596,7 +595,7 @@ function ScheduleCard({
               event.stopPropagation();
               onToggleWindowsSync(schedule);
             }}
-            className={`gab-btn gab-btn-sm rounded-lg ${
+            className={`gab-btn gab-btn-sm h-7 rounded-opt-md ${
               schedule.sync_to_windows
                 ? "gab-btn-success-outline"
                 : "gab-btn-neutral"
@@ -618,11 +617,7 @@ function ScheduleCard({
                 : `立即运行定时计划 ${schedule.name}`
             }
             title={running ? "中止当前执行" : "立即执行"}
-            className={`${SCHEDULE_ICON_BTN_CLASS} ${
-              running
-                ? "hover:bg-status-danger/10 hover:text-status-danger"
-                : SCHEDULE_ICON_BTN_HOVER_CLASS
-            }`}
+            className={SCHEDULE_ICON_BTN_CLASS}
           >
             {running ? (
               <Square className="h-3.5 w-3.5" aria-hidden="true" />
@@ -639,7 +634,7 @@ function ScheduleCard({
             }}
             aria-label={`克隆定时计划 ${schedule.name}`}
             title="克隆计划"
-            className={`${SCHEDULE_ICON_BTN_CLASS} ${SCHEDULE_ICON_BTN_HOVER_CLASS}`}
+            className={SCHEDULE_ICON_BTN_CLASS}
           >
             <Copy className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -652,7 +647,7 @@ function ScheduleCard({
             }}
             aria-label={`删除定时计划 ${schedule.name}`}
             title="删除计划"
-            className={`${SCHEDULE_ICON_BTN_CLASS} hover:bg-status-danger/10 hover:text-status-danger`}
+            className={SCHEDULE_ICON_BTN_CLASS}
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -1189,7 +1184,7 @@ export function SchedulesSection() {
   return (
     <>
       <section
-        className="gab-card overflow-hidden"
+        className="overflow-hidden rounded-opt-lg bg-surface-2"
         aria-label="多周期定时计划"
       >
         <SectionHeader
@@ -1200,7 +1195,7 @@ export function SchedulesSection() {
           title="多周期定时计划"
           ariaLabel={sectionOpen ? "收起定时计划" : "展开定时计划"}
           badge={
-            <span className="gab-badge gab-badge-gray font-mono tabular-nums">
+            <span className="gab-badge gab-badge-gray optical-tabular font-mono tabular-nums">
               {schedules.length} 个计划
               {runningCount > 0 ? ` · ${runningCount} 运行中` : ""}
             </span>
@@ -1209,7 +1204,7 @@ export function SchedulesSection() {
             <button
               type="button"
               onClick={handleStartCreate}
-              className="gab-btn gab-btn-primary h-8 rounded-lg"
+              className="optical-btn-primary inline-flex h-8 shrink-0 items-center gap-1.5 rounded-opt-md px-3 text-[13px] font-medium"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               新建定时计划
@@ -1221,7 +1216,7 @@ export function SchedulesSection() {
           <div id={sectionBodyId} className="px-0 pb-0">
             {newSchedule || schedules.length > 0 ? (
               <div
-                className="flex flex-col"
+                className="flex flex-col gap-2 px-3 pb-3 sm:px-4 sm:pb-4"
                 role="list"
                 aria-label="定时计划列表"
               >
@@ -1229,7 +1224,7 @@ export function SchedulesSection() {
                   <div
                     role="listitem"
                     data-testid="schedule-inline-new"
-                    className="bg-surface-2"
+                    className="rounded-opt-md bg-surface-1"
                   >
                     <ScheduleInlineEditor
                       key={newSchedule.id}
@@ -1303,7 +1298,7 @@ export function SchedulesSection() {
                 <button
                   type="button"
                   onClick={handleStartCreate}
-                  className="gab-btn gab-btn-primary mt-3.5 h-8 rounded-lg"
+                  className="optical-btn-primary mt-3.5 inline-flex h-8 shrink-0 items-center gap-1.5 rounded-opt-md px-3 text-[13px] font-medium"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   创建第一个定时计划

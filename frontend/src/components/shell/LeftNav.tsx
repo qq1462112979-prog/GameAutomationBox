@@ -37,7 +37,9 @@ const COLLAPSE_MOTION_CLASS =
 function NavBadge({ value, active }: { value: number; active: boolean }) {
   return (
     <span
-      className={`gab-badge ${active ? "gab-badge-blue" : "gab-badge-gray"} optical-tabular min-w-[22px] shrink-0 justify-center font-mono tabular-nums`}
+      className={`gab-badge optical-tabular min-w-[22px] shrink-0 justify-center font-mono tabular-nums ${
+        active ? "bg-surface-1 text-ink-primary" : "bg-surface-3 text-ink-secondary"
+      }`}
     >
       {value}
     </span>
@@ -128,34 +130,34 @@ export function LeftNav({
         <button
           key={item.id}
           {...commonProps}
-          className={`group relative mx-auto flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border transition-colors duration-150 ${
+          className={`group relative mx-auto flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-opt-md transition-colors duration-150 ${
             active
-              ? "border-[var(--gab-primary-border)] bg-[var(--gab-primary-soft)] text-[#93c5fd]"
-              : "border-transparent text-ink-secondary hover:bg-surface-3/60 hover:text-ink-primary"
+              ? "bg-surface-3 text-ink-primary"
+              : "text-ink-secondary hover:bg-surface-hover hover:text-ink-primary"
           }`}
         >
           <span
             className={`relative inline-flex h-4 w-4 shrink-0 items-center justify-center ${
-              active ? "text-[#93c5fd]" : "text-ink-muted group-hover:text-ink-primary"
+              active ? "text-ink-primary" : "text-ink-muted group-hover:text-ink-primary"
             }`}
           >
             {item.icon}
             {item.showDiscoveryDot ? (
               <span
                 id="navToolsDiscoveryDot"
-                className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-status-info ring-2 ring-surface-1 motion-safe:animate-pulse"
+                className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-status-info motion-safe:animate-pulse"
                 title={`本地 tools/ 目录发现 ${localDiscoveryCount} 个未纳管脚本`}
                 aria-hidden="true"
               />
             ) : null}
             {!item.showDiscoveryDot && hasBadge && badgeValue > 0 ? (
-              <span className="optical-tabular absolute -right-2.5 -top-2 inline-flex h-4 min-w-[18px] items-center justify-center rounded-md bg-surface-3 px-1 font-mono text-xs leading-none text-ink-secondary">
+              <span className="optical-tabular absolute -right-2.5 -top-2 inline-flex h-4 min-w-[18px] items-center justify-center rounded-opt-sm bg-surface-2 px-1 font-mono text-xs leading-none text-ink-primary">
                 {badgeValue > 99 ? "99+" : badgeValue}
               </span>
             ) : null}
             {item.showUpdateDot ? (
               <span
-                className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-accent-fg ring-2 ring-surface-1"
+                className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-accent-fg"
                 title="有可用更新"
                 aria-label="有可用更新"
               />
@@ -169,15 +171,15 @@ export function LeftNav({
       <button
         key={item.id}
         {...commonProps}
-        className={`group relative flex w-full min-w-0 shrink-0 cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-lg border px-3 py-2 text-[13px] transition-colors duration-150 ${
+        className={`group relative flex w-full min-w-0 shrink-0 cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-opt-md px-3 py-2 text-[13px] transition-colors duration-150 ${
           active
-            ? "border-[var(--gab-primary-border)] bg-[var(--gab-primary-soft)] font-semibold text-[#93c5fd]"
-            : "border-transparent font-medium text-ink-secondary hover:bg-surface-3/60 hover:text-ink-primary"
+            ? "bg-surface-3 font-semibold text-ink-primary"
+            : "font-medium text-ink-secondary hover:bg-surface-hover hover:text-ink-primary"
         }`}
       >
         <span
           className={`relative inline-flex h-4 w-4 shrink-0 items-center justify-center ${
-            active ? "text-[#93c5fd]" : "text-ink-muted group-hover:text-ink-primary"
+            active ? "text-ink-primary" : "text-ink-muted group-hover:text-ink-primary"
           }`}
         >
           {item.icon}
@@ -219,7 +221,7 @@ export function LeftNav({
       aria-label="主导航"
       data-testid="gab-left-nav"
       data-collapsed={collapsed ? "true" : "false"}
-      className={`gab-sidebar sticky top-12 flex h-[calc(100dvh_-_3rem)] shrink-0 flex-col overflow-hidden border-r border-divider bg-surface-1 py-3 transition-[width,padding] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+      className={`gab-sidebar sticky top-12 flex h-[calc(100dvh_-_3rem)] shrink-0 flex-col overflow-hidden bg-surface-1 py-3 transition-[width,padding] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
         collapsed ? "w-[60px] px-1.5" : "w-[204px] px-2.5"
       }`}
     >
@@ -242,7 +244,7 @@ export function LeftNav({
           aria-expanded={!collapsed}
           title={collapsed ? "展开左侧导航" : "折叠左侧导航"}
           onClick={handleToggleCollapse}
-          className={`optical-btn-ghost inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors duration-150 ${
+          className={`optical-btn-ghost inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-opt-md transition-colors duration-150 ${
             collapsed ? "flex" : ""
           }`}
         >
@@ -258,8 +260,7 @@ export function LeftNav({
         {primaryItems.map(renderItem)}
       </div>
 
-      <div className="my-2 h-px shrink-0 bg-divider" />
-      <div className="shrink-0">{renderItem(settingsItem)}</div>
+      <div className="shrink-0 pt-1.5">{renderItem(settingsItem)}</div>
     </nav>
   );
 }

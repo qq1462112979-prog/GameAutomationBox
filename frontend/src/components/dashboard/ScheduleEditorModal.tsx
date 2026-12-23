@@ -135,12 +135,12 @@ const ACTION_CONDITION_SELECT_OPTIONS: readonly OpticalSelectOption<ActionCondit
   }));
 
 const INPUT_CLASS =
-  "h-9 w-full rounded-lg bg-surface-3 px-3 text-xs text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-muted focus:ring-1 focus:ring-accent-fg/40 disabled:cursor-not-allowed disabled:opacity-60";
+  "h-9 w-full rounded-opt-md bg-surface-3 px-3 text-xs text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-muted focus:bg-surface-2 disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted";
 const INPUT_MONO_CLASS = `${INPUT_CLASS} optical-tabular font-mono`;
 const PILL_INACTIVE_CLASS =
-  "bg-surface-3 text-ink-secondary hover:text-ink-primary hover:ring-1 hover:ring-divider";
+  "bg-surface-3 text-ink-secondary hover:bg-surface-hover hover:text-ink-primary";
 const PILL_CLASS =
-  "inline-flex h-7 items-center justify-center whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex h-7 items-center justify-center whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted";
 
 function pad2(value: number): string {
   return String(value).padStart(2, "0");
@@ -348,13 +348,13 @@ function FieldLabel({
 }) {
   if (htmlFor) {
     return (
-      <label htmlFor={htmlFor} className="mb-1.5 block text-[11px] font-medium text-ink-muted">
+      <label htmlFor={htmlFor} className="mb-1.5 block text-[11px] font-medium text-ink-secondary">
         {children}
       </label>
     );
   }
   return (
-    <span className="mb-1.5 block text-[11px] font-medium text-ink-muted">{children}</span>
+    <span className="mb-1.5 block text-[11px] font-medium text-ink-secondary">{children}</span>
   );
 }
 
@@ -377,7 +377,7 @@ function ToggleSwitch({
       aria-label={ariaLabel}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className="optical-switch disabled:cursor-not-allowed disabled:opacity-50"
+      className="optical-switch disabled:cursor-not-allowed disabled:bg-surface-3 disabled:after:bg-ink-subtle"
     />
   );
 }
@@ -643,7 +643,7 @@ export function ScheduleInlineEditor({
       noValidate
       aria-label={`编辑定时计划 ${scheduleTitle}`}
       aria-busy={saving || undefined}
-      className="border-t border-divider px-4 pb-4 pt-3.5"
+      className="m-3 rounded-opt-md bg-surface-2 px-4 pb-4 pt-3.5"
     >
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-2">
@@ -713,7 +713,7 @@ export function ScheduleInlineEditor({
         </div>
 
         {draft.schedule_mode === "daily" ? (
-          <div className="flex flex-wrap items-end gap-3 rounded-xl border border-divider px-3.5 py-3">
+          <div className="flex flex-wrap items-end gap-3 rounded-opt-md bg-surface-1 px-3.5 py-3">
             <div>
               <FieldLabel htmlFor={dailyTimeId}>每日触发时间</FieldLabel>
               <TimeField
@@ -746,7 +746,7 @@ export function ScheduleInlineEditor({
         ) : null}
 
         {draft.schedule_mode === "weekly" ? (
-          <div className="rounded-xl border border-divider px-3.5 py-3">
+          <div className="rounded-opt-md bg-surface-1 px-3.5 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <FieldLabel>每周触发日（至少选择 1 天）</FieldLabel>
               <div
@@ -785,7 +785,7 @@ export function ScheduleInlineEditor({
                     title={day.label}
                     disabled={saving}
                     onClick={() => toggleWeekday(day.value)}
-                    className={`inline-flex h-8 w-9 items-center justify-center rounded-full text-xs font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
+                    className={`inline-flex h-8 w-9 items-center justify-center rounded-full text-xs font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted ${
                       active ? "bg-accent-bg text-ink-primary" : PILL_INACTIVE_CLASS
                     }`}
                   >
@@ -808,7 +808,7 @@ export function ScheduleInlineEditor({
         ) : null}
 
         {draft.schedule_mode === "interval" ? (
-          <div className="rounded-xl border border-divider px-3.5 py-3">
+          <div className="rounded-opt-md bg-surface-1 px-3.5 py-3">
             <div className="flex flex-wrap items-end gap-3">
               <div>
                 <FieldLabel htmlFor={intervalValueId}>间隔执行周期</FieldLabel>
@@ -840,7 +840,7 @@ export function ScheduleInlineEditor({
               </p>
             ) : null}
 
-            <div className="mt-3 flex items-center justify-between gap-3 border-t border-divider pt-3">
+            <div className="mt-3 flex items-center justify-between gap-3 pt-3">
               <div className="min-w-0">
                 <p className="text-xs font-medium text-ink-primary">限定触发时段</p>
                 <p className="mt-0.5 text-[10px] text-ink-muted">
@@ -887,7 +887,7 @@ export function ScheduleInlineEditor({
         ) : null}
 
         {draft.schedule_mode === "monthly" ? (
-          <div className="rounded-xl border border-divider px-3.5 py-3">
+          <div className="rounded-opt-md bg-surface-1 px-3.5 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <FieldLabel>每月触发日期（至少选择 1 日或启用月末）</FieldLabel>
               <div
@@ -931,7 +931,7 @@ export function ScheduleInlineEditor({
                     aria-label={`${day}日`}
                     disabled={saving}
                     onClick={() => toggleMonthDay(day)}
-                    className={`optical-tabular inline-flex h-7 items-center justify-center rounded-opt-sm text-[11px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
+                    className={`optical-tabular inline-flex h-7 items-center justify-center rounded-opt-sm text-[11px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted ${
                       active ? "bg-accent-bg text-ink-primary" : PILL_INACTIVE_CLASS
                     }`}
                   >
@@ -940,7 +940,7 @@ export function ScheduleInlineEditor({
                 );
               })}
             </div>
-            <div className="mt-3 flex items-center justify-between gap-3 border-t border-divider pt-3">
+            <div className="mt-3 flex items-center justify-between gap-3 pt-3">
               <div className="min-w-0">
                 <p className="text-xs font-medium text-ink-primary">月末最后一天</p>
                 <p className="mt-0.5 text-[10px] text-ink-muted">
@@ -968,7 +968,7 @@ export function ScheduleInlineEditor({
         ) : null}
 
         {draft.schedule_mode === "once" ? (
-          <div className="rounded-xl border border-divider px-3.5 py-3">
+          <div className="rounded-opt-md bg-surface-1 px-3.5 py-3">
             <div className="flex flex-wrap items-end gap-3">
               <div>
                 <FieldLabel htmlFor={onceDateId}>单次执行日期</FieldLabel>
@@ -1034,7 +1034,7 @@ export function ScheduleInlineEditor({
 
         <div className="space-y-2">
           {isNew ? (
-            <div className="flex items-center justify-between gap-3 rounded-xl bg-surface-3 px-3.5 py-2.5">
+            <div className="flex items-center justify-between gap-3 rounded-opt-md bg-surface-1 px-3.5 py-2.5">
               <div className="min-w-0">
                 <p className="text-xs font-medium text-ink-primary">保存后立即启用定时计划</p>
                 <p className="mt-0.5 text-[10px] text-ink-muted">
@@ -1050,7 +1050,7 @@ export function ScheduleInlineEditor({
             </div>
           ) : null}
 
-          <div className="rounded-xl bg-surface-3 px-3.5 py-2.5">
+          <div className="rounded-opt-md bg-surface-1 px-3.5 py-2.5">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-xs font-medium text-ink-primary">
@@ -1086,7 +1086,7 @@ export function ScheduleInlineEditor({
             </div>
             <OpticalCollapse open={draft.sync_to_windows}>
               <div className="pt-3">
-                <div className="flex items-center justify-between gap-3 border-t border-divider pt-3">
+                <div className="flex items-center justify-between gap-3 pt-2">
                   <div className="min-w-0">
                     <p className="text-xs font-medium text-ink-primary">
                       唤醒处于睡眠状态的电脑执行
@@ -1108,12 +1108,12 @@ export function ScheduleInlineEditor({
         </div>
       </div>
 
-      <div className="mt-4 flex flex-wrap items-end justify-between gap-2 border-t border-divider pt-3">
+      <div className="mt-4 flex flex-wrap items-end justify-between gap-2 pt-3">
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           {error ? (
             <div
               role="alert"
-              className="rounded-lg bg-surface-3 px-3 py-2 text-[11px] leading-5 text-status-danger"
+              className="rounded-opt-md bg-surface-1 px-3 py-2 text-[11px] leading-5 text-status-danger"
             >
               {error}
             </div>
@@ -1123,7 +1123,7 @@ export function ScheduleInlineEditor({
               type="button"
               onClick={onDelete}
               disabled={saving}
-              className="inline-flex h-8 w-fit items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium text-status-danger transition-colors duration-150 hover:bg-status-danger/10 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-8 w-fit items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium text-status-danger transition-colors duration-150 hover:bg-status-danger/10 disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               删除计划
@@ -1137,7 +1137,7 @@ export function ScheduleInlineEditor({
                 type="button"
                 onClick={onCancel}
                 disabled={saving}
-                className="optical-btn-tonal inline-flex h-8 items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                className="optical-btn-tonal inline-flex h-8 items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted"
               >
                 取消
               </button>
@@ -1147,7 +1147,7 @@ export function ScheduleInlineEditor({
               type="button"
               onClick={handleReset}
               disabled={saving}
-              className="optical-btn-tonal inline-flex h-8 items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+              className="optical-btn-tonal inline-flex h-8 items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted"
             >
               重置
             </button>
@@ -1155,7 +1155,7 @@ export function ScheduleInlineEditor({
           <button
             type="submit"
             disabled={saving}
-            className="optical-btn-primary inline-flex h-8 min-w-[96px] items-center justify-center whitespace-nowrap rounded-full px-4 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-60"
+            className="optical-btn-primary inline-flex h-8 min-w-[96px] items-center justify-center whitespace-nowrap rounded-full px-4 text-xs font-medium disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted"
           >
             {saving ? "保存中…" : "保存计划"}
           </button>

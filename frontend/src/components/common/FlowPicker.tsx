@@ -352,7 +352,7 @@ function resolveGroupKeyFromSelection(
 
 function QueueGlyph() {
   return (
-    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-accent-bg text-accent-fg">
+    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-opt-md bg-accent-bg text-accent-fg">
       <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
     </span>
   );
@@ -362,7 +362,7 @@ function renderGroupIcon(group: FlowGroup, revision?: number | string) {
   if (group.kind === "queue") return <QueueGlyph />;
   if (group.kind === "uncat") {
     return (
-      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-surface-3 text-ink-muted">
+      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-opt-md bg-surface-3 text-ink-muted">
         <Folder className="h-3.5 w-3.5" aria-hidden="true" />
       </span>
     );
@@ -738,11 +738,11 @@ export function FlowPicker({
   const canPortal = typeof document !== "undefined";
 
   const triggerClasses = [
-    "optical-prism prism-hover inline-flex w-full max-w-full items-center gap-2 rounded-opt-md bg-surface-2 font-medium text-ink-primary transition-colors duration-150 hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg disabled:cursor-not-allowed disabled:opacity-50",
+    "inline-flex w-full max-w-full items-center gap-2 rounded-opt-md bg-surface-2 font-medium text-ink-primary transition-colors duration-150 hover:bg-surface-hover focus-visible:outline-none focus-visible:shadow-[var(--gab-focus-ring)] disabled:cursor-not-allowed disabled:text-ink-muted",
     compact
-      ? "h-7 min-w-[180px] px-2 text-[11px]"
+      ? "h-7 min-w-[180px] px-2 text-xs"
       : "h-8 min-w-[220px] px-2.5 text-xs",
-    open ? "bg-surface-3 ring-1 ring-accent-fg/40" : "",
+    open ? "bg-surface-3 text-ink-primary" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -805,13 +805,13 @@ export function FlowPicker({
         )}
         <span
           className={`min-w-0 flex-1 truncate text-left ${
-            isPlaceholder ? "text-ink-subtle" : "text-ink-primary"
+            isPlaceholder ? "text-ink-muted" : "text-ink-primary"
           }`}
         >
           {displayLabel}
         </span>
         {displayBadge ? (
-          <span className="shrink-0 rounded-full bg-accent-bg px-1.5 py-0.5 text-[10px] font-medium leading-4 text-accent-fg">
+          <span className="shrink-0 rounded-opt-md bg-accent-bg px-1.5 py-0.5 text-xs font-medium leading-4 text-accent-fg">
             {displayBadge}
           </span>
         ) : null}
@@ -833,7 +833,7 @@ export function FlowPicker({
               aria-hidden={!isMenuVisible}
               data-open={isMenuVisible ? "true" : "false"}
               data-placement={menuPos?.placement ?? "bottom"}
-              className="optical-popover optical-prism prism-hover flex flex-col bg-surface-2 p-1.5"
+              className="optical-popover flex flex-col rounded-opt-lg bg-surface-2 p-1.5 shadow-[var(--gab-shadow-modal)]"
               style={menuStyle}
               onKeyDown={handleMenuKeyDown}
             >
@@ -878,15 +878,15 @@ export function FlowPicker({
                             className={[
                               "flex w-full shrink-0 cursor-pointer items-center gap-2 rounded-opt-sm px-2 py-1.5 text-left text-xs transition-colors duration-100",
                               isActive
-                                ? "bg-accent-bg text-ink-primary"
-                                : "text-ink-secondary hover:bg-surface-3 hover:text-ink-primary",
+                                ? "bg-accent-bg text-accent-fg"
+                                : "text-ink-secondary hover:bg-surface-hover hover:text-ink-primary",
                             ].join(" ")}
                           >
                             {renderGroupIcon(group, gameIconRevision)}
                             <span className="min-w-0 flex-1 truncate">
                               {group.label}
                             </span>
-                            <span className="optical-tabular shrink-0 rounded-full bg-surface-3 px-1.5 py-0.5 font-mono text-[10px] leading-4 text-ink-muted">
+                            <span className="optical-tabular shrink-0 rounded-opt-md bg-surface-3 px-1.5 py-0.5 font-mono text-xs leading-4 text-ink-muted">
                               {group.count}
                             </span>
                           </button>
@@ -931,8 +931,8 @@ export function FlowPicker({
                             className={[
                               "flex w-full shrink-0 cursor-pointer items-center gap-2 rounded-opt-sm px-2 py-1.5 text-left text-xs transition-colors duration-100",
                               isSelected
-                                ? "bg-accent-bg text-ink-primary"
-                                : "text-ink-secondary hover:bg-surface-3 hover:text-ink-primary",
+                                ? "bg-accent-bg text-accent-fg"
+                                : "text-ink-secondary hover:bg-surface-hover hover:text-ink-primary",
                             ].join(" ")}
                           >
                             {renderItemIcon(item, itemRevision)}
@@ -940,7 +940,7 @@ export function FlowPicker({
                               {item.label}
                             </span>
                             {item.badgeText ? (
-                              <span className="shrink-0 rounded-full bg-accent-bg px-1.5 py-0.5 text-[10px] font-medium leading-4 text-accent-fg">
+                              <span className="shrink-0 rounded-opt-md bg-accent-bg px-1.5 py-0.5 text-xs font-medium leading-4 text-accent-fg">
                                 {item.badgeText}
                               </span>
                             ) : null}

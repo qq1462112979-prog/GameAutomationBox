@@ -29,6 +29,7 @@ import {
   getLocalDiscoverySummary,
   getToolUpdateProgress as fetchToolUpdateProgress,
   launchGame,
+  openLocalToolsFolder,
   saveTool,
 } from "../../api/client.js";
 import type {
@@ -145,25 +146,7 @@ function buildDiscoverySignature(summary: LocalDiscoverySummary | null): string 
 }
 
 async function callOpenLocalToolsFolder(): Promise<OpenDirResponse> {
-  const clientModule = await import("../../api/client.js");
-  const namespace = clientModule as unknown as Record<string, unknown>;
-  let opener: unknown;
-  try {
-    opener = namespace.openLocalToolsFolder;
-  } catch {
-    opener = undefined;
-  }
-  if (typeof opener !== "function") {
-    try {
-      opener = namespace.openLocalToolsDir;
-    } catch {
-      opener = undefined;
-    }
-  }
-  if (typeof opener !== "function") {
-    throw new Error("打开目录接口不可用");
-  }
-  const result: unknown = await (opener as () => Promise<unknown>)();
+  const result: unknown = await openLocalToolsFolder();
   if (result && typeof result === "object") {
     return result as OpenDirResponse;
   }
@@ -256,15 +239,15 @@ function FallbackGameContextMenu({
         data-context-menu="true"
         data-context-menu-key="game"
         style={{ left: menu.x, top: menu.y }}
-        className="gab-popover-enter fixed max-h-[min(420px,calc(100vh-16px))] min-w-[188px] max-w-[280px] overflow-y-auto rounded-xl border border-divider bg-surface-2 p-1 text-ink-primary shadow-2xl"
+        className="gab-popover-enter fixed max-h-[min(420px,calc(100vh-16px))] min-w-[188px] max-w-[280px] overflow-y-auto rounded-opt-lg bg-surface-2 p-1 text-ink-primary shadow-2xl"
         onPointerDown={(event) => event.stopPropagation()}
       >
-        <div className="border-b border-divider/60 px-2.5 py-1.5">
+        <div className="px-2.5 py-1.5">
           <div className="truncate text-xs font-semibold text-ink-primary">
             {menu.title}
           </div>
           {menu.subtitle ? (
-            <div className="mt-0.5 truncate text-xs text-ink-muted">
+            <div className="mt-0.5 truncate text-xs text-ink-secondary">
               {menu.subtitle}
             </div>
           ) : null}
@@ -306,10 +289,10 @@ function FallbackGameContextMenu({
                 onClose();
                 item.onSelect?.();
               }}
-              className={`flex w-full items-center gap-2 rounded-opt-sm px-2.5 py-1.5 text-left text-xs transition-colors duration-100 select-none disabled:cursor-not-allowed disabled:opacity-50 ${
+              className={`flex w-full items-center gap-2 rounded-opt-sm px-2.5 py-1.5 text-left text-xs transition-colors duration-100 select-none disabled:cursor-not-allowed disabled:text-ink-muted ${
                 item.danger
                   ? "text-status-danger hover:bg-status-danger/10"
-                  : "text-ink-secondary hover:bg-surface-3 hover:text-ink-primary"
+                  : "text-ink-secondary hover:bg-surface-hover hover:text-ink-primary"
               }`}
             >
               <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center">
@@ -1373,15 +1356,17 @@ export function ToolsWorkspaceView() {
   );
 
   return (
-    <div className="space-y-4" data-testid="view-tools">
+    <div className="space-y-4 rounded-opt-xl bg-canvas" data-testid="view-tools">
       {/* Global page header / toolbar: only game & global level actions */}
       <div
-        className="gab-card flex flex-wrap items-center justify-between gap-2 rounded-xl p-2.5"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-opt-lg bg-surface-2 p-2.5"
         data-tools-global-toolbar="true"
       >
         <div className="flex min-w-0 flex-wrap items-center gap-2 px-1">
-          <h1 className="text-base font-semibold text-ink-primary">游戏与脚本库</h1>
-          <span className="gab-badge gab-badge-gray gab-badge-sm font-mono tabular-nums">
+          <h1 className="optical-display-cjk text-base font-semibold tracking-tight text-ink-primary">
+            游戏与脚本库
+          </h1>
+          <span className="optical-tabular inline-flex h-5 items-center rounded-opt-sm bg-surface-3 px-1.5 font-mono text-[11px] font-medium text-ink-secondary">
             {`${games.length} 游戏 · ${tools.length} 流程`}
           </span>
         </div>
@@ -1389,13 +1374,13 @@ export function ToolsWorkspaceView() {
           <button
             type="button"
             onClick={() => setDiscoveryOpen(true)}
-            className="gab-btn gab-btn-neutral h-8 rounded-lg text-[13px]"
+            className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3 text-[13px] font-medium"
             title="扫描 GAB 根目录下的 tools/ 文件夹并批量导入工具"
           >
             <ScanSearch className="h-3.5 w-3.5" aria-hidden="true" />
             扫描 tools/
             {unmanagedCount > 0 ? (
-              <span className="gab-badge gab-badge-gray gab-badge-sm font-mono tabular-nums">
+              <span className="optical-tabular inline-flex h-5 items-center rounded-opt-sm bg-surface-3 px-1.5 font-mono text-[11px] font-medium text-ink-secondary">
                 {unmanagedCount}
               </span>
             ) : null}
@@ -1403,7 +1388,7 @@ export function ToolsWorkspaceView() {
           <button
             type="button"
             onClick={() => handleOpenAdapterEditor("")}
-            className="gab-btn gab-btn-neutral h-8 rounded-lg text-[13px]"
+            className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3 text-[13px] font-medium"
             title="打开适配器中心查看与编辑工具规则"
           >
             <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1412,7 +1397,7 @@ export function ToolsWorkspaceView() {
           <button
             type="button"
             onClick={openCreateGame}
-            className="gab-btn gab-btn-primary h-8 rounded-lg text-[13px]"
+            className="optical-btn-primary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3 text-[13px] font-medium"
             title="新建游戏条目"
           >
             + 新建游戏
@@ -1424,7 +1409,7 @@ export function ToolsWorkspaceView() {
       <div
         role="tablist"
         aria-label="游戏分组"
-        className="flex flex-wrap items-center gap-1 border-b border-divider px-1"
+        className="flex flex-wrap items-center gap-1 px-1"
       >
         {games.map((game) => {
           const selected = resolvedTabId === game.id;
@@ -1438,10 +1423,10 @@ export function ToolsWorkspaceView() {
               title={game.name || game.id}
               onClick={() => switchTab(game.id)}
               onContextMenu={(event) => openGameContextMenu(event, game)}
-              className={`inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap px-3 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40 ${
+              className={`inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-opt-md px-3 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40 ${
                 selected
-                  ? "border-b-2 border-status-success font-semibold text-ink-primary"
-                  : "border-b-2 border-transparent font-medium text-ink-secondary hover:text-ink-primary"
+                  ? "bg-surface-2 font-semibold text-ink-primary"
+                  : "font-medium text-ink-secondary hover:bg-surface-1 hover:text-ink-primary"
               }`}
             >
               <WorkspaceGameIcon
@@ -1451,8 +1436,10 @@ export function ToolsWorkspaceView() {
               />
               <span className="truncate">{game.name || game.id}</span>
               <span
-                className={`gab-badge gab-badge-sm font-mono tabular-nums ${
-                  selected ? "gab-badge-green" : "gab-badge-gray"
+                className={`optical-tabular inline-flex h-5 items-center rounded-opt-sm px-1.5 font-mono text-[11px] font-medium ${
+                  selected
+                    ? "bg-accent-bg text-accent-fg"
+                    : "bg-surface-3 text-ink-secondary"
                 }`}
               >
                 {count}
@@ -1466,18 +1453,18 @@ export function ToolsWorkspaceView() {
             role="tab"
             aria-selected={resolvedTabId === UNCATEGORIZED_TAB_ID}
             onClick={() => switchTab(UNCATEGORIZED_TAB_ID)}
-            className={`inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap px-3 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40 ${
+            className={`inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-opt-md px-3 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40 ${
               resolvedTabId === UNCATEGORIZED_TAB_ID
-                ? "border-b-2 border-status-success font-semibold text-ink-primary"
-                : "border-b-2 border-transparent font-medium text-ink-secondary hover:text-ink-primary"
+                ? "bg-surface-2 font-semibold text-ink-primary"
+                : "font-medium text-ink-secondary hover:bg-surface-1 hover:text-ink-primary"
             }`}
           >
             <span>未归类脚本</span>
             <span
-              className={`gab-badge gab-badge-sm font-mono tabular-nums ${
+              className={`optical-tabular inline-flex h-5 items-center rounded-opt-sm px-1.5 font-mono text-[11px] font-medium ${
                 resolvedTabId === UNCATEGORIZED_TAB_ID
-                  ? "gab-badge-green"
-                  : "gab-badge-gray"
+                  ? "bg-accent-bg text-accent-fg"
+                  : "bg-surface-3 text-ink-secondary"
               }`}
             >
               {uncategorizedTools.length}
@@ -1517,7 +1504,7 @@ export function ToolsWorkspaceView() {
           {showDiscoveryStrip && summary ? (
             <div
               role="status"
-              className="gab-card flex flex-wrap items-center justify-between gap-2.5 rounded-xl px-4 py-3"
+              className="flex flex-wrap items-center justify-between gap-2.5 rounded-opt-lg bg-surface-2 px-4 py-3"
             >
               <p className="min-w-0 flex-1 text-xs text-ink-secondary">
                 {`在 tools/ 目录发现 ${summary.unmanaged_count} 个未纳管工具`}
@@ -1539,7 +1526,7 @@ export function ToolsWorkspaceView() {
                 <button
                   type="button"
                   onClick={() => setDiscoveryOpen(true)}
-                  className="gab-btn gab-btn-primary h-8 rounded-lg text-[13px]"
+                  className="optical-btn-primary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3 text-[13px] font-medium"
                 >
                   立即批量导入
                 </button>
@@ -1549,7 +1536,7 @@ export function ToolsWorkspaceView() {
                     void handleOpenToolsDir();
                   }}
                   disabled={openingToolsDir}
-                  className="gab-btn gab-btn-neutral h-8 rounded-lg text-[13px]"
+                  className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3 text-[13px] font-medium disabled:cursor-not-allowed"
                   title="在文件管理器中打开 tools/ 目录"
                 >
                   <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1562,7 +1549,7 @@ export function ToolsWorkspaceView() {
                   onClick={() =>
                     setDismissedDiscoverySignature(discoverySignature)
                   }
-                  className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+                  className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-opt-md"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -1572,7 +1559,7 @@ export function ToolsWorkspaceView() {
 
           {activeGame ? (
             <section
-              className="gab-card rounded-xl p-4"
+              className="rounded-opt-lg bg-surface-2 p-4"
               data-game-id={activeGame.id}
               onContextMenu={(event) => openGameContextMenu(event, activeGame)}
             >
@@ -1585,10 +1572,10 @@ export function ToolsWorkspaceView() {
                   />
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="min-w-0 truncate text-base font-semibold text-ink-primary">
+                      <h2 className="optical-display-cjk min-w-0 truncate text-base font-semibold tracking-tight text-ink-primary">
                         {activeGame.name || activeGame.id}
                       </h2>
-                      <span className="gab-badge gab-badge-blue gab-badge-sm shrink-0">
+                      <span className="inline-flex h-5 shrink-0 items-center rounded-opt-sm bg-accent-bg px-1.5 text-[11px] font-medium text-accent-fg">
                         {getPlatformLabel(activeGame.platform)}
                       </span>
                     </div>
@@ -1612,7 +1599,7 @@ export function ToolsWorkspaceView() {
                     type="button"
                     onClick={() => void handleLaunchGame(activeGame)}
                     disabled={launchingActive}
-                    className="gab-btn gab-btn-success-outline h-8 rounded-lg text-[13px]"
+                    className="optical-btn-primary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3 text-[13px] font-medium disabled:cursor-not-allowed"
                   >
                     <Play className="h-3.5 w-3.5" aria-hidden="true" />
                     启动游戏
@@ -1620,7 +1607,7 @@ export function ToolsWorkspaceView() {
                   <button
                     type="button"
                     onClick={() => openEditGame(activeGame)}
-                    className="gab-btn gab-btn-neutral h-8 rounded-lg text-[13px]"
+                    className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3 text-[13px] font-medium"
                   >
                     <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                     编辑游戏
@@ -1630,7 +1617,7 @@ export function ToolsWorkspaceView() {
                     aria-label="删除游戏"
                     title="删除游戏"
                     onClick={() => setDeleteGameTarget(activeGame)}
-                    className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-secondary hover:bg-status-danger/10 hover:text-status-danger"
+                    className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-opt-md text-ink-secondary hover:bg-status-danger/10 hover:text-status-danger"
                   >
                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
@@ -1638,12 +1625,12 @@ export function ToolsWorkspaceView() {
               </div>
             </section>
           ) : (
-            <section className="gab-card rounded-xl p-4">
+            <section className="rounded-opt-lg bg-surface-2 p-4">
               <p className="gab-eyebrow">UNCATEGORIZED · 未归类脚本</p>
-              <h2 className="mt-1 text-base font-semibold text-ink-primary">
+              <h2 className="optical-display-cjk mt-1 text-base font-semibold tracking-tight text-ink-primary">
                 未归类脚本
               </h2>
-              <p className="mt-1 text-xs leading-5 text-ink-muted">
+              <p className="mt-1 text-xs leading-5 text-ink-secondary">
                 归属为空或已不在游戏列表中的流程将出现在此处，可进入流程详情重新指定归属游戏。
               </p>
             </section>
@@ -1653,8 +1640,10 @@ export function ToolsWorkspaceView() {
           <section className="space-y-3" data-tools-library="true">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex min-w-0 flex-wrap items-baseline gap-2">
-                <h2 className="text-sm font-semibold text-ink-primary">工具库</h2>
-                <span className="font-mono text-xs tabular-nums text-ink-secondary">
+                <h2 className="optical-display-cjk text-sm font-semibold tracking-tight text-ink-primary">
+                  工具库
+                </h2>
+                <span className="optical-tabular font-mono text-xs text-ink-secondary">
                   {`${toolGroups.length} 个工具 · ${visibleTools.length} 个流程`}
                 </span>
               </div>
@@ -1663,7 +1652,7 @@ export function ToolsWorkspaceView() {
                   type="button"
                   onClick={() => void handleAddTool()}
                   disabled={creating}
-                  className="gab-btn gab-btn-primary h-8 rounded-lg text-[13px]"
+                  className="optical-btn-primary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3 text-[13px] font-medium disabled:cursor-not-allowed"
                   title="在当前游戏下添加工具流程"
                 >
                   + 添加工具
@@ -1671,7 +1660,7 @@ export function ToolsWorkspaceView() {
                 <button
                   type="button"
                   onClick={() => handleToggleAllCollapse(false)}
-                  className="gab-btn gab-btn-neutral h-8 rounded-lg text-[13px]"
+                  className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3 text-[13px] font-medium"
                   title="收起全部工具"
                 >
                   收起全部
@@ -1679,7 +1668,7 @@ export function ToolsWorkspaceView() {
                 <button
                   type="button"
                   onClick={() => handleToggleAllCollapse(true)}
-                  className="gab-btn gab-btn-neutral h-8 rounded-lg text-[13px]"
+                  className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3 text-[13px] font-medium"
                   title="展开全部工具"
                 >
                   展开全部
@@ -1689,7 +1678,7 @@ export function ToolsWorkspaceView() {
                   onClick={() => void handleCheckAllUpdates()}
                   disabled={checkingAllUpdates}
                   aria-busy={checkingAllUpdates || undefined}
-                  className="gab-btn gab-btn-neutral h-8 rounded-lg text-[13px]"
+                  className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3 text-[13px] font-medium disabled:cursor-not-allowed"
                   title="检测全部工具更新"
                 >
                   <RefreshCw
@@ -1738,13 +1727,13 @@ export function ToolsWorkspaceView() {
                 })}
               </div>
             ) : (
-              <div className="gab-card rounded-xl px-5 py-10 text-center">
+              <div className="rounded-opt-lg bg-surface-2 px-5 py-10 text-center">
                 <p className="text-sm font-medium text-ink-primary">
                   {activeGame
                     ? `「${activeGame.name || activeGame.id}」暂无工具流程`
                     : "暂无未归类工具流程"}
                 </p>
-                <p className="mx-auto mt-1.5 max-w-md text-xs leading-5 text-ink-muted">
+                <p className="mx-auto mt-1.5 max-w-md text-xs leading-5 text-ink-secondary">
                   {activeGame
                     ? "添加工具流程后即可配置运行参数、任务序列与看门狗，或扫描本地 tools/ 目录批量纳管。"
                     : "在流程详情中清空归属游戏即可回到此处，也可以直接添加未归类工具流程。"}
@@ -1754,14 +1743,14 @@ export function ToolsWorkspaceView() {
                     type="button"
                     onClick={() => void handleAddTool()}
                     disabled={creating}
-                    className="gab-btn gab-btn-primary h-8 rounded-lg text-[13px]"
+                    className="optical-btn-primary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3 text-[13px] font-medium disabled:cursor-not-allowed"
                   >
                     + 添加工具
                   </button>
                   <button
                     type="button"
                     onClick={() => setDiscoveryOpen(true)}
-                    className="gab-btn gab-btn-neutral h-8 rounded-lg text-[13px]"
+                    className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3 text-[13px] font-medium"
                   >
                     <ScanSearch className="h-3.5 w-3.5" aria-hidden="true" />
                     扫描本地 tools/ 目录

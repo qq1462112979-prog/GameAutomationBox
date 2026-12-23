@@ -27,7 +27,9 @@ import type {
 } from "../../api/types.js";
 import {
   OpticalCollapse,
+  OpticalSegmentedControl,
   OpticalSelect,
+  type OpticalSegmentedOption,
   type OpticalSelectOption,
 } from "../../optical/react/index.js";
 import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
@@ -142,22 +144,30 @@ function toSelectOptions<T extends string>(
   return options.map((option) => ({ value: option.value, label: option.label }));
 }
 
+function toSegmentedOptions<T extends string>(
+  options: readonly ToolOption<T>[]
+): readonly OpticalSegmentedOption<T>[] {
+  return options.map((option) => ({ value: option.value, label: option.label }));
+}
+
 const WINDOW_SCOPE_SELECT_OPTIONS = toSelectOptions(WINDOW_SCOPE_OPTIONS);
-const WINDOW_MODE_SELECT_OPTIONS = toSelectOptions(WINDOW_MODE_OPTIONS);
-const POST_LAUNCH_STATE_SELECT_OPTIONS = toSelectOptions(POST_LAUNCH_STATE_OPTIONS);
+const WINDOW_MODE_SEGMENT_OPTIONS = toSegmentedOptions(WINDOW_MODE_OPTIONS);
+const POST_LAUNCH_STATE_SEGMENT_OPTIONS = toSegmentedOptions(POST_LAUNCH_STATE_OPTIONS);
 const WINDOW_ENGINE_SELECT_OPTIONS = toSelectOptions(WINDOW_ENGINE_OPTIONS);
 const WINDOW_LAUNCH_ARGS_SELECT_OPTIONS = toSelectOptions(
   WINDOW_LAUNCH_ARGS_MODE_OPTIONS
 );
-const EMU_LOCK_WINDOW_SELECT_OPTIONS = toSelectOptions(EMU_LOCK_WINDOW_OPTIONS);
+const EMU_LOCK_WINDOW_SEGMENT_OPTIONS = toSegmentedOptions(EMU_LOCK_WINDOW_OPTIONS);
 
 const INPUT_CLASS =
-  "optical-input h-8 w-full px-2.5 text-[13px] text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-muted disabled:cursor-not-allowed disabled:opacity-60";
+  "optical-input h-8 w-full rounded-opt-md px-2.5 text-[13px] text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-muted disabled:cursor-not-allowed disabled:text-ink-muted";
 const INPUT_NUM_CLASS = `${INPUT_CLASS} optical-tabular font-mono`;
 const INPUT_MONO_CLASS = `${INPUT_CLASS} font-mono`;
 
-const ACTION_BTN_CLASS = "gab-btn gab-btn-neutral gab-btn-sm shrink-0 rounded-lg";
-const PRIMARY_BTN_CLASS = "gab-btn gab-btn-primary gab-btn-sm shrink-0 rounded-lg";
+const ACTION_BTN_CLASS =
+  "optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-2.5 text-xs font-medium disabled:cursor-not-allowed";
+const PRIMARY_BTN_CLASS =
+  "optical-btn-primary inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-2.5 text-xs font-medium disabled:cursor-not-allowed";
 
 function buildWindowControlDraft(
   config: WindowControlConfig | null | undefined
@@ -219,8 +229,8 @@ function PanelSection({
     <div
       className={
         embedded
-          ? "min-w-0 border-t border-divider pt-3"
-          : "min-w-0 rounded-xl bg-surface-2 p-3"
+          ? "min-w-0 rounded-opt-md bg-surface-1 p-3"
+          : "min-w-0 rounded-opt-lg bg-surface-2 p-3"
       }
     >
       {children}
@@ -260,7 +270,7 @@ function ToggleRow({
         aria-label={label}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className="optical-switch mt-0.5 shrink-0 disabled:cursor-not-allowed disabled:opacity-50"
+        className="optical-switch mt-0.5 shrink-0 disabled:cursor-not-allowed"
       />
     </div>
   );
@@ -286,8 +296,10 @@ function PresetChip({
       title={title}
       disabled={disabled}
       onClick={onClick}
-      className={`gab-badge cursor-pointer transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
-        active ? "gab-badge-blue" : "gab-badge-gray"
+      className={`inline-flex h-7 shrink-0 cursor-pointer items-center justify-center rounded-opt-sm px-2.5 text-xs font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:text-ink-muted ${
+        active
+          ? "bg-accent-bg text-accent-fg"
+          : "bg-surface-3 text-ink-secondary hover:bg-surface-hover hover:text-ink-primary"
       }`}
     >
       {label}
@@ -768,7 +780,7 @@ export function GameWindowPanel({
                   onClick={onClose}
                   aria-label="关闭窗口控制面板"
                   title="关闭"
-                  className="optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+                  className="optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-opt-md"
                 >
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -777,11 +789,7 @@ export function GameWindowPanel({
           </div>
 
           {probeResult ? (
-            <div
-              className={`${
-                embedded ? "rounded-lg bg-surface-1" : "rounded-xl bg-surface-2"
-              } p-3 font-mono text-xs text-ink-secondary`}
-            >
+            <div className="rounded-opt-md bg-surface-1 p-3 font-mono text-xs text-ink-secondary">
               <div className="flex items-start justify-between gap-2">
                 <div
                   className={`min-w-0 flex-1 space-y-1 break-all ${
@@ -799,13 +807,13 @@ export function GameWindowPanel({
                   onClick={() => setProbeResult(null)}
                   aria-label="关闭探测结果"
                   title="关闭探测结果"
-                  className="optical-btn-ghost inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg"
+                  className="optical-btn-ghost inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-opt-md"
                 >
                   <X className="h-3 w-3" aria-hidden="true" />
                 </button>
               </div>
               {probeResult.kind === "pc" && !probeFailed && (pcSafeLive || showPcEnginePresets) ? (
-                <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-divider/60 pt-2 font-sans">
+                <div className="mt-2 flex flex-wrap items-center gap-1.5 pt-1 font-sans">
                   {pcSafeLive ? (
                     <button
                       type="button"
@@ -877,11 +885,7 @@ export function GameWindowPanel({
           ) : null}
 
           {testResult ? (
-            <div
-              className={`${
-                embedded ? "rounded-lg bg-surface-1" : "rounded-xl bg-surface-2"
-              } p-3 font-mono text-xs text-ink-secondary`}
-            >
+            <div className="rounded-opt-md bg-surface-1 p-3 font-mono text-xs text-ink-secondary">
               <div className="flex items-start justify-between gap-2">
                 <div
                   className={`min-w-0 flex-1 space-y-1 break-all ${
@@ -899,7 +903,7 @@ export function GameWindowPanel({
                   onClick={() => setTestResult(null)}
                   aria-label="关闭测试结果"
                   title="关闭测试结果"
-                  className="optical-btn-ghost inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg"
+                  className="optical-btn-ghost inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-opt-md"
                 >
                   <X className="h-3 w-3" aria-hidden="true" />
                 </button>
@@ -1029,29 +1033,29 @@ export function GameWindowPanel({
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <FieldLabel>窗口模式 (window_mode)</FieldLabel>
-                    <OpticalSelect<WindowControlConfig["window_mode"]>
-                      options={WINDOW_MODE_SELECT_OPTIONS}
-                      value={draft.window_mode}
-                      onChange={(value) => patchDraft({ window_mode: value })}
-                      ariaLabel="窗口模式"
-                      disabled={busy}
-                      size="md"
-                      className="mt-1.5 w-full"
-                      triggerClassName="w-full"
-                    />
+                    <div className={`mt-1.5 flex min-w-0 ${busy ? "pointer-events-none" : ""}`}>
+                      <OpticalSegmentedControl<WindowControlConfig["window_mode"]>
+                        options={WINDOW_MODE_SEGMENT_OPTIONS}
+                        value={draft.window_mode}
+                        onChange={(value) => {
+                          if (!busy) patchDraft({ window_mode: value });
+                        }}
+                        ariaLabel="窗口模式"
+                      />
+                    </div>
                   </div>
                   <div>
                     <FieldLabel>启动后窗口状态 (post_launch_state)</FieldLabel>
-                    <OpticalSelect<WindowControlConfig["post_launch_state"]>
-                      options={POST_LAUNCH_STATE_SELECT_OPTIONS}
-                      value={draft.post_launch_state}
-                      onChange={(value) => patchDraft({ post_launch_state: value })}
-                      ariaLabel="启动后窗口状态"
-                      disabled={busy}
-                      size="md"
-                      className="mt-1.5 w-full"
-                      triggerClassName="w-full"
-                    />
+                    <div className={`mt-1.5 flex min-w-0 ${busy ? "pointer-events-none" : ""}`}>
+                      <OpticalSegmentedControl<WindowControlConfig["post_launch_state"]>
+                        options={POST_LAUNCH_STATE_SEGMENT_OPTIONS}
+                        value={draft.post_launch_state}
+                        onChange={(value) => {
+                          if (!busy) patchDraft({ post_launch_state: value });
+                        }}
+                        ariaLabel="启动后窗口状态"
+                      />
+                    </div>
                   </div>
                   <div>
                     <FieldLabel>引擎识别提示 (engine_hint)</FieldLabel>
@@ -1255,29 +1259,31 @@ export function GameWindowPanel({
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <FieldLabel>宿主窗口锁定模式 (emu_lock_window)</FieldLabel>
-                    <OpticalSelect<WindowControlConfig["emu_lock_window"]>
-                      options={EMU_LOCK_WINDOW_SELECT_OPTIONS}
-                      value={draft.emu_lock_window}
-                      onChange={(value) => patchDraft({ emu_lock_window: value })}
-                      ariaLabel="模拟器宿主窗口锁定模式"
-                      disabled={busy || !draft.emu_sync_resolution}
-                      size="md"
-                      className="mt-1.5 w-full"
-                      triggerClassName="w-full"
-                    />
+                    <div className={`mt-1.5 flex min-w-0 ${busy || !draft.emu_sync_resolution ? "pointer-events-none" : ""}`}>
+                      <OpticalSegmentedControl<WindowControlConfig["emu_lock_window"]>
+                        options={EMU_LOCK_WINDOW_SEGMENT_OPTIONS}
+                        value={draft.emu_lock_window}
+                        onChange={(value) => {
+                          if (!busy && draft.emu_sync_resolution) {
+                            patchDraft({ emu_lock_window: value });
+                          }
+                        }}
+                        ariaLabel="模拟器宿主窗口锁定模式"
+                      />
+                    </div>
                   </div>
                   <div>
                     <FieldLabel>启动后窗口状态 (post_launch_state)</FieldLabel>
-                    <OpticalSelect<WindowControlConfig["post_launch_state"]>
-                      options={POST_LAUNCH_STATE_SELECT_OPTIONS}
-                      value={draft.post_launch_state}
-                      onChange={(value) => patchDraft({ post_launch_state: value })}
-                      ariaLabel="启动后窗口状态"
-                      disabled={busy}
-                      size="md"
-                      className="mt-1.5 w-full"
-                      triggerClassName="w-full"
-                    />
+                    <div className={`mt-1.5 flex min-w-0 ${busy ? "pointer-events-none" : ""}`}>
+                      <OpticalSegmentedControl<WindowControlConfig["post_launch_state"]>
+                        options={POST_LAUNCH_STATE_SEGMENT_OPTIONS}
+                        value={draft.post_launch_state}
+                        onChange={(value) => {
+                          if (!busy) patchDraft({ post_launch_state: value });
+                        }}
+                        ariaLabel="启动后窗口状态"
+                      />
+                    </div>
                   </div>
                 </div>
               </PanelSection>

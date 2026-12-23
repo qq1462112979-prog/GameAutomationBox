@@ -413,14 +413,14 @@ export function PipelineStepModal({
         <div
           ref={dialogRef}
           tabIndex={-1}
-          className="optical-dialog gab-modal-enter flex max-h-[88vh] w-full max-w-[620px] flex-col overflow-hidden rounded-2xl bg-surface-2 shadow-2xl outline-none"
+          className="optical-dialog optical-dialog-frosted gab-modal-enter flex max-h-[88vh] w-full max-w-[620px] flex-col overflow-hidden rounded-opt-xl bg-surface-2 shadow-[var(--gab-shadow-modal)] outline-none"
           data-open="true"
           role="dialog"
           aria-modal="true"
           aria-labelledby={titleId}
         >
           <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
-            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-divider bg-surface-2 px-5 py-4">
+            <div className="flex shrink-0 items-start justify-between gap-3 bg-surface-1 px-5 py-4">
               <div className="min-w-0">
                 <p className="gab-eyebrow">
                   {mode === "add" ? "ADD PIPELINE STEP" : "EDIT PIPELINE STEP"}
@@ -440,13 +440,13 @@ export function PipelineStepModal({
                 onClick={onClose}
                 aria-label="关闭弹窗"
                 title="关闭"
-                className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
+                className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-opt-md"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="gab-scroll-thin min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            <div className="gab-scroll-thin min-h-0 flex-1 space-y-4 overflow-y-auto bg-surface-2 px-5 py-4">
               <div>
                 <span className="gab-eyebrow">选择脚本</span>
                 <div className="mt-1.5">
@@ -715,7 +715,7 @@ export function PipelineStepModal({
               </div>
             </div>
 
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-divider bg-surface-2 px-5 py-3.5">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 bg-surface-1 px-5 py-3.5">
               <span
                 className="min-h-[16px] min-w-0 flex-1 text-[11px] leading-4 text-status-danger"
                 role={error ? "alert" : undefined}

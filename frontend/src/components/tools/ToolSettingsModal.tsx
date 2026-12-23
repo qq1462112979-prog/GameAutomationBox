@@ -26,6 +26,7 @@ import type {
 } from "../../api/types.js";
 import { setViewportOverlayState } from "../../optical/core/optical-engine.js";
 import {
+  OpticalScrollArea,
   OpticalSelect,
   type OpticalSelectOption,
 } from "../../optical/react/index.js";
@@ -76,9 +77,14 @@ const UPDATE_METHOD_SELECT_OPTIONS: readonly OpticalSelectOption<UpdateMethod>[]
   }));
 
 const INPUT_CLASS =
-  "optical-input h-8 w-full min-w-0 px-2.5 text-[13px] text-ink-primary disabled:cursor-not-allowed disabled:opacity-60";
+  "optical-input h-8 w-full min-w-0 rounded-opt-md bg-surface-3 px-2.5 text-[13px] text-ink-primary disabled:cursor-not-allowed disabled:text-ink-muted";
 const INPUT_MONO_CLASS = `${INPUT_CLASS} font-mono`;
 const FIELD_LABEL_CLASS = "block text-xs font-medium text-ink-secondary";
+
+const MODAL_BTN_CLASS =
+  "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed";
+const MODAL_PILL_CLASS =
+  "inline-flex h-5 shrink-0 items-center rounded-opt-sm px-1.5 font-mono text-[11px] font-medium optical-tabular";
 
 function errorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim()) {
@@ -126,7 +132,7 @@ function mergeUpdateConfig(
 /**
  * Tool-level shared settings modal (Tool layer fact source).
  * Rendered as a body portal sibling pair: frosted Z3.5 backdrop +
- * `.optical-dialog-layer` wrapping a `.gab-card` surface.
+ * `.optical-dialog-layer` wrapping a borderless `bg-surface-2` surface.
  */
 export function ToolSettingsModal({
   open,
@@ -598,7 +604,7 @@ export function ToolSettingsModal({
         <div
           ref={dialogRef}
           tabIndex={-1}
-          className="optical-dialog gab-modal-enter gab-card flex max-h-[88vh] w-full max-w-[680px] flex-col overflow-hidden rounded-xl border border-divider bg-surface-2 shadow-2xl outline-none"
+          className="optical-dialog gab-modal-enter flex max-h-[88vh] w-full max-w-[680px] flex-col overflow-hidden rounded-opt-xl bg-surface-2 shadow-[var(--gab-shadow-modal)] outline-none"
           data-open="true"
           role="dialog"
           aria-modal="true"
@@ -611,16 +617,16 @@ export function ToolSettingsModal({
             noValidate
             className="flex min-h-0 flex-1 flex-col"
           >
-            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-divider px-5 py-4">
+            <div className="flex shrink-0 items-start justify-between gap-3 px-5 pb-3 pt-4">
               <div className="min-w-0">
                 <p className="gab-eyebrow">TOOL SETTINGS · 工具设置</p>
                 <h2
                   id={titleId}
-                  className="mt-1 text-base font-medium text-ink-primary"
+                  className="optical-display-cjk mt-1 text-base font-semibold tracking-tight text-ink-primary"
                 >
                   {representativeTool?.name || representativeTool?.id || "工具设置"}
                 </h2>
-                <p id={descId} className="mt-1 text-xs leading-5 text-ink-muted">
+                <p id={descId} className="mt-1 text-xs leading-5 text-ink-secondary">
                   配置工具本体共享字段；保存后同目录流程卡将同步更新，各流程的运行参数与预设保持不变。
                 </p>
               </div>
@@ -630,16 +636,20 @@ export function ToolSettingsModal({
                 disabled={busy}
                 aria-label="关闭弹窗"
                 title="关闭"
-                className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg disabled:cursor-not-allowed disabled:opacity-50"
+                className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-opt-md disabled:cursor-not-allowed"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="gab-scroll-thin min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            <OpticalScrollArea
+              className="min-h-0 flex-1 overflow-hidden"
+              viewportClassName="h-full space-y-4 px-5 py-4"
+              meltSurface="surface-2"
+            >
               {siblingCount > 1 ? (
-                <div className="flex items-center gap-2 rounded-lg bg-surface-3 px-3 py-2">
-                  <span className="gab-badge gab-badge-blue gab-badge-sm shrink-0">
+                <div className="flex items-center gap-2 rounded-opt-md bg-surface-1 px-3 py-2">
+                  <span className="inline-flex h-5 shrink-0 items-center rounded-opt-sm bg-accent-bg px-1.5 text-[11px] font-medium text-accent-fg">
                     同步
                   </span>
                   <span className="text-xs leading-5 text-ink-secondary">
@@ -692,7 +702,7 @@ export function ToolSettingsModal({
                       onClick={() => void handleInspectDirectory()}
                       disabled={busy || inspecting}
                       aria-busy={inspecting || undefined}
-                      className="gab-btn gab-btn-neutral h-8 shrink-0 rounded-lg"
+                      className={`${MODAL_BTN_CLASS} optical-btn-tonal`}
                     >
                       {inspecting ? (
                         <RefreshCw
@@ -705,7 +715,7 @@ export function ToolSettingsModal({
                       自动探测目录
                     </button>
                   </div>
-                  <p className="mt-1.5 text-xs leading-5 text-ink-muted">
+                  <p className="mt-1.5 text-xs leading-5 text-ink-secondary">
                     探测目录后将自动填充适配器、CLI / GUI 路径与更新仓库信息。
                   </p>
                 </div>
@@ -781,28 +791,28 @@ export function ToolSettingsModal({
                     aria-labelledby={requireAdminId}
                     disabled={busy}
                     onClick={() => setRequireAdmin((prev) => !prev)}
-                    className="optical-switch mt-0.5 shrink-0 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="optical-switch mt-0.5 shrink-0 disabled:cursor-not-allowed"
                   />
                 </div>
               </div>
 
-              <section className="space-y-3 border-t border-divider pt-4">
+              <section className="space-y-3 rounded-opt-md bg-surface-1 p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <h3 className="text-sm font-semibold text-ink-primary">
+                    <h3 className="text-sm font-semibold tracking-tight text-ink-primary">
                       统一更新 (updater)
                     </h3>
-                    <p className="mt-0.5 text-xs leading-5 text-ink-muted">
+                    <p className="mt-0.5 text-xs leading-5 text-ink-secondary">
                       检测与更新将作用于当前工具本体的全部同目录流程卡。
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="gab-badge gab-badge-gray gab-badge-sm optical-tabular font-mono tabular-nums">
+                    <span className={`${MODAL_PILL_CLASS} bg-surface-3 text-ink-secondary`}>
                       {`本地: ${localVersionLabel || "未知"}`}
                     </span>
                     <span
-                      className={`gab-badge gab-badge-sm optical-tabular font-mono tabular-nums ${
-                        hasUpdate ? "gab-badge-amber" : "gab-badge-green"
+                      className={`${MODAL_PILL_CLASS} bg-surface-3 ${
+                        hasUpdate ? "text-status-warning" : "text-status-success"
                       }`}
                     >
                       {`最新: ${latestVersionLabel || "未知"}`}
@@ -816,7 +826,7 @@ export function ToolSettingsModal({
                     onClick={() => void handleCheckUpdate()}
                     disabled={!canOperate || checkingUpdate || updating}
                     aria-busy={checkingUpdate || undefined}
-                    className="gab-btn gab-btn-neutral h-8 rounded-lg"
+                    className={`${MODAL_BTN_CLASS} optical-btn-tonal`}
                   >
                     {checkingUpdate ? (
                       <RefreshCw
@@ -831,7 +841,7 @@ export function ToolSettingsModal({
                     onClick={() => void handleExecuteUpdate()}
                     disabled={!canOperate || updating || checkingUpdate}
                     aria-busy={updating || undefined}
-                    className="gab-btn gab-btn-blue-outline h-8 rounded-lg"
+                    className={`${MODAL_BTN_CLASS} optical-btn-primary`}
                   >
                     {updating ? (
                       <RefreshCw
@@ -844,7 +854,7 @@ export function ToolSettingsModal({
                 </div>
 
                 {progress ? (
-                  <div className="rounded-lg bg-surface-3 px-3 py-2.5">
+                  <div className="rounded-opt-md bg-surface-2 px-3 py-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span
                         className={`min-w-0 truncate ${
@@ -860,7 +870,7 @@ export function ToolSettingsModal({
                         {`${Math.round(progressPercent)}%`}
                       </span>
                     </div>
-                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
+                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
                       <div
                         className={`h-full rounded-full transition-all duration-200 ${
                           progressIsError ? "bg-status-danger" : "bg-accent-fg"
@@ -971,21 +981,21 @@ export function ToolSettingsModal({
                   {error}
                 </p>
               ) : null}
-            </div>
+            </OpticalScrollArea>
 
-            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-divider px-5 py-3">
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 px-5 pb-4 pt-2">
               <button
                 type="button"
                 onClick={handleClose}
                 disabled={busy}
-                className="gab-btn gab-btn-neutral h-8 rounded-lg"
+                className={`${MODAL_BTN_CLASS} optical-btn-tonal`}
               >
                 取消
               </button>
               <button
                 type="submit"
                 disabled={busy || !representativeTool}
-                className="gab-btn gab-btn-primary h-8 rounded-lg"
+                className={`${MODAL_BTN_CLASS} optical-btn-primary`}
               >
                 {saving ? "保存中…" : "保存工具设置"}
               </button>

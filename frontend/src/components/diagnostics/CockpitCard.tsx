@@ -72,7 +72,7 @@ function SignalPill({
   return (
     <span
       title={title}
-      className={`inline-flex max-w-full items-center gap-1 truncate rounded-md border border-divider bg-surface-3 px-2 py-0.5 font-mono text-xs ${signalToneClass(tone)}`}
+      className={`inline-flex max-w-full items-center gap-1 truncate rounded-opt-md bg-surface-3 px-2 py-0.5 font-mono text-xs ${signalToneClass(tone)}`}
     >
       {children}
     </span>
@@ -92,7 +92,7 @@ function tagClass(tone: TagTone): string {
             : tone === "danger"
               ? "text-status-danger"
               : "text-ink-muted";
-  return `inline-flex shrink-0 items-center gap-1 rounded-md border border-divider bg-surface-3 px-2 py-0.5 font-mono text-xs font-medium ${toneClass}`;
+  return `inline-flex shrink-0 items-center gap-1 rounded-opt-md bg-surface-3 px-2 py-0.5 font-mono text-xs font-medium ${toneClass}`;
 }
 
 function meterToneClass(percent: number): string {
@@ -399,26 +399,26 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
       : `正在切换序列步骤 (${stepNo}/${totalSteps})...`;
 
   return (
-    <section className="gab-card overflow-hidden" aria-label="运行驾驶舱">
+    <section className="gab-card overflow-hidden bg-surface-2 rounded-opt-lg" aria-label="运行驾驶舱">
       <div
         role="button"
         tabIndex={0}
         aria-expanded={open}
         onClick={toggleOpen}
         onKeyDown={handleHeaderKeyDown}
-        className="flex w-full cursor-pointer select-none items-center justify-between gap-2 border-b border-divider px-3.5 py-2.5 transition-colors hover:bg-surface-3/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-status-success/50"
+        className="flex w-full cursor-pointer select-none items-center justify-between gap-2 px-3.5 py-2.5 transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:shadow-[var(--gab-focus-ring)]"
       >
         <div className="flex min-w-0 items-center gap-2">
           <ChevronDown
-            className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
+            className={`h-3.5 w-3.5 shrink-0 text-ink-secondary transition-transform duration-200 ${
               open ? "rotate-0" : "-rotate-90"
             }`}
             aria-hidden="true"
           />
-          <Activity className="h-[15px] w-[15px] shrink-0 text-ink-muted" aria-hidden="true" />
+          <Activity className="h-[15px] w-[15px] shrink-0 text-ink-secondary" aria-hidden="true" />
           <h2 className="truncate text-sm font-semibold text-ink-primary">运行驾驶舱</h2>
           <span
-            className={`gab-badge gab-badge-sm optical-tabular shrink-0 border border-divider bg-surface-3 font-mono tabular-nums ${statusTag.className}`}
+            className={`gab-badge gab-badge-sm optical-tabular shrink-0 bg-surface-3 font-mono tabular-nums ${statusTag.className}`}
           >
             <span
               className={`h-1.5 w-1.5 rounded-full ${
@@ -620,7 +620,7 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
 
                     {showSource ? (
                       <div
-                        className="mt-1.5 inline-flex max-w-full items-center gap-1 truncate rounded-md border border-divider bg-accent-bg px-2 py-0.5 text-xs text-accent-fg"
+                        className="mt-1.5 inline-flex max-w-full items-center gap-1 truncate rounded-opt-md bg-accent-bg px-2 py-0.5 text-xs text-accent-fg"
                         title={tool.source_label}
                       >
                         来源: {tool.source_label}

@@ -19,11 +19,11 @@ import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
 const OPEN_TABS_STORAGE_KEY = "gab_open_webui_tool_ids";
 
 const PRIMARY_BTN_CLASS =
-  "optical-btn-primary inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50";
+  "optical-btn-primary inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium disabled:cursor-not-allowed";
 const GHOST_BTN_CLASS =
-  "optical-btn-ghost inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50";
+  "optical-btn-ghost inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium disabled:cursor-not-allowed";
 const DANGER_BTN_CLASS =
-  "optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium text-status-danger disabled:cursor-not-allowed disabled:opacity-50";
+  "optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium text-status-danger disabled:cursor-not-allowed";
 
 interface WebSessionState {
   ready: boolean;
@@ -664,13 +664,13 @@ export function WebuiView() {
 
   return (
     <div
-      className="flex h-[calc(100dvh_-_5.75rem)] min-h-[460px] flex-col overflow-hidden rounded-2xl bg-surface-1"
+      className="flex h-[calc(100dvh_-_5.75rem)] min-h-[460px] flex-col overflow-hidden rounded-opt-lg bg-surface-1"
       data-testid="view-webui"
     >
       <div
         role="tablist"
         aria-label="WebUI 标签页"
-        className="gab-scroll-thin flex shrink-0 items-center gap-1 overflow-x-auto border-b border-divider/60 bg-surface-1 px-2.5 py-1.5"
+        className="gab-scroll-thin flex shrink-0 items-center gap-1 overflow-x-auto rounded-opt-lg bg-surface-1 px-2.5 py-1.5"
       >
         {openTools.map((tool) => {
           const isActive = activeTool?.id === tool.id;
@@ -680,11 +680,7 @@ export function WebuiView() {
           return (
             <div
               key={tool.id}
-              className={`inline-flex h-7 shrink-0 items-center rounded-lg transition-colors ${
-                isActive
-                  ? "bg-surface-2 text-ink-primary"
-                  : "text-ink-secondary hover:bg-surface-2/60"
-              }`}
+              className="inline-flex h-7 shrink-0 items-center rounded-opt-sm transition-colors"
             >
               <button
                 type="button"
@@ -698,7 +694,7 @@ export function WebuiView() {
                     void probeTool(tool.id);
                   }
                 }}
-                className="inline-flex h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-l-lg pl-2 pr-1 text-xs font-medium"
+                className="optical-file-tab inline-flex h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-opt-sm pl-2 pr-1 text-xs font-medium"
               >
                 <ToolAvatar
                   tool={tool}
@@ -723,7 +719,7 @@ export function WebuiView() {
                 aria-label={`关闭 ${name}`}
                 title="关闭此标签页"
                 onClick={() => closeToolTab(tool.id)}
-                className="inline-flex h-7 w-5 shrink-0 cursor-pointer items-center justify-center rounded-r-lg pr-1 text-sm leading-none text-ink-muted hover:text-ink-primary"
+                className="inline-flex h-7 w-5 shrink-0 cursor-pointer items-center justify-center rounded-opt-sm pr-1 text-sm leading-none text-ink-muted hover:text-ink-primary"
               >
                 ×
               </button>
@@ -737,21 +733,21 @@ export function WebuiView() {
             role="tab"
             aria-selected="true"
             onClick={() => setActiveTabId(null)}
-            className="inline-flex h-7 shrink-0 cursor-pointer items-center rounded-lg bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary"
+            className="optical-file-tab inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-opt-sm px-3 py-1.5 text-xs font-medium"
           >
             空白标签页
           </button>
         ) : (
           <button
             type="button"
+            role="tab"
             aria-label="新建空白标签页"
             title="新建标签页"
+            aria-selected={isBlankTab}
             aria-pressed={isBlankTab}
             onClick={() => setActiveTabId(null)}
-            className={`inline-flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg text-xs font-medium transition-colors ${
-              isBlankTab
-                ? "bg-surface-2 px-2.5 text-ink-primary"
-                : "w-7 text-ink-secondary hover:bg-surface-2/60"
+            className={`optical-file-tab inline-flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-opt-sm text-xs font-medium transition-colors ${
+              isBlankTab ? "px-2.5" : "w-7"
             }`}
           >
             <span aria-hidden="true" className="text-sm leading-none">+</span>
@@ -761,9 +757,9 @@ export function WebuiView() {
       </div>
 
       {!isBlankTab && activeTool ? (
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-divider/60 bg-surface-2/80 px-3 py-1.5">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 bg-surface-2 px-3 py-1.5">
           <div className="flex min-w-0 flex-1 items-center gap-2">
-            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-surface-1 px-2 py-0.5 text-[11px] font-medium text-ink-secondary">
+            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-opt-sm bg-surface-3 px-2 py-0.5 text-[11px] font-medium text-ink-secondary">
               <span
                 className={`h-1.5 w-1.5 rounded-full ${statusDotClass}`}
                 aria-hidden="true"
@@ -771,12 +767,12 @@ export function WebuiView() {
               {statusLabel}
             </span>
             {managedByGab ? (
-              <span className="shrink-0 whitespace-nowrap rounded-full bg-surface-1 px-2 py-0.5 text-[11px] text-ink-muted">
+              <span className="shrink-0 whitespace-nowrap rounded-opt-sm bg-surface-3 px-2 py-0.5 text-[11px] font-medium text-ink-secondary">
                 GAB 托管
               </span>
             ) : null}
             <span
-              className="optical-tabular min-w-0 flex-1 truncate font-mono text-[11px] text-ink-muted"
+              className="optical-tabular min-w-0 flex-1 truncate font-mono text-[11px] text-ink-secondary"
               title={resolvedUrl || "尚未解析到 WebUI 地址"}
             >
               {resolvedUrl || "尚未解析到 WebUI 地址"}
@@ -854,7 +850,7 @@ export function WebuiView() {
             <div className="flex h-full w-full items-center justify-center">
               <div className="text-center">
                 <Globe
-                  className="mx-auto h-7 w-7 text-ink-subtle"
+                  className="mx-auto h-7 w-7 text-ink-muted"
                   aria-hidden="true"
                 />
                 <p className="mt-2.5 text-sm font-medium text-ink-primary">
@@ -897,7 +893,7 @@ export function WebuiView() {
                   return (
                     <div
                       key={tool.id}
-                      className="rounded-xl bg-surface-1 p-4 transition-colors hover:bg-surface-2"
+                      className="rounded-opt-md bg-surface-1 p-4 transition-colors hover:bg-surface-2"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex min-w-0 items-center gap-2">
@@ -913,7 +909,7 @@ export function WebuiView() {
                             {name}
                           </span>
                         </div>
-                        <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-ink-secondary">
+                        <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-opt-sm bg-surface-3 px-2 py-0.5 text-[11px] font-medium text-ink-secondary">
                           <span
                             className={`h-1.5 w-1.5 rounded-full ${
                               online ? "bg-status-success" : "bg-ink-subtle"
@@ -976,7 +972,7 @@ export function WebuiView() {
             <>
               {nativeFallback ? (
                 <div
-                  className="absolute left-1/2 top-3 z-10 max-w-[90%] -translate-x-1/2 rounded-full bg-surface-2 px-3 py-1.5 text-center text-[11px] text-status-warning"
+                  className="absolute left-1/2 top-3 z-10 max-w-[90%] -translate-x-1/2 rounded-opt-sm bg-surface-3 px-3 py-1.5 text-center text-[11px] font-medium text-status-warning"
                   role="status"
                 >
                   原生子 WebView 挂载失败，已自动回退为内嵌框架模式
@@ -986,14 +982,14 @@ export function WebuiView() {
                 key={iframeKey}
                 title={activeTool?.name || activeTool?.id || ""}
                 src={resolvedUrl}
-                className="h-full w-full border-0 bg-white"
+                className="h-full w-full bg-canvas"
               />
             </>
           ) : embedBlocked ? (
             <div className="flex h-full w-full items-center justify-center p-6">
-              <div className="w-full max-w-md rounded-xl bg-surface-1 px-5 py-5 text-center">
+              <div className="w-full max-w-md rounded-opt-md bg-surface-1 px-5 py-5 text-center">
                 <Globe
-                  className="mx-auto h-7 w-7 text-ink-subtle"
+                  className="mx-auto h-7 w-7 text-ink-muted"
                   aria-hidden="true"
                 />
                 <h3 className="mt-2.5 text-sm font-medium text-ink-primary">
@@ -1016,9 +1012,9 @@ export function WebuiView() {
             </div>
           ) : (
             <div className="flex h-full w-full items-center justify-center p-6">
-              <div className="w-full max-w-md rounded-xl bg-surface-1 px-5 py-5 text-center">
+              <div className="w-full max-w-md rounded-opt-md bg-surface-1 px-5 py-5 text-center">
                 <Globe
-                  className="mx-auto h-7 w-7 text-ink-subtle"
+                  className="mx-auto h-7 w-7 text-ink-muted"
                   aria-hidden="true"
                 />
                 <h3 className="mt-2.5 text-sm font-medium text-ink-primary">

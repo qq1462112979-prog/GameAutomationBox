@@ -26,10 +26,10 @@ export interface DashboardViewProps {
 type MetricTone = "blue" | "green" | "info" | "danger";
 
 const METRIC_TONE_CLASS: Record<MetricTone, string> = {
-  blue: "bg-[var(--gab-primary-soft)] text-[var(--gab-primary)]",
-  green: "bg-[var(--gab-success-soft)] text-[var(--gab-success-fg)]",
-  info: "bg-[var(--gab-info-soft)] text-[var(--gab-info)]",
-  danger: "bg-[var(--gab-danger-soft)] text-[var(--gab-danger-fg)]",
+  blue: "bg-accent-bg text-accent-fg",
+  green: "bg-surface-3 text-status-success",
+  info: "bg-surface-3 text-status-info",
+  danger: "bg-surface-3 text-status-danger",
 };
 
 interface MetricTileProps {
@@ -59,23 +59,23 @@ function MetricTile({
 }: MetricTileProps) {
   const valueClass =
     valueTone === "danger"
-      ? "text-[var(--gab-danger-fg)]"
+      ? "text-status-danger"
       : "text-ink-primary";
   const cardClass =
-    "gab-card min-w-0 p-4 text-left transition-colors duration-150 hover:border-[var(--gab-border-hover)]! focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--gab-primary)]";
+    "min-w-0 rounded-opt-lg bg-surface-2 p-4 text-left transition-colors duration-150 hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/50";
   const body = (
     <>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="truncate text-xs text-ink-muted">{label}</p>
+          <p className="truncate text-xs font-medium text-ink-secondary">{label}</p>
           <p
-            className={`optical-tabular mt-1 truncate text-[26px] font-semibold tabular-nums leading-8 ${valueClass}`}
+            className={`optical-display optical-tabular mt-1 truncate text-[26px] leading-8 tabular-nums ${valueClass}`}
           >
             {value}
           </p>
         </div>
         <span
-          className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] ${METRIC_TONE_CLASS[tone]}`}
+          className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-opt-md ${METRIC_TONE_CLASS[tone]}`}
           aria-hidden="true"
         >
           {icon}
@@ -329,7 +329,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
       <PipelineSection />
       <SchedulesSection />
 
-      <section className="gab-card overflow-hidden" aria-label="运行历史记录">
+      <section className="overflow-hidden rounded-opt-lg bg-surface-2" aria-label="运行历史记录">
         <SectionHeader
           collapsible
           open={historyOpen}
@@ -350,7 +350,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
               }}
               aria-label="刷新历史记录"
               title="刷新历史记录"
-              className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+              className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-opt-md"
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -362,7 +362,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
             <div className="overflow-x-auto gab-scroll-thin">
               <table className="optical-table w-full min-w-[720px] border-collapse text-left">
                 <thead className="text-xs font-medium text-ink-secondary">
-                  <tr className="border-b border-divider">
+                  <tr className="bg-surface-1">
                     <th scope="col" className="whitespace-nowrap px-3 py-2.5 font-medium">
                       脚本工具
                     </th>
@@ -429,7 +429,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                                 setSelectedHistory(record);
                               }
                             }}
-                            className="group cursor-pointer transition-colors duration-150 hover:bg-surface-3/70 focus-visible:outline-none focus-visible:bg-surface-3/70"
+                            className="group cursor-pointer transition-colors duration-150 hover:bg-surface-3 focus-visible:outline-none focus-visible:bg-surface-3"
                           >
                             <td className="px-3 py-2.5 align-middle">
                               <div className="flex min-w-0 items-center gap-2">

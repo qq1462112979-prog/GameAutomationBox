@@ -413,7 +413,7 @@ function AppShell() {
             {rightRailCollapsed ? (
               <aside
                 aria-label="折叠的右侧诊断栏"
-                className="flex w-full min-w-0 shrink-0 flex-row items-center gap-1 border-t border-divider bg-surface-1 px-2 py-2 lg:h-[calc(100dvh_-_3rem)] lg:w-[44px] lg:flex-col lg:border-l lg:border-t-0 lg:px-0 lg:py-3"
+                className="flex w-full min-w-0 shrink-0 flex-row items-center gap-1 bg-surface-1 px-2 py-2 lg:h-[calc(100dvh_-_3rem)] lg:w-[44px] lg:flex-col lg:px-0 lg:py-3"
               >
                 <button
                   type="button"

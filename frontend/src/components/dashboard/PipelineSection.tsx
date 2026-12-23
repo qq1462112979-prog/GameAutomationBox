@@ -117,8 +117,7 @@ const DRAWER_MODE_OPTIONS: readonly OpticalSegmentedOption<StepParamMode>[] = [
 ];
 
 const ICON_BUTTON_CLASS =
-  "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-transparent text-ink-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40 disabled:cursor-not-allowed disabled:opacity-40";
-const ICON_BUTTON_HOVER_CLASS = "hover:bg-surface-3 hover:text-ink-primary";
+  "optical-btn-ghost inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-opt-md disabled:cursor-not-allowed disabled:bg-transparent disabled:text-ink-subtle disabled:hover:bg-transparent";
 
 function useOptionalContextMenu(): ContextMenuContextValue | null {
   try {
@@ -463,12 +462,13 @@ function PipelineStepCard({
       data-step-id={step.step_id}
       onContextMenu={handleContextMenu}
       className={[
-        "rounded-lg transition-colors duration-150",
-        isActiveStep ? "bg-accent-bg" : "hover:bg-surface-3/50",
-        step.enabled ? "" : "opacity-60",
-      ]
-        .filter(Boolean)
-        .join(" ")}
+        "rounded-opt-md transition-colors duration-150",
+        isActiveStep
+          ? "bg-accent-bg"
+          : step.enabled
+            ? "bg-surface-3 hover:bg-surface-hover"
+            : "bg-surface-1 hover:bg-surface-2",
+      ].join(" ")}
     >
       <div
         onClick={handleHeaderClick}
@@ -480,11 +480,11 @@ function PipelineStepCard({
             {...controls.dragHandleProps}
             disabled={controls.disabled}
             title="拖拽排序"
-            className="inline-flex h-7 w-7 shrink-0 cursor-grab touch-none items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-3 hover:text-ink-primary active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex h-8 w-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-opt-md text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink-primary active:cursor-grabbing disabled:cursor-not-allowed disabled:bg-transparent disabled:text-ink-subtle disabled:hover:bg-transparent"
           >
             <GripVertical className="h-4 w-4" aria-hidden="true" />
           </button>
-          <span className="optical-tabular inline-flex h-6 min-w-[26px] items-center justify-center rounded-md bg-surface-3 px-1.5 font-mono text-xs font-medium text-ink-secondary">
+          <span className="optical-tabular inline-flex h-6 min-w-[26px] items-center justify-center rounded-opt-sm bg-surface-2 px-1.5 font-mono text-xs font-medium text-ink-secondary">
             {String(index + 1).padStart(2, "0")}
           </span>
         </div>
@@ -500,14 +500,18 @@ function PipelineStepCard({
               />
             ) : null}
             {gameLabel ? (
-              <span className="gab-badge gab-badge-gray gab-badge-sm shrink-0">
+              <span className="gab-badge gab-badge-sm shrink-0 bg-surface-2 text-ink-secondary">
                 {gameLabel}
               </span>
             ) : null}
             <span
               title={gameLabel ? `${gameLabel} · ${toolLabel}` : toolLabel}
               className={`truncate text-[13px] font-medium ${
-                tool ? "text-ink-primary" : "text-status-warning"
+                !tool
+                  ? "text-status-warning"
+                  : step.enabled
+                    ? "text-ink-primary"
+                    : "text-ink-secondary"
               }`}
             >
               {toolLabel}
@@ -534,22 +538,22 @@ function PipelineStepCard({
             ) : null}
             {isCustom ? (
               <code
-                className="min-w-0 max-w-[220px] truncate rounded-md bg-surface-3 px-1.5 py-0.5 font-mono text-xs text-ink-secondary"
+                className="min-w-0 max-w-[220px] truncate rounded-opt-sm bg-surface-2 px-1.5 py-0.5 font-mono text-xs text-ink-secondary"
                 title={step.override_args.trim() || "显式空参"}
               >
                 {overridePreview}
               </code>
             ) : null}
-            <span className="optical-tabular inline-flex shrink-0 items-center rounded-md bg-surface-3 px-1.5 py-0.5 font-mono text-xs tabular-nums text-ink-secondary">
+            <span className="optical-tabular inline-flex shrink-0 items-center rounded-opt-sm bg-surface-2 px-1.5 py-0.5 font-mono text-xs tabular-nums text-ink-secondary">
               +{step.wait_after_seconds}s
             </span>
             {step.use_gui_mode ? (
-              <span className="inline-flex shrink-0 items-center rounded-md bg-surface-3 px-1.5 py-0.5 text-xs font-medium text-ink-secondary">
+              <span className="inline-flex shrink-0 items-center rounded-opt-sm bg-surface-2 px-1.5 py-0.5 text-xs font-medium text-ink-secondary">
                 GUI
               </span>
             ) : null}
             <span
-              className={`inline-flex shrink-0 items-center gap-1 rounded-md bg-surface-3 px-1.5 py-0.5 text-xs font-medium ${statusMeta.text}`}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-opt-sm px-1.5 py-0.5 text-xs font-medium ${statusMeta.text}`}
             >
               <span
                 className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusMeta.dot}`}
@@ -569,7 +573,7 @@ function PipelineStepCard({
             title={step.enabled ? "点击禁用该步骤" : "点击启用该步骤"}
             disabled={queueRunning}
             onClick={() => onToggle(step.step_id)}
-            className="optical-switch before:absolute before:-inset-1.5 before:content-[''] disabled:cursor-not-allowed disabled:opacity-40"
+            className="optical-switch before:absolute before:-inset-1.5 before:content-[''] disabled:cursor-not-allowed disabled:bg-surface-3 disabled:after:bg-ink-subtle"
           />
           <button
             type="button"
@@ -577,7 +581,7 @@ function PipelineStepCard({
             aria-expanded={expanded}
             aria-label={expanded ? `收起步骤 ${index + 1}` : `展开步骤 ${index + 1}`}
             title={expanded ? "收起参数抽屉" : "展开参数抽屉"}
-            className={`${ICON_BUTTON_CLASS} ${ICON_BUTTON_HOVER_CLASS}`}
+            className={ICON_BUTTON_CLASS}
           >
             <ChevronDown
               className={`h-3.5 w-3.5 transition-transform duration-200 ${
@@ -592,7 +596,7 @@ function PipelineStepCard({
             disabled={queueRunning}
             aria-label={`编辑步骤 ${index + 1}`}
             title="编辑步骤"
-            className={`${ICON_BUTTON_CLASS} ${ICON_BUTTON_HOVER_CLASS}`}
+            className={ICON_BUTTON_CLASS}
           >
             <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -602,7 +606,7 @@ function PipelineStepCard({
             disabled={queueRunning}
             aria-label={`移除步骤 ${index + 1}`}
             title="移除步骤"
-            className={`${ICON_BUTTON_CLASS} hover:bg-status-danger/10 hover:text-status-danger`}
+            className={ICON_BUTTON_CLASS}
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -610,7 +614,7 @@ function PipelineStepCard({
       </div>
 
       <OpticalCollapse open={expanded}>
-        <div className="mx-3 mb-3 border-t border-divider px-0.5 pb-1 pt-3">
+        <div className="mx-3 mb-3 rounded-opt-md bg-surface-2 px-3.5 pb-3 pt-3">
           <div className="flex flex-wrap items-end gap-2.5">
             <div className="min-w-[200px] flex-1">
               <span className="text-xs font-medium text-ink-secondary">切换脚本</span>
@@ -671,7 +675,7 @@ function PipelineStepCard({
                   }
                   disabled={queueRunning}
                   aria-label={`步骤 ${index + 1} 步间等待秒数`}
-                  className="optical-input optical-tabular h-8 w-[92px] px-2.5 font-mono text-[13px] tabular-nums text-ink-primary disabled:cursor-not-allowed disabled:opacity-50"
+                  className="optical-input optical-tabular h-8 w-[92px] px-2.5 font-mono text-[13px] tabular-nums text-ink-primary disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted"
                 />
                 <span className="text-xs text-ink-secondary">秒</span>
               </div>
@@ -690,7 +694,7 @@ function PipelineStepCard({
                 type="button"
                 disabled={queueRunning}
                 onClick={() => onFillPresetArgs(step.step_id)}
-                className="gab-btn gab-btn-neutral gab-btn-sm shrink-0 rounded-lg disabled:cursor-not-allowed disabled:opacity-50"
+                className="gab-btn gab-btn-neutral gab-btn-sm h-8 shrink-0 rounded-opt-md disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted"
               >
                 <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                 填入库预设参数
@@ -708,7 +712,7 @@ function PipelineStepCard({
                   disabled={queueRunning}
                   placeholder="输入自定义命令行参数，如 -o -c"
                   aria-label={`步骤 ${index + 1} 自定义启动参数`}
-                  className="optical-input min-w-[180px] flex-1 px-2.5 font-mono text-[13px] text-ink-primary placeholder:text-ink-muted disabled:cursor-not-allowed disabled:opacity-50"
+                  className="optical-input min-w-[180px] flex-1 px-2.5 font-mono text-[13px] text-ink-primary placeholder:text-ink-muted disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted"
                 />
               ) : (
                 <input
@@ -740,10 +744,10 @@ function PipelineStepCard({
                       disabled={queueRunning}
                       onClick={() => onApplyOverrideArgs(step.step_id, chipArgs)}
                       className={[
-                        "inline-flex max-w-[220px] cursor-pointer items-center truncate rounded-md px-2.5 py-1 text-xs font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40",
+                        "inline-flex max-w-[220px] cursor-pointer items-center truncate rounded-opt-sm px-2.5 py-1 text-xs font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted",
                         isActive
-                          ? "bg-accent-bg text-ink-primary ring-1 ring-accent-fg/30"
-                          : "bg-surface-3 text-ink-secondary hover:text-ink-primary hover:ring-1 hover:ring-divider",
+                          ? "bg-accent-bg text-accent-fg"
+                          : "bg-surface-3 text-ink-secondary hover:bg-surface-hover hover:text-ink-primary",
                       ].join(" ")}
                     >
                       <span className="truncate">+ {chipLabel}</span>
@@ -772,7 +776,7 @@ function PipelineStepCard({
                           appendArgs(isCustom ? step.override_args : "", flag)
                         )
                       }
-                      className="inline-flex max-w-[240px] cursor-pointer items-center gap-1.5 truncate rounded-md bg-surface-3 px-2.5 py-1 text-xs text-ink-secondary transition-colors duration-150 hover:text-ink-primary hover:ring-1 hover:ring-divider disabled:cursor-not-allowed disabled:opacity-40"
+                      className="inline-flex max-w-[240px] cursor-pointer items-center gap-1.5 truncate rounded-opt-sm bg-surface-3 px-2.5 py-1 text-xs text-ink-secondary transition-colors duration-150 hover:bg-surface-hover hover:text-ink-primary disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted"
                     >
                       <code className="shrink-0 font-mono text-xs text-ink-primary">
                         {display}
@@ -800,7 +804,7 @@ function PipelineStepCard({
 }
 
 /**
- * Pipeline queue section (Z2 `.gab-card` with 1px border) with shared
+ * Pipeline queue section (borderless `.bg-surface-2` card) with shared
  * `SortableList` whole-card drag/keyboard reordering, divider-separated step
  * rows, inline step drawers, legacy context menu, optimistic auto-save with
  * rollback, and a divider-separated post-action footer strip.
@@ -1331,7 +1335,7 @@ export function PipelineSection() {
 
   return (
     <section
-      className="gab-card overflow-hidden"
+      className="overflow-hidden rounded-opt-lg bg-surface-2"
       data-testid="pipeline-section"
       aria-label="自动化流水线"
     >
@@ -1371,7 +1375,7 @@ export function PipelineSection() {
                 triggerClassName="h-8 max-w-[180px]"
               />
             ) : null}
-            <span className="gab-badge gab-badge-gray font-mono tabular-nums">
+            <span className="gab-badge gab-badge-gray optical-tabular font-mono tabular-nums">
               {enabledCount}/{draft.steps.length} 步
             </span>
             {isDirty ? (
@@ -1391,7 +1395,7 @@ export function PipelineSection() {
               type="button"
               onClick={openAddModal}
               disabled={isQueueRunning}
-              className="gab-btn gab-btn-blue-outline h-8 rounded-lg"
+              className="optical-btn-tonal inline-flex h-8 shrink-0 items-center gap-1.5 rounded-opt-md px-3 text-[13px] font-medium disabled:cursor-not-allowed"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               添加步骤
@@ -1402,8 +1406,8 @@ export function PipelineSection() {
                 void handleSave();
               }}
               disabled={saving || isQueueRunning}
-              className={`gab-btn h-8 rounded-lg ${
-                isDirty ? "gab-btn-blue-outline" : "gab-btn-neutral"
+              className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-opt-md px-3 text-[13px] font-medium disabled:cursor-not-allowed ${
+                isDirty ? "optical-btn-primary" : "optical-btn-tonal"
               }`}
             >
               <Save className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1416,7 +1420,7 @@ export function PipelineSection() {
                   void handleStopQueue();
                 }}
                 disabled={stopping}
-                className="gab-btn gab-btn-danger-outline h-8 rounded-lg"
+                className="gab-btn gab-btn-danger-outline h-8 rounded-opt-md"
               >
                 <Square className="h-3.5 w-3.5" aria-hidden="true" />
                 {stopping ? "停止中…" : "停止队列"}
@@ -1428,7 +1432,7 @@ export function PipelineSection() {
                   void handleStartQueue();
                 }}
                 disabled={starting}
-                className="gab-btn gab-btn-primary h-8 rounded-lg"
+                className="optical-btn-primary inline-flex h-8 shrink-0 items-center gap-1.5 rounded-opt-md px-3 text-[13px] font-medium disabled:cursor-not-allowed"
               >
                 <Play className="h-3.5 w-3.5" aria-hidden="true" />
                 {starting ? "启动中…" : "立即执行"}
@@ -1441,7 +1445,7 @@ export function PipelineSection() {
       <OpticalCollapse open={sectionOpen}>
         <div id={queueBodyId} className="px-4 pb-4 sm:px-5 sm:pb-5">
           {isQueueRunning ? (
-            <p className="optical-tabular mb-3 inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-lg border border-divider bg-surface-2 px-2.5 py-1.5 font-mono text-xs text-ink-secondary">
+            <p className="optical-tabular mb-3 inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-opt-md bg-surface-3 px-2.5 py-1.5 font-mono text-xs text-ink-secondary">
               <span
                 className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-info"
                 aria-hidden="true"
@@ -1481,9 +1485,9 @@ export function PipelineSection() {
               ariaLabel={`${draft.name || "队列"} 步骤序列`}
               lumaFocus={false}
               className="mt-0 flex flex-col"
-              itemClassName="rounded-lg border-t border-divider first:border-t-0"
+              itemClassName="rounded-opt-md"
               emptyState={
-                <div className="flex flex-wrap items-center gap-2.5 rounded-lg bg-surface-2 px-3.5 py-2.5 text-left">
+                <div className="flex flex-wrap items-center gap-2.5 rounded-opt-md bg-surface-1 px-3.5 py-2.5 text-left">
                   <span className="text-xs text-ink-muted">
                     暂无步骤，点击「添加步骤」开始编排自动化流水线
                   </span>
@@ -1491,7 +1495,7 @@ export function PipelineSection() {
                     type="button"
                     onClick={openAddModal}
                     disabled={isQueueRunning}
-                    className="gab-btn gab-btn-blue-outline h-8 rounded-lg"
+                    className="optical-btn-tonal inline-flex h-8 shrink-0 items-center gap-1.5 rounded-opt-md px-3 text-[13px] font-medium disabled:cursor-not-allowed"
                   >
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     添加第一个步骤
@@ -1501,7 +1505,7 @@ export function PipelineSection() {
             />
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-divider px-0.5 pt-3">
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 px-0.5 pt-3">
             <div className="flex min-w-0 items-center gap-2">
               <span className="shrink-0 text-xs font-medium text-ink-secondary">
                 完成后动作
@@ -1517,8 +1521,10 @@ export function PipelineSection() {
             </div>
             <div className="flex min-w-0 items-center gap-2">
               <span
-                className={`shrink-0 text-xs font-medium text-ink-secondary ${
-                  draft.post_action === "none" ? "opacity-50" : ""
+                className={`shrink-0 text-xs font-medium ${
+                  draft.post_action === "none"
+                    ? "text-ink-muted"
+                    : "text-ink-secondary"
                 }`}
               >
                 触发条件

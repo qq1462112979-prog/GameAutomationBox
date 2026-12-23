@@ -52,12 +52,12 @@ export function ShutdownBanner() {
     <OpticalCollapse open={shutdownRemaining > 0} allowOverflowWhenSettled>
       <div className="pt-3" data-testid="shutdown-banner">
         <div
-          className="flex flex-wrap items-center gap-3 rounded-2xl bg-surface-2 px-4 py-2.5"
+          className="flex flex-wrap items-center gap-3 rounded-opt-lg bg-surface-2 px-4 py-2.5 shadow-[var(--gab-shadow-modal)]"
           role="alert"
           aria-live="assertive"
         >
           <span
-            className="h-8 w-[2px] shrink-0 rounded-full bg-status-danger"
+            className="h-8 w-[2px] shrink-0 rounded-opt-md bg-status-danger"
             aria-hidden="true"
           />
           <TriangleAlert
@@ -73,7 +73,7 @@ export function ShutdownBanner() {
             onClick={() => {
               void handleCancel();
             }}
-            className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+            className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed "
           >
             {cancelling ? "取消中…" : "取消关机"}
           </button>

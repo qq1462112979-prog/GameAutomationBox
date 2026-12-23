@@ -207,7 +207,7 @@ function EmergencyKillCard({
 }) {
   return (
     <section
-      className="rounded-2xl bg-surface-1 p-4"
+      className="rounded-opt-lg bg-surface-1 p-4"
       aria-label="应急进程清理"
       data-testid="mobile-emergency-kill"
     >
@@ -218,7 +218,7 @@ function EmergencyKillCard({
             <ShieldAlert className="h-3.5 w-3.5 text-status-danger" aria-hidden="true" />
             应急进程清理
           </h2>
-          <p className="mt-1 text-[11px] leading-4 text-ink-subtle">
+          <p className="mt-1 text-[11px] leading-4 text-ink-muted">
             强杀全部模拟器及二游客户端残留进程
           </p>
         </div>
@@ -226,7 +226,7 @@ function EmergencyKillCard({
           type="button"
           disabled={disabled}
           onClick={onKill}
-          className="inline-flex h-9 shrink-0 items-center justify-center rounded-full bg-status-danger/15 px-3.5 text-xs font-medium text-status-danger disabled:opacity-50"
+          className="inline-flex h-9 shrink-0 items-center justify-center rounded-full bg-surface-3 px-3.5 text-xs font-medium text-status-danger disabled:cursor-not-allowed"
         >
           一键清理
         </button>
@@ -917,7 +917,7 @@ export function MobileApp() {
                 onClick={() => {
                   void handleLogout();
                 }}
-                className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-medium disabled:opacity-50"
+                className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-medium disabled:cursor-not-allowed"
               >
                 <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                 退出
@@ -935,7 +935,7 @@ export function MobileApp() {
             <div className="mt-2 flex flex-col gap-2">
               <section
                 data-testid="mobile-install-banner"
-                className="flex items-center gap-2 rounded-2xl bg-surface-1 px-3 py-2.5"
+                className="flex items-center gap-2 rounded-opt-lg bg-surface-1 px-3 py-2.5"
                 aria-label="添加到主屏幕"
               >
                 <Download className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
@@ -975,7 +975,7 @@ export function MobileApp() {
 
               {installGuideOpen ? (
                 <section
-                  className="rounded-2xl bg-surface-1 p-3.5"
+                  className="rounded-opt-lg bg-surface-1 p-3.5"
                   aria-label="添加到主屏幕指引"
                   data-testid="mobile-install-guide"
                 >
@@ -983,7 +983,7 @@ export function MobileApp() {
                     添加到主屏幕
                   </p>
                   <div className="mt-2 flex flex-col gap-2 text-[11px] leading-5 text-ink-secondary">
-                    <div className="rounded-xl bg-surface-2 px-3 py-2">
+                    <div className="rounded-opt-md bg-surface-2 px-3 py-2">
                       <p className="font-medium text-ink-primary">
                         安卓：Chrome / Edge 浏览器（推荐）
                       </p>
@@ -995,7 +995,7 @@ export function MobileApp() {
                         3. 确认名称为 GAB 后添加，桌面即出现独立图标
                       </p>
                     </div>
-                    <div className="rounded-xl bg-surface-2 px-3 py-2">
+                    <div className="rounded-opt-md bg-surface-2 px-3 py-2">
                       <p className="font-medium text-ink-primary">
                         iOS：Safari 浏览器
                       </p>
@@ -1005,7 +1005,7 @@ export function MobileApp() {
                         2. 选择「添加到主屏幕」并确认添加
                       </p>
                     </div>
-                    <p className="text-[10px] leading-4 text-ink-subtle">
+                    <p className="text-[10px] leading-4 text-ink-muted">
                       若外出使用蜂窝流量控制家中电脑，请先打开手机上的异地组网客户端（Tailscale / Radmin / FRP），再访问本页。
                     </p>
                   </div>
@@ -1019,10 +1019,10 @@ export function MobileApp() {
               <div className="flex flex-col gap-3">
                 <div className="grid grid-cols-4 gap-2" data-testid="mobile-kpi-bar">
                   <div
-                    className="rounded-xl bg-surface-1 px-2 py-2.5 text-center"
+                    className="rounded-opt-md bg-surface-1 px-2 py-2.5 text-center"
                     data-testid="mobile-kpi-running"
                   >
-                    <p className="text-[10px] leading-tight text-ink-subtle">运行中任务</p>
+                    <p className="text-[10px] leading-tight text-ink-muted">运行中任务</p>
                     <p
                       className={`optical-tabular mt-1 text-base font-semibold leading-none ${
                         taskRunningCount > 0 ? "text-status-info" : "text-ink-primary"
@@ -1032,19 +1032,19 @@ export function MobileApp() {
                     </p>
                   </div>
                   <div
-                    className="rounded-xl bg-surface-1 px-2 py-2.5 text-center"
+                    className="rounded-opt-md bg-surface-1 px-2 py-2.5 text-center"
                     data-testid="mobile-kpi-tools"
                   >
-                    <p className="text-[10px] leading-tight text-ink-subtle">已配置脚本</p>
+                    <p className="text-[10px] leading-tight text-ink-muted">已配置脚本</p>
                     <p className="optical-tabular mt-1 text-base font-semibold leading-none text-ink-primary">
                       {quickTools.length}
                     </p>
                   </div>
                   <div
-                    className="rounded-xl bg-surface-1 px-2 py-2.5 text-center"
+                    className="rounded-opt-md bg-surface-1 px-2 py-2.5 text-center"
                     data-testid="mobile-kpi-steps"
                   >
-                    <p className="text-[10px] leading-tight text-ink-subtle">流水线步骤</p>
+                    <p className="text-[10px] leading-tight text-ink-muted">流水线步骤</p>
                     <p className="optical-tabular mt-1 text-base font-semibold leading-none text-ink-primary">
                       {totalSteps}
                     </p>
@@ -1053,9 +1053,9 @@ export function MobileApp() {
                     type="button"
                     onClick={() => jumpToTerminalSubtab("anomalies")}
                     data-testid="mobile-kpi-anomalies"
-                    className="rounded-xl bg-surface-1 px-2 py-2.5 text-center"
+                    className="rounded-opt-md bg-surface-1 px-2 py-2.5 text-center"
                   >
-                    <p className="text-[10px] leading-tight text-ink-subtle">异常拦截数</p>
+                    <p className="text-[10px] leading-tight text-ink-muted">异常拦截数</p>
                     <p
                       className={`optical-tabular mt-1 text-base font-semibold leading-none ${
                         anomalies.length > 0 ? "text-status-danger" : "text-ink-primary"
@@ -1067,7 +1067,7 @@ export function MobileApp() {
                 </div>
 
                 <section
-                  className="rounded-2xl bg-surface-1 p-4"
+                  className="rounded-opt-lg bg-surface-1 p-4"
                   aria-label="运行中的任务"
                   data-testid="mobile-running-tools"
                 >
@@ -1085,7 +1085,7 @@ export function MobileApp() {
                   </div>
 
                   {runningTools.length === 0 ? (
-                    <p className="mt-3 rounded-xl bg-surface-2 px-3 py-4 text-center text-xs text-ink-muted">
+                    <p className="mt-3 rounded-opt-md bg-surface-2 px-3 py-4 text-center text-xs text-ink-muted">
                       当前没有运行中的任务
                     </p>
                   ) : (
@@ -1148,7 +1148,7 @@ export function MobileApp() {
                         return (
                           <div
                             key={tool.tool_id}
-                            className="rounded-xl bg-surface-2 px-3 py-2.5"
+                            className="rounded-opt-md bg-surface-2 px-3 py-2.5"
                             data-testid={`mobile-cockpit-item-${tool.tool_id}`}
                           >
                             <div className="flex items-center gap-2.5">
@@ -1169,7 +1169,7 @@ export function MobileApp() {
                                     {gameLabel}
                                   </span>
                                 </div>
-                                <p className="optical-tabular mt-0.5 truncate font-mono text-[10px] text-ink-subtle">
+                                <p className="optical-tabular mt-0.5 truncate font-mono text-[10px] text-ink-muted">
                                   PID {tool.pid || "-"} · 模式 {tool.mode_label || "直连"} · 已跑{" "}
                                   {formatDuration(elapsedSec)}
                                   {maxDur > 0 ? ` / ${formatDuration(maxDur)}` : ""}
@@ -1182,7 +1182,7 @@ export function MobileApp() {
                                 onClick={() => {
                                   void handleStopTool(tool.tool_id, name, isService);
                                 }}
-                                className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-full px-3 text-[11px] font-medium disabled:opacity-50"
+                                className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-full px-3 text-[11px] font-medium disabled:cursor-not-allowed"
                               >
                                 <Square className="h-3 w-3" aria-hidden="true" />
                                 {isService ? "停服" : "停止"}
@@ -1190,7 +1190,7 @@ export function MobileApp() {
                             </div>
                             {maxDur > 0 ? (
                               <div className="mt-2">
-                                <div className="flex items-center justify-between font-mono text-[10px] text-ink-subtle">
+                                <div className="flex items-center justify-between font-mono text-[10px] text-ink-muted">
                                   <span>执行时长</span>
                                   <span>{durPct}%</span>
                                 </div>
@@ -1204,7 +1204,7 @@ export function MobileApp() {
                             ) : null}
                             {maxIdle > 0 ? (
                               <div className="mt-2">
-                                <div className="flex items-center justify-between font-mono text-[10px] text-ink-subtle">
+                                <div className="flex items-center justify-between font-mono text-[10px] text-ink-muted">
                                   <span>
                                     日志静默 {formatDuration(idleSec)} / {formatDuration(maxIdle)}
                                   </span>
@@ -1226,7 +1226,7 @@ export function MobileApp() {
                 </section>
 
                 <section
-                  className="rounded-2xl bg-surface-1 p-4"
+                  className="rounded-opt-lg bg-surface-1 p-4"
                   aria-label="当前任务队列"
                   data-testid="mobile-queue-card"
                 >
@@ -1267,11 +1267,11 @@ export function MobileApp() {
                     </div>
                   </div>
 
-                  <div className="mt-3 rounded-xl bg-surface-2 px-3 py-2.5">
+                  <div className="mt-3 rounded-opt-md bg-surface-2 px-3 py-2.5">
                     <p className="truncate text-xs font-medium text-ink-primary">
                       {primaryQueueName}
                     </p>
-                    <p className="optical-tabular mt-1 font-mono text-[10px] text-ink-subtle">
+                    <p className="optical-tabular mt-1 font-mono text-[10px] text-ink-muted">
                       {isQueueRunning && queueState.current_tool_name
                         ? `${queueState.current_tool_name} · `
                         : ""}
@@ -1287,7 +1287,7 @@ export function MobileApp() {
                         const status = resolveStepStatus(queueState.step_results, step.step_id);
                         let chipTone = "text-ink-muted";
                         if (!step.enabled) {
-                          chipTone = "text-ink-subtle opacity-60 line-through";
+                          chipTone = "text-ink-muted line-through";
                         } else if (status === "running") {
                           chipTone = "text-status-info";
                         } else if (status === "completed" || status === "done") {
@@ -1309,7 +1309,7 @@ export function MobileApp() {
 
                   {queueEditorOpen ? (
                     <div
-                      className="mt-3 flex flex-col gap-1.5 rounded-xl bg-surface-2 p-2.5"
+                      className="mt-3 flex flex-col gap-1.5 rounded-opt-md bg-surface-2 p-2.5"
                       data-testid="mobile-queue-step-editor"
                     >
                       {queueSteps.length === 0 ? (
@@ -1329,13 +1329,13 @@ export function MobileApp() {
                           return (
                             <div
                               key={`${step.step_id}-${index}`}
-                              className="flex items-center gap-2.5 rounded-lg bg-surface-1 px-2.5 py-2"
+                              className="flex items-center gap-2.5 rounded-opt-sm bg-surface-1 px-2.5 py-2"
                             >
                               <div className="min-w-0 flex-1">
                                 <p className="truncate text-[11px] font-medium text-ink-primary">
                                   {index + 1}. {stepName}
                                 </p>
-                                <p className="mt-0.5 truncate text-[10px] text-ink-subtle">
+                                <p className="mt-0.5 truncate text-[10px] text-ink-muted">
                                   <span
                                     className={
                                       isPreset ? "text-status-success" : "text-status-info"
@@ -1355,7 +1355,7 @@ export function MobileApp() {
                                 onClick={() => {
                                   void handleToggleQueueStep(index, !step.enabled);
                                 }}
-                                className="optical-switch shrink-0 disabled:opacity-50"
+                                className="optical-switch shrink-0 disabled:cursor-not-allowed"
                               />
                             </div>
                           );
@@ -1373,7 +1373,7 @@ export function MobileApp() {
                         onClick={() => {
                           void handleStopQueue();
                         }}
-                        className="optical-btn-tonal inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-medium disabled:opacity-50"
+                        className="optical-btn-tonal inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-opt-md px-3 text-xs font-medium disabled:cursor-not-allowed"
                       >
                         <Square className="h-3.5 w-3.5" aria-hidden="true" />
                         中止序列
@@ -1386,7 +1386,7 @@ export function MobileApp() {
                         onClick={() => {
                           void handleStartQueue(primaryQueueId);
                         }}
-                        className="optical-btn-primary inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-medium disabled:opacity-50"
+                        className="optical-btn-primary inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-opt-md px-3 text-xs font-medium disabled:cursor-not-allowed"
                       >
                         <Play className="h-3.5 w-3.5" aria-hidden="true" />
                         立即执行序列
@@ -1396,7 +1396,7 @@ export function MobileApp() {
                 </section>
 
                 <section
-                  className="rounded-2xl bg-surface-1 p-4"
+                  className="rounded-opt-lg bg-surface-1 p-4"
                   aria-label="游戏与脚本控台"
                   data-testid="mobile-quick-tools"
                 >
@@ -1411,7 +1411,7 @@ export function MobileApp() {
                   </div>
 
                   {quickTools.length === 0 ? (
-                    <p className="mt-3 rounded-xl bg-surface-2 px-3 py-4 text-center text-xs text-ink-muted">
+                    <p className="mt-3 rounded-opt-md bg-surface-2 px-3 py-4 text-center text-xs text-ink-muted">
                       尚未配置脚本卡片
                     </p>
                   ) : (
@@ -1419,7 +1419,7 @@ export function MobileApp() {
                       {toolGroups.map((group) => (
                         <div
                           key={group.key}
-                          className="rounded-xl bg-surface-2/60 p-2.5"
+                          className="rounded-opt-md bg-surface-2 p-2.5"
                           data-testid={`mobile-game-group-${group.key}`}
                         >
                           <div className="flex items-center gap-2">
@@ -1451,7 +1451,7 @@ export function MobileApp() {
                               return (
                                 <div
                                   key={tool.id}
-                                  className="rounded-xl bg-surface-2 p-3"
+                                  className="rounded-opt-md bg-surface-3 p-3"
                                   data-testid={`mobile-tool-${tool.id}`}
                                 >
                                   <div className="flex items-center gap-2.5">
@@ -1464,7 +1464,7 @@ export function MobileApp() {
                                         isRun
                                           ? isService
                                             ? "bg-surface-3 text-status-info"
-                                            : "bg-status-success/15 text-status-success"
+                                            : "bg-surface-3 text-status-success"
                                           : "bg-surface-3 text-ink-muted"
                                       }`}
                                     >
@@ -1479,7 +1479,7 @@ export function MobileApp() {
                                         onClick={() => {
                                           void handleStopTool(tool.id, name, isService);
                                         }}
-                                        className="optical-btn-tonal inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-medium text-status-danger disabled:opacity-50"
+                                        className="optical-btn-tonal inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-opt-md px-3 text-xs font-medium text-status-danger disabled:cursor-not-allowed"
                                       >
                                         <Square className="h-3.5 w-3.5" aria-hidden="true" />
                                         {isService ? "停服" : "停止"}
@@ -1491,7 +1491,7 @@ export function MobileApp() {
                                         onClick={() => {
                                           void handleRunTool(tool);
                                         }}
-                                        className="optical-btn-primary inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-medium disabled:opacity-50"
+                                        className="optical-btn-primary inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-opt-md px-3 text-xs font-medium disabled:cursor-not-allowed"
                                       >
                                         <Play className="h-3.5 w-3.5" aria-hidden="true" />
                                         立即运行
@@ -1526,7 +1526,7 @@ export function MobileApp() {
                 <div
                   role="tablist"
                   aria-label="终端子视图"
-                  className="grid grid-cols-3 gap-1 rounded-xl bg-surface-2 p-1"
+                  className="grid grid-cols-3 gap-1 rounded-opt-md bg-surface-2 p-1"
                 >
                   {TERMINAL_TABS.map((tab) => {
                     const active = terminalSubTab === tab.value;
@@ -1538,7 +1538,7 @@ export function MobileApp() {
                         aria-selected={active}
                         data-testid={`mobile-terminal-tab-${tab.value}`}
                         onClick={() => setTerminalSubTab(tab.value)}
-                        className={`inline-flex h-8 items-center justify-center gap-1 rounded-lg px-2 text-[11px] font-medium transition-colors duration-150 ${
+                        className={`inline-flex h-8 items-center justify-center gap-1 rounded-opt-sm px-2 text-[11px] font-medium transition-colors duration-150 ${
                           active
                             ? "bg-accent-bg text-ink-primary"
                             : "text-ink-muted hover:bg-surface-2 hover:text-ink-secondary"
@@ -1546,7 +1546,7 @@ export function MobileApp() {
                       >
                         {tab.label}
                         {tab.value === "anomalies" && anomalies.length > 0 ? (
-                          <span className="rounded-full bg-status-danger/20 px-1.5 font-mono text-[9px] text-status-danger">
+                          <span className="rounded-full bg-surface-3 px-1.5 font-mono text-[9px] text-status-danger">
                             {anomalies.length}
                           </span>
                         ) : null}
@@ -1562,7 +1562,7 @@ export function MobileApp() {
                   </div>
                 ) : (
                   <section
-                    className="rounded-2xl bg-surface-1 p-4"
+                    className="rounded-opt-lg bg-surface-1 p-4"
                     aria-label="近期任务运行历史"
                     data-testid="mobile-terminal-history"
                   >
@@ -1589,7 +1589,7 @@ export function MobileApp() {
                       </div>
                     </div>
                     {historyRecords.length === 0 ? (
-                      <p className="mt-3 rounded-xl bg-surface-2 px-3 py-4 text-center text-xs text-ink-muted">
+                      <p className="mt-3 rounded-opt-md bg-surface-2 px-3 py-4 text-center text-xs text-ink-muted">
                         暂无运行历史
                       </p>
                     ) : (
@@ -1599,7 +1599,7 @@ export function MobileApp() {
                           return (
                             <div
                               key={`${record.run_id}-${index}`}
-                              className="flex items-center gap-2.5 rounded-xl bg-surface-2 px-3 py-2.5"
+                              className="flex items-center gap-2.5 rounded-opt-md bg-surface-2 px-3 py-2.5"
                             >
                               <span
                                 className={`h-1.5 w-1.5 shrink-0 rounded-full ${historyDotClass(status)}`}
@@ -1609,7 +1609,7 @@ export function MobileApp() {
                                 <p className="truncate text-xs font-medium text-ink-primary">
                                   {record.tool_name || record.tool_id || "未命名任务"}
                                 </p>
-                                <p className="optical-tabular mt-0.5 truncate font-mono text-[10px] text-ink-subtle">
+                                <p className="optical-tabular mt-0.5 truncate font-mono text-[10px] text-ink-muted">
                                   {status} · {record.start_time || "-"} · 耗时{" "}
                                   {typeof record.duration_seconds === "number"
                                     ? formatDuration(record.duration_seconds)
@@ -1633,7 +1633,7 @@ export function MobileApp() {
               </div>
             ) : (
               <section
-                className="rounded-2xl bg-surface-1 p-4"
+                className="rounded-opt-lg bg-surface-1 p-4"
                 aria-label="定时计划"
                 data-testid="mobile-schedules-list"
               >
@@ -1648,7 +1648,7 @@ export function MobileApp() {
                 </div>
 
                 {scheduleItems.length === 0 ? (
-                  <p className="mt-3 rounded-xl bg-surface-2 px-3 py-4 text-center text-xs text-ink-muted">
+                  <p className="mt-3 rounded-opt-md bg-surface-2 px-3 py-4 text-center text-xs text-ink-muted">
                     暂无定时计划
                   </p>
                 ) : (
@@ -1663,7 +1663,7 @@ export function MobileApp() {
                       return (
                         <div
                           key={item.id}
-                          className="rounded-xl bg-surface-2 px-3 py-2.5"
+                          className="rounded-opt-md bg-surface-2 px-3 py-2.5"
                           data-testid={`mobile-schedule-${item.id}`}
                         >
                           <div className="flex items-center gap-2.5">
@@ -1678,7 +1678,7 @@ export function MobileApp() {
                                   </span>
                                 ) : null}
                               </div>
-                              <p className="optical-tabular mt-0.5 truncate font-mono text-[10px] text-ink-subtle">
+                              <p className="optical-tabular mt-0.5 truncate font-mono text-[10px] text-ink-muted">
                                 {formatScheduleSummary(item)}
                                 {scheduleState?.current_tool_name
                                   ? ` · ${scheduleState.current_tool_name}`
@@ -1694,7 +1694,7 @@ export function MobileApp() {
                               onClick={() => {
                                 void handleToggleSchedule(item);
                               }}
-                              className="optical-switch shrink-0 disabled:opacity-50"
+                              className="optical-switch shrink-0 disabled:cursor-not-allowed"
                             />
                           </div>
                           <div className="mt-2 flex items-center gap-2">
@@ -1705,7 +1705,7 @@ export function MobileApp() {
                                 onClick={() => {
                                   void handleStopSchedule(item);
                                 }}
-                                className="optical-btn-tonal inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-full px-2.5 text-[11px] font-medium disabled:opacity-50"
+                                className="optical-btn-tonal inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-full px-2.5 text-[11px] font-medium disabled:cursor-not-allowed"
                               >
                                 <Square className="h-3 w-3" aria-hidden="true" />
                                 停止
@@ -1717,7 +1717,7 @@ export function MobileApp() {
                                 onClick={() => {
                                   void handleTriggerSchedule(item);
                                 }}
-                                className="optical-btn-tonal inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-full px-2.5 text-[11px] font-medium disabled:opacity-50"
+                                className="optical-btn-tonal inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-full px-2.5 text-[11px] font-medium disabled:cursor-not-allowed"
                               >
                                 <Play className="h-3 w-3" aria-hidden="true" />
                                 立即运行
@@ -1737,7 +1737,7 @@ export function MobileApp() {
         <nav
           data-testid="mobile-nav"
           aria-label="移动端主导航"
-          className="fixed inset-x-0 bottom-0 z-30 border-t border-divider/60 bg-surface-1/95 backdrop-blur-md"
+          className="fixed inset-x-0 bottom-0 z-30 bg-surface-1"
         >
           <div className="mx-auto grid max-w-3xl grid-cols-4 gap-1 px-2 py-1.5">
             {MOBILE_TABS.map((tab) => {
@@ -1749,7 +1749,7 @@ export function MobileApp() {
                   data-mpage={tab.value}
                   aria-current={active ? "page" : undefined}
                   onClick={() => setActiveTab(tab.value)}
-                  className={`relative inline-flex h-11 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-medium transition-colors duration-150 ${
+                  className={`relative inline-flex h-11 flex-col items-center justify-center gap-0.5 rounded-opt-md text-[10px] font-medium transition-colors duration-150 ${
                     active
                       ? "bg-accent-bg text-ink-primary"
                       : "text-ink-muted hover:bg-surface-2 hover:text-ink-secondary"

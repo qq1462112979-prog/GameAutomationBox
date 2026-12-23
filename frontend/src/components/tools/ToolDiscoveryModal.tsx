@@ -23,6 +23,7 @@ import type {
 } from "../../api/types.js";
 import { setViewportOverlayState } from "../../optical/core/optical-engine.js";
 import {
+  OpticalScrollArea,
   OpticalSelect,
   type OpticalSelectOption,
 } from "../../optical/react/index.js";
@@ -514,7 +515,7 @@ export function ToolDiscoveryModal({
         <div
           ref={dialogRef}
           tabIndex={-1}
-          className="optical-dialog gab-modal-enter flex max-h-[88vh] w-full max-w-[760px] flex-col overflow-hidden rounded-2xl bg-surface-2 shadow-2xl outline-none"
+          className="gab-modal-enter flex max-h-[88vh] w-full max-w-[760px] flex-col overflow-hidden rounded-opt-xl bg-surface-2 shadow-[var(--gab-shadow-modal)] outline-none"
           data-open="true"
           role="dialog"
           aria-modal="true"
@@ -522,7 +523,7 @@ export function ToolDiscoveryModal({
           aria-describedby={descId}
           aria-busy={loading || importing || undefined}
         >
-          <div className="flex shrink-0 items-start justify-between gap-3 border-b border-divider bg-surface-2 px-5 py-4">
+          <div className="flex shrink-0 items-start justify-between gap-3 bg-surface-2 px-5 py-4">
             <div className="min-w-0">
               <p className="gab-eyebrow">LOCAL TOOLS DISCOVERY · 本地脚本发现</p>
               <h2 id={titleId} className="mt-1 text-base font-medium text-ink-primary">
@@ -538,17 +539,21 @@ export function ToolDiscoveryModal({
               disabled={importing}
               aria-label="关闭弹窗"
               title="关闭"
-              className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-50"
+              className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-opt-md disabled:cursor-not-allowed"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
 
-          <div className="gab-scroll-thin min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4">
-            <div className="rounded-xl bg-surface-1 p-3.5">
+          <OpticalScrollArea
+            className="min-h-0 flex-1"
+            viewportClassName="h-full space-y-3 px-5 py-4"
+            meltSurface="surface-2"
+          >
+            <div className="rounded-opt-md bg-surface-1 p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="min-w-0 flex-1">
-                  <p className="text-[11px] font-medium text-ink-muted">扫描目录</p>
+                  <p className="text-xs font-medium text-ink-muted">扫描目录</p>
                   <p
                     className="mt-1 break-all font-mono text-xs text-ink-primary"
                     title={toolsDir || "tools/"}
@@ -561,7 +566,7 @@ export function ToolDiscoveryModal({
                     type="button"
                     onClick={() => void handleOpenDir()}
                     disabled={openingDir || importing}
-                    className="optical-btn-tonal inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                    className="optical-btn-tonal inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed"
                   >
                     <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
                     打开 tools 目录
@@ -570,7 +575,7 @@ export function ToolDiscoveryModal({
                     type="button"
                     onClick={() => void runScan()}
                     disabled={loading || importing}
-                    className="optical-btn-tonal inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                    className="optical-btn-tonal inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed"
                   >
                     <RefreshCw
                       className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
@@ -580,7 +585,7 @@ export function ToolDiscoveryModal({
                   </button>
                 </div>
               </div>
-              <p className="mt-2 text-[11px] leading-4 text-ink-muted">
+              <p className="mt-2 text-xs leading-4 text-ink-muted">
                 共{" "}
                 <span className="optical-tabular font-mono text-ink-secondary">
                   {candidates.length}
@@ -596,10 +601,10 @@ export function ToolDiscoveryModal({
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface-1 px-3.5 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-opt-md bg-surface-1 px-3.5 py-2.5">
               <div className="min-w-0">
                 <p className="text-xs font-medium text-ink-primary">显示已纳管目录</p>
-                <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">
+                <p className="mt-0.5 text-xs leading-4 text-ink-muted">
                   关闭时仅显示待纳入目录；开启后可为已纳管目录派生额外流程卡片
                 </p>
               </div>
@@ -615,7 +620,7 @@ export function ToolDiscoveryModal({
 
             {scanError ? (
               <div
-                className="rounded-xl bg-surface-1 px-3.5 py-2.5 text-[11px] leading-5 text-status-danger"
+                className="rounded-opt-md bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-danger"
                 role="alert"
               >
                 扫描失败：{scanError}
@@ -623,38 +628,38 @@ export function ToolDiscoveryModal({
             ) : null}
 
             {loading && candidates.length === 0 ? (
-              <div className="rounded-xl bg-surface-1 px-4 py-10 text-center">
+              <div className="rounded-opt-md bg-surface-1 px-4 py-10 text-center">
                 <p className="text-xs font-medium text-ink-primary">
                   正在扫描 tools/ 目录并探测适配器…
                 </p>
-                <p className="mt-1.5 text-[11px] text-ink-muted">
+                <p className="mt-1.5 text-xs text-ink-muted">
                   请稍候，扫描完成后将列出可纳管的脚本子目录
                 </p>
               </div>
             ) : scanError && candidates.length === 0 ? (
-              <div className="rounded-xl bg-surface-1 px-4 py-8 text-center">
+              <div className="rounded-opt-md bg-surface-1 px-4 py-8 text-center">
                 <p className="text-xs font-medium text-status-danger">
                   扫描 tools/ 目录失败
                 </p>
-                <p className="mt-1.5 break-all text-[11px] leading-4 text-ink-muted">
+                <p className="mt-1.5 break-all text-xs leading-4 text-ink-muted">
                   {scanError}
                 </p>
                 <button
                   type="button"
                   onClick={() => void runScan()}
-                  className="optical-btn-tonal mt-3 inline-flex h-8 items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium"
+                  className="optical-btn-tonal mt-3 inline-flex h-8 items-center justify-center whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium"
                 >
                   重试扫描
                 </button>
               </div>
             ) : visibleCandidates.length === 0 ? (
-              <div className="rounded-xl bg-surface-1 px-4 py-8 text-center">
+              <div className="rounded-opt-md bg-surface-1 px-4 py-8 text-center">
                 <p className="text-xs font-medium text-ink-primary">
                   {candidates.length > 0
                     ? "所有本地脚本目录均已纳入管理"
                     : "tools/ 目录下暂无可纳管的脚本子目录"}
                 </p>
-                <p className="mt-1.5 text-[11px] leading-5 text-ink-muted">
+                <p className="mt-1.5 text-xs leading-5 text-ink-muted">
                   {candidates.length > 0
                     ? "如需为已纳管目录派生多张流程卡片，可开启上方「显示已纳管目录」后勾选导入。"
                     : "请将第三方脚本项目作为独立文件夹放入 tools/ 目录（例如 tools/MaaFgo/），再点击「重新扫描」。"}
@@ -664,7 +669,7 @@ export function ToolDiscoveryModal({
                     type="button"
                     onClick={() => void handleOpenDir()}
                     disabled={openingDir}
-                    className="optical-btn-tonal mt-3 inline-flex h-8 items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                    className="optical-btn-tonal mt-3 inline-flex h-8 items-center justify-center whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed"
                   >
                     打开 tools 目录
                   </button>
@@ -692,7 +697,7 @@ export function ToolDiscoveryModal({
                   return (
                     <div
                       key={candidate.folder_name}
-                      className="rounded-xl bg-surface-1 p-3.5"
+                      className="rounded-opt-md bg-surface-1 p-3.5"
                     >
                       <div className="flex items-start gap-3">
                         <input
@@ -705,7 +710,7 @@ export function ToolDiscoveryModal({
                           }
                           disabled={!draft || loading || importing}
                           aria-label={`选择导入目录 ${candidate.folder_name}`}
-                          className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-accent-fg disabled:cursor-not-allowed disabled:opacity-50"
+                          className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-accent-fg disabled:cursor-not-allowed "
                         />
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -713,32 +718,32 @@ export function ToolDiscoveryModal({
                               {candidate.folder_name}
                             </span>
                             {candidate.already_managed ? (
-                              <span className="inline-flex items-center rounded-full bg-surface-3 px-2 py-0.5 text-[10px] font-medium text-ink-secondary">
+                              <span className="inline-flex items-center rounded-opt-md bg-surface-3 px-2 py-0.5 text-xs font-medium text-ink-secondary">
                                 已纳管{managedToolCount > 0 ? ` · ${managedToolCount} 卡` : ""}
                               </span>
                             ) : (
-                              <span className="inline-flex items-center rounded-full bg-accent-bg px-2 py-0.5 text-[10px] font-medium text-ink-primary">
+                              <span className="inline-flex items-center rounded-opt-md bg-accent-bg px-2 py-0.5 text-xs font-medium text-accent-fg">
                                 待纳入
                               </span>
                             )}
                             {hasVersion ? (
-                              <span className="inline-flex items-center rounded-full bg-surface-3 px-2 py-0.5 font-mono text-[10px] text-ink-muted">
+                              <span className="inline-flex items-center rounded-opt-md bg-surface-3 px-2 py-0.5 font-mono text-xs text-ink-muted">
                                 {candidate.current_version}
                               </span>
                             ) : null}
                             {!candidate.has_detected_entry ? (
-                              <span className="inline-flex items-center rounded-full bg-surface-3 px-2 py-0.5 text-[10px] font-medium text-status-warning">
+                              <span className="inline-flex items-center rounded-opt-md bg-surface-3 px-2 py-0.5 text-xs font-medium text-status-warning">
                                 未识别入口
                               </span>
                             ) : null}
                             {inspectingFolder ? (
-                              <span className="text-[10px] text-status-info">
+                              <span className="text-xs text-status-info">
                                 正在重新探测适配器…
                               </span>
                             ) : null}
                           </div>
 
-                          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-4 text-ink-muted">
+                          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-4 text-ink-muted">
                             <span>
                               适配器：
                               <span className="text-ink-secondary">
@@ -752,17 +757,17 @@ export function ToolDiscoveryModal({
                           </p>
 
                           {detectedSummary ? (
-                            <p className="mt-1 break-all font-mono text-[11px] leading-4 text-ink-subtle">
+                            <p className="mt-1 break-all font-mono text-xs leading-4 text-ink-muted">
                               {detectedSummary}
                             </p>
                           ) : (
-                            <p className="mt-1 text-[11px] leading-4 text-ink-subtle">
+                            <p className="mt-1 text-xs leading-4 text-ink-muted">
                               未自动检测到可执行入口，导入后可在脚本卡片中手动指定
                             </p>
                           )}
 
                           {candidate.already_managed && managedToolCount > 0 ? (
-                            <p className="mt-1 break-words text-[11px] leading-4 text-ink-subtle">
+                            <p className="mt-1 break-words text-xs leading-4 text-ink-muted">
                               已有卡片：
                               {candidate.managed_tools
                                 .map((tool) => tool.name || tool.id)
@@ -775,11 +780,11 @@ export function ToolDiscoveryModal({
                               <div className="min-w-0">
                                 <label
                                   htmlFor={nameInputId}
-                                  className="block text-[11px] font-medium text-ink-muted"
+                                  className="block text-xs font-medium text-ink-muted"
                                 >
                                   卡片名称
                                 </label>
-                                <div className="optical-prism prism-focus-within mt-1.5 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-2">
+                                <div className="mt-1.5 rounded-opt-md bg-surface-3 transition-colors duration-150 hover:bg-surface-hover focus-within:bg-surface-2">
                                   <input
                                     id={nameInputId}
                                     type="text"
@@ -793,13 +798,13 @@ export function ToolDiscoveryModal({
                                       candidate.suggested_name || candidate.folder_name
                                     }
                                     disabled={loading || importing}
-                                    className="h-7 w-full bg-transparent px-3 text-xs text-ink-primary outline-none placeholder:text-ink-subtle disabled:cursor-not-allowed disabled:opacity-60"
+                                    className="h-7 w-full bg-transparent px-3 text-xs text-ink-primary outline-none placeholder:text-ink-muted disabled:cursor-not-allowed disabled:text-ink-muted"
                                   />
                                 </div>
                               </div>
 
                               <div className="min-w-0">
-                                <span className="block text-[11px] font-medium text-ink-muted">
+                                <span className="block text-xs font-medium text-ink-muted">
                                   归属游戏
                                 </span>
                                 <OpticalSelect
@@ -818,7 +823,7 @@ export function ToolDiscoveryModal({
                               </div>
 
                               <div className="min-w-0">
-                                <span className="block text-[11px] font-medium text-ink-muted">
+                                <span className="block text-xs font-medium text-ink-muted">
                                   适配器{inspectingFolder ? " · 探测中…" : ""}
                                 </span>
                                 <OpticalSelect
@@ -845,9 +850,9 @@ export function ToolDiscoveryModal({
                 })}
               </div>
             )}
-          </div>
+          </OpticalScrollArea>
 
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-divider bg-surface-2 px-5 py-3.5">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 bg-surface-2 px-5 py-3.5">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1 text-xs text-ink-secondary">
                 已选
@@ -860,7 +865,7 @@ export function ToolDiscoveryModal({
                 type="button"
                 onClick={handleSelectAllUnmanaged}
                 disabled={loading || importing || unmanagedCount === 0}
-                className="optical-btn-ghost inline-flex h-8 items-center justify-center whitespace-nowrap rounded-full px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                className="optical-btn-ghost inline-flex h-8 items-center justify-center whitespace-nowrap rounded-opt-md px-3 text-xs font-medium disabled:cursor-not-allowed"
               >
                 全选未纳管
               </button>
@@ -868,7 +873,7 @@ export function ToolDiscoveryModal({
                 type="button"
                 onClick={handleClearSelection}
                 disabled={importing || selectedCount === 0}
-                className="optical-btn-ghost inline-flex h-8 items-center justify-center whitespace-nowrap rounded-full px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                className="optical-btn-ghost inline-flex h-8 items-center justify-center whitespace-nowrap rounded-opt-md px-3 text-xs font-medium disabled:cursor-not-allowed"
               >
                 清空选择
               </button>
@@ -878,7 +883,7 @@ export function ToolDiscoveryModal({
                 type="button"
                 onClick={onClose}
                 disabled={importing}
-                className="optical-btn-tonal inline-flex h-8 w-[72px] items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                className="optical-btn-tonal inline-flex h-8 w-[72px] items-center justify-center whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed"
               >
                 关闭
               </button>
@@ -886,7 +891,7 @@ export function ToolDiscoveryModal({
                 type="button"
                 onClick={() => void handleImport()}
                 disabled={loading || importing || selectedCount === 0}
-                className="optical-btn-primary inline-flex h-8 w-[140px] shrink-0 items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                className="optical-btn-primary inline-flex h-8 w-[140px] shrink-0 items-center justify-center whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed"
               >
                 {importing ? "正在导入…" : `批量导入 (${selectedCount})`}
               </button>

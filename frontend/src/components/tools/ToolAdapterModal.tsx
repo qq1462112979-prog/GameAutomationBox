@@ -32,6 +32,7 @@ import {
 } from "../../lib/cliCache.js";
 import { setViewportOverlayState } from "../../optical/core/optical-engine.js";
 import {
+  OpticalScrollArea,
   OpticalSegmentedControl,
   OpticalSelect,
   type OpticalSegmentedOption,
@@ -1135,7 +1136,7 @@ export function ToolAdapterModal({
         <div
           ref={dialogRef}
           tabIndex={-1}
-          className="optical-dialog gab-modal-enter flex max-h-[88vh] w-full max-w-[740px] flex-col overflow-hidden rounded-2xl bg-surface-2 shadow-2xl outline-none"
+          className="gab-modal-enter flex max-h-[88vh] w-full max-w-[740px] flex-col overflow-hidden rounded-opt-xl bg-surface-2 shadow-[var(--gab-shadow-modal)] outline-none"
           data-open="true"
           role="dialog"
           aria-modal="true"
@@ -1147,7 +1148,7 @@ export function ToolAdapterModal({
             noValidate
             className="flex min-h-0 flex-1 flex-col"
           >
-            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-divider bg-surface-2 px-5 py-4">
+            <div className="flex shrink-0 items-start justify-between gap-3 bg-surface-2 px-5 py-4">
               <div className="min-w-0">
                 <p className="gab-eyebrow">ADAPTER BINDING · 适配器绑定</p>
                 <h2
@@ -1168,15 +1169,19 @@ export function ToolAdapterModal({
                 disabled={busy}
                 aria-label="关闭弹窗"
                 title="关闭"
-                className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-50"
+                className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-opt-md disabled:cursor-not-allowed"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="gab-scroll-thin min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            <OpticalScrollArea
+              className="min-h-0 flex-1"
+              viewportClassName="h-full space-y-4 px-5 py-4"
+              meltSurface="surface-2"
+            >
               {!tool ? (
-                <p className="rounded-xl bg-surface-1 px-3 py-2.5 text-xs text-status-warning">
+                <p className="rounded-opt-md bg-surface-1 px-3 py-2.5 text-xs text-status-warning">
                   请先选择一张脚本卡片，再绑定适配器并探测目录。
                 </p>
               ) : null}
@@ -1186,7 +1191,7 @@ export function ToolAdapterModal({
                   脚本根目录 (root_dir)
                 </label>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                  <div className="optical-prism prism-focus-within min-w-[220px] flex-1 rounded-lg bg-surface-3 transition-colors duration-150 focus-within:bg-surface-2">
+                  <div className="min-w-[220px] flex-1 rounded-opt-md bg-surface-3 transition-colors duration-150 hover:bg-surface-hover focus-within:bg-surface-2">
                     <input
                       id={rootDirId}
                       type="text"
@@ -1199,14 +1204,14 @@ export function ToolAdapterModal({
                       spellCheck={false}
                       autoComplete="off"
                       placeholder="例如 tools/MyTool 或绝对目录路径"
-                      className="w-full bg-transparent px-2.5 py-1.5 font-mono text-xs text-ink-primary outline-none placeholder:font-sans placeholder:text-ink-subtle disabled:opacity-60"
+                      className="w-full bg-transparent px-2.5 py-1.5 font-mono text-xs text-ink-primary outline-none placeholder:font-sans placeholder:text-ink-muted disabled:cursor-not-allowed disabled:text-ink-muted"
                     />
                   </div>
                   <button
                     type="button"
                     onClick={() => void handleBrowse()}
                     disabled={busy || probing}
-                    className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                    className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-opt-md px-3 text-xs font-medium disabled:cursor-not-allowed"
                   >
                     <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
                     浏览目录
@@ -1215,13 +1220,13 @@ export function ToolAdapterModal({
                     type="button"
                     onClick={() => void handleProbe()}
                     disabled={busy || probing || !rootDir.trim()}
-                    className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                    className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-opt-md px-3 text-xs font-medium disabled:cursor-not-allowed"
                   >
                     <Search className="h-3.5 w-3.5" aria-hidden="true" />
                     {probing ? "探测中…" : "探测目录"}
                   </button>
                 </div>
-                <p className="mt-1.5 text-[11px] leading-4 text-ink-muted">
+                <p className="mt-1.5 text-xs leading-4 text-ink-muted">
                   相对路径会基于 GAB 便携目录或当前工作目录解析；留空可继续手动填写各路径。
                 </p>
               </div>
@@ -1243,13 +1248,13 @@ export function ToolAdapterModal({
                   triggerClassName="w-full"
                 />
                 {selectedAdapter?.description ? (
-                  <p className="mt-1.5 text-[11px] leading-4 text-ink-muted">
+                  <p className="mt-1.5 text-xs leading-4 text-ink-muted">
                     {selectedAdapter.description}
                   </p>
                 ) : null}
                 {adapterLoadError ? (
                   <p
-                    className="mt-1.5 text-[11px] leading-4 text-status-warning"
+                    className="mt-1.5 text-xs leading-4 text-status-warning"
                     role="alert"
                   >
                     {adapterLoadError}
@@ -1269,7 +1274,7 @@ export function ToolAdapterModal({
                     ariaLabel="单卡执行模式覆盖"
                   />
                 </div>
-                <p className="mt-1.5 text-[11px] leading-4 text-ink-muted">
+                <p className="mt-1.5 text-xs leading-4 text-ink-muted">
                   仅覆盖当前脚本卡片的执行方式，不会修改适配器本身的默认模式。
                 </p>
               </div>
@@ -1277,33 +1282,33 @@ export function ToolAdapterModal({
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="gab-eyebrow">适配器契约预览</span>
-                  <span className="rounded-full bg-surface-1 px-2 py-0.5 text-[10px] font-medium text-ink-muted">
+                  <span className="rounded-opt-md bg-surface-1 px-2 py-0.5 text-xs font-medium text-ink-muted">
                     7 维契约
                   </span>
                 </div>
-                <div className="mt-1.5 rounded-xl bg-surface-1 p-3">
+                <div className="mt-1.5 rounded-opt-md bg-surface-1 p-3">
                   {!trimmedAdapterId ? (
-                    <div className="rounded-lg bg-surface-2 p-3">
+                    <div className="rounded-opt-md bg-surface-3 p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="text-xs font-medium text-ink-primary">
                           自动识别匹配适配器
                         </p>
-                        <span className="rounded-full bg-accent-bg px-2 py-0.5 text-[10px] font-medium text-ink-primary">
+                        <span className="rounded-opt-md bg-accent-bg px-2 py-0.5 text-xs font-medium text-accent-fg">
                           AUTO MATCH
                         </span>
                       </div>
-                      <p className="mt-1.5 text-[11px] leading-5 text-ink-muted">
+                      <p className="mt-1.5 text-xs leading-5 text-ink-muted">
                         点击「保存并应用」后，系统将根据上方探测根目录中的特征文件自动匹配评分最高的已注册适配器（未命中专属特征时自动回退至通用标准适配器），并立即探测回填 CLI/GUI 入口、默认参数、Web 地址与版本号。
                       </p>
                     </div>
                   ) : adapterDetailLoading ? (
-                    <p className="text-[11px] leading-4 text-ink-muted">
+                    <p className="text-xs leading-4 text-ink-muted">
                       正在加载适配器详情…
                     </p>
                   ) : adapterDetailError ? (
                     <p
                       role="alert"
-                      className="break-words text-[11px] leading-4 text-status-warning"
+                      className="break-words text-xs leading-4 text-status-warning"
                     >
                       读取适配器详情失败：{adapterDetailError}
                     </p>
@@ -1312,7 +1317,7 @@ export function ToolAdapterModal({
                       {contractSections.map((section, index) => (
                         <section
                           key={section.key}
-                          className={`min-w-0 rounded-lg bg-surface-2 p-2.5 ${
+                          className={`min-w-0 rounded-opt-md bg-surface-3 p-2.5 ${
                             section.key === "takeover" ||
                             section.key === "config"
                               ? "sm:col-span-2"
@@ -1321,12 +1326,12 @@ export function ToolAdapterModal({
                         >
                           <div className="flex items-center gap-1.5">
                             <span
-                              className="optical-tabular font-mono text-[10px] text-ink-muted"
+                              className="optical-tabular font-mono text-xs text-ink-muted"
                               aria-hidden="true"
                             >
                               [{index + 1}]
                             </span>
-                            <h3 className="text-[11px] font-medium text-ink-primary">
+                            <h3 className="text-xs font-medium text-ink-primary">
                               {section.title}
                             </h3>
                           </div>
@@ -1334,7 +1339,7 @@ export function ToolAdapterModal({
                             {section.rows.map((row) => (
                               <div
                                 key={row.label}
-                                className="grid grid-cols-[84px_minmax(0,1fr)] gap-2 text-[11px] leading-4"
+                                className="grid grid-cols-[84px_minmax(0,1fr)] gap-2 text-xs leading-4"
                               >
                                 <dt className="text-ink-muted">{row.label}</dt>
                                 <dd
@@ -1353,7 +1358,7 @@ export function ToolAdapterModal({
                       ))}
                     </div>
                   ) : (
-                    <p className="text-[11px] leading-4 text-ink-muted">
+                    <p className="text-xs leading-4 text-ink-muted">
                       暂无适配器契约信息。
                     </p>
                   )}
@@ -1362,9 +1367,9 @@ export function ToolAdapterModal({
 
               <div>
                 <span className="gab-eyebrow">探测回填预览区</span>
-                <div className="mt-1.5 rounded-xl bg-surface-1 p-3">
+                <div className="mt-1.5 rounded-opt-md bg-surface-1 p-3">
                   {!inspectResult ? (
-                    <p className="text-[11px] leading-4 text-ink-muted">
+                    <p className="text-xs leading-4 text-ink-muted">
                       点击「探测目录」后，将在此处显示自动探测到的适配器、可执行路径、默认参数与更新源。
                     </p>
                   ) : !inspectResult.valid ? (
@@ -1372,7 +1377,7 @@ export function ToolAdapterModal({
                       <p className="text-xs font-medium text-ink-primary">
                         目录探测未通过
                       </p>
-                      <p className="mt-1 break-words text-[11px] leading-4 text-status-warning">
+                      <p className="mt-1 break-words text-xs leading-4 text-status-warning">
                         {inspectResult.error || "未能识别有效的脚本工具目录"}
                       </p>
                     </div>
@@ -1383,7 +1388,7 @@ export function ToolAdapterModal({
                           已探测到 {previewRows.length} 项结果
                         </span>
                         {inspectResult.is_portable ? (
-                          <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 font-mono text-[10px] text-ink-muted">
+                          <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-opt-md bg-surface-3 px-2 py-0.5 font-mono text-xs text-ink-muted">
                             便携路径
                           </span>
                         ) : null}
@@ -1393,7 +1398,7 @@ export function ToolAdapterModal({
                           {previewRows.map((row) => (
                             <div
                               key={row.label}
-                              className="grid grid-cols-[88px_minmax(0,1fr)] gap-2 text-[11px] leading-4"
+                              className="grid grid-cols-[88px_minmax(0,1fr)] gap-2 text-xs leading-4"
                             >
                               <dt className="text-ink-muted">{row.label}</dt>
                               <dd
@@ -1409,17 +1414,17 @@ export function ToolAdapterModal({
                           ))}
                         </dl>
                       ) : (
-                        <p className="mt-2 text-[11px] leading-4 text-ink-muted">
+                        <p className="mt-2 text-xs leading-4 text-ink-muted">
                           未探测到可回填字段，仍会保存已绑定的适配器与根目录。
                         </p>
                       )}
 
-                      <div className="mt-3 flex items-start justify-between gap-3 border-t border-divider pt-3">
+                      <div className="mt-3 flex items-start justify-between gap-3 rounded-opt-md bg-surface-3 p-3">
                         <div className="min-w-0">
                           <p className="text-xs font-medium text-ink-primary">
                             用探测结果自动回填路径、默认参数与更新源
                           </p>
-                          <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">
+                          <p className="mt-0.5 text-xs leading-4 text-ink-muted">
                             仅覆盖探测到的字段；脚本名称仅在留空或默认占位名时回填，不会改动游戏归属与任务序列覆写。
                           </p>
                         </div>
@@ -1436,11 +1441,11 @@ export function ToolAdapterModal({
                   )}
                 </div>
               </div>
-            </div>
+            </OpticalScrollArea>
 
-            <div className="sticky bottom-0 z-10 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-divider bg-surface-2 px-5 py-3.5">
+            <div className="sticky bottom-0 z-10 flex shrink-0 flex-wrap items-center justify-between gap-2 bg-surface-2 px-5 py-3.5">
               <span
-                className="min-h-[16px] min-w-0 flex-1 text-[11px] leading-4 text-status-danger"
+                className="optical-field-error min-h-[16px] min-w-0 flex-1 text-xs leading-4"
                 role={error ? "alert" : undefined}
               >
                 {error ?? ""}
@@ -1450,7 +1455,7 @@ export function ToolAdapterModal({
                   type="button"
                   onClick={handleOpenAdapterCenter}
                   disabled={busy}
-                  className="optical-btn-tonal inline-flex h-8 items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                  className="optical-btn-tonal inline-flex h-8 items-center justify-center whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed"
                 >
                   前往适配器中心编辑
                 </button>
@@ -1458,14 +1463,14 @@ export function ToolAdapterModal({
                   type="button"
                   onClick={handleClose}
                   disabled={busy}
-                  className="optical-btn-tonal inline-flex h-8 min-w-[72px] items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                  className="optical-btn-tonal inline-flex h-8 min-w-[72px] items-center justify-center whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed"
                 >
                   取消
                 </button>
                 <button
                   type="submit"
                   disabled={submitDisabled}
-                  className="optical-btn-primary inline-flex h-8 min-w-[96px] items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                  className="optical-btn-primary inline-flex h-8 min-w-[96px] items-center justify-center whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed"
                 >
                   {busy ? "保存中…" : "保存并应用"}
                 </button>

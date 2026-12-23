@@ -36,6 +36,7 @@ import type {
 } from "../../api/types.js";
 import { inspectToolCliCached, resolveToolEffectiveArgs } from "../../lib/cliCache.js";
 import {
+  OpticalCollapse,
   OpticalSegmentedControl,
   OpticalSelect,
   type OpticalSegmentedOption,
@@ -145,10 +146,19 @@ const POST_FAILURE_SELECT_OPTIONS: readonly OpticalSelectOption<CustomPolicyFail
   ];
 
 const INPUT_FRAME_CLASS =
-  "optical-prism prism-focus-within rounded-lg bg-surface-3 transition-colors duration-150 focus-within:ring-2 focus-within:ring-accent-fg/40";
+  "optical-prism prism-focus-within rounded-opt-md bg-surface-3 transition-colors duration-150 focus-within:ring-2 focus-within:ring-accent-fg/40";
 const INPUT_CLASS =
-  "w-full bg-transparent px-2.5 py-1.5 text-[13px] text-ink-primary outline-none placeholder:text-ink-muted disabled:cursor-not-allowed disabled:opacity-60";
+  "w-full bg-transparent px-2.5 py-1.5 text-[13px] text-ink-primary outline-none placeholder:text-ink-muted disabled:cursor-not-allowed disabled:text-ink-muted";
 const INPUT_MONO_CLASS = `${INPUT_CLASS} font-mono`;
+
+const DETAIL_BTN_CLASS =
+  "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3 text-xs font-medium disabled:cursor-not-allowed";
+const DETAIL_BTN_SM_CLASS =
+  "inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-2.5 text-xs font-medium disabled:cursor-not-allowed";
+const DETAIL_PILL_CLASS =
+  "inline-flex h-5 shrink-0 items-center rounded-opt-sm px-1.5 text-[11px] font-medium";
+const SECTION_CLASS = "rounded-opt-lg bg-surface-2 p-4";
+const FIELD_LABEL_CLASS = "block text-xs font-medium text-ink-secondary";
 
 function errorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim()) return error.message.trim();
@@ -947,17 +957,17 @@ export function ProcessDetailView({
       ? `同目录互斥: ${siblingRunningName} 运行中`
       : "空闲";
   const statusBadgeClass = isRunning
-    ? "gab-badge-green"
+    ? "bg-surface-1 text-status-success"
     : siblingRunningName
-      ? "gab-badge-amber"
-      : "gab-badge-gray";
+      ? "bg-surface-1 text-status-warning"
+      : "bg-surface-1 text-ink-secondary";
 
   const tabButtonClass = (active: boolean): string =>
     [
-      "relative flex h-9 min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap border-b-2 px-3 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-fg/40",
+      "relative flex h-9 min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-opt-md px-3 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40",
       active
-        ? "border-[#10b981] font-semibold text-ink-primary"
-        : "border-transparent font-medium text-ink-secondary hover:text-ink-primary",
+        ? "bg-surface-2 font-semibold text-ink-primary"
+        : "font-medium text-ink-secondary hover:bg-surface-1 hover:text-ink-primary",
     ].join(" ");
 
   const toolUnitLabel = "流程";
@@ -974,15 +984,15 @@ export function ProcessDetailView({
   const killProcsId = `${baseId}-kill-procs`;
 
   const renderParamsTab = () => (
-    <div className="gab-card">
-      <section className="p-4">
-        <div className="gab-subpanel flex items-center justify-between gap-3 px-3.5 py-2.5">
+    <div className="space-y-3">
+      <section className={SECTION_CLASS}>
+        <div className="flex items-center justify-between gap-3 rounded-opt-md bg-surface-1 px-3.5 py-2.5">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-semibold text-ink-primary">
+              <span className="text-xs font-semibold tracking-tight text-ink-primary">
                 所属工具本体（只读）
               </span>
-              <span className="gab-badge gab-badge-blue gab-badge-sm font-mono">
+              <span className={`${DETAIL_PILL_CLASS} bg-accent-bg font-mono text-accent-fg`}>
                 {adapterId}
               </span>
             </div>
@@ -992,7 +1002,7 @@ export function ProcessDetailView({
             >
               root_dir：{rootDir || "未绑定"}
             </p>
-            <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-muted">
+            <p className="optical-tabular flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-secondary">
               <span>
                 adapter_id：
                 <span className="font-mono">{adapterId}</span>
@@ -1004,15 +1014,15 @@ export function ProcessDetailView({
           <button
             type="button"
             onClick={onOpenToolSettings}
-            className="gab-btn gab-btn-neutral gab-btn-sm shrink-0"
+            className={`${DETAIL_BTN_SM_CLASS} optical-btn-tonal`}
           >
             编辑工具本体 / 检查更新
           </button>
         </div>
       </section>
 
-      <section className="border-t border-divider px-4 py-4">
-        <h3 className="text-sm font-semibold text-ink-primary">基础属性</h3>
+      <section className={SECTION_CLASS}>
+        <h3 className="text-sm font-semibold tracking-tight text-ink-primary">基础属性</h3>
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="min-w-0">
             <label
@@ -1053,7 +1063,7 @@ export function ProcessDetailView({
           </div>
         </div>
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="flex items-center justify-between gap-3 rounded-xl bg-surface-1 px-3 py-2.5">
+          <div className="flex items-center justify-between gap-3 rounded-opt-md bg-surface-1 px-3 py-2.5">
             <div className="min-w-0">
               <p className="text-xs font-medium text-ink-primary">
                 启用状态 (enabled)
@@ -1071,7 +1081,7 @@ export function ProcessDetailView({
               onClick={() =>
                 updateDraft({ enabled: draft.enabled === false })
               }
-              className="optical-switch shrink-0 disabled:cursor-not-allowed disabled:opacity-50"
+              className="optical-switch shrink-0 disabled:cursor-not-allowed"
             />
           </div>
           <div className="min-w-0">
@@ -1098,8 +1108,8 @@ export function ProcessDetailView({
         </div>
       </section>
 
-      <section className="border-t border-divider px-4 py-4">
-        <h3 className="text-sm font-semibold text-ink-primary">启动参数与模式</h3>
+      <section className={SECTION_CLASS}>
+        <h3 className="text-sm font-semibold tracking-tight text-ink-primary">启动参数与模式</h3>
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="min-w-0">
             <span className="block text-xs font-medium text-ink-muted">
@@ -1187,15 +1197,15 @@ export function ProcessDetailView({
                       title={desc}
                       disabled={saving || deleting}
                       onClick={() => updateDraft({ cli_args: presetArgs })}
-                      className={`inline-flex max-w-full cursor-pointer items-center gap-1 truncate rounded-lg px-2.5 py-1 text-xs font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
+                      className={`inline-flex max-w-full cursor-pointer items-center gap-1 truncate rounded-opt-md px-2.5 py-1 text-xs font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:text-ink-muted ${
                         active
-                          ? "bg-accent-bg text-ink-primary"
-                          : "bg-surface-3 text-ink-secondary hover:bg-surface-2"
+                          ? "bg-accent-bg text-accent-fg"
+                          : "bg-surface-3 text-ink-secondary hover:bg-surface-hover hover:text-ink-primary"
                       }`}
                     >
                       <span className="truncate">{label}</span>
                       {presetArgs ? (
-                        <span className="optical-tabular max-w-[140px] truncate font-mono opacity-70">
+                        <span className="optical-tabular max-w-[140px] truncate font-mono text-ink-muted">
                           {presetArgs}
                         </span>
                       ) : null}
@@ -1225,15 +1235,15 @@ export function ProcessDetailView({
                           cli_args: toggleCliOption(draft.cli_args ?? "", aliases),
                         })
                       }
-                      className={`inline-flex max-w-full cursor-pointer items-center gap-1 truncate rounded-lg px-2.5 py-1 font-mono text-xs font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
+                      className={`inline-flex max-w-full cursor-pointer items-center gap-1 truncate rounded-opt-md px-2.5 py-1 font-mono text-xs font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:text-ink-muted ${
                         active
-                          ? "bg-accent-bg text-ink-primary"
-                          : "bg-surface-3 text-ink-secondary hover:bg-surface-2"
+                          ? "bg-accent-bg text-accent-fg"
+                          : "bg-surface-3 text-ink-secondary hover:bg-surface-hover hover:text-ink-primary"
                       }`}
                     >
                       <span className="truncate">{display}</span>
                       {option.kind === "subcommand" ? (
-                        <span className="rounded-lg bg-surface-2 px-1.5 py-0.5 font-sans text-xs font-medium text-ink-muted">
+                        <span className="rounded-opt-sm bg-surface-2 px-1.5 py-0.5 font-sans text-xs font-medium text-ink-muted">
                           子命令
                         </span>
                       ) : null}
@@ -1254,7 +1264,7 @@ export function ProcessDetailView({
               onClick={() => void handleInspectCli()}
               disabled={cliLoading || saving || deleting}
               aria-busy={cliLoading || undefined}
-              className="gab-btn gab-btn-neutral gab-btn-sm"
+              className={`${DETAIL_BTN_SM_CLASS} optical-btn-tonal`}
             >
               {cliLoading ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -1264,7 +1274,7 @@ export function ProcessDetailView({
               探测 CLI 参数
             </button>
           </div>
-          <div className="gab-inset mt-1.5 break-all px-3 py-2 font-mono text-xs text-ink-secondary">
+          <div className="mt-1.5 break-all rounded-opt-md bg-surface-1 px-3 py-2 font-mono text-xs text-ink-secondary">
             {effectiveArgsPreview.trim()
               ? effectiveArgsPreview
               : "（无附加启动参数）"}
@@ -1285,8 +1295,8 @@ export function ProcessDetailView({
         </div>
       </section>
 
-      <section className="border-t border-divider px-4 py-4">
-        <h3 className="text-sm font-semibold text-ink-primary">环境与日志</h3>
+      <section className={SECTION_CLASS}>
+        <h3 className="text-sm font-semibold tracking-tight text-ink-primary">环境与日志</h3>
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           {effectiveGame?.platform === "emulator" ? (
             <div className="min-w-0">
@@ -1345,7 +1355,7 @@ export function ProcessDetailView({
   );
 
   const renderTasksTab = () => (
-    <div className="gab-card p-4">
+    <div className={SECTION_CLASS}>
       <ToolConfigPanel
         tool={tool}
         adapter={adapter}
@@ -1358,7 +1368,7 @@ export function ProcessDetailView({
   );
 
   const renderWatchdogTab = () => (
-    <div className="gab-card p-4">
+    <div className={SECTION_CLASS}>
       <ToolWatchdogSection
         toolId={tool.id}
         value={mergedWatchdog}
@@ -1369,16 +1379,16 @@ export function ProcessDetailView({
   );
 
   const renderPolicyTab = () => (
-    <div className="space-y-4">
-      <section className="gab-card p-4">
+    <div className="space-y-3">
+      <section className={SECTION_CLASS}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h3 className="text-sm font-semibold text-ink-primary">启停策略</h3>
-            <p className="mt-1 text-xs leading-5 text-ink-muted">
+            <h3 className="text-sm font-semibold tracking-tight text-ink-primary">启停策略</h3>
+            <p className="mt-1 text-xs leading-5 text-ink-secondary">
               控制本流程运行前后游戏与模拟器的启停行为；默认跟随所属游戏的起停规则。
             </p>
           </div>
-          <span className="gab-badge gab-badge-gray gab-badge-sm shrink-0">
+          <span className={`${DETAIL_PILL_CLASS} bg-surface-1 text-ink-secondary`}>
             {policyOverrideActive
               ? `覆写 · ${POLICY_SHORT_LABELS[effectivePolicy]}`
               : `跟随默认 · ${POLICY_SHORT_LABELS[gameDefaultPolicy]}`}
@@ -1401,19 +1411,19 @@ export function ProcessDetailView({
         </div>
 
         {!policyOverrideActive ? (
-          <div className="mt-3 rounded-xl bg-surface-1 px-3 py-2.5">
+          <div className="mt-3 rounded-opt-md bg-surface-1 px-3 py-2.5">
             <p className="text-xs font-medium text-ink-primary">
               当前游戏默认策略：{POLICY_SHORT_LABELS[gameDefaultPolicy]}（
               {getProcessPolicyLabel(gameDefaultPolicy)}）
             </p>
-            <p className="mt-1 text-xs leading-5 text-ink-muted">
+            <p className="mt-1 text-xs leading-5 text-ink-secondary">
               {POLICY_DESCRIPTIONS[gameDefaultPolicy]}
             </p>
           </div>
         ) : (
           <div className="mt-3 space-y-3">
             <div className="max-w-[300px]">
-              <span className="block text-xs font-medium text-ink-muted">
+              <span className={FIELD_LABEL_CLASS}>
                 流程管控策略 (process_policy_override)
               </span>
               <OpticalSelect<ProcessControlPolicy>
@@ -1427,8 +1437,11 @@ export function ProcessDetailView({
                 triggerClassName="w-full"
               />
             </div>
-            {effectivePolicy === "custom" ? (
-              <div className="space-y-3 rounded-xl bg-surface-1 p-3">
+            <OpticalCollapse
+              open={effectivePolicy === "custom"}
+              allowOverflowWhenSettled
+            >
+              <div className="space-y-3 rounded-opt-md bg-surface-1 p-3">
                 <div className="flex flex-wrap gap-x-4 gap-y-2">
                   <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-ink-secondary">
                     <input
@@ -1615,25 +1628,26 @@ export function ProcessDetailView({
                   </div>
                 </div>
               </div>
-            ) : (
-              <p className="text-xs leading-5 text-ink-muted">
+            </OpticalCollapse>
+            {effectivePolicy !== "custom" ? (
+              <p className="text-xs leading-5 text-ink-secondary">
                 {POLICY_DESCRIPTIONS[effectivePolicy]}
               </p>
-            )}
+            ) : null}
           </div>
         )}
       </section>
 
       {effectiveGame ? (
-        <section className="gab-card p-4">
+        <section className={SECTION_CLASS}>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <h3 className="text-sm font-semibold text-ink-primary">窗口控制</h3>
-              <p className="mt-1 text-xs leading-5 text-ink-muted">
+              <h3 className="text-sm font-semibold tracking-tight text-ink-primary">窗口控制</h3>
+              <p className="mt-1 text-xs leading-5 text-ink-secondary">
                 为本流程单独覆写游戏窗口定位与启动参数；默认跟随所属游戏的窗口控制预设。
               </p>
             </div>
-            <span className="gab-badge gab-badge-gray gab-badge-sm shrink-0">
+            <span className={`${DETAIL_PILL_CLASS} bg-surface-1 text-ink-secondary`}>
               {windowOverrideActive ? "本流程独立覆写" : "跟随游戏默认"}
             </span>
           </div>
@@ -1654,14 +1668,14 @@ export function ProcessDetailView({
                 type="button"
                 onClick={() => void handleRestoreWindowDefault()}
                 disabled={controlsDisabled}
-                className="gab-btn gab-btn-neutral gab-btn-sm shrink-0"
+                className={`${DETAIL_BTN_SM_CLASS} optical-btn-tonal`}
               >
                 恢复跟随游戏默认
               </button>
             ) : null}
           </div>
           {!windowOverrideActive ? (
-            <div className="mt-3 rounded-xl bg-surface-1 px-3 py-2.5 text-xs leading-5 text-ink-muted">
+            <div className="mt-3 rounded-opt-md bg-surface-1 px-3 py-2.5 text-xs leading-5 text-ink-secondary">
               游戏默认窗口策略：{gameWindowSummary}
             </div>
           ) : (
@@ -1686,12 +1700,12 @@ export function ProcessDetailView({
 
   return (
     <div className="min-w-0 space-y-4" data-testid="process-detail-view">
-      <header className="gab-card flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-opt-lg bg-surface-2 px-4 py-3">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={onBack}
-            className="gab-btn gab-btn-neutral gab-btn-sm shrink-0"
+            className={`${DETAIL_BTN_SM_CLASS} optical-btn-tonal`}
           >
             ← 返回脚本库
           </button>
@@ -1706,18 +1720,18 @@ export function ProcessDetailView({
               type="button"
               onClick={() => onOpenAdapterEditor?.(adapterId)}
               title="查看或编辑适配器契约"
-              className="gab-badge gab-badge-blue gab-badge-sm cursor-pointer font-mono"
+              className={`${DETAIL_PILL_CLASS} cursor-pointer bg-accent-bg font-mono text-accent-fg`}
             >
               {adapterId}
             </button>
           ) : (
-            <span className="gab-badge gab-badge-blue gab-badge-sm font-mono">
+            <span className={`${DETAIL_PILL_CLASS} bg-accent-bg font-mono text-accent-fg`}>
               {adapterId}
             </span>
           )}
           <span
             role="status"
-            className={`gab-badge ${statusBadgeClass} gab-badge-sm shrink-0`}
+            className={`${DETAIL_PILL_CLASS} gap-1 ${statusBadgeClass}`}
           >
             <span
               className={`h-1.5 w-1.5 shrink-0 rounded-full ${
@@ -1742,8 +1756,10 @@ export function ProcessDetailView({
                 ? controlsDisabled
                 : controlsDisabled || Boolean(siblingRunningName)
             }
-            className={`gab-btn h-8 rounded-lg ${
-              isRunning ? "gab-btn-danger-outline" : "gab-btn-primary"
+            className={`${DETAIL_BTN_CLASS} ${
+              isRunning
+                ? "optical-btn-tonal text-status-danger"
+                : "optical-btn-primary"
             }`}
           >
             {isRunning ? (
@@ -1766,8 +1782,8 @@ export function ProcessDetailView({
             onClick={() => void handleSave()}
             disabled={!isDirty || controlsDisabled}
             aria-busy={saving || undefined}
-            className={`gab-btn h-8 rounded-lg ${
-              isDirty ? "gab-btn-primary" : "gab-btn-neutral"
+            className={`${DETAIL_BTN_CLASS} ${
+              isDirty ? "optical-btn-primary" : "optical-btn-tonal"
             }`}
           >
             <Save className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1777,7 +1793,7 @@ export function ProcessDetailView({
             type="button"
             onClick={() => void handleLaunchGui()}
             disabled={controlsDisabled}
-            className="gab-btn gab-btn-neutral h-8 rounded-lg"
+            className={`${DETAIL_BTN_CLASS} optical-btn-tonal`}
           >
             原版 GUI
           </button>
@@ -1785,7 +1801,7 @@ export function ProcessDetailView({
             type="button"
             onClick={onOpenToolSettings}
             disabled={controlsDisabled}
-            className="gab-btn gab-btn-neutral h-8 rounded-lg"
+            className={`${DETAIL_BTN_CLASS} optical-btn-tonal`}
           >
             工具设置
           </button>
@@ -1795,7 +1811,7 @@ export function ProcessDetailView({
               if (!controlsDisabled) setConfirmDelete(true);
             }}
             disabled={controlsDisabled}
-            className="gab-btn gab-btn-danger-outline h-8 rounded-lg"
+            className={`${DETAIL_BTN_CLASS} optical-btn-tonal text-status-danger`}
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
             删除流程
@@ -1807,7 +1823,7 @@ export function ProcessDetailView({
         <div
           role="tablist"
           aria-label="流程配置分区"
-          className="flex flex-wrap items-center gap-1 border-b border-divider px-1"
+          className="flex flex-wrap items-center gap-1 px-1"
         >
           {DETAIL_TABS.map((tab) => {
             const active = activeTab === tab.value;

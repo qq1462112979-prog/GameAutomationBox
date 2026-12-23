@@ -732,13 +732,13 @@ export function ToolConfigPanel({
     );
     const hasDiff = !diskInfo || enabledChanged || orderChanged;
     return (
-      <div className="flex items-center gap-3 rounded-lg bg-surface-1 px-3.5 py-2.5">
+      <div className="flex items-center gap-3 rounded-opt-md bg-surface-1 px-3.5 py-2.5">
         <button
           type="button"
           {...controls.dragHandleProps}
           disabled={controls.disabled}
           title="拖拽排序"
-          className="gab-btn gab-btn-neutral gab-btn-sm shrink-0 cursor-grab touch-none active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-40"
+          className="optical-btn-tonal inline-flex h-7 shrink-0 cursor-grab touch-none items-center justify-center rounded-opt-md px-2 active:cursor-grabbing disabled:cursor-not-allowed"
         >
           <GripVertical className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -801,7 +801,7 @@ export function ToolConfigPanel({
           title={task.enabled ? "已启用" : "已禁用"}
           onClick={() => handleToggleTask(task.id)}
           disabled={busy || schemaLoading}
-          className="optical-switch shrink-0 disabled:cursor-not-allowed disabled:opacity-40"
+          className="optical-switch shrink-0 disabled:cursor-not-allowed"
         />
       </div>
     );
@@ -809,7 +809,7 @@ export function ToolConfigPanel({
 
   const renderSequenceTab = () => (
     <div className="space-y-4">
-      <div className="flex items-start justify-between gap-3 rounded-lg bg-surface-1 px-3.5 py-3">
+      <div className="flex items-start justify-between gap-3 rounded-opt-md bg-surface-1 px-3.5 py-3">
         <div className="min-w-0">
           <p className="text-[13px] font-medium text-ink-primary">
             启用本卡非破坏性任务序列覆写
@@ -826,21 +826,21 @@ export function ToolConfigPanel({
           aria-label="启用本卡非破坏性任务序列覆写"
           onClick={() => setConfigOverrideEnabled((value) => !value)}
           disabled={busy}
-          className="optical-switch mt-0.5 shrink-0 disabled:cursor-not-allowed disabled:opacity-50"
+          className="optical-switch mt-0.5 shrink-0 disabled:cursor-not-allowed"
         />
       </div>
 
       {schemaError ? (
         <p
           role="alert"
-          className="rounded-lg bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-warning"
+          className="rounded-opt-md bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-warning"
         >
           {schemaError}
         </p>
       ) : null}
 
       {!schemaLoading && !schemaError && schemaData && sequenceUnsupported ? (
-        <div className="rounded-lg bg-surface-1 px-3.5 py-3 text-xs leading-5 text-ink-muted">
+        <div className="rounded-opt-md bg-surface-1 px-3.5 py-3 text-xs leading-5 text-ink-muted">
           当前适配器（{schemaData.adapter_name || schemaData.adapter_id}
           ）未声明结构化任务序列契约，无法在此编辑任务顺序。你仍可使用「黑盒模板」将关键配置文件纳入运行前快照覆写，或在「配置文件只读」中查看已声明配置槽位。
         </div>
@@ -849,7 +849,7 @@ export function ToolConfigPanel({
       {!schemaLoading && !schemaError && sequenceNotFound ? (
         <p
           role="status"
-          className="rounded-lg bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-warning"
+          className="rounded-opt-md bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-warning"
         >
           {sequence?.error ||
             "未在工具磁盘配置中定位到任务序列，请确认脚本根目录与适配器绑定是否正确。"}
@@ -911,7 +911,7 @@ export function ToolConfigPanel({
       {sequence?.cli_instance_hint ? (
         <p className="text-xs leading-4 text-ink-muted">
           实例启动参数回填：
-          <code className="break-all rounded-md bg-surface-1 px-2 py-0.5 font-mono text-xs text-ink-secondary">
+          <code className="break-all rounded-opt-md bg-surface-1 px-2 py-0.5 font-mono text-xs text-ink-secondary">
             {sequence.cli_instance_hint}
           </code>
         </p>
@@ -927,7 +927,7 @@ export function ToolConfigPanel({
             type="button"
             onClick={handleEnableAll}
             disabled={busy || schemaLoading || tasks.length === 0}
-            className="gab-btn gab-btn-neutral gab-btn-sm shrink-0"
+            className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center whitespace-nowrap rounded-opt-md px-2.5 text-xs font-medium disabled:cursor-not-allowed"
           >
             全部启用
           </button>
@@ -935,7 +935,7 @@ export function ToolConfigPanel({
             type="button"
             onClick={handleDisableAll}
             disabled={busy || schemaLoading || tasks.length === 0}
-            className="gab-btn gab-btn-neutral gab-btn-sm shrink-0"
+            className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center whitespace-nowrap rounded-opt-md px-2.5 text-xs font-medium disabled:cursor-not-allowed"
           >
             全部禁用
           </button>
@@ -943,7 +943,7 @@ export function ToolConfigPanel({
             type="button"
             onClick={refreshSchemaDisk}
             disabled={busy || schemaLoading}
-            className="gab-btn gab-btn-blue-outline gab-btn-sm shrink-0"
+            className="inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md bg-accent-bg px-2.5 text-xs font-medium text-accent-fg transition-colors duration-150 hover:bg-surface-hover disabled:cursor-not-allowed disabled:text-ink-muted"
           >
             <RefreshCw
               className={`h-3 w-3 ${schemaLoading ? "animate-spin" : ""}`}
@@ -962,11 +962,11 @@ export function ToolConfigPanel({
         }
         renderItem={renderTaskRow}
         ariaLabel="任务执行顺序"
-        className="rounded-lg bg-surface-1/60 p-2"
+        className="rounded-opt-md bg-surface-1 p-2"
         allowCardDrag={true}
         disabled={busy || schemaLoading}
         emptyState={
-          <div className="rounded-lg bg-surface-1 px-3.5 py-5 text-center text-xs leading-5 text-ink-muted">
+          <div className="rounded-opt-md bg-surface-1 px-3.5 py-5 text-center text-xs leading-5 text-ink-muted">
             {schemaLoading
               ? "正在探测任务序列…"
               : sequenceUnsupported
@@ -977,10 +977,10 @@ export function ToolConfigPanel({
       />
 
       {embedded ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-divider pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-3">
           <span
             role={error ? "alert" : undefined}
-            className="min-h-[16px] min-w-0 flex-1 text-xs leading-5 text-status-danger"
+            className="optical-field-error min-h-[16px] min-w-0 flex-1 text-xs leading-5"
           >
             {error ?? ""}
           </span>
@@ -988,7 +988,7 @@ export function ToolConfigPanel({
             type="button"
             onClick={() => void handleSaveSequence()}
             disabled={busy || restoring || schemaLoading}
-            className="gab-btn gab-btn-primary shrink-0"
+            className="optical-btn-primary inline-flex h-8 shrink-0 items-center justify-center whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed"
           >
             {busy ? "保存中…" : "保存任务序列"}
           </button>
@@ -1021,7 +1021,7 @@ export function ToolConfigPanel({
                 <div
                   key={item.rel_path}
                   role="listitem"
-                  className="optical-luma-item flex flex-wrap items-center gap-2 rounded-lg bg-surface-1 px-3 py-2"
+                  className="optical-luma-item flex flex-wrap items-center gap-2 rounded-opt-md bg-surface-1 px-3 py-2"
                 >
                   <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink-primary">
                     {item.rel_path}
@@ -1035,7 +1035,7 @@ export function ToolConfigPanel({
                     {meta.label}
                   </span>
                   {item.captured_at ? (
-                    <span className="optical-tabular shrink-0 font-mono text-xs text-ink-subtle">
+                    <span className="optical-tabular shrink-0 font-mono text-xs text-ink-muted">
                       {item.captured_at}
                     </span>
                   ) : null}
@@ -1044,7 +1044,7 @@ export function ToolConfigPanel({
             })}
           </div>
         ) : (
-          <p className="mt-2 rounded-lg bg-surface-1 px-3 py-2.5 text-xs leading-5 text-ink-muted">
+          <p className="mt-2 rounded-opt-md bg-surface-1 px-3 py-2.5 text-xs leading-5 text-ink-muted">
             尚未采集黑盒模板。填写下方相对路径后点击「采集/保存黑盒模板」，仅只读捕获磁盘配置文件，不改动原工具文件。
           </p>
         )}
@@ -1063,8 +1063,8 @@ export function ToolConfigPanel({
               return (
                 <label
                   key={slot.key}
-                  className={`flex items-center gap-2.5 rounded-lg bg-surface-1 px-3 py-2 ${
-                    slot.exists ? "cursor-pointer" : "cursor-not-allowed opacity-60"
+                  className={`flex items-center gap-2.5 rounded-opt-md bg-surface-1 px-3 py-2 transition-colors ${
+                    slot.exists ? "cursor-pointer hover:bg-surface-hover" : "cursor-not-allowed"
                   }`}
                 >
                   <input
@@ -1073,13 +1073,13 @@ export function ToolConfigPanel({
                     disabled={busy || !slot.exists}
                     onChange={() => handleToggleBlackboxSlot(slot.path)}
                     aria-label={`捕获配置槽位 ${slot.label || slot.key}`}
-                    className="h-4 w-4 shrink-0 cursor-pointer accent-accent-fg disabled:cursor-not-allowed disabled:opacity-50"
+                    className="h-4 w-4 shrink-0 cursor-pointer accent-accent-fg disabled:cursor-not-allowed"
                   />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-xs font-medium text-ink-primary">
                       {slot.label || slot.key}
                     </span>
-                    <span className="block break-all font-mono text-xs leading-4 text-ink-subtle">
+                    <span className="block break-all font-mono text-xs leading-4 text-ink-muted">
                       {slot.path}
                     </span>
                   </span>
@@ -1112,7 +1112,7 @@ export function ToolConfigPanel({
           rows={5}
           spellCheck={false}
           placeholder={"例如：\nconfig/settings.json\nuser/profile.yaml"}
-          className="optical-input mt-1.5 w-full resize-y px-3 py-2 font-mono text-xs leading-5 text-ink-primary outline-none disabled:opacity-60"
+          className="optical-input mt-1.5 w-full resize-y rounded-opt-md px-3 py-2 font-mono text-xs leading-5 text-ink-primary outline-none disabled:cursor-not-allowed disabled:text-ink-muted"
         />
         <p className="mt-1.5 text-xs leading-4 text-ink-muted">
           自定义路径将自动按换行、逗号或分号拆分、去重并去除首尾空白。
@@ -1124,7 +1124,7 @@ export function ToolConfigPanel({
           type="button"
           onClick={() => void handleSaveBlackbox()}
           disabled={busy}
-          className="gab-btn gab-btn-primary"
+          className="optical-btn-primary inline-flex h-8 items-center justify-center whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed"
         >
           采集/保存黑盒模板
         </button>
@@ -1132,7 +1132,7 @@ export function ToolConfigPanel({
           type="button"
           onClick={() => void handleClearBlackbox()}
           disabled={busy}
-          className="gab-btn gab-btn-neutral"
+          className="optical-btn-tonal inline-flex h-8 items-center justify-center whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed"
         >
           清除黑盒模板
         </button>
@@ -1182,14 +1182,14 @@ export function ToolConfigPanel({
       {schemaError ? (
         <p
           role="alert"
-          className="rounded-lg bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-warning"
+          className="rounded-opt-md bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-warning"
         >
           {schemaError}
         </p>
       ) : null}
 
       {configSlots.length === 0 ? (
-        <div className="rounded-lg bg-surface-1 px-3.5 py-4 text-xs leading-5 text-ink-muted">
+        <div className="rounded-opt-md bg-surface-1 px-3.5 py-4 text-xs leading-5 text-ink-muted">
           {schemaLoading
             ? "正在探测配置文件槽位…"
             : "当前适配器未声明可直接预览的配置文件槽位。你仍可使用「黑盒模板」按相对路径只读捕获配置文件。"}
@@ -1214,13 +1214,15 @@ export function ToolConfigPanel({
                     setSelectedSlotKey(slot.key);
                     if (error) setError(null);
                   }}
-                  className={`gab-btn gab-btn-sm shrink-0 ${
-                    active ? "gab-btn-blue-outline" : "gab-btn-neutral"
+                  className={`inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-2.5 text-xs font-medium transition-colors duration-150 disabled:cursor-not-allowed ${
+                    active
+                      ? "bg-accent-bg text-accent-fg"
+                      : "bg-surface-3 text-ink-secondary hover:bg-surface-hover hover:text-ink-primary"
                   }`}
                 >
                   <span>{slot.label || slot.key}</span>
                   <span
-                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                    className={`h-1.5 w-1.5 shrink-0 rounded-opt-sm ${
                       healthy ? "bg-status-success" : "bg-status-warning"
                     }`}
                     aria-hidden="true"
@@ -1246,7 +1248,7 @@ export function ToolConfigPanel({
               type="button"
               onClick={() => setFileNonce((n) => n + 1)}
               disabled={fileLoading || !selectedSlotKey}
-              className="gab-btn gab-btn-blue-outline gab-btn-sm shrink-0"
+              className="inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md bg-accent-bg px-2.5 text-xs font-medium text-accent-fg transition-colors duration-150 hover:bg-surface-hover disabled:cursor-not-allowed disabled:text-ink-muted"
             >
               <RefreshCw
                 className={`h-3 w-3 ${fileLoading ? "animate-spin" : ""}`}
@@ -1263,13 +1265,13 @@ export function ToolConfigPanel({
           ) : null}
 
           {fileLoading ? (
-            <div className="rounded-lg bg-surface-1 px-3.5 py-4 text-xs text-ink-muted">
+            <div className="rounded-opt-md bg-surface-1 px-3.5 py-4 text-xs text-ink-muted">
               正在读取配置文件…
             </div>
           ) : fileError ? (
             <p
               role="alert"
-              className="rounded-lg bg-surface-1 px-3.5 py-3 text-xs leading-5 text-status-warning"
+              className="rounded-opt-md bg-surface-1 px-3.5 py-3 text-xs leading-5 text-status-warning"
             >
               {fileError}
             </p>
@@ -1292,7 +1294,7 @@ export function ToolConfigPanel({
                   type="button"
                   onClick={() => void handleCopyFileContent()}
                   disabled={fileLoading || !fileData}
-                  className="gab-btn gab-btn-neutral gab-btn-sm shrink-0"
+                  className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-2.5 text-xs font-medium disabled:cursor-not-allowed"
                 >
                   <Copy className="h-3 w-3" aria-hidden="true" />
                   复制文件内容
@@ -1300,7 +1302,7 @@ export function ToolConfigPanel({
               </div>
               <OpticalScrollArea
                 meltSurface="surface-1"
-                className="max-h-[340px] rounded-lg bg-surface-1"
+                className="max-h-[340px] rounded-opt-md bg-surface-1"
                 viewportClassName="max-h-[340px]"
               >
                 <pre className="whitespace-pre-wrap break-words p-3 font-mono text-xs leading-5 text-ink-secondary">
@@ -1309,7 +1311,7 @@ export function ToolConfigPanel({
               </OpticalScrollArea>
             </>
           ) : (
-            <div className="rounded-lg bg-surface-1 px-3.5 py-4 text-xs text-ink-muted">
+            <div className="rounded-opt-md bg-surface-1 px-3.5 py-4 text-xs text-ink-muted">
               请选择一个配置文件槽位以只读预览内容。
             </div>
           )}
@@ -1332,7 +1334,7 @@ export function ToolConfigPanel({
           type="button"
           onClick={() => setSnapshotsNonce((n) => n + 1)}
           disabled={snapshotsLoading}
-          className="gab-btn gab-btn-blue-outline gab-btn-sm shrink-0"
+          className="inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md bg-accent-bg px-2.5 text-xs font-medium text-accent-fg transition-colors duration-150 hover:bg-surface-hover disabled:cursor-not-allowed disabled:text-ink-muted"
         >
           <RefreshCw
             className={`h-3 w-3 ${snapshotsLoading ? "animate-spin" : ""}`}
@@ -1345,18 +1347,18 @@ export function ToolConfigPanel({
       {snapshotsError ? (
         <p
           role="alert"
-          className="rounded-lg bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-warning"
+          className="rounded-opt-md bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-warning"
         >
           {snapshotsError}
         </p>
       ) : null}
 
       {snapshotsLoading && snapshots.length === 0 ? (
-        <div className="rounded-lg bg-surface-1 px-3.5 py-4 text-xs text-ink-muted">
+        <div className="rounded-opt-md bg-surface-1 px-3.5 py-4 text-xs text-ink-muted">
           正在读取配置快照…
         </div>
       ) : snapshots.length === 0 ? (
-        <div className="rounded-lg bg-surface-1 px-3.5 py-4 text-xs leading-5 text-ink-muted">
+        <div className="rounded-opt-md bg-surface-1 px-3.5 py-4 text-xs leading-5 text-ink-muted">
           暂无配置快照记录。启用任务序列覆写或黑盒模板运行后，会在覆写前自动生成快照。
         </div>
       ) : (
@@ -1369,7 +1371,7 @@ export function ToolConfigPanel({
             <div
               key={snapshot.snapshot_id}
               role="listitem"
-              className="optical-luma-item flex flex-wrap items-center gap-2.5 rounded-lg bg-surface-1 px-3 py-2.5"
+              className="optical-luma-item flex flex-wrap items-center gap-2.5 rounded-opt-md bg-surface-1 px-3 py-2.5"
             >
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -1382,7 +1384,7 @@ export function ToolConfigPanel({
                   <span className="optical-tabular gab-badge gab-badge-gray gab-badge-sm font-mono">
                     {snapshot.files.length} 个文件
                   </span>
-                  <span className="optical-tabular font-mono text-xs text-ink-subtle">
+                  <span className="optical-tabular font-mono text-xs text-ink-muted">
                     {snapshot.snapshot_id}
                   </span>
                 </div>
@@ -1390,7 +1392,7 @@ export function ToolConfigPanel({
                   {snapshot.note || "无备注"}
                 </p>
                 {snapshot.files.length > 0 ? (
-                  <p className="mt-0.5 break-all font-mono text-xs leading-4 text-ink-subtle">
+                  <p className="mt-0.5 break-all font-mono text-xs leading-4 text-ink-muted">
                     {snapshot.files.join(" · ")}
                   </p>
                 ) : null}
@@ -1399,7 +1401,7 @@ export function ToolConfigPanel({
                 type="button"
                 onClick={() => setConfirmRestore(snapshot)}
                 disabled={busy || restoring}
-                className="gab-btn gab-btn-neutral gab-btn-sm shrink-0"
+                className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center whitespace-nowrap rounded-opt-md px-2.5 text-xs font-medium disabled:cursor-not-allowed"
               >
                 回滚恢复
               </button>
@@ -1416,7 +1418,7 @@ export function ToolConfigPanel({
       data-tool-config-busy={busy || restoring ? "true" : undefined}
       className={`flex min-h-0 flex-col gap-4 ${embedded ? "" : "min-h-full"}`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-divider pb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
         <div
           role="tablist"
           aria-label="工具配置分区"
@@ -1434,10 +1436,10 @@ export function ToolConfigPanel({
                   setActiveTab(tab.value);
                   setError(null);
                 }}
-                className={`relative inline-flex h-9 min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap border-b-2 px-3 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-fg/40 ${
+                className={`relative inline-flex h-8 min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-opt-md px-3 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:shadow-[var(--gab-focus-ring)] ${
                   active
-                    ? "border-status-success font-semibold text-ink-primary"
-                    : "border-transparent font-medium text-ink-secondary hover:text-ink-primary"
+                    ? "bg-accent-bg font-semibold text-accent-fg"
+                    : "font-medium text-ink-secondary hover:bg-surface-hover hover:text-ink-primary"
                 }`}
               >
                 {tab.label}
@@ -1455,7 +1457,7 @@ export function ToolConfigPanel({
       {schemaData?.process_active ? (
         <div
           role="status"
-          className="inline-flex w-fit max-w-full items-start gap-1.5 rounded-lg bg-surface-1 px-2.5 py-1 text-xs leading-4 text-status-warning"
+          className="inline-flex w-fit max-w-full items-start gap-1.5 rounded-opt-md bg-surface-1 px-2.5 py-1 text-xs leading-4 text-status-warning"
         >
           <ShieldAlert
             className="mt-0.5 h-3.5 w-3.5 shrink-0"
@@ -1480,16 +1482,16 @@ export function ToolConfigPanel({
       {embedded && activeTab !== "sequence" && error ? (
         <p
           role="alert"
-          className="rounded-lg bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-danger"
+          className="rounded-opt-md bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-danger"
         >
           {error}
         </p>
       ) : null}
 
       {!embedded ? (
-        <div className="sticky bottom-0 z-10 -mx-5 -mb-4 mt-auto flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-divider bg-surface-2 px-5 py-3.5">
+        <div className="sticky bottom-0 z-10 -mx-5 -mb-4 mt-auto flex shrink-0 flex-wrap items-center justify-between gap-2 bg-surface-2 px-5 py-3.5">
           <span
-            className="min-h-[16px] min-w-0 flex-1 text-xs leading-4 text-status-danger"
+            className="optical-field-error min-h-[16px] min-w-0 flex-1 text-xs leading-4"
             role={error ? "alert" : undefined}
           >
             {error ?? ""}
@@ -1499,7 +1501,7 @@ export function ToolConfigPanel({
               type="button"
               onClick={() => void handleSaveSequence()}
               disabled={busy || restoring || schemaLoading}
-              className="gab-btn gab-btn-primary min-w-[112px] shrink-0"
+              className="optical-btn-primary inline-flex h-8 min-w-[112px] shrink-0 items-center justify-center whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed"
             >
               {busy ? "保存中…" : "保存序列预设"}
             </button>
@@ -1621,13 +1623,13 @@ export function ToolConfigModal({
         <div
           ref={dialogRef}
           tabIndex={-1}
-          className="optical-dialog gab-modal-enter flex max-h-[min(86dvh,760px)] w-[min(920px,94vw)] flex-col overflow-hidden rounded-lg bg-surface-2 shadow-2xl outline-none"
+          className="gab-modal-enter flex max-h-[min(86dvh,760px)] w-[min(920px,94vw)] flex-col overflow-hidden rounded-opt-xl bg-surface-2 shadow-[var(--gab-shadow-modal)] outline-none"
           data-open="true"
           role="dialog"
           aria-modal="true"
           aria-labelledby={titleId}
         >
-          <div className="flex shrink-0 flex-col border-b border-divider bg-surface-2 px-5 py-4">
+          <div className="flex shrink-0 flex-col bg-surface-2 px-5 py-4">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="gab-eyebrow">SANDBOX PRESET · 非破坏性配置</p>
@@ -1646,14 +1648,18 @@ export function ToolConfigModal({
                 onClick={handleClose}
                 aria-label="关闭弹窗"
                 title="关闭"
-                className="gab-btn gab-btn-neutral gab-btn-sm shrink-0"
+                className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-opt-md"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
           </div>
 
-          <div className="gab-scroll-thin min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          <OpticalScrollArea
+            className="min-h-0 flex-1"
+            viewportClassName="h-full px-5 py-4"
+            meltSurface="surface-2"
+          >
             {tool ? (
               <ToolConfigPanel
                 tool={tool}
@@ -1661,11 +1667,11 @@ export function ToolConfigModal({
                 embedded={false}
               />
             ) : (
-              <div className="rounded-lg bg-surface-1 px-3.5 py-4 text-xs leading-5 text-ink-muted">
+              <div className="rounded-opt-md bg-surface-1 px-3.5 py-4 text-xs leading-5 text-ink-muted">
                 请先选择一张脚本卡片，再查看或编辑非破坏性运行预设与配置快照。
               </div>
             )}
-          </div>
+          </OpticalScrollArea>
         </div>
       </div>
     </>,

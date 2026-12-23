@@ -87,13 +87,13 @@ function describeError(error: unknown, fallback: string): string {
 function severityClass(line: string): string {
   switch (classifyLogSeverity(line)) {
     case "error":
-      return "text-status-danger";
+      return "text-[var(--gab-terminal-fg)] font-semibold";
     case "warn":
-      return "text-status-warning";
+      return "text-[var(--gab-terminal-fg)]";
     case "ok":
-      return "text-status-success";
+      return "text-[var(--gab-terminal-fg)]";
     default:
-      return "text-ink-primary";
+      return "text-[var(--gab-terminal-fg)]";
   }
 }
 
@@ -119,8 +119,8 @@ function renderLogLine(line: string) {
         key={`prefix-${key++}`}
         className={
           isSystem
-            ? "font-semibold text-status-info"
-            : "text-[var(--gab-success-fg)]"
+            ? "font-semibold text-[var(--gab-terminal-fg)]"
+            : "text-[var(--gab-terminal-fg)]"
         }
       >
         {bracket}
@@ -599,7 +599,7 @@ export function TerminalPanel({ onRequestConfirm, standalone = false }: Terminal
 
   return (
     <section
-      className="gab-card overflow-hidden"
+      className="gab-card overflow-hidden bg-surface-2 rounded-opt-lg"
       aria-label="终端日志"
       onContextMenu={handleTerminalContextMenu}
     >
@@ -609,16 +609,16 @@ export function TerminalPanel({ onRequestConfirm, standalone = false }: Terminal
         aria-expanded={open}
         onClick={toggleOpen}
         onKeyDown={handleHeaderKeyDown}
-        className="flex w-full cursor-pointer select-none items-center justify-between gap-2 border-b border-divider px-3.5 py-2.5 transition-colors hover:bg-surface-3/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-status-success/50"
+        className="flex w-full cursor-pointer select-none items-center justify-between gap-2 px-3.5 py-2.5 transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:shadow-[var(--gab-focus-ring)]"
       >
         <div className="flex min-w-0 items-center gap-2">
           <ChevronDown
-            className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-200 ${
+            className={`h-3.5 w-3.5 shrink-0 text-ink-secondary transition-transform duration-200 ${
               open ? "rotate-0" : "-rotate-90"
             }`}
             aria-hidden="true"
           />
-          <TerminalIcon className="h-[15px] w-[15px] shrink-0 text-ink-muted" aria-hidden="true" />
+          <TerminalIcon className="h-[15px] w-[15px] shrink-0 text-ink-secondary" aria-hidden="true" />
           <h2 className="truncate text-sm font-semibold text-ink-primary">终端日志</h2>
           <span className="gab-badge gab-badge-gray gab-badge-sm optical-tabular shrink-0 font-mono tabular-nums">
             {state.logs.length} 条
@@ -646,10 +646,8 @@ export function TerminalPanel({ onRequestConfirm, standalone = false }: Terminal
             aria-pressed={autoScroll}
             aria-label="自动滚屏"
             onClick={toggleAutoScroll}
-            className={`inline-flex min-h-7 h-7 items-center justify-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors ${
-              autoScroll
-                ? "border-[var(--gab-success-border)] bg-[var(--gab-success-soft)] text-status-success"
-                : "border-divider bg-surface-3 text-ink-muted hover:text-ink-primary"
+            className={`gab-btn gab-btn-sm shrink-0 ${
+              autoScroll ? "gab-btn-success-outline" : "gab-btn-neutral"
             }`}
             title="新日志自动滚动到底部"
           >
@@ -671,7 +669,7 @@ export function TerminalPanel({ onRequestConfirm, standalone = false }: Terminal
               void handleClear();
             }}
             disabled={clearing}
-            className="optical-btn-ghost inline-flex h-7 w-7 items-center justify-center rounded-lg disabled:opacity-50"
+            className="optical-btn-ghost inline-flex h-7 w-7 items-center justify-center rounded-opt-md disabled:bg-surface-3 disabled:text-ink-muted"
             aria-label="清空日志"
             title="清空日志"
           >
@@ -684,11 +682,11 @@ export function TerminalPanel({ onRequestConfirm, standalone = false }: Terminal
         <div className="px-3 pb-3 pt-1">
           <div ref={scrollWrapRef}>
             <OpticalScrollArea
-              className="rounded-lg border border-divider bg-[var(--gab-terminal-bg)]"
-              viewportClassName={`${viewportHeightClass} p-2.5 sm:p-3 font-mono text-[13px] leading-5`}
+              className="overflow-hidden rounded-opt-md bg-[var(--gab-bg-terminal)] text-[var(--gab-terminal-fg)]"
+              viewportClassName={`${viewportHeightClass} p-2.5 sm:p-3 font-mono text-[13px] leading-5 text-[var(--gab-terminal-fg)]`}
             >
               {visibleLines.length === 0 ? (
-                <p className="text-xs text-ink-muted">暂无日志输出</p>
+                <p className="text-xs text-[var(--gab-terminal-fg)]">暂无日志输出</p>
               ) : (
                 visibleLines.map((line, index) => (
                   <div
@@ -726,7 +724,7 @@ export function TerminalPanel({ onRequestConfirm, standalone = false }: Terminal
               }}
               placeholder="交互指令 (回车发送)..."
               aria-label="交互指令"
-              className="optical-input h-8 min-w-0 flex-1 font-mono text-[13px]"
+              className="optical-input h-8 min-w-0 flex-1 rounded-opt-md font-mono text-[13px]"
             />
             <button
               type="button"
@@ -734,7 +732,7 @@ export function TerminalPanel({ onRequestConfirm, standalone = false }: Terminal
                 void submitStdin();
               }}
               disabled={!effectiveTarget || stdinText.length === 0 || sending}
-              className="gab-btn gab-btn-primary shrink-0"
+              className="gab-btn gab-btn-primary shrink-0 disabled:bg-surface-3 disabled:text-ink-muted"
               aria-label="发送指令"
               title="发送指令"
             >
@@ -761,10 +759,10 @@ export function TerminalPanel({ onRequestConfirm, standalone = false }: Terminal
                 data-context-menu="true"
                 data-context-menu-key="terminal"
                 style={{ left: fallbackMenu.x, top: fallbackMenu.y }}
-                className="fixed min-w-[188px] max-w-[280px] overflow-y-auto rounded-xl border border-divider bg-surface-2 p-1 text-ink-primary shadow-2xl"
+                className="fixed min-w-[188px] max-w-[280px] overflow-y-auto rounded-opt-lg bg-surface-2 p-1 text-ink-primary shadow-[var(--gab-shadow-popover)]"
                 onPointerDown={(event) => event.stopPropagation()}
               >
-                <div className="border-b border-divider/60 px-2.5 py-1.5">
+                <div className="px-2.5 py-1.5">
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-primary">
                     <TerminalIcon className={MENU_ICON_CLASS} aria-hidden="true" />
                     <span className="truncate">{fallbackMenu.title}</span>
@@ -807,9 +805,9 @@ export function TerminalPanel({ onRequestConfirm, standalone = false }: Terminal
                       }}
                       className={`flex w-full items-center gap-2 rounded-opt-sm px-2.5 py-1.5 text-left text-xs transition-colors duration-100 select-none ${
                         disabled
-                          ? "cursor-not-allowed text-ink-subtle opacity-50"
+                          ? "cursor-not-allowed bg-surface-3 text-ink-muted"
                           : item.danger
-                            ? "cursor-pointer text-status-danger hover:bg-status-danger/10"
+                            ? "cursor-pointer text-status-danger hover:bg-surface-hover"
                             : "cursor-pointer text-ink-secondary hover:bg-surface-3 hover:text-ink-primary"
                       }`}
                     >

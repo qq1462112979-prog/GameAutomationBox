@@ -347,9 +347,9 @@ export function SortableList<T>({
       ghost.classList.add(
         "pointer-events-none",
         "select-none",
-        "rounded-xl",
+        "rounded-opt-lg",
         "overflow-hidden",
-        "shadow-2xl"
+        "shadow-[var(--gab-shadow-modal)]"
       );
       ghost.style.position = "fixed";
       ghost.style.left = `${clientX - offsetX}px`;
@@ -627,7 +627,7 @@ export function SortableList<T>({
       aria-hidden="true"
       data-drop-indicator={position}
       className={[
-        "pointer-events-none absolute inset-x-2 z-20 h-0.5 rounded-full bg-accent-fg bg-accent shadow-[0_0_10px_var(--opt-accent-fg)]",
+        "pointer-events-none absolute inset-x-2 z-20 h-0.5 rounded-opt-md bg-accent-fg",
         position === "before" ? "-top-0.5" : "-bottom-0.5",
       ].join(" ")}
     />
@@ -680,13 +680,13 @@ export function SortableList<T>({
                   event.stopPropagation();
                 }}
                 className={[
-                  "relative rounded-xl",
+                  "relative rounded-opt-lg",
                   lumaFocus ? "optical-luma-item" : null,
                   isDragging
-                    ? "z-10 rounded-xl border border-dashed border-accent/60 border-accent-fg/60 opacity-45"
+                    ? "z-10 rounded-opt-lg bg-surface-3"
                     : null,
                   isDropTarget
-                    ? "z-10 rounded-xl bg-surface-3/80 ring-1 ring-accent/35 ring-accent-fg/35"
+                    ? "z-10 rounded-opt-lg bg-surface-hover"
                     : null,
                   itemClassName ?? null,
                 ]

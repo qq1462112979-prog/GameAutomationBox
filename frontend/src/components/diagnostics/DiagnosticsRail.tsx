@@ -6,10 +6,14 @@ import {
   ShieldAlert,
   Terminal,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { fetchGameProcesses } from "../../api/client.js";
 import type { RunHistoryRecord } from "../../api/types.js";
 import { STORAGE_RIGHT_TAB } from "../../lib/uiMemory.js";
+import {
+  OpticalSegmentedControl,
+  type OpticalSegmentedOption,
+} from "../../optical/react/index.js";
 import {
   useGabStore,
   type RightRailTab,
@@ -53,22 +57,6 @@ const RAIL_TABS: readonly { value: RailTab; label: string }[] = [
   { value: "diagnostics", label: "异常" },
 ];
 
-function tabButtonClass(active: boolean): string {
-  return [
-    "relative flex h-9 min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap border-b-2 px-1 text-xs transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-status-success/50",
-    active
-      ? "border-status-success font-semibold text-ink-primary"
-      : "border-transparent font-medium text-ink-secondary hover:text-ink-primary",
-  ].join(" ");
-}
-
-function tabBadgeClass(tone: "default" | "danger" = "default"): string {
-  if (tone === "danger") {
-    return "gab-badge gab-badge-red gab-badge-sm optical-tabular font-mono tabular-nums";
-  }
-  return "gab-badge gab-badge-gray gab-badge-sm optical-tabular font-mono tabular-nums";
-}
-
 export function DiagnosticsRail({
   onRequestConfirm,
   tab,
@@ -110,6 +98,22 @@ export function DiagnosticsRail({
     runningToolCount > 0 ||
     Boolean(state.queue_state?.running) ||
     activeScheduleCount > 0;
+
+  const railOptions = useMemo<readonly OpticalSegmentedOption<RailTab>[]>(
+    () =>
+      RAIL_TABS.map((item) => {
+        const count =
+          item.value === "processes"
+            ? activeProcessCount
+            : item.value === "diagnostics" && anomalyCount > 0
+              ? anomalyCount
+              : null;
+        if (count === null) return { value: item.value, label: item.label };
+        const text = count > 99 ? "99+" : String(count);
+        return { value: item.value, label: `${item.label} ${text}` };
+      }),
+    [activeProcessCount, anomalyCount]
+  );
 
   // Legacy parity: poll the process summary so the tab badge stays live.
   useEffect(() => {
@@ -181,26 +185,26 @@ export function DiagnosticsRail({
     return (
       <>
         <aside
-          className="flex h-full min-h-0 w-11 shrink-0 flex-col overflow-hidden border-l border-divider/40 bg-surface-1"
+          className="flex h-full min-h-0 w-11 shrink-0 flex-col overflow-hidden bg-surface-1"
           aria-label="实时诊断边栏"
           data-collapsed="true"
         >
           <button
             type="button"
             onClick={handleExpand}
-            className="gab-tab-fade-enter group flex h-full w-full cursor-pointer flex-col items-center gap-3 py-3 transition-colors duration-150 hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-status-success/50"
+            className="gab-tab-fade-enter group flex h-full w-full cursor-pointer flex-col items-center gap-3 py-3 transition-colors duration-150 hover:bg-surface-2 focus-visible:outline-none focus-visible:shadow-[var(--gab-focus-ring)]"
             aria-label="展开诊断侧栏"
             title="展开诊断侧栏"
           >
-            <span className="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-ink-secondary transition-colors duration-150 group-hover:bg-surface-3 group-hover:text-ink-primary">
+            <span className="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-opt-md bg-surface-2 text-ink-secondary transition-colors duration-150 group-hover:bg-surface-3 group-hover:text-ink-primary">
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </span>
 
             {anomalyCount > 0 ? (
-              <span className="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-status-danger/15 text-status-danger">
+              <span className="relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-opt-md bg-surface-2 text-status-danger">
                 <ShieldAlert className="h-4 w-4" aria-hidden="true" />
                 <span
-                  className="optical-tabular absolute -right-1 -top-1 inline-flex min-w-4 items-center justify-center rounded-md border border-[var(--gab-danger-border)] bg-[var(--gab-danger-soft)] px-1 py-0.5 font-mono text-xs font-semibold leading-none text-status-danger tabular-nums"
+                  className="optical-tabular gab-badge gab-badge-red absolute -right-1 -top-1 min-w-4 justify-center px-1 py-0.5 font-mono text-xs font-semibold leading-none tabular-nums"
                   aria-hidden="true"
                 >
                   {anomalyBadgeText}
@@ -235,12 +239,12 @@ export function DiagnosticsRail({
   return (
     <>
       <aside
-        className="flex h-full min-h-0 w-full min-w-0 shrink-0 flex-col overflow-hidden border-l border-divider/40 bg-surface-1"
+        className="flex h-full min-h-0 w-full min-w-0 shrink-0 flex-col overflow-hidden bg-surface-1"
         aria-label="右侧诊断与监控"
         data-collapsed="false"
         data-wide={effectiveWide ? "true" : "false"}
       >
-        <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-divider/40 bg-surface-1 px-3.5">
+        <header className="flex h-12 shrink-0 items-center justify-between gap-2 bg-surface-1 px-3.5">
           <div className="flex min-w-0 items-center gap-2">
             <Terminal className="h-4 w-4 shrink-0 text-status-success" aria-hidden="true" />
             <span className="truncate text-sm font-semibold text-ink-primary">
@@ -263,7 +267,7 @@ export function DiagnosticsRail({
             <button
               type="button"
               onClick={handleToggleWide}
-              className="optical-btn-ghost inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-lg px-2 text-xs font-medium"
+              className="optical-btn-ghost inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-opt-md px-2 text-xs font-medium"
               aria-label={effectiveWide ? "切换为标准宽度" : "切换为宽栏"}
               title={`切换边栏宽度 (标准 / 宽栏) · 当前${effectiveWide ? "宽栏" : "标准"}`}
             >
@@ -277,7 +281,7 @@ export function DiagnosticsRail({
             <button
               type="button"
               onClick={handleCollapse}
-              className="optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+              className="optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-opt-md"
               aria-label="收起诊断侧栏"
               title="收起诊断侧栏"
             >
@@ -286,41 +290,15 @@ export function DiagnosticsRail({
           </div>
         </header>
 
-        <div
-          className="grid shrink-0 grid-cols-4 items-stretch border-b border-divider/40 bg-surface-1 px-2"
-          role="tablist"
-          aria-label="右侧监控面板筛选"
-        >
-          {RAIL_TABS.map((item) => {
-            const active = effectiveTab === item.value;
-            const badge =
-              item.value === "processes"
-                ? activeProcessCount
-                : item.value === "diagnostics" && anomalyCount > 0
-                  ? anomalyCount
-                  : null;
-            return (
-              <button
-                key={item.value}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => handleTabChange(item.value)}
-                className={tabButtonClass(active)}
-              >
-                <span className="truncate">{item.label}</span>
-                {badge !== null ? (
-                  <span
-                    className={tabBadgeClass(
-                      item.value === "diagnostics" && badge > 0 ? "danger" : "default"
-                    )}
-                  >
-                    {badge > 99 ? "99+" : badge}
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
+        <div className="shrink-0 bg-surface-1 px-3 pb-2">
+          <OpticalSegmentedControl
+            options={railOptions}
+            value={effectiveTab}
+            onChange={handleTabChange}
+            ariaLabel="右侧监控面板筛选"
+            className="w-full"
+            tabClassName="min-w-0 flex-1"
+          />
         </div>
 
         <div
