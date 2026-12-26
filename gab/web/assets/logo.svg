@@ -1,13 +1,4 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <defs>
-    <radialGradient id="gab-zenith" cx="50%" cy="22%" r="58%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.14"/>
-      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
-    </radialGradient>
-  </defs>
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="#09090c"/>
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#gab-zenith)"/>
-  <rect x="2.6" y="2.6" width="58.8" height="58.8" rx="13.4" stroke="#ffffff" stroke-opacity="0.14" stroke-width="1.2"/>
-  <polygon points="32.00,12.94 40.51,27.69 18.37,36.54" fill="#f5f5f7"/>
-  <polygon points="14.72,42.87 42.79,31.64 53.12,49.52 10.88,49.52" fill="#828290"/>
+  <polygon points="32.00,8.01 42.87,26.84 14.60,38.15" fill="#ffffff"/>
+  <polygon points="10.08,45.99 45.70,31.74 59.00,54.78 5.00,54.78" fill="#ffffff"/>
 </svg>

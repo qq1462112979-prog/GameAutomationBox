@@ -188,13 +188,12 @@ export function TopBar({
             aria-hidden="true"
           >
             <polygon
-              points="32,10 42.08,27.47 15.86,37.96"
+              points="32.00,8.01 42.87,26.84 14.60,38.15"
               fill="currentColor"
             />
             <polygon
-              points="11.81,44.98 44.62,31.85 57,53.3 7,53.3"
+              points="10.08,45.99 45.70,31.74 59.00,54.78 5.00,54.78"
               fill="currentColor"
-              fillOpacity="0.44"
             />
           </svg>
         </button>
