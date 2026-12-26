@@ -14,9 +14,11 @@ fn find_windres() -> Option<String> {
 
 fn resolve_icon_path() -> Option<PathBuf> {
     println!("cargo:rerun-if-env-changed=GAB_WINDOW_ICON_PATH");
+    println!("cargo:rerun-if-changed=../src-tauri/icons/icon.ico");
     if let Some(raw) = env::var_os("GAB_WINDOW_ICON_PATH") {
         let p = PathBuf::from(raw);
         if p.exists() {
+            println!("cargo:rerun-if-changed={}", p.display());
             return Some(p);
         }
     }

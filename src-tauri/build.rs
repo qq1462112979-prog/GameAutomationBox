@@ -5,9 +5,11 @@ use tauri_build::{try_build, Attributes, WindowsAttributes};
 
 fn resolve_window_icon() -> Option<PathBuf> {
     println!("cargo:rerun-if-env-changed=GAB_WINDOW_ICON_PATH");
+    println!("cargo:rerun-if-changed=icons/icon.ico");
     if let Some(raw) = env::var_os("GAB_WINDOW_ICON_PATH") {
         let p = PathBuf::from(raw);
         if p.exists() {
+            println!("cargo:rerun-if-changed={}", p.display());
             return Some(p);
         }
     }
@@ -15,7 +17,6 @@ fn resolve_window_icon() -> Option<PathBuf> {
     if !local.exists() {
         return None;
     }
-    println!("cargo:rerun-if-changed=icons/icon.ico");
 
     if let Ok(cwd) = env::current_dir() {
         if cwd.to_string_lossy().is_ascii() {
