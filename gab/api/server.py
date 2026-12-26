@@ -11,7 +11,7 @@ import threading
 import webbrowser  # noqa: F401 - 由 routers/system.py 复用，保留导出供单测 monkeypatch
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, List, Optional, Tuple
+from typing import Any, Coroutine, Dict, List, Optional, Set, Tuple
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
@@ -23,6 +23,7 @@ from gab.core.config import config_manager
 from gab.core.io_utils import read_app_package_version
 from gab.core.win_utils import get_resource_root
 from gab.services.config_snapshot import config_snapshot_service
+from gab.services.log_watchdog import build_log_batch_message
 from gab.services.remote_access import is_local_request, remote_auth_manager
 from gab.services.runner import runner_service
 from gab.services.scheduler import scheduler_service
@@ -37,9 +38,24 @@ def _read_app_version() -> str:
 
 
 class WSConnectionManager:
-    def __init__(self):
+    DEFAULT_SEND_TIMEOUT_SEC = 2.0
+    DEFAULT_LOG_BATCH_WINDOW_SEC = 0.06
+    DEFAULT_LOG_BATCH_MAX_SIZE = 100
+
+    def __init__(
+        self,
+        send_timeout_sec: float = DEFAULT_SEND_TIMEOUT_SEC,
+        log_batch_window_sec: float = DEFAULT_LOG_BATCH_WINDOW_SEC,
+        log_batch_max_size: int = DEFAULT_LOG_BATCH_MAX_SIZE,
+    ):
         self.active_connections: List[WebSocket] = []
         self.loop: Optional[asyncio.AbstractEventLoop] = None
+        self.send_timeout_sec: float = max(0.05, send_timeout_sec)
+        self.log_batch_window_sec: float = max(0.0, log_batch_window_sec)
+        self.log_batch_max_size: int = max(1, log_batch_max_size)
+        self._pending_logs: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
+        self._log_flush_handle: Optional[asyncio.TimerHandle] = None
+        self._background_tasks: Set[asyncio.Task[Any]] = set()
 
     async def connect(self, websocket: WebSocket):
         await websocket.accept()
@@ -49,28 +65,137 @@ class WSConnectionManager:
         if websocket in self.active_connections:
             self.active_connections.remove(websocket)
 
-    def broadcast_from_thread(self, message: dict):
-        if not self.loop or self.loop.is_closed() or not self.active_connections:
+    def _track_task(self, coro: Coroutine[Any, Any, Any]) -> None:
+        loop = self.loop
+        if not loop or loop.is_closed():
+            coro.close()
+            return
+        task = loop.create_task(coro)
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
+
+    def _cancel_log_flush_timer(self) -> None:
+        if self._log_flush_handle is not None:
+            self._log_flush_handle.cancel()
+            self._log_flush_handle = None
+
+    def _drain_pending_logs_payload(self) -> Optional[Dict[str, Any]]:
+        self._cancel_log_flush_timer()
+        if not self._pending_logs:
+            return None
+        batch = self._pending_logs
+        self._pending_logs = []
+        if len(batch) == 1:
+            return batch[0][0]
+        items = [entry for _, entry in batch]
+        return build_log_batch_message(items, timestamp=str(items[-1].get("timestamp") or ""))
+
+    def _on_log_flush_timer(self) -> None:
+        self._log_flush_handle = None
+        payload = self._drain_pending_logs_payload()
+        if payload is not None:
+            self._track_task(self._broadcast_async(payload))
+
+    def _enqueue_on_loop(self, message: Dict[str, Any]) -> None:
+        if not self.active_connections:
+            self._cancel_log_flush_timer()
+            self._pending_logs.clear()
+            return
+
+        msg_type = message.get("type")
+        if msg_type == "log" and self.log_batch_window_sec > 0.0:
+            data = message.get("data")
+            ts = str(message.get("timestamp") or "")
+            if isinstance(data, dict):
+                item: Dict[str, Any] = {
+                    "tool_id": str(data.get("tool_id") or "system"),
+                    "line": str(data.get("line") or ""),
+                    "timestamp": ts,
+                }
+            else:
+                item = {
+                    "tool_id": "system",
+                    "line": str(data or ""),
+                    "timestamp": ts,
+                }
+            self._pending_logs.append((message, item))
+            if len(self._pending_logs) >= self.log_batch_max_size:
+                payload = self._drain_pending_logs_payload()
+                if payload is not None:
+                    self._track_task(self._broadcast_async(payload))
+            elif self._log_flush_handle is None and self.loop is not None:
+                self._log_flush_handle = self.loop.call_later(
+                    self.log_batch_window_sec,
+                    self._on_log_flush_timer,
+                )
+            return
+
+        if msg_type == "logs_cleared":
+            self._cancel_log_flush_timer()
+            self._pending_logs.clear()
+            self._track_task(self._broadcast_async(message))
+            return
+
+        pending_payload = self._drain_pending_logs_payload()
+        if pending_payload is not None:
+            self._track_task(self._broadcast_pair_async(pending_payload, message))
+        else:
+            self._track_task(self._broadcast_async(message))
+
+    def broadcast_from_thread(self, message: Dict[str, Any]) -> None:
+        loop = self.loop
+        if not loop or loop.is_closed() or not self.active_connections:
             return
         try:
-            asyncio.run_coroutine_threadsafe(self._broadcast_async(message), self.loop)
+            loop.call_soon_threadsafe(self._enqueue_on_loop, message)
         except RuntimeError:
             pass
 
-    async def _broadcast_async(self, message: dict):
-        dead = []
-        for conn in list(self.active_connections):
-            try:
-                await conn.send_json(message)
-            except Exception:
-                dead.append(conn)
-        for d in dead:
-            self.disconnect(d)
+    async def flush_pending_logs_async(self) -> None:
+        """在事件循环内主动冲刷缓冲日志（便于确定性测试与生命周期收尾）"""
+        payload = self._drain_pending_logs_payload()
+        if payload is not None:
+            await self._broadcast_async(payload)
 
-    async def close_all(self):
+    async def _send_one(self, conn: WebSocket, message: Dict[str, Any]) -> Optional[WebSocket]:
+        try:
+            await asyncio.wait_for(conn.send_json(message), timeout=self.send_timeout_sec)
+            return None
+        except Exception:
+            try:
+                await asyncio.wait_for(conn.close(code=1001), timeout=0.2)
+            except Exception:
+                pass
+            return conn
+
+    async def _broadcast_pair_async(
+        self,
+        first: Dict[str, Any],
+        second: Dict[str, Any],
+    ) -> None:
+        await self._broadcast_async(first)
+        await self._broadcast_async(second)
+
+    async def _broadcast_async(self, message: Dict[str, Any]) -> None:
+        conns = list(self.active_connections)
+        if not conns:
+            return
+        results = await asyncio.gather(*(self._send_one(conn, message) for conn in conns))
+        for dead_conn in results:
+            if dead_conn is not None:
+                self.disconnect(dead_conn)
+
+    async def close_all(self) -> None:
+        self._cancel_log_flush_timer()
+        self._pending_logs.clear()
+        for task in list(self._background_tasks):
+            task.cancel()
+        if self._background_tasks:
+            await asyncio.gather(*list(self._background_tasks), return_exceptions=True)
+            self._background_tasks.clear()
         for conn in list(self.active_connections):
             try:
-                await conn.close(code=1001)
+                await asyncio.wait_for(conn.close(code=1001), timeout=0.5)
             except Exception:
                 pass
             self.disconnect(conn)
@@ -156,7 +281,6 @@ WEB_DIR = get_resource_root() / "gab" / "web"
 
 _PUBLIC_AUTH_PATHS = {
     "/api/remote/auth-status",
-    "/api/remote/status",
     "/api/remote/auth",
     "/api/remote/pair",
     "/api/remote/logout",

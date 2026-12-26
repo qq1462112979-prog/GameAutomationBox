@@ -1,5 +1,12 @@
-import { useId, useMemo, useState } from "react";
-import type { ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import {
   CalendarClock,
   ChevronRight,
@@ -12,34 +19,48 @@ import {
 import type { NavView, RunHistoryRecord } from "../../api/types.js";
 import { ToolAvatar } from "../../lib/icons.js";
 import { useCollapseMemory } from "../../lib/uiMemory.js";
-import { OpticalCollapse } from "../../optical/react/index.js";
-import { useGabStore } from "../../store/realtimeStore.js";
+import {
+  configStore,
+  focusRightRail,
+  runtimeStore,
+  setActiveTab,
+  useConfigSelector,
+  useGames,
+  useQueues,
+  useQueueState,
+  useRunHistory,
+  useSchedules,
+  useTools,
+  useToolStates,
+  useWatchdogAlerts,
+} from "../../store/index.js";
 import { HistoryLogDrawer } from "../diagnostics/HistoryLogDrawer.js";
-import { SectionHeader } from "../common/SectionHeader.js";
+import { GabBadge, GabButton, GabCollapsible, PageHeader, type GabBadgeTone } from "../ui/index.js";
 import { PipelineSection } from "./PipelineSection.js";
 import { SchedulesSection } from "./SchedulesSection.js";
 
 export interface DashboardViewProps {
-  onNavigate?: (view: NavView) => void;
+  onOpenHistoryLog?: (runId: string) => void;
+  onNavigateTab?: (tab: string) => void;
 }
 
 type MetricTone = "blue" | "green" | "info" | "danger";
 
 const METRIC_TONE_CLASS: Record<MetricTone, string> = {
-  blue: "bg-accent-bg text-accent-fg",
-  green: "bg-surface-3 text-status-success",
-  info: "bg-surface-3 text-status-info",
-  danger: "bg-surface-3 text-status-danger",
+  blue: "text-accent-fg",
+  green: "text-status-success",
+  info: "text-status-info",
+  danger: "text-status-danger",
 };
 
 interface MetricTileProps {
   label: string;
   value: string;
   subtitle: string;
+  hint?: string;
   icon: ReactNode;
   tone?: MetricTone;
-  action?: ReactNode;
-  onClick?: () => void;
+  onClick: () => void;
   ariaLabel?: string;
   title?: string;
   valueTone?: "default" | "danger";
@@ -49,69 +70,52 @@ function MetricTile({
   label,
   value,
   subtitle,
+  hint,
   icon,
   tone = "blue",
-  action,
   onClick,
   ariaLabel,
   title,
   valueTone = "default",
 }: MetricTileProps) {
   const valueClass =
-    valueTone === "danger"
-      ? "text-status-danger"
-      : "text-ink-primary";
-  const cardClass =
-    "min-w-0 rounded-opt-lg bg-surface-2 p-4 text-left transition-colors duration-150 hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/50";
-  const body = (
-    <>
+    valueTone === "danger" ? "text-status-danger" : "text-ink-primary";
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={ariaLabel ?? label}
+      title={title ?? ariaLabel ?? label}
+      className="gab-card optical-prism prism-hover group flex min-w-0 w-full cursor-pointer flex-col rounded-opt-lg p-4 text-left focus-visible:outline-[1.5px] focus-visible:outline-offset-2 focus-visible:outline-[var(--opt-focus-outline)]"
+    >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="truncate text-xs font-medium text-ink-secondary">{label}</p>
-          <p
-            className={`optical-display optical-tabular mt-1 truncate text-[26px] leading-8 tabular-nums ${valueClass}`}
-          >
+          <p className="gab-type-meta text-ink-secondary">{label}</p>
+          <p className={`gab-type-kpi optical-tabular mt-1 truncate ${valueClass}`}>
             {value}
           </p>
         </div>
         <span
-          className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-opt-md ${METRIC_TONE_CLASS[tone]}`}
+          className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-opt-md bg-surface-2 ${METRIC_TONE_CLASS[tone]}`}
           aria-hidden="true"
         >
           {icon}
         </span>
       </div>
-      <p className="mt-1 break-words text-xs leading-5 text-ink-muted">
-        {subtitle}
-      </p>
-      {action ? <div className="mt-2 flex items-center">{action}</div> : null}
-    </>
+      <div className="mt-1 flex items-center justify-between gap-2">
+        <p className="gab-type-meta min-w-0 break-words text-ink-muted">
+          {subtitle}
+        </p>
+        {hint ? (
+          <span className="gab-type-meta inline-flex shrink-0 items-center gap-0.5 text-ink-muted group-hover:text-ink-secondary">
+            {hint}
+            <ChevronRight className="h-3 w-3" aria-hidden="true" />
+          </span>
+        ) : null}
+      </div>
+    </button>
   );
-
-  if (onClick) {
-    return (
-      <button
-        type="button"
-        onClick={onClick}
-        aria-label={ariaLabel ?? label}
-        title={title ?? ariaLabel ?? label}
-        className={`${cardClass} cursor-pointer`}
-      >
-        {body}
-      </button>
-    );
-  }
-
-  return <div className={cardClass}>{body}</div>;
-}
-
-function countWindowsSynced(schedules: readonly unknown[]): number {
-  return schedules.filter((item) => {
-    if (typeof item !== "object" || item === null) return false;
-    return (
-      (item as { sync_to_windows?: unknown }).sync_to_windows === true
-    );
-  }).length;
 }
 
 interface HistoryRecordExtras extends RunHistoryRecord {
@@ -123,21 +127,19 @@ function historyCommandLine(record: RunHistoryRecord): string {
   return typeof raw === "string" ? raw.trim() : "";
 }
 
-interface HistoryStatusMeta {
+function historyStatusMeta(record: RunHistoryRecord): {
   label: string;
-  badge: string;
-}
-
-function historyStatusMeta(record: RunHistoryRecord): HistoryStatusMeta {
+  tone: GabBadgeTone;
+} {
   const status = (record.status || "").toLowerCase();
   if (status === "completed" || status === "success" || status === "done") {
-    return { label: "正常完成 (0)", badge: "gab-badge-green" };
+    return { label: "正常完成 (0)", tone: "success" };
   }
   if (status === "running" || status === "started") {
-    return { label: "运行中", badge: "gab-badge-blue" };
+    return { label: "运行中", tone: "running" };
   }
   if (status === "stuck") {
-    return { label: "卡死拦截", badge: "gab-badge-red" };
+    return { label: "卡死拦截", tone: "danger" };
   }
   if (status === "failed" || status === "error") {
     const code = record.exit_code;
@@ -146,16 +148,17 @@ function historyStatusMeta(record: RunHistoryRecord): HistoryStatusMeta {
         typeof code === "number" && Number.isFinite(code)
           ? `异常 (${code})`
           : "异常",
-      badge: "gab-badge-red",
+      tone: "danger",
     };
   }
-  if (status === "terminated" || status === "cancelled" || status === "aborted") {
-    return { label: "手动终止", badge: "gab-badge-gray" };
+  if (
+    status === "terminated" ||
+    status === "cancelled" ||
+    status === "aborted"
+  ) {
+    return { label: "手动终止", tone: "neutral" };
   }
-  return {
-    label: record.status || "未知",
-    badge: "gab-badge-gray",
-  };
+  return { label: record.status || "未知", tone: "neutral" };
 }
 
 function formatHistoryDuration(seconds: number | undefined): string {
@@ -165,29 +168,56 @@ function formatHistoryDuration(seconds: number | undefined): string {
   return `${Math.round(seconds)}s`;
 }
 
-/**
- * Dashboard main view: compact Z1 KPI strip above the borderless Z1 pipeline,
- * schedules, and collapsible run-history sections driven by the realtime store.
- */
-export function DashboardView({ onNavigate }: DashboardViewProps) {
-  const store = useGabStore();
-  const {
-    state,
-    refreshState,
-    focusRightSection,
-    toolIconRevisions,
-    globalToolIconRevision,
-  } = store;
+export function DashboardView({
+  onOpenHistoryLog,
+  onNavigateTab,
+}: DashboardViewProps = {}) {
+  const tools = useTools();
+  const games = useGames();
+  const queues = useQueues();
+  const schedules = useSchedules();
+  const toolStates = useToolStates();
+  const queueState = useQueueState();
+  const history = useRunHistory();
+  const anomalies = useWatchdogAlerts();
+  const toolIconRevisions = useConfigSelector((s) => s.toolIconRevisions);
+  const globalToolIconRevision = useConfigSelector(
+    (s) => s.globalToolIconRevision,
+  );
+
+  const [pipelineOpen, setPipelineOpen] = useCollapseMemory(
+    "dashboard_pipeline",
+    true,
+  );
+  const [schedulesOpen, setSchedulesOpen] = useCollapseMemory(
+    "dashboard_schedules",
+    true,
+  );
   const [historyOpen, setHistoryOpen] = useCollapseMemory(
     "dashboard_history",
-    true
+    true,
   );
-  const [selectedHistory, setSelectedHistory] =
-    useState<RunHistoryRecord | null>(null);
-  const historyBodyId = useId();
+  const [localHistoryRunId, setLocalHistoryRunId] = useState<string | null>(
+    null,
+  );
+  const [refreshing, setRefreshing] = useState(false);
 
-  const queues = state.config?.queues ?? [];
-  const queueState = state.queue_state ?? { running: false };
+  const pipelineRef = useRef<HTMLElement | null>(null);
+  const schedulesRef = useRef<HTMLElement | null>(null);
+  const scrollFrameRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (
+        scrollFrameRef.current !== null &&
+        typeof cancelAnimationFrame === "function"
+      ) {
+        cancelAnimationFrame(scrollFrameRef.current);
+        scrollFrameRef.current = null;
+      }
+    };
+  }, []);
+
   const queueRunning = Boolean(queueState.running);
   const waitSeconds = Number(queueState.wait_remaining_seconds ?? 0);
   const queueStatusLabel = queueRunning
@@ -195,81 +225,131 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
       ? "队列等待"
       : "正在执行"
     : "空闲待命";
-  const queueBadgeClass = queueRunning
+  const queueBadgeTone: GabBadgeTone = queueRunning
     ? waitSeconds > 0
-      ? "gab-badge-amber"
-      : "gab-badge-blue"
-    : "gab-badge-gray";
-  const queueStatusDot = queueRunning
-    ? waitSeconds > 0
-      ? "bg-status-warning"
-      : "bg-status-info"
-    : "bg-ink-muted";
+      ? "warning"
+      : "running"
+    : "neutral";
 
   const activeQueue =
     queues.find((queue) => {
-      if (
-        typeof queueState.queue_id === "string" &&
-        queueState.queue_id.length > 0 &&
-        queue.id === queueState.queue_id
-      ) {
-        return true;
-      }
+      if (queueState.queue_id && queue.id === queueState.queue_id) return true;
       return Boolean(queueState.queue_name) && queue.name === queueState.queue_name;
     }) ?? queues[0];
 
-  const schedules = state.config?.schedules ?? [];
-  const totalSchedules = schedules.length;
-  const enabledSchedules = schedules.filter(
-    (schedule) => schedule.enabled !== false
+  const enabledSchedules = schedules.filter((s) => s.enabled !== false).length;
+  const windowsSynced = schedules.filter((s) => s.sync_to_windows === true).length;
+  const runningCount = Object.values(toolStates).filter(
+    (item) => item?.run_kind !== "service",
   ).length;
-  const windowsSynced = countWindowsSynced(schedules);
-
-  const tools = state.config?.tools ?? [];
-  const toolCount = tools.length;
-  const gameCount = state.config?.games?.length ?? 0;
-
-  const runningCount = Object.values(state.running_tools ?? {}).filter(
-    (item) => item?.run_kind !== "service"
-  ).length;
-  const anomalies = state.anomalies ?? [];
   const anomalyCount = anomalies.length;
+  const visibleHistory = useMemo(() => history.slice(0, 20), [history]);
 
-  const history = state.history ?? [];
-  const visibleHistory = history.slice(0, 20);
   const toolMap = useMemo(() => {
     const map = new Map<string, (typeof tools)[number]>();
     for (const tool of tools) map.set(tool.id, tool);
     return map;
   }, [tools]);
 
-  return (
-    <div className="space-y-5" data-testid="view-dashboard">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-base font-semibold tracking-tight text-ink-primary sm:text-lg">
-            运行总览
-          </h1>
-          <p className="mt-1 text-[13px] text-ink-secondary">
-            自动化流水线、定时计划与最近运行记录一览
-          </p>
-        </div>
-        <span
-          data-testid="dashboard-queue-status"
-          title={
-            queueRunning && waitSeconds > 0
-              ? `步间等待 (${waitSeconds}s)`
-              : queueStatusLabel
+  const handleOpenHistory = (runId: string) => {
+    if (onOpenHistoryLog) {
+      onOpenHistoryLog(runId);
+    } else {
+      setLocalHistoryRunId(runId);
+    }
+  };
+
+  const handleNavigateTools = () => {
+    if (onNavigateTab) {
+      onNavigateTab("tools");
+    } else {
+      setActiveTab("tools" as NavView);
+    }
+  };
+
+  const openAndScroll = useCallback(
+    (
+      targetRef: RefObject<HTMLElement | null>,
+      openSetter: (next: boolean) => void,
+    ) => {
+      openSetter(true);
+
+      const runScroll = () => {
+        const el = targetRef.current;
+        if (!el) return;
+        if (typeof el.scrollIntoView === "function") {
+          try {
+            el.scrollIntoView({ behavior: "smooth", block: "start" });
+          } catch {
+            el.scrollIntoView();
           }
-          className={`gab-badge ${queueBadgeClass}`}
-        >
+        }
+      };
+      if (
+        scrollFrameRef.current !== null &&
+        typeof cancelAnimationFrame === "function"
+      ) {
+        cancelAnimationFrame(scrollFrameRef.current);
+      }
+      if (typeof requestAnimationFrame === "function") {
+        scrollFrameRef.current = requestAnimationFrame(() => {
+          scrollFrameRef.current = null;
+          runScroll();
+        });
+      } else {
+        runScroll();
+      }
+    },
+    [],
+  );
+
+  const handleOpenPipeline = useCallback(() => {
+    openAndScroll(pipelineRef, setPipelineOpen);
+  }, [openAndScroll, setPipelineOpen]);
+
+  const handleOpenSchedules = useCallback(() => {
+    openAndScroll(schedulesRef, setSchedulesOpen);
+  }, [openAndScroll, setSchedulesOpen]);
+
+  const handleRunningTasksClick = () => {
+    if (queueRunning) {
+      handleOpenPipeline();
+    }
+    focusRightRail("cockpit");
+  };
+
+  const handleRefreshHistory = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        configStore.refreshConfig(),
+        runtimeStore.refreshRuntime(),
+      ]);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4" data-testid="view-dashboard">
+      <PageHeader
+        title="运行总览"
+        meta={
           <span
-            className={`h-1.5 w-1.5 shrink-0 rounded-full ${queueStatusDot}`}
-            aria-hidden="true"
-          />
-          {queueStatusLabel}
-        </span>
-      </header>
+            data-testid="dashboard-queue-status"
+            title={
+              queueRunning && waitSeconds > 0
+                ? `步间等待 (${waitSeconds}s)`
+                : queueStatusLabel
+            }
+          >
+            <GabBadge tone={queueBadgeTone} dot mono>
+              {queueStatusLabel}
+            </GabBadge>
+          </span>
+        }
+      />
 
       <section
         aria-label="关键指标"
@@ -277,21 +357,13 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
       >
         <MetricTile
           label="已纳管工具"
-          value={String(toolCount)}
-          subtitle={`${gameCount} 个游戏`}
+          value={String(tools.length)}
+          subtitle={`${games.length} 个游戏`}
           icon={<Terminal className="h-[18px] w-[18px]" aria-hidden="true" />}
           tone="blue"
-          action={
-            toolCount === 0 ? (
-              <button
-                type="button"
-                onClick={() => onNavigate?.("tools")}
-                className="gab-btn gab-btn-blue-outline gab-btn-sm whitespace-nowrap"
-              >
-                前往脚本库
-              </button>
-            ) : undefined
-          }
+          onClick={handleNavigateTools}
+          ariaLabel="已纳管工具"
+          title="前往脚本库"
         />
         <MetricTile
           label="运行中任务"
@@ -303,15 +375,21 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
           }
           icon={<Play className="h-[18px] w-[18px]" aria-hidden="true" />}
           tone="green"
+          onClick={handleRunningTasksClick}
+          ariaLabel="运行中任务"
+          title={queueRunning ? "定位运行中的流水线并查看运行驾驶舱" : "查看运行驾驶舱"}
         />
         <MetricTile
           label="启用中的计划"
-          value={`${enabledSchedules} / ${totalSchedules}`}
+          value={`${enabledSchedules} / ${schedules.length}`}
           subtitle={`${windowsSynced} 个已同步 Windows`}
           icon={
             <CalendarClock className="h-[18px] w-[18px]" aria-hidden="true" />
           }
           tone="info"
+          onClick={handleOpenSchedules}
+          ariaLabel="启用中的计划"
+          title="查看多周期定时计划"
         />
         <MetricTile
           label="累计拦截异常"
@@ -320,181 +398,220 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
           icon={<ShieldAlert className="h-[18px] w-[18px]" aria-hidden="true" />}
           tone="danger"
           valueTone={anomalyCount > 0 ? "danger" : "default"}
-          onClick={() => focusRightSection?.("diagnostics")}
+          onClick={() => focusRightRail("diagnostics")}
           ariaLabel="累计拦截异常"
           title="查看异常诊断"
         />
       </section>
 
-      <PipelineSection />
-      <SchedulesSection />
-
-      <section className="overflow-hidden rounded-opt-lg bg-surface-2" aria-label="运行历史记录">
-        <SectionHeader
-          collapsible
-          open={historyOpen}
-          onToggle={() => setHistoryOpen(!historyOpen)}
-          icon={<History className="h-4 w-4" />}
-          title="运行历史记录"
-          ariaLabel={historyOpen ? "收起运行历史记录" : "展开运行历史记录"}
-          badge={
-            <span className="gab-badge gab-badge-gray optical-tabular font-mono tabular-nums">
-              {history.length} 条记录
-            </span>
-          }
-          actions={
-            <button
-              type="button"
-              onClick={() => {
-                void refreshState?.();
-              }}
-              aria-label="刷新历史记录"
-              title="刷新历史记录"
-              className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-opt-md"
-            >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          }
-        />
-
-        <OpticalCollapse open={historyOpen}>
-          <div id={historyBodyId} className="px-4 pb-4">
-            <div className="overflow-x-auto gab-scroll-thin">
-              <table className="optical-table w-full min-w-[720px] border-collapse text-left">
-                <thead className="text-xs font-medium text-ink-secondary">
-                  <tr className="bg-surface-1">
-                    <th scope="col" className="whitespace-nowrap px-3 py-2.5 font-medium">
-                      脚本工具
-                    </th>
-                    <th scope="col" className="whitespace-nowrap px-3 py-2.5 font-medium">
-                      启动时间
-                    </th>
-                    <th scope="col" className="whitespace-nowrap px-3 py-2.5 font-medium">
-                      结束时间
-                    </th>
-                    <th scope="col" className="whitespace-nowrap px-3 py-2.5 font-medium">
-                      耗时
-                    </th>
-                    <th scope="col" className="whitespace-nowrap px-3 py-2.5 font-medium">
-                      命令 / 参数
-                    </th>
-                    <th scope="col" className="whitespace-nowrap px-3 py-2.5 font-medium">
-                      状态
-                    </th>
-                    <th
-                      scope="col"
-                      className="w-8 px-2 py-2.5"
-                      aria-label="日志"
-                    />
+      <div className="divide-y divide-divider">
+        <div className="pb-3 first:pt-0">
+          <PipelineSection
+            open={pipelineOpen}
+            onOpenChange={setPipelineOpen}
+            sectionRef={pipelineRef}
+          />
+        </div>
+        <div className="py-3">
+          <SchedulesSection
+            open={schedulesOpen}
+            onOpenChange={setSchedulesOpen}
+            sectionRef={schedulesRef}
+          />
+        </div>
+        <div className="pt-3">
+          <GabCollapsible
+            title="运行历史记录"
+            icon={<History className="h-4 w-4" />}
+            ariaLabel="运行历史记录"
+            meta={
+              <span className="optical-tabular font-mono">
+                {history.length} 条记录
+              </span>
+            }
+            actions={
+              <GabButton
+                variant="ghost"
+                size="md"
+                iconOnly
+                onClick={() => {
+                  void handleRefreshHistory();
+                }}
+                disabled={refreshing}
+                aria-label="刷新历史记录"
+                title="刷新历史记录"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+                  aria-hidden="true"
+                />
+              </GabButton>
+            }
+            open={historyOpen}
+            onOpenChange={setHistoryOpen}
+            surface="plain"
+            bodyClassName="pt-2.5"
+          >
+            <div className="pb-2">
+          {/* Intentionally NO overscroll-contain so vertical wheel scroll chains naturally to page */}
+          <div className="overflow-x-auto border-t border-b border-divider gab-scroll-thin">
+            <table className="optical-table w-full min-w-[720px] border-collapse text-left">
+              <thead className="text-[11px] font-mono text-ink-subtle">
+                <tr className="border-b border-divider">
+                  <th
+                    scope="col"
+                    className="whitespace-nowrap px-3 py-2.5 font-medium"
+                  >
+                    脚本工具
+                  </th>
+                  <th
+                    scope="col"
+                    className="whitespace-nowrap px-3 py-2.5 font-medium"
+                  >
+                    启动时间
+                  </th>
+                  <th
+                    scope="col"
+                    className="whitespace-nowrap px-3 py-2.5 font-medium"
+                  >
+                    结束时间
+                  </th>
+                  <th
+                    scope="col"
+                    className="whitespace-nowrap px-3 py-2.5 font-medium"
+                  >
+                    耗时
+                  </th>
+                  <th
+                    scope="col"
+                    className="whitespace-nowrap px-3 py-2.5 font-medium"
+                  >
+                    命令 / 参数
+                  </th>
+                  <th
+                    scope="col"
+                    className="whitespace-nowrap px-3 py-2.5 font-medium"
+                  >
+                    状态
+                  </th>
+                  <th
+                    scope="col"
+                    className="w-8 px-2 py-2.5"
+                    aria-label="日志"
+                  />
+                </tr>
+              </thead>
+              <tbody>
+                {visibleHistory.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={7}
+                      className="gab-type-meta px-3 py-8 text-center text-ink-muted"
+                    >
+                      暂无运行记录，可点击上方流水线【立即执行】。
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {visibleHistory.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={7}
-                        className="px-3 py-8 text-center text-xs text-ink-muted"
-                      >
-                        暂无运行记录，可点击顶部【一键启动日常序列】。
-                      </td>
-                    </tr>
-                    ) : (
-                      visibleHistory.map((record) => {
-                        const tool = record.tool_id
-                          ? toolMap.get(record.tool_id)
-                          : undefined;
-                        const avatarTool =
-                          tool ??
-                          (record.tool_id
-                            ? { id: record.tool_id, name: record.tool_name }
-                            : null);
-                        const revision =
-                          (record.tool_id
-                            ? toolIconRevisions?.[record.tool_id]
-                            : undefined) ??
-                          globalToolIconRevision ??
-                          0;
-                        const statusMeta = historyStatusMeta(record);
-                        const commandLine = historyCommandLine(record);
-                        return (
-                          <tr
-                            key={record.run_id}
-                            onClick={() => setSelectedHistory(record)}
-                            tabIndex={0}
-                            role="button"
-                            aria-label={`查看 ${record.tool_name || record.tool_id || "未知任务"} 运行日志`}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" || e.key === " ") {
-                                e.preventDefault();
-                                setSelectedHistory(record);
-                              }
-                            }}
-                            className="group cursor-pointer transition-colors duration-150 hover:bg-surface-3 focus-visible:outline-none focus-visible:bg-surface-3"
-                          >
-                            <td className="px-3 py-2.5 align-middle">
-                              <div className="flex min-w-0 items-center gap-2">
-                                <ToolAvatar
-                                  tool={avatarTool}
-                                  size={24}
-                                  revision={revision}
-                                />
-                                <span
-                                  className="truncate text-[13px] font-medium text-ink-primary"
-                                  title={record.tool_name || record.tool_id || "未知任务"}
-                                >
-                                  {record.tool_name || record.tool_id || "未知任务"}
-                                </span>
-                              </div>
-                            </td>
-                            <td className="optical-tabular whitespace-nowrap px-3 py-2.5 align-middle font-mono text-xs tabular-nums text-ink-secondary">
-                              {record.start_time || "-"}
-                            </td>
-                            <td className="optical-tabular whitespace-nowrap px-3 py-2.5 align-middle font-mono text-xs tabular-nums text-ink-secondary">
-                              {record.end_time || "-"}
-                            </td>
-                            <td className="optical-tabular whitespace-nowrap px-3 py-2.5 align-middle font-mono text-xs tabular-nums text-ink-secondary">
-                              {formatHistoryDuration(record.duration_seconds)}
-                            </td>
-                            <td className="px-3 py-2.5 align-middle">
-                              <code
-                                className="block max-w-[220px] truncate rounded-opt-sm bg-surface-3 px-1.5 py-0.5 font-mono text-xs text-ink-secondary"
-                                title={commandLine || undefined}
-                              >
-                                {commandLine || "-"}
-                              </code>
-                            </td>
-                            <td className="px-3 py-2.5 align-middle">
-                              <span
-                                className={`gab-badge ${statusMeta.badge}`}
-                              >
-                                <span
-                                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-current"
-                                  aria-hidden="true"
-                                />
-                                {statusMeta.label}
-                              </span>
-                            </td>
-                            <td className="w-8 px-2 py-2.5 align-middle">
-                              <ChevronRight
-                                className="h-3.5 w-3.5 text-ink-muted transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-ink-primary"
-                                aria-hidden="true"
-                              />
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-          </div>
-        </OpticalCollapse>
-      </section>
+                ) : (
+                  visibleHistory.map((record) => {
+                    const tool = record.tool_id
+                      ? toolMap.get(record.tool_id)
+                      : undefined;
+                    const avatarTool =
+                      tool ??
+                      (record.tool_id
+                        ? { id: record.tool_id, name: record.tool_name }
+                        : null);
+                    const revision =
+                      (record.tool_id
+                        ? toolIconRevisions?.[record.tool_id]
+                        : undefined) ??
+                      globalToolIconRevision ??
+                      0;
+                    const statusMeta = historyStatusMeta(record);
+                    const commandLine = historyCommandLine(record);
 
-      <HistoryLogDrawer
-        record={selectedHistory}
-        onClose={() => setSelectedHistory(null)}
-      />
+                    return (
+                      <tr
+                        key={record.run_id}
+                        onClick={() => handleOpenHistory(record.run_id)}
+                        tabIndex={0}
+                        role="button"
+                        aria-label={`查看 ${record.tool_name || record.tool_id || "未知任务"} 运行日志`}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            handleOpenHistory(record.run_id);
+                          }
+                        }}
+                        className="group cursor-pointer focus-visible:outline-[1.5px] focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--opt-focus-outline)]"
+                      >
+                        <td className="px-3 py-2.5 align-middle">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <ToolAvatar
+                              tool={avatarTool}
+                              size={24}
+                              revision={revision}
+                            />
+                            <span
+                              className="gab-type-body truncate font-medium text-ink-primary"
+                              title={
+                                record.tool_name ||
+                                record.tool_id ||
+                                "未知任务"
+                              }
+                            >
+                              {record.tool_name ||
+                                record.tool_id ||
+                                "未知任务"}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="optical-tabular whitespace-nowrap px-3 py-2.5 align-middle font-mono text-xs tabular-nums text-ink-secondary">
+                          {record.start_time || "-"}
+                        </td>
+                        <td className="optical-tabular whitespace-nowrap px-3 py-2.5 align-middle font-mono text-xs tabular-nums text-ink-secondary">
+                          {record.end_time || "-"}
+                        </td>
+                        <td className="optical-tabular whitespace-nowrap px-3 py-2.5 align-middle font-mono text-xs tabular-nums text-ink-secondary">
+                          {formatHistoryDuration(record.duration_seconds)}
+                        </td>
+                        <td className="px-3 py-2.5 align-middle">
+                          <code
+                            className="block max-w-[220px] truncate rounded-opt-sm bg-surface-3 px-1.5 py-0.5 font-mono text-xs text-ink-secondary"
+                            title={commandLine || undefined}
+                          >
+                            {commandLine || "-"}
+                          </code>
+                        </td>
+                        <td className="px-3 py-2.5 align-middle">
+                          <GabBadge tone={statusMeta.tone} size="sm" dot>
+                            {statusMeta.label}
+                          </GabBadge>
+                        </td>
+                        <td className="w-8 px-2 py-2.5 align-middle">
+                          <ChevronRight
+                            className="h-3.5 w-3.5 text-ink-muted transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-ink-primary"
+                            aria-hidden="true"
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </GabCollapsible>
+        </div>
+      </div>
+
+      {!onOpenHistoryLog ? (
+        <HistoryLogDrawer
+          runId={localHistoryRunId}
+          onClose={() => setLocalHistoryRunId(null)}
+        />
+      ) : null}
     </div>
   );
 }

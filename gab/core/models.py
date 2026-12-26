@@ -337,27 +337,10 @@ class ToolConfig(BaseModel):
 
 
 class SequenceStep(BaseModel):
-    """序列化执行的单个步骤"""
+    """序列化执行的单个步骤 (仅引用流程卡，运行参数完全以 ToolConfig 为唯一事实源)"""
     step_id: str = Field(default_factory=lambda: str(uuid.uuid4())[:8])
     tool_id: str = Field(..., description="关联的 ToolConfig ID")
-    enabled: bool = True
-    param_mode: str = Field(
-        default="preset",
-        description="启动参数来源模式: 'preset' (跟随脚本库预设) 或 'custom' (使用自定义覆盖参数)"
-    )
-    override_args: str = Field(default="", description="自定义覆盖启动参数 (仅在 param_mode='custom' 时生效)")
-    use_gui_mode: bool = Field(default=False, description="是否使用 GUI 程序配合自启动参数运行")
-    wait_after_seconds: int = Field(default=10, description="该任务完成后等待多少秒再启动下一个任务")
-
-    @model_validator(mode="before")
-    @classmethod
-    def _ensure_param_mode(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            cleaned = dict(data)
-            if not cleaned.get("param_mode"):
-                cleaned["param_mode"] = "preset"
-            return cleaned
-        return data
+    wait_after_seconds: int = Field(default=0, ge=0, description="该任务完成后等待多少秒再启动下一个任务")
 
 
 class TaskQueueConfig(BaseModel):

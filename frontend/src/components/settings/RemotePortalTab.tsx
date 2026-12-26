@@ -5,26 +5,21 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
-  Globe,
+  Loader2,
   LogOut,
   QrCode,
   RefreshCw,
   RotateCw,
-  Save,
   ShieldCheck,
   Sparkles,
   TriangleAlert,
 } from "lucide-react";
 import {
-  ApiError,
   allowRemoteFirewall,
-  apiGet,
   createRemotePairingQr,
   generateRemotePin,
   getRemoteInfo,
   logoutRemote,
-  openExternalUrl,
-  restartRemoteServer,
   saveRemoteConfig,
 } from "../../api/client.js";
 import type {
@@ -33,75 +28,34 @@ import type {
   RemoteInfoResponse,
   RemotePairingQrResponse,
 } from "../../api/types.js";
+import { useAutoSave } from "../../hooks/useAutoSave.js";
+import { useBackendRestart } from "../../hooks/useBackendRestart.js";
 import {
   OpticalCollapse,
   OpticalSelect,
   type OpticalSelectOption,
 } from "../../optical/react/index.js";
-import { SectionHeader } from "../common/SectionHeader.js";
-import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
-import { ConfirmDialog } from "../shell/ConfirmDialog.js";
-
-function describeError(error: unknown, fallback: string): string {
-  if (error instanceof ApiError) {
-    return error.status > 0
-      ? `${fallback} (${error.status}): ${error.message}`
-      : `${fallback}: ${error.message}`;
-  }
-  if (error instanceof Error) {
-    return `${fallback}: ${error.message}`;
-  }
-  return fallback;
-}
-
-interface SettingSwitchRowProps {
-  label: string;
-  description?: string;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (next: boolean) => void;
-}
-
-function SettingSwitchRow({
-  label,
-  description,
-  checked,
-  disabled = false,
-  onChange,
-}: SettingSwitchRowProps) {
-  const labelId = useId();
-  return (
-    <div className="flex items-start justify-between gap-3 py-2 first:pt-0 last:pb-0">
-      <div className="min-w-0">
-        <p id={labelId} className="text-xs font-medium text-ink-primary">
-          {label}
-        </p>
-        {description ? (
-          <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">
-            {description}
-          </p>
-        ) : null}
-      </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-labelledby={labelId}
-        disabled={disabled}
-        onClick={() => onChange(!checked)}
-        className="optical-switch mt-0.5 shrink-0 disabled:cursor-not-allowed"
-      />
-    </div>
-  );
-}
+import { configStore, runtimeStore } from "../../store/index.js";
+import { AutoSaveStatusIndicator } from "../tools/AutoSaveStatus.js";
+import { useConfirm, useToast } from "../overlay/index.js";
+import {
+  Field,
+  SectionGroup,
+  SwitchRow,
+  describeError,
+  openExternalUrl,
+} from "../ui/FormPrimitives.js";
+import { GabBadge, GabButton, OpticalInput } from "../ui/index.js";
 
 /**
- * Phase 2C Remote Portal panel: LAN / mobile PWA pairing, PIN security,
- * firewall allow-listing and backend server restart controls.
+ * Remote Portal & Mobile PWA pairing tab:
+ * - Never fires QR/pairing API calls on unsaved draft edits.
+ * - Properly handles TTL expiry (no bogus `0s` badge when TTL is absent or expired).
+ * - Immediately synchronizes `configStore` and `runtimeStore` after mutations/logout.
  */
 export function RemotePortalTab() {
-  const toast = useGabToast();
-  const { refreshState } = useGabStore();
+  const confirm = useConfirm();
+  const toast = useToast();
   const pinInputId = useId();
   const ttlInputId = useId();
   const customUrlInputId = useId();
@@ -110,6 +64,7 @@ export function RemotePortalTab() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  // Local editable draft state (decoupled from saved `info` so edits never trigger QR calls)
   const [enabled, setEnabled] = useState(false);
   const [requirePin, setRequirePin] = useState(true);
   const [pinCode, setPinCode] = useState("");
@@ -117,11 +72,8 @@ export function RemotePortalTab() {
   const [ttlDraft, setTtlDraft] = useState("168");
   const [customUrl, setCustomUrl] = useState("");
 
-  const [saving, setSaving] = useState(false);
   const [generatingPin, setGeneratingPin] = useState(false);
   const [allowingFirewall, setAllowingFirewall] = useState(false);
-  const [restarting, setRestarting] = useState(false);
-  const [restartConfirmOpen, setRestartConfirmOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
   const [selectedEndpointId, setSelectedEndpointId] = useState("");
@@ -129,21 +81,40 @@ export function RemotePortalTab() {
   const [qrBusy, setQrBusy] = useState(false);
   const [qrError, setQrError] = useState<string | null>(null);
   const [qrResult, setQrResult] = useState<RemotePairingQrResponse | null>(null);
-  const [qrRemaining, setQrRemaining] = useState(0);
-
+  const [qrRemaining, setQrRemaining] = useState<number | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const requestSeqRef = useRef(0);
   const qrSeqRef = useRef(0);
   const copyTimerRef = useRef<number | null>(null);
+  const formRef = useRef({
+    enabled: false,
+    requirePin: true,
+    pinCode: "",
+    ttlDraft: "168",
+    customUrl: "",
+  });
+  formRef.current = { enabled, requirePin, pinCode, ttlDraft, customUrl };
+  const infoRef = useRef<RemoteInfoResponse | null>(null);
+  infoRef.current = info;
 
   const applyInfo = useCallback((next: RemoteInfoResponse) => {
+    infoRef.current = next;
     setInfo(next);
-    setEnabled(Boolean(next.enabled));
-    setRequirePin(Boolean(next.require_pin));
-    setPinCode(next.pin_code ?? "");
-    setTtlDraft(String(next.token_ttl_hours ?? 168));
-    setCustomUrl(next.custom_remote_url ?? "");
+    runtimeStore.setRemoteStatus(next);
+    const nextFields = {
+      enabled: Boolean(next.enabled),
+      requirePin: Boolean(next.require_pin),
+      pinCode: next.pin_code ?? "",
+      ttlDraft: String(next.token_ttl_hours ?? 168),
+      customUrl: next.custom_remote_url ?? "",
+    };
+    formRef.current = nextFields;
+    setEnabled(nextFields.enabled);
+    setRequirePin(nextFields.requirePin);
+    setPinCode(nextFields.pinCode);
+    setTtlDraft(nextFields.ttlDraft);
+    setCustomUrl(nextFields.customUrl);
     const endpoints = next.endpoints ?? [];
     setSelectedEndpointId((prev) => {
       if (prev && endpoints.some((endpoint) => endpoint.id === prev)) {
@@ -190,14 +161,49 @@ export function RemotePortalTab() {
     };
   }, []);
 
-  const qrRemainingActive = qrRemaining > 0;
+  // Countdown timer: only runs while `qrRemaining` is strictly positive, clears immediately at 0.
+  const qrCountdownRunning = qrRemaining !== null && qrRemaining > 0;
   useEffect(() => {
-    if (!qrRemainingActive) return;
+    if (!qrCountdownRunning) return;
     const timer = window.setInterval(() => {
-      setQrRemaining((prev) => (prev > 0 ? prev - 1 : 0));
+      setQrRemaining((prev) => {
+        if (prev === null || prev <= 1) {
+          window.clearInterval(timer);
+          return 0;
+        }
+        return prev - 1;
+      });
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [qrRemainingActive]);
+  }, [qrCountdownRunning]);
+
+  const { restarting, attempt, restart } = useBackendRestart({
+    onReady: async () => {
+      await Promise.all([
+        configStore.refreshConfig().catch(() => null),
+        loadInfo({ silent: true }),
+      ]);
+      toast.push({
+        tone: "success",
+        title: "监听服务已重启并生效",
+        description: "已重新连接 GAB 后台服务。",
+      });
+    },
+    onTimeout: () => {
+      toast.push({
+        tone: "warning",
+        title: "等待后端恢复超时",
+        description: "请稍后手动刷新页面确认服务状态。",
+      });
+    },
+    onError: (err) => {
+      toast.push({
+        tone: "error",
+        title: "重启后端服务失败",
+        description: describeError(err, "请稍后重试"),
+      });
+    },
+  });
 
   const isLocal = info?.is_local === true;
   const endpoints = useMemo<readonly RemoteEndpointItem[]>(
@@ -205,13 +211,28 @@ export function RemotePortalTab() {
     [info]
   );
   const endpointOptions = useMemo<readonly OpticalSelectOption<string>[]>(
-    () => endpoints.map((endpoint) => ({ value: endpoint.id, label: endpoint.label })),
+    () =>
+      endpoints.map((endpoint) => ({
+        value: endpoint.id,
+        label: endpoint.label,
+      })),
     [endpoints]
   );
   const selectedEndpoint: RemoteEndpointItem | null =
     endpoints.find((endpoint) => endpoint.id === selectedEndpointId) ??
     endpoints[0] ??
     null;
+
+  const hasUnsavedChanges = useMemo(() => {
+    if (!info) return false;
+    return (
+      enabled !== Boolean(info.enabled) ||
+      requirePin !== Boolean(info.require_pin) ||
+      pinCode.trim() !== (info.pin_code ?? "").trim() ||
+      ttlDraft.trim() !== String(info.token_ttl_hours ?? 168) ||
+      customUrl.trim() !== (info.custom_remote_url ?? "").trim()
+    );
+  }, [customUrl, enabled, info, pinCode, requirePin, ttlDraft]);
 
   const listenAddress = info
     ? `${info.runtime_listen_host ?? "—"}:${info.runtime_port ?? "—"}`
@@ -220,6 +241,9 @@ export function RemotePortalTab() {
   const qrSrc = qrResult?.svg
     ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(qrResult.svg)}`
     : null;
+  const qrHasTtl =
+    typeof qrResult?.ttl_seconds === "number" && qrResult.ttl_seconds > 0;
+  const qrExpired = qrHasTtl && qrRemaining === 0;
 
   const handleCopy = useCallback(
     async (key: string, text: string, label: string) => {
@@ -238,8 +262,8 @@ export function RemotePortalTab() {
           copyTimerRef.current = null;
         }, 1800);
       } catch (error) {
-        toast({
-          type: "error",
+        toast.push({
+          tone: "error",
           title: `${label}复制失败`,
           description: describeError(error, "剪贴板不可用"),
         });
@@ -248,60 +272,162 @@ export function RemotePortalTab() {
     [toast]
   );
 
-  const handleSave = useCallback(async () => {
-    if (!isLocal || saving) return;
-    const parsedTtl = Number.parseInt(ttlDraft.trim(), 10);
-    const ttl = Number.isFinite(parsedTtl)
-      ? Math.min(8760, Math.max(1, parsedTtl))
-      : 168;
-    const payload: RemoteConfigPayload = {
-      enabled,
-      require_pin: requirePin,
-      pin_code: pinCode.trim(),
-      custom_remote_url: customUrl.trim(),
-      token_ttl_hours: ttl,
-    };
-    setSaving(true);
-    try {
+  const handleGenerateQr = useCallback(
+    async (overrideWithPairingCode?: boolean) => {
+      if (!selectedEndpoint) return;
+      const seq = ++qrSeqRef.current;
+      const usePairingCode =
+        isLocal && (overrideWithPairingCode ?? withPairingCode);
+      setQrBusy(true);
+      setQrError(null);
+      setQrResult(null);
+      setQrRemaining(null);
+      try {
+        const res = await createRemotePairingQr({
+          base_url: selectedEndpoint.base_url,
+          with_pairing_code: usePairingCode,
+        });
+        if (seq !== qrSeqRef.current) return;
+        if (!res || typeof res !== "object") return;
+        if (res.success === false) {
+          setQrError(res.error || "生成配对二维码失败");
+          return;
+        }
+        setQrResult(res);
+        const ttl =
+          typeof res.ttl_seconds === "number" && res.ttl_seconds > 0
+            ? Math.floor(res.ttl_seconds)
+            : null;
+        setQrRemaining(ttl);
+      } catch (error) {
+        if (seq !== qrSeqRef.current) return;
+        setQrError(describeError(error, "生成配对二维码失败"));
+      } finally {
+        if (seq === qrSeqRef.current) setQrBusy(false);
+      }
+    },
+    [isLocal, selectedEndpoint, withPairingCode]
+  );
+
+  // Only auto-generate a plain QR when SAVED remote config is active (`info.enabled === true`)
+  // and the selected endpoint/saved runtime port changes. NEVER fires on unsaved draft edits
+  // and NEVER burns single-use pairing codes automatically.
+  const savedActiveQrKey =
+    info?.enabled && selectedEndpoint
+      ? [
+          selectedEndpoint.id,
+          selectedEndpoint.base_url,
+          String(info.runtime_port ?? ""),
+        ].join("|")
+      : "";
+
+  useEffect(() => {
+    if (!savedActiveQrKey || !selectedEndpoint) return;
+    void handleGenerateQr(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedActiveQrKey]);
+
+  const {
+    schedule: scheduleRemoteSave,
+    flush: flushRemoteSave,
+    status: saveStatus,
+    errorMessage: saveError,
+  } = useAutoSave<{
+    enabled: boolean;
+    requirePin: boolean;
+    pinCode: string;
+    ttlDraft: string;
+    customUrl: string;
+  }>({
+    save: async (values) => {
+      const parsedTtl = Number.parseInt(values.ttlDraft.trim(), 10);
+      const ttl = Number.isFinite(parsedTtl)
+        ? Math.min(8760, Math.max(1, parsedTtl))
+        : 168;
+      const payload: RemoteConfigPayload = {
+        enabled: values.enabled,
+        require_pin: values.requirePin,
+        pin_code: values.pinCode.trim(),
+        custom_remote_url: values.customUrl.trim(),
+        token_ttl_hours: ttl,
+      };
       const res = await saveRemoteConfig(payload);
       if (res.success === false) {
-        toast({
-          type: "error",
-          title: "保存远程配置失败",
-          description: res.error || "后端返回失败",
-        });
-        return;
+        throw new Error(res.error || "后端返回失败");
       }
-      const merged: RemoteInfoResponse = info ? { ...info, ...res } : res;
+      const currentInfo = infoRef.current;
+      const merged: RemoteInfoResponse = currentInfo
+        ? { ...currentInfo, ...res }
+        : res;
       applyInfo(merged);
-      toast({
-        type: "success",
-        title: "远程访问配置已保存",
-        description: merged.needs_restart
-          ? "监听地址已变更，请重启后端服务使新监听生效"
-          : undefined,
-      });
-    } catch (error) {
-      toast({
-        type: "error",
+      await configStore.refreshConfig().catch(() => null);
+    },
+    debounceMs: 450,
+    validate: (values) => {
+      const pin = values.pinCode.trim();
+      if (pin && (pin.length < 4 || pin.length > 16)) {
+        return "访问 PIN 码长度需为 4~16 位字符";
+      }
+      const rawTtl = values.ttlDraft.trim();
+      if (rawTtl) {
+        const parsed = Number.parseInt(rawTtl, 10);
+        if (!Number.isFinite(parsed) || parsed < 1 || parsed > 8760) {
+          return "令牌有效期需为 1~8760 小时";
+        }
+      }
+      return null;
+    },
+    onRollback: () => {
+      const saved = infoRef.current;
+      const restored = {
+        enabled: Boolean(saved?.enabled),
+        requirePin: Boolean(saved?.require_pin),
+        pinCode: saved?.pin_code ?? "",
+        ttlDraft: String(saved?.token_ttl_hours ?? 168),
+        customUrl: saved?.custom_remote_url ?? "",
+      };
+      formRef.current = restored;
+      setEnabled(restored.enabled);
+      setRequirePin(restored.requirePin);
+      setPinCode(restored.pinCode);
+      setTtlDraft(restored.ttlDraft);
+      setCustomUrl(restored.customUrl);
+    },
+    onError: (error) => {
+      toast.push({
+        tone: "error",
         title: "保存远程配置失败",
         description: describeError(error, "请稍后重试"),
       });
-    } finally {
-      setSaving(false);
-    }
-  }, [
-    applyInfo,
-    customUrl,
-    enabled,
-    info,
-    isLocal,
-    pinCode,
-    requirePin,
-    saving,
-    toast,
-    ttlDraft,
-  ]);
+    },
+  });
+
+  const commitFields = useCallback(
+    (
+      patch: Partial<{
+        enabled: boolean;
+        requirePin: boolean;
+        pinCode: string;
+        ttlDraft: string;
+        customUrl: string;
+      }>,
+      immediate = false
+    ) => {
+      const next = { ...formRef.current, ...patch };
+      formRef.current = next;
+      setEnabled(next.enabled);
+      setRequirePin(next.requirePin);
+      setPinCode(next.pinCode);
+      setTtlDraft(next.ttlDraft);
+      setCustomUrl(next.customUrl);
+      if (immediate) {
+        void flushRemoteSave(next);
+      } else {
+        scheduleRemoteSave(next);
+      }
+    },
+    [flushRemoteSave, scheduleRemoteSave]
+  );
 
   const handleGeneratePin = useCallback(async () => {
     if (!isLocal || generatingPin) return;
@@ -309,30 +435,36 @@ export function RemotePortalTab() {
     try {
       const res = await generateRemotePin();
       if (res.success === false) {
-        toast({
-          type: "error",
+        toast.push({
+          tone: "error",
           title: "生成 PIN 码失败",
           description: res.error || "后端返回失败",
         });
         return;
       }
-      setInfo((prev) => (prev ? { ...prev, ...res } : res));
-      setPinCode(res.pin_code ?? "");
-      toast({
-        type: "success",
+      const merged: RemoteInfoResponse = info ? { ...info, ...res } : res;
+      infoRef.current = merged;
+      setInfo(merged);
+      runtimeStore.setRemoteStatus(merged);
+      const nextPin = res.pin_code ?? "";
+      formRef.current = { ...formRef.current, pinCode: nextPin };
+      setPinCode(nextPin);
+      await configStore.refreshConfig().catch(() => null);
+      toast.push({
+        tone: "success",
         title: "已生成新的 6 位 PIN 码",
-        description: "新 PIN 已保存并立即生效",
+        description: "新 PIN 已保存并立即生效。",
       });
     } catch (error) {
-      toast({
-        type: "error",
+      toast.push({
+        tone: "error",
         title: "生成 PIN 码失败",
         description: describeError(error, "请稍后重试"),
       });
     } finally {
       setGeneratingPin(false);
     }
-  }, [generatingPin, isLocal, toast]);
+  }, [generatingPin, info, isLocal, toast]);
 
   const handleAllowFirewall = useCallback(async () => {
     if (!isLocal || allowingFirewall) return;
@@ -340,33 +472,34 @@ export function RemotePortalTab() {
     try {
       const res = await allowRemoteFirewall();
       if (res.success === false) {
-        toast({
-          type: "error",
+        toast.push({
+          tone: "error",
           title: "放行 Windows 防火墙失败",
           description: res.error || res.message || "后端返回失败",
         });
         return;
       }
-      setInfo((prev) =>
-        prev
-          ? {
-              ...prev,
-              firewall: {
-                ...prev.firewall,
-                allowed: true,
-                message: res.message || prev.firewall?.message,
-              },
-            }
-          : prev
-      );
-      toast({
-        type: "success",
+      setInfo((prev) => {
+        if (!prev) return prev;
+        const next: RemoteInfoResponse = {
+          ...prev,
+          firewall: {
+            ...prev.firewall,
+            allowed: true,
+            message: res.message || prev.firewall?.message,
+          },
+        };
+        runtimeStore.setRemoteStatus(next);
+        return next;
+      });
+      toast.push({
+        tone: "success",
         title: "已放行 Windows 防火墙",
-        description: res.message || "已为当前监听端口添加入站放行规则",
+        description: res.message || "已为当前监听端口添加入站放行规则。",
       });
     } catch (error) {
-      toast({
-        type: "error",
+      toast.push({
+        tone: "error",
         title: "放行 Windows 防火墙失败",
         description: describeError(error, "请确认以管理员身份运行 GAB"),
       });
@@ -375,65 +508,32 @@ export function RemotePortalTab() {
     }
   }, [allowingFirewall, isLocal, toast]);
 
-  const performRestart = useCallback(async () => {
-    if (restarting) return;
-    setRestarting(true);
-    try {
-      const res = await restartRemoteServer();
-      if (res.success === false) {
-        toast({
-          type: "error",
-          title: "重启后端服务失败",
-          description: res.error || res.message || "后端返回失败",
+  const handleRequestRestart = useCallback(
+    async (skipConfirm = false) => {
+      if (restarting) return;
+      if (!skipConfirm) {
+        const confirmed = await confirm({
+          title: "重启后端服务？",
+          description: "重启将短暂中断连接并使新配置生效。",
+          details: [
+            `当前监听：${listenAddress}`,
+            "运行中的工具任务不受影响，页面将在 1~2 秒内自动恢复连接。",
+          ],
+          confirmLabel: "立即重启",
+          cancelLabel: "取消",
+          tone: "primary",
         });
-        return;
+        if (!confirmed) return;
       }
-      toast({
-        type: "success",
+      toast.push({
+        tone: "info",
         title: "后端服务正在重启",
-        description: res.message || "服务将在 1~2 秒内自动恢复连接",
+        description: "服务将在 1~2 秒内自动恢复连接…",
       });
-      // Poll /api/state until the backend comes back online (remote_portal.js parity).
-      for (let attempt = 0; attempt < 10; attempt += 1) {
-        await new Promise<void>((resolve) => {
-          window.setTimeout(resolve, 750);
-        });
-        try {
-          await apiGet<unknown>("/api/state");
-          if (typeof refreshState === "function") {
-            await refreshState();
-          }
-          await loadInfo({ silent: true });
-          toast({
-            type: "success",
-            title: "监听服务已重启并生效",
-            description: "已重新连接 GAB 后台服务",
-          });
-          return;
-        } catch {
-          // Backend still restarting; retry on next tick.
-        }
-      }
-      toast({
-        type: "warning",
-        title: "等待后端恢复超时",
-        description: "请稍后手动刷新页面确认服务状态",
-      });
-    } catch (error) {
-      toast({
-        type: "error",
-        title: "重启后端服务失败",
-        description: describeError(error, "请稍后重试"),
-      });
-    } finally {
-      setRestarting(false);
-    }
-  }, [loadInfo, refreshState, restarting, toast]);
-
-  const handleConfirmRestart = useCallback(async () => {
-    await performRestart();
-    setRestartConfirmOpen(false);
-  }, [performRestart]);
+      await restart();
+    },
+    [confirm, listenAddress, restart, restarting, toast]
+  );
 
   const handleLogout = useCallback(async () => {
     if (loggingOut) return;
@@ -441,75 +541,40 @@ export function RemotePortalTab() {
     try {
       const res = await logoutRemote();
       if (res.success === false) {
-        toast({
-          type: "error",
+        toast.push({
+          tone: "error",
           title: "退出远程登录失败",
           description: res.error || res.message || "请稍后重试",
         });
         return;
       }
-      toast({
-        type: "success",
+      // Immediately synchronize runtime & config stores after logout.
+      runtimeStore.setRemoteStatus(null);
+      runtimeStore.setAuthStatus({
+        is_local: false,
+        auth_required: true,
+        authenticated: false,
+        remote_enabled: Boolean(info?.enabled),
+      });
+      runtimeStore.setAuthRequired(true);
+      setQrResult(null);
+      setQrRemaining(null);
+      void configStore.refreshConfig().catch(() => null);
+      toast.push({
+        tone: "success",
         title: "已退出远程登录",
-        description: "请重新扫码或输入访问 PIN 解锁控制台",
+        description: "请重新扫码或输入访问 PIN 解锁控制台。",
       });
     } catch (error) {
-      toast({
-        type: "error",
+      toast.push({
+        tone: "error",
         title: "退出远程登录失败",
         description: describeError(error, "请稍后重试"),
       });
     } finally {
       setLoggingOut(false);
     }
-  }, [loggingOut, toast]);
-
-  const handleGenerateQr = useCallback(async () => {
-    if (!selectedEndpoint) return;
-    const seq = ++qrSeqRef.current;
-    setQrBusy(true);
-    setQrError(null);
-    setQrResult(null);
-    setQrRemaining(0);
-    try {
-      const res = await createRemotePairingQr({
-        base_url: selectedEndpoint.base_url,
-        with_pairing_code: isLocal && withPairingCode,
-      });
-      if (seq !== qrSeqRef.current) return;
-      if (!res || typeof res !== "object") return;
-      if (res.success === false) {
-        setQrError(res.error || "生成配对二维码失败");
-        return;
-      }
-      setQrResult(res);
-      setQrRemaining(typeof res.ttl_seconds === "number" ? res.ttl_seconds : 0);
-    } catch (error) {
-      if (seq !== qrSeqRef.current) return;
-      setQrError(describeError(error, "生成配对二维码失败"));
-    } finally {
-      if (seq === qrSeqRef.current) setQrBusy(false);
-    }
-  }, [isLocal, selectedEndpoint, withPairingCode]);
-
-  // Auto-refresh QR whenever the selected endpoint, runtime port, or auth/PIN
-  // related toggles change (matching refreshSelectedRemoteQr).
-  const qrAutoKey = selectedEndpoint
-    ? [
-        selectedEndpoint.id,
-        selectedEndpoint.base_url,
-        String(info?.runtime_port ?? ""),
-        enabled ? "1" : "0",
-        requirePin ? "1" : "0",
-        isLocal && withPairingCode ? "1" : "0",
-      ].join("|")
-    : "";
-
-  useEffect(() => {
-    if (!qrAutoKey || !selectedEndpoint) return;
-    void handleGenerateQr();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [qrAutoKey]);
+  }, [info?.enabled, loggingOut, toast]);
 
   const mobileTargetUrl = selectedEndpoint
     ? selectedEndpoint.mobile_url ||
@@ -523,14 +588,14 @@ export function RemotePortalTab() {
         throw new Error("当前环境不支持剪贴板写入");
       }
       await navigator.clipboard.writeText(mobileTargetUrl);
-      toast({
-        type: "success",
+      toast.push({
+        tone: "success",
         title: "已复制手机端访问链接",
         description: mobileTargetUrl,
       });
     } catch (error) {
-      toast({
-        type: "error",
+      toast.push({
+        tone: "error",
         title: "复制移动访问地址失败",
         description: describeError(error, "剪贴板不可用"),
       });
@@ -543,17 +608,10 @@ export function RemotePortalTab() {
     const opened = window.open(url, "_blank", "width=430,height=860");
     if (opened) return;
     try {
-      const res = await openExternalUrl(url);
-      if (res && res.success === false) {
-        toast({
-          type: "error",
-          title: "打开本机移动端预览失败",
-          description: res.error || "无法唤起系统默认浏览器",
-        });
-      }
+      await openExternalUrl(url);
     } catch (error) {
-      toast({
-        type: "error",
+      toast.push({
+        tone: "error",
         title: "打开本机移动端预览失败",
         description: describeError(error, "无法唤起系统默认浏览器"),
       });
@@ -561,34 +619,30 @@ export function RemotePortalTab() {
   }, [info?.runtime_port, toast]);
 
   return (
-    <div className="flex flex-col gap-4">
-      {/* Top status banner */}
-      <section className="overflow-hidden rounded-opt-lg bg-surface-1">
-        <SectionHeader
-          icon={<Globe className="h-4 w-4" />}
-          title="远程访问与移动端配对"
-          actions={
-            <button
-              type="button"
-              onClick={() => {
-                void loadInfo();
-              }}
-              disabled={loading}
-              className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`.trim()}
-                aria-hidden="true"
-              />
-              刷新状态
-            </button>
-          }
-        />
-
-        <div className="space-y-3 px-4 pb-4">
+    <div className="flex flex-col gap-8" data-testid="remote-portal-tab">
+      {/* Top status overview */}
+      <SectionGroup
+        index="01"
+        title="远程访问与移动端配对"
+        actions={
+          <GabButton
+            variant="tonal"
+            size="md"
+            onClick={() => void loadInfo()}
+            disabled={loading}
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`.trim()}
+              aria-hidden="true"
+            />
+            刷新状态
+          </GabButton>
+        }
+        bodyClassName="space-y-3"
+      >
           {loadError ? (
             <p
-              className="rounded-opt-md bg-surface-2 p-4 text-xs leading-5 text-status-danger"
+              className="rounded-opt-lg bg-surface-1 p-4 text-xs leading-5 text-status-danger"
               role="alert"
             >
               {loadError}
@@ -604,337 +658,289 @@ export function RemotePortalTab() {
           {info ? (
             <div className="space-y-3">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <div className="min-w-0 rounded-opt-md bg-surface-2 p-4">
-                <p className="text-[11px] font-medium text-ink-muted">监听地址</p>
-                <p className="optical-tabular mt-1.5 truncate font-mono text-sm text-ink-primary">
-                  {listenAddress}
-                </p>
-                <p className="mt-1 text-[11px] text-ink-muted">
-                  {info.enabled
-                    ? "局域网监听已启用 (0.0.0.0)"
-                    : "仅本机监听 (127.0.0.1)"}
-                </p>
-              </div>
-
-              <div className="min-w-0 rounded-opt-md bg-surface-2 p-4">
-                <p className="text-[11px] font-medium text-ink-muted">会话身份</p>
-                <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                  <span
-                    className={`inline-flex items-center gap-1.5 rounded-full bg-surface-3 px-2.5 py-1 text-[11px] font-medium ${
-                      isLocal ? "text-ink-primary" : "text-status-info"
-                    }`.trim()}
-                  >
-                    <span
-                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                        isLocal ? "bg-status-success" : "bg-status-info"
-                      }`.trim()}
-                      aria-hidden="true"
-                    />
-                    {isLocal ? "本机管理员会话" : "远程已鉴权会话"}
-                  </span>
+                <div className="min-w-0 rounded-opt-md bg-surface-2 p-4">
+                  <p className="text-[11px] font-medium text-ink-muted">监听地址</p>
+                  <p className="optical-tabular mt-1.5 truncate font-mono text-sm text-ink-primary">
+                    {listenAddress}
+                  </p>
                 </div>
-                <p className="mt-1 text-[11px] text-ink-muted">
-                  {info.is_admin ? "本机具备管理员权限" : "本机未以管理员身份运行"}
-                </p>
-              </div>
 
-              <div className="min-w-0 rounded-opt-md bg-surface-2 p-4">
-                <p className="text-[11px] font-medium text-ink-muted">Windows 防火墙</p>
-                <div className="mt-1.5">
-                  <span
-                    className={`inline-flex items-center gap-1.5 rounded-full bg-surface-3 px-2.5 py-1 text-[11px] font-medium ${
-                      firewallAllowed
-                        ? "text-status-success"
-                        : "text-status-warning"
-                    }`.trim()}
-                    title={info.firewall?.message || undefined}
-                  >
-                    <span
-                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                        firewallAllowed
-                          ? "bg-status-success"
-                          : "bg-status-warning"
-                      }`.trim()}
-                      aria-hidden="true"
-                    />
-                    {firewallAllowed ? "防火墙已放行" : "防火墙未放行"}
-                  </span>
-                </div>
-                <p
-                  className="mt-1 truncate text-[11px] text-ink-muted"
-                  title={info.firewall?.message || undefined}
-                >
-                  {info.firewall?.message ||
-                    (firewallAllowed
-                      ? "入站规则已就绪"
-                      : "可能需要放行当前监听端口")}
-                </p>
-              </div>
-            </div>
-
-            {info.needs_restart ? (
-              <div
-                className="flex flex-wrap items-center justify-between gap-3 rounded-opt-md bg-surface-2 p-4"
-                role="alert"
-              >
-                <div className="flex min-w-0 items-start gap-2.5">
-                  <TriangleAlert
-                    className="mt-0.5 h-4 w-4 shrink-0 text-status-warning"
-                    aria-hidden="true"
-                  />
-                  <div className="min-w-0">
-                    <p className="text-xs font-medium text-status-warning">
-                      监听配置已变更，当前后端仍在旧地址监听
-                    </p>
-                    <p className="mt-0.5 text-[11px] leading-4 text-ink-muted">
-                      重启后端服务后，新的监听地址才会生效。
-                    </p>
+                <div className="min-w-0 rounded-opt-md bg-surface-2 p-4">
+                  <p className="text-[11px] font-medium text-ink-muted">会话身份</p>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    <GabBadge
+                      size="sm"
+                      dot
+                      tone={isLocal ? "success" : "running"}
+                    >
+                      {isLocal ? "本机管理员会话" : "远程已鉴权会话"}
+                    </GabBadge>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void performRestart();
-                  }}
-                  disabled={restarting}
-                  className="optical-btn-primary inline-flex h-8 shrink-0 items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed"
-                >
-                  立即重启服务使监听生效
-                </button>
-              </div>
-            ) : null}
 
-            {!info.is_local ? (
-              <div
-                className="rounded-opt-md bg-surface-2 p-4"
-                role="status"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="min-w-0 text-xs leading-5 text-status-warning">
-                    安全红线：远程会话仅可查看连接状态或退出登录，修改远程配置须在本机执行
+                <div className="min-w-0 rounded-opt-md bg-surface-2 p-4">
+                  <p className="text-[11px] font-medium text-ink-muted">
+                    Windows 防火墙
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void handleLogout();
-                    }}
-                    disabled={loggingOut}
-                    className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed"
-                  >
-                    <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                    退出远程登录
-                  </button>
+                  <div className="mt-1.5">
+                    <GabBadge
+                      size="sm"
+                      dot
+                      tone={firewallAllowed ? "success" : "warning"}
+                      title={info.firewall?.message || undefined}
+                    >
+                      {firewallAllowed ? "防火墙已放行" : "防火墙未放行"}
+                    </GabBadge>
+                  </div>
                 </div>
               </div>
-            ) : null}
-          </div>
-        ) : null}
-        </div>
-      </section>
 
-      {/* Configuration card */}
-      <section className="overflow-hidden rounded-opt-lg bg-surface-1">
-        <SectionHeader
-          icon={<ShieldCheck className="h-4 w-4" />}
-          title="远程访问与 PIN 安全配置"
-          badge={
-            !isLocal ? (
-              <span className="rounded-full bg-surface-2 px-2.5 py-1 text-[10px] text-ink-muted">
-                仅本机可编辑
-              </span>
-            ) : undefined
-          }
-        />
+              {info.needs_restart ? (
+                <div
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-opt-md bg-surface-2 p-4"
+                  role="alert"
+                >
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <TriangleAlert
+                      className="mt-0.5 h-4 w-4 shrink-0 text-status-warning"
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-status-warning">
+                        监听配置已变更，当前后端仍在旧地址监听
+                      </p>
+                    </div>
+                  </div>
+                  <GabButton
+                    variant="primary"
+                    size="md"
+                    onClick={() => void handleRequestRestart(true)}
+                    disabled={restarting}
+                  >
+                    {restarting ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : null}
+                    {restarting
+                      ? attempt > 0
+                        ? `重连中 (${attempt})…`
+                        : "重启中…"
+                      : "立即重启服务使监听生效"}
+                  </GabButton>
+                </div>
+              ) : null}
 
-        <div className="space-y-3 px-4 pb-4">
-          <div className="rounded-opt-md bg-surface-2 p-4">
-            <div className="space-y-1">
-              <SettingSwitchRow
+              {!info.is_local ? (
+                <div className="rounded-opt-md bg-surface-2 p-4" role="status">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="min-w-0 text-xs leading-5 text-status-warning">
+                      安全红线：远程会话仅可查看连接状态或退出登录，修改远程配置须在本机执行
+                    </p>
+                    <GabButton
+                      variant="tonal"
+                      size="md"
+                      onClick={() => void handleLogout()}
+                      disabled={loggingOut}
+                    >
+                      <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                      退出远程登录
+                    </GabButton>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+      </SectionGroup>
+
+      {/* Configuration section */}
+      <SectionGroup
+        index="02"
+        title="远程访问与 PIN 安全配置"
+        divider
+        actions={
+          !isLocal ? (
+            <GabBadge size="sm">仅本机可编辑</GabBadge>
+          ) : hasUnsavedChanges ? (
+            <GabBadge size="sm" tone="warning">
+              有未保存修改
+            </GabBadge>
+          ) : undefined
+        }
+        bodyClassName="space-y-3"
+      >
+          <SectionGroup surface="surface-1">
+            <div className="divide-y divide-divider">
+              <SwitchRow
                 label="启用局域网 / 远程控制台监听"
-                description="开启后后端绑定 0.0.0.0，允许局域网与手机浏览器访问 /m 移动端控制台。"
                 checked={enabled}
                 disabled={!isLocal}
-                onChange={setEnabled}
+                onChange={(next) => commitFields({ enabled: next }, true)}
               />
-              <SettingSwitchRow
+              <SwitchRow
                 label="强制访问 PIN 码鉴权"
-                description="开启后，非本机来源访问控制台与 API 均须输入访问 PIN 码。"
                 checked={requirePin}
                 disabled={!isLocal}
-                onChange={setRequirePin}
+                onChange={(next) => commitFields({ requirePin: next }, true)}
               />
             </div>
-          </div>
+          </SectionGroup>
 
-          <div className="rounded-opt-md bg-surface-2 p-4">
-            <label
-              htmlFor={pinInputId}
-              className="block text-[11px] font-medium text-ink-muted"
-            >
-              访问 PIN 码
-            </label>
-            <div className="mt-1.5 flex flex-wrap items-center gap-2">
-              <div className="optical-prism prism-focus-within flex min-w-[200px] flex-1 items-center gap-1 rounded-opt-sm bg-surface-3 transition-colors duration-150 focus-within:bg-surface-2">
-                <input
-                  id={pinInputId}
-                  type={showPin ? "text" : "password"}
-                  value={pinCode}
-                  onChange={(event) => setPinCode(event.target.value)}
-                  disabled={!isLocal}
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder="请输入或随机生成 PIN"
-                  className="optical-tabular min-w-0 flex-1 bg-transparent px-2.5 py-1.5 font-mono text-xs tracking-[0.15em] text-ink-primary outline-none placeholder:font-sans placeholder:tracking-normal placeholder:text-ink-muted disabled:cursor-not-allowed disabled:text-ink-muted"
-                />
-                <button
-                  type="button"
-                  aria-label={showPin ? "隐藏 PIN 码" : "显示 PIN 码"}
-                  title={showPin ? "隐藏 PIN 码" : "显示 PIN 码"}
-                  onClick={() => setShowPin((prev) => !prev)}
-                  disabled={!isLocal}
-                  className="optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full disabled:cursor-not-allowed"
-                >
-                  {showPin ? (
-                    <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  aria-label="复制 PIN 码"
-                  title="复制 PIN 码"
-                  onClick={() => {
-                    void handleCopy("pin", pinCode, "PIN 码");
-                  }}
-                  disabled={!pinCode}
-                  className="optical-btn-ghost mr-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full disabled:cursor-not-allowed"
-                >
-                  {copiedKey === "pin" ? (
-                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                </button>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  void handleGeneratePin();
-                }}
-                disabled={!isLocal || generatingPin}
-                className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed"
-              >
-                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                随机生成 6 位 PIN
-              </button>
-            </div>
-            <p className="mt-1.5 text-[11px] leading-4 text-ink-muted">
-              口令长度需为 4~16 位字符；开启 PIN 鉴权后，非本机来源访问均须输入此口令。随机生成的 PIN 会立即保存并生效。
-            </p>
-          </div>
-
-          <div className="rounded-opt-md bg-surface-2 p-4">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="min-w-0">
-                <label
-                  htmlFor={ttlInputId}
-                  className="block text-[11px] font-medium text-ink-muted"
-                >
-                  令牌有效期（小时）
-                </label>
-                <div className="optical-prism prism-focus-within mt-1.5 rounded-opt-sm bg-surface-3 transition-colors duration-150 focus-within:bg-surface-2">
-                  <input
-                    id={ttlInputId}
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    max={8760}
-                    step={1}
-                    value={ttlDraft}
-                    onChange={(event) => setTtlDraft(event.target.value)}
+          <SectionGroup surface="surface-1">
+            <Field label="访问 PIN 码" htmlFor={pinInputId}>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex min-w-[200px] max-w-sm flex-1 items-center gap-1.5">
+                  <OpticalInput
+                    id={pinInputId}
+                    type={showPin ? "text" : "password"}
+                    surface="z3"
+                    value={pinCode}
+                    onChange={(event) =>
+                      commitFields({ pinCode: event.target.value })
+                    }
                     disabled={!isLocal}
-                    className="optical-tabular w-full bg-transparent px-2.5 py-1.5 font-mono text-xs text-ink-primary outline-none disabled:cursor-not-allowed disabled:text-ink-muted"
-                  />
-                </div>
-              </div>
-
-              <div className="min-w-0">
-                <label
-                  htmlFor={customUrlInputId}
-                  className="block text-[11px] font-medium text-ink-muted"
-                >
-                  自定义远程地址（选填）
-                </label>
-                <div className="optical-prism prism-focus-within mt-1.5 rounded-opt-sm bg-surface-3 transition-colors duration-150 focus-within:bg-surface-2">
-                  <input
-                    id={customUrlInputId}
-                    type="text"
-                    value={customUrl}
-                    onChange={(event) => setCustomUrl(event.target.value)}
-                    disabled={!isLocal}
-                    placeholder="https://gab.example.com"
                     autoComplete="off"
                     spellCheck={false}
-                    className="w-full bg-transparent px-2.5 py-1.5 font-mono text-xs text-ink-primary outline-none placeholder:text-ink-muted disabled:cursor-not-allowed disabled:text-ink-muted"
+                    placeholder="请输入或随机生成 PIN"
+                    wrapperClassName="min-w-0 flex-1"
+                    className="optical-tabular font-mono text-xs tracking-[0.15em] placeholder:font-sans placeholder:tracking-normal"
                   />
+                  <GabButton
+                    variant="ghost"
+                    size="md"
+                    iconOnly
+                    aria-label={showPin ? "隐藏 PIN 码" : "显示 PIN 码"}
+                    title={showPin ? "隐藏 PIN 码" : "显示 PIN 码"}
+                    onClick={() => setShowPin((prev) => !prev)}
+                    disabled={!isLocal}
+                  >
+                    {showPin ? (
+                      <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                      <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                  </GabButton>
+                  <GabButton
+                    variant="ghost"
+                    size="md"
+                    iconOnly
+                    aria-label="复制 PIN 码"
+                    title="复制 PIN 码"
+                    onClick={() => void handleCopy("pin", pinCode, "PIN 码")}
+                    disabled={!pinCode}
+                  >
+                    {copiedKey === "pin" ? (
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                  </GabButton>
                 </div>
-              </div>
-            </div>
-            <p className="mt-2 text-[11px] leading-4 text-ink-muted">
-              令牌有效期默认 168 小时；自定义远程地址用于反向代理 / Tailscale / FRP 等外部入口。
-            </p>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2 rounded-opt-md bg-surface-2 p-4">
-            <button
-              type="button"
-              onClick={() => {
-                void handleSave();
-              }}
-              disabled={!isLocal || saving}
-              className="optical-btn-primary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed"
-            >
-              <Save className="h-3.5 w-3.5" aria-hidden="true" />
-              保存远程配置
-            </button>
+                <GabButton
+                  variant="tonal"
+                  size="md"
+                  onClick={() => void handleGeneratePin()}
+                  disabled={!isLocal || generatingPin}
+                >
+                  {generatingPin ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  随机生成 6 位 PIN
+                </GabButton>
+              </div>
+            </Field>
+          </SectionGroup>
+
+          <SectionGroup surface="surface-1">
+            <div className="grid max-w-lg grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label="令牌有效期（小时）" htmlFor={ttlInputId}>
+                <OpticalInput
+                  id={ttlInputId}
+                  type="number"
+                  inputMode="numeric"
+                  surface="z2"
+                  min={1}
+                  max={8760}
+                  step={1}
+                  value={ttlDraft}
+                  onChange={(event) =>
+                    commitFields({ ttlDraft: event.target.value })
+                  }
+                  disabled={!isLocal}
+                  className="optical-tabular font-mono text-xs"
+                />
+              </Field>
+
+              <Field label="自定义远程地址（选填）" htmlFor={customUrlInputId}>
+                <OpticalInput
+                  id={customUrlInputId}
+                  type="text"
+                  surface="z2"
+                  value={customUrl}
+                  onChange={(event) =>
+                    commitFields({ customUrl: event.target.value })
+                  }
+                  disabled={!isLocal}
+                  placeholder="https://gab.example.com"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="font-mono text-xs"
+                />
+              </Field>
+            </div>
+          </SectionGroup>
+
+          <div className="gab-panel flex flex-wrap items-center gap-2 p-4">
+            <AutoSaveStatusIndicator
+              status={saveStatus}
+              errorMessage={saveError}
+            />
 
             {isLocal ? (
-              <button
-                type="button"
-                onClick={() => {
-                  void handleAllowFirewall();
-                }}
+              <GabButton
+                size="md"
+                variant="secondary"
+                onClick={() => void handleAllowFirewall()}
                 disabled={allowingFirewall}
-                className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed"
               >
-                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                {allowingFirewall ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
                 放行 Windows 防火墙
-              </button>
+              </GabButton>
             ) : null}
 
-            <button
-              type="button"
-              onClick={() => setRestartConfirmOpen(true)}
+            <GabButton
+              size="md"
+              variant="secondary"
+              onClick={() => void handleRequestRestart(false)}
               disabled={!isLocal || restarting}
-              className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed"
             >
-              <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
-              重启后端服务
-            </button>
+              {restarting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              {restarting
+                ? attempt > 0
+                  ? `重连中 (${attempt})…`
+                  : "重启中…"
+                : "重启后端服务"}
+            </GabButton>
           </div>
-        </div>
-      </section>
+      </SectionGroup>
 
       {/* Mobile PWA pairing & QR card */}
-      <section className="overflow-hidden rounded-opt-lg bg-surface-1">
-        <SectionHeader
-          icon={<QrCode className="h-4 w-4" />}
-          title="移动端 PWA 扫码配对"
-        />
-
-        <div className="space-y-3 px-4 pb-4">
-          <div className="rounded-opt-md bg-surface-2 p-4">
+      <SectionGroup
+        index="03"
+        title="移动端 PWA 扫码配对"
+        divider
+        bodyClassName="space-y-3"
+      >
+          <SectionGroup surface="surface-1">
             <p className="text-[11px] font-medium text-ink-muted">
               配对目标接入地址
             </p>
@@ -946,7 +952,8 @@ export function RemotePortalTab() {
                   onChange={setSelectedEndpointId}
                   ariaLabel="配对目标接入地址"
                   placeholder="请选择接入地址"
-                  className="mt-1.5 w-full"
+                  size="md"
+                  className="mt-1.5 w-full max-w-md"
                   triggerClassName="w-full"
                 />
                 {selectedEndpoint ? (
@@ -966,27 +973,23 @@ export function RemotePortalTab() {
                   </div>
                 ) : null}
                 <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void handleCopyMobileUrl();
-                    }}
+                  <GabButton
+                    variant="tonal"
+                    size="md"
+                    onClick={() => void handleCopyMobileUrl()}
                     disabled={!mobileTargetUrl}
-                    className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed"
                   >
                     <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                     复制移动访问地址
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void handlePreviewMobile();
-                    }}
-                    className="optical-btn-ghost inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium"
+                  </GabButton>
+                  <GabButton
+                    variant="ghost"
+                    size="md"
+                    onClick={() => void handlePreviewMobile()}
                   >
                     <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                     本机预览移动端 (/m)
-                  </button>
+                  </GabButton>
                 </div>
               </>
             ) : (
@@ -994,28 +997,31 @@ export function RemotePortalTab() {
                 {loading ? "正在探测可用接入地址…" : "暂无可用的接入地址"}
               </p>
             )}
-          </div>
+          </SectionGroup>
 
-          <div className="rounded-opt-md bg-surface-2 p-4">
-            <SettingSwitchRow
+          <SectionGroup surface="surface-1">
+            <SwitchRow
               label="附带 5 分钟一次性免输 PIN 配对码"
-              description="仅本机可生成；手机扫码后 5 分钟内自动完成登录，过期或使用一次即失效。"
               checked={withPairingCode}
               disabled={!isLocal}
               onChange={setWithPairingCode}
             />
+
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  void handleGenerateQr();
-                }}
+              <GabButton
+                variant="primary"
+                size="md"
+                onClick={() => void handleGenerateQr()}
                 disabled={qrBusy || !selectedEndpoint}
-                className="optical-btn-primary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed"
               >
-                <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
-                生成配对二维码
-              </button>
+                {qrBusy ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                {qrBusy ? "生成中…" : "生成配对二维码"}
+              </GabButton>
+
               {qrError ? (
                 <p
                   className="min-w-0 text-[11px] leading-4 text-status-danger"
@@ -1029,9 +1035,9 @@ export function RemotePortalTab() {
             <OpticalCollapse open={Boolean(qrResult)}>
               <div className="pt-3">
                 {qrResult ? (
-                  <div className="flex flex-col gap-4 pt-3 sm:flex-row sm:items-start">
+                  <div className="flex flex-col gap-4 pt-2 sm:flex-row sm:items-start">
                     {qrSrc ? (
-                      <div className="inline-flex shrink-0 rounded-opt-md p-3" style={{ backgroundColor: "white" }}>
+                      <div className="inline-flex shrink-0 rounded-opt-md bg-white p-3">
                         <img
                           src={qrSrc}
                           alt="移动端配对二维码"
@@ -1051,18 +1057,18 @@ export function RemotePortalTab() {
                         </p>
                       </div>
                       <div className="mt-3 flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
+                        <GabButton
+                          variant="tonal"
+                          size="md"
+                          onClick={() =>
                             void handleCopy(
                               "pairing-url",
                               qrResult.url ?? "",
                               "配对链接"
-                            );
-                          }}
+                            )
+                          }
                           disabled={!qrResult.url}
                           aria-label="复制配对链接"
-                          className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed"
                         >
                           {copiedKey === "pairing-url" ? (
                             <Check className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1070,51 +1076,33 @@ export function RemotePortalTab() {
                             <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                           )}
                           复制配对链接
-                        </button>
-                        <span
-                          className="optical-tabular rounded-full bg-surface-2 px-2.5 py-1 font-mono text-[10px] text-ink-secondary"
-                          title="一次性配对码有效期"
-                        >
-                          {qrRemaining}s
-                        </span>
-                        {(qrResult.ttl_seconds ?? 0) > 0 && qrRemaining === 0 ? (
-                          <span className="text-[11px] text-status-warning">
-                            配对码已过期，请重新生成
+                        </GabButton>
+
+                        {qrHasTtl && !qrExpired && qrRemaining !== null ? (
+                          <GabBadge
+                            size="sm"
+                            mono
+                            title="一次性配对码有效期"
+                          >
+                            剩余 {qrRemaining}s
+                          </GabBadge>
+                        ) : null}
+
+                        {qrExpired ? (
+                          <span role="status">
+                            <GabBadge size="sm" tone="warning">
+                              配对码已过期，请重新生成
+                            </GabBadge>
                           </span>
                         ) : null}
                       </div>
-                      {(qrResult.ttl_seconds ?? 0) > 0 ? (
-                        <p className="mt-2 text-[11px] leading-4 text-ink-muted">
-                          一次性免输 PIN 配对码将在倒计时结束后失效。
-                        </p>
-                      ) : null}
                     </div>
                   </div>
                 ) : null}
               </div>
             </OpticalCollapse>
-          </div>
-        </div>
-      </section>
-
-      <ConfirmDialog
-        open={restartConfirmOpen}
-        title="重启后端服务？"
-        description="重启将短暂中断当前连接，使新的监听地址与远程访问配置立即生效。"
-        details={[
-          `当前监听：${listenAddress}`,
-          "运行中的工具任务不受影响，页面将在 1~2 秒内自动恢复连接。",
-        ]}
-        confirmLabel="立即重启"
-        tone="warning"
-        busy={restarting}
-        onConfirm={() => {
-          void handleConfirmRestart();
-        }}
-        onCancel={() => {
-          if (!restarting) setRestartConfirmOpen(false);
-        }}
-      />
+          </SectionGroup>
+      </SectionGroup>
     </div>
   );
 }

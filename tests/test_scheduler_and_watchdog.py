@@ -98,6 +98,25 @@ class TestScheduler(unittest.TestCase):
         once.last_triggered_ts = t_once_ok.timestamp()
         self.assertFalse(QueueSchedulerService.is_schedule_due(once, t_once_ok, t_once_ok.timestamp()))
 
+    def test_sequence_step_ignores_legacy_toggle_and_override_keys(self):
+        from gab.core.models import SequenceStep
+
+        legacy = {
+            "tool_id": "t_legacy",
+            "enabled": False,
+            "param_mode": "custom",
+            "override_args": "--foo",
+            "use_gui_mode": True,
+            "wait_after_seconds": 5,
+        }
+        step = SequenceStep.model_validate(legacy)
+        self.assertEqual(step.tool_id, "t_legacy")
+        self.assertEqual(step.wait_after_seconds, 5)
+        dumped = step.model_dump()
+        for legacy_key in ("enabled", "param_mode", "override_args", "use_gui_mode"):
+            self.assertNotIn(legacy_key, dumped)
+        self.assertEqual(SequenceStep(tool_id="t_default").wait_after_seconds, 0)
+
     def test_manual_trigger_and_schedule_edit_do_not_suppress_next_run(self):
         import threading
         import time as _time
@@ -110,7 +129,7 @@ class TestScheduler(unittest.TestCase):
         q1 = TaskQueueConfig(
             id="q_sched_manual",
             name="测试队列",
-            steps=[SequenceStep(step_id="s1", tool_id=t1.id, enabled=True, wait_after_seconds=0)],
+            steps=[SequenceStep(step_id="s1", tool_id=t1.id, wait_after_seconds=0)],
         )
         sched = ScheduleItem(
             id="sched_manual_test",
@@ -258,8 +277,8 @@ class TestSchedulerRuntimeAndWindowsTasks(unittest.TestCase):
             id="q_sched_test",
             name="测试队列",
             steps=[
-                SequenceStep(step_id="s1", tool_id=t1.id, enabled=True, wait_after_seconds=0),
-                SequenceStep(step_id="s2", tool_id=t2.id, enabled=True, wait_after_seconds=0),
+                SequenceStep(step_id="s1", tool_id=t1.id, wait_after_seconds=0),
+                SequenceStep(step_id="s2", tool_id=t2.id, wait_after_seconds=0),
             ],
         )
         sched_tool = ScheduleItem(

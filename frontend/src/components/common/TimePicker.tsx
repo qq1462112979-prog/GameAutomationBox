@@ -1,23 +1,18 @@
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type ChangeEvent,
-  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
 } from "react";
-import { createPortal } from "react-dom";
+import { Clock } from "lucide-react";
+import { PopoverShell } from "../overlay/PopoverShell.js";
 
 const DEFAULT_TIME = "08:00";
-const VIEWPORT_MARGIN = 8;
-const TRIGGER_GAP = 3;
+const TRIGGER_GAP = 4;
 const MIN_POPOVER_WIDTH = 136;
-const MAX_POPOVER_HEIGHT = 240;
-const FALLBACK_VIEWPORT_WIDTH = 1024;
-const FALLBACK_VIEWPORT_HEIGHT = 768;
 
 const HOURS: readonly string[] = Array.from({ length: 24 }, (_, hour) =>
   pad2(hour),
@@ -78,14 +73,6 @@ export interface TimePickerProps {
   placeholder?: string;
 }
 
-interface PopoverPosition {
-  top: number;
-  left: number;
-  width: number;
-  maxHeight: number;
-  placement: "top" | "bottom";
-}
-
 type TimePart = "h" | "m";
 
 export function TimePicker({
@@ -102,7 +89,6 @@ export function TimePicker({
   const [committed, setCommitted] = useState(normalizedValue);
   const [draft, setDraft] = useState(normalizedValue);
   const [open, setOpen] = useState(false);
-  const [menuPos, setMenuPos] = useState<PopoverPosition | null>(null);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -110,11 +96,9 @@ export function TimePicker({
   const committedRef = useRef(normalizedValue);
   const draftRef = useRef(normalizedValue);
 
-  // Keep local refs in sync with the latest render without waiting for effects.
   committedRef.current = committed;
   draftRef.current = draft;
 
-  // Sync local state when the controlled value changes externally.
   useEffect(() => {
     committedRef.current = normalizedValue;
     draftRef.current = normalizedValue;
@@ -122,7 +106,6 @@ export function TimePicker({
     setDraft(normalizedValue);
   }, [normalizedValue]);
 
-  // Close the popover if the control becomes disabled.
   useEffect(() => {
     if (disabled && open) setOpen(false);
   }, [disabled, open]);
@@ -158,6 +141,8 @@ export function TimePicker({
   }, [disabled, normalizeDraftToCommitted]);
 
   const closePopover = useCallback((): void => {
+    draftRef.current = committedRef.current;
+    setDraft(committedRef.current);
     setOpen(false);
   }, []);
 
@@ -175,11 +160,14 @@ export function TimePicker({
     openPopover();
   }, [disabled, open, openPopover]);
 
-  const handleInputChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
-    const next = event.target.value;
-    draftRef.current = next;
-    setDraft(next);
-  }, []);
+  const handleInputChange = useCallback(
+    (event: ChangeEvent<HTMLInputElement>): void => {
+      const next = event.target.value;
+      draftRef.current = next;
+      setDraft(next);
+    },
+    [],
+  );
 
   const handleBlur = useCallback((): void => {
     const next = normalizeTimeStr(draftRef.current, committedRef.current);
@@ -207,12 +195,10 @@ export function TimePicker({
       } else if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
-        draftRef.current = committedRef.current;
-        setDraft(committedRef.current);
-        setOpen(false);
+        closePopover();
       }
     },
-    [applyCommit],
+    [applyCommit, closePopover],
   );
 
   const handleSelectOption = useCallback(
@@ -225,144 +211,11 @@ export function TimePicker({
     [applyCommit],
   );
 
-  const updatePosition = useCallback((): void => {
-    const anchor = rootRef.current;
-    if (!anchor) return;
-
-    const rect = anchor.getBoundingClientRect();
-    const vw =
-      window.innerWidth ||
-      document.documentElement.clientWidth ||
-      FALLBACK_VIEWPORT_WIDTH;
-    const vh =
-      window.innerHeight ||
-      document.documentElement.clientHeight ||
-      FALLBACK_VIEWPORT_HEIGHT;
-
-    const width = Math.min(
-      Math.max(rect.width, MIN_POPOVER_WIDTH),
-      Math.max(120, vw - VIEWPORT_MARGIN * 2),
-    );
-    const left = Math.min(
-      Math.max(rect.left, VIEWPORT_MARGIN),
-      Math.max(VIEWPORT_MARGIN, vw - width - VIEWPORT_MARGIN),
-    );
-
-    const menu = menuRef.current;
-    const measuredHeight = menu
-      ? Math.max(menu.scrollHeight, menu.offsetHeight)
-      : MAX_POPOVER_HEIGHT;
-    const naturalHeight = Math.min(
-      measuredHeight || MAX_POPOVER_HEIGHT,
-      MAX_POPOVER_HEIGHT,
-    );
-
-    const spaceBelow = vh - rect.bottom - VIEWPORT_MARGIN;
-    const spaceAbove = rect.top - VIEWPORT_MARGIN;
-    const placement: "top" | "bottom" =
-      spaceBelow < naturalHeight && rect.top > naturalHeight + 12
-        ? "top"
-        : "bottom";
-
-    const available = placement === "bottom" ? spaceBelow : spaceAbove;
-    const maxHeight = Math.max(
-      96,
-      Math.min(naturalHeight, Math.floor(available)),
-    );
-    const visibleHeight = Math.min(naturalHeight, maxHeight);
-
-    let top =
-      placement === "bottom"
-        ? Math.min(vh - visibleHeight - VIEWPORT_MARGIN, rect.bottom + TRIGGER_GAP)
-        : Math.max(VIEWPORT_MARGIN, rect.top - TRIGGER_GAP - visibleHeight);
-    top = Math.min(
-      Math.max(top, VIEWPORT_MARGIN),
-      Math.max(VIEWPORT_MARGIN, vh - visibleHeight - VIEWPORT_MARGIN),
-    );
-
-    const next: PopoverPosition = {
-      top: Math.round(top),
-      left: Math.round(left),
-      width: Math.round(width),
-      maxHeight: Math.round(maxHeight),
-      placement,
-    };
-
-    setMenuPos((prev) => {
-      if (
-        prev &&
-        prev.top === next.top &&
-        prev.left === next.left &&
-        prev.width === next.width &&
-        prev.maxHeight === next.maxHeight &&
-        prev.placement === next.placement
-      ) {
-        return prev;
-      }
-      return next;
-    });
-  }, []);
-
-  // Measure and clamp the popover to the viewport whenever it opens.
-  useLayoutEffect(() => {
-    if (!open || disabled) return;
-    updatePosition();
-  }, [disabled, open, updatePosition]);
-
-  // Close on outside pointerdown/mousedown, outside scroll, resize, or Escape.
-  useEffect(() => {
-    if (!open) return;
-
-    const isInside = (target: EventTarget | null): boolean => {
-      if (!(target instanceof Node)) return false;
-      return Boolean(
-        rootRef.current?.contains(target) || menuRef.current?.contains(target),
-      );
-    };
-
-    const handlePointerDown = (event: Event): void => {
-      if (isInside(event.target)) return;
-      setOpen(false);
-    };
-
-    const handleScroll = (event: Event): void => {
-      if (isInside(event.target)) return;
-      setOpen(false);
-    };
-
-    const handleResize = (): void => {
-      setOpen(false);
-    };
-
-    const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape") return;
-      draftRef.current = committedRef.current;
-      setDraft(committedRef.current);
-      setOpen(false);
-    };
-
-    document.addEventListener("pointerdown", handlePointerDown, true);
-    document.addEventListener("mousedown", handlePointerDown, true);
-    document.addEventListener("scroll", handleScroll, true);
-    window.addEventListener("resize", handleResize);
-    document.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown, true);
-      document.removeEventListener("mousedown", handlePointerDown, true);
-      document.removeEventListener("scroll", handleScroll, true);
-      window.removeEventListener("resize", handleResize);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [open]);
-
-  const isMenuVisible = open && menuPos !== null;
   const activeHour = committed.slice(0, 2);
   const activeMinute = committed.slice(3, 5);
 
-  // Center the active hour and minute options when the popover opens.
   useEffect(() => {
-    if (!isMenuVisible) return;
+    if (!open || disabled) return;
     const menu = menuRef.current;
     if (!menu) return;
     const activeOptions = menu.querySelectorAll<HTMLElement>(
@@ -373,21 +226,7 @@ export function TimePicker({
         optionEl.scrollIntoView({ block: "center" });
       }
     });
-  }, [isMenuVisible]);
-
-  const menuStyle: CSSProperties = menuPos
-    ? {
-        top: `${menuPos.top}px`,
-        left: `${menuPos.left}px`,
-        width: `${menuPos.width}px`,
-        maxHeight: `${menuPos.maxHeight}px`,
-      }
-    : {
-        top: "0px",
-        left: "0px",
-        width: `${MIN_POPOVER_WIDTH}px`,
-        maxHeight: `${MAX_POPOVER_HEIGHT}px`,
-      };
+  }, [open, disabled]);
 
   const stopMouseDown = (event: ReactMouseEvent<HTMLElement>): void => {
     event.preventDefault();
@@ -395,143 +234,134 @@ export function TimePicker({
 
   const optionClass = (active: boolean): string =>
     [
-      "optical-tabular inline-flex h-7 w-full shrink-0 cursor-pointer items-center justify-center rounded-opt-md font-mono text-xs transition-colors duration-100",
+      "optical-tabular inline-flex h-7 w-full shrink-0 cursor-pointer items-center justify-center rounded-opt-sm font-mono text-xs transition-colors duration-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ink-subtle",
       active
         ? "bg-accent-bg font-semibold text-accent-fg"
         : "text-ink-secondary hover:bg-surface-hover hover:text-ink-primary",
     ].join(" ");
 
-  const canPortal = typeof document !== "undefined";
-
   return (
     <div
       ref={rootRef}
-      className={[
-        "relative inline-flex w-full items-center",
-        className ?? null,
-      ]
+      className={["relative inline-flex w-full items-center", className ?? null]
         .filter(Boolean)
         .join(" ")}
     >
-      <input
-        ref={inputRef}
-        id={id}
-        type="text"
-        value={draft}
-        maxLength={5}
-        autoComplete="off"
-        spellCheck={false}
-        placeholder={placeholder}
-        disabled={disabled}
-        aria-label={ariaLabel}
-        onClick={handleInputClick}
-        onChange={handleInputChange}
-        onBlur={handleBlur}
-        onKeyDown={handleInputKeyDown}
-        className="optical-tabular h-9 w-full rounded-opt-md bg-surface-3 pl-3 pr-9 font-mono text-xs text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-muted hover:bg-surface-hover focus:bg-surface-2 disabled:cursor-not-allowed disabled:text-ink-muted"
-      />
-      <button
-        type="button"
-        tabIndex={-1}
-        disabled={disabled}
-        aria-label="选择时间"
-        title="选择时间"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onMouseDown={stopMouseDown}
-        onClick={handleToggle}
-        className="absolute right-1 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-opt-md text-ink-muted transition-colors duration-150 hover:bg-surface-hover hover:text-ink-primary focus-visible:outline-none focus-visible:shadow-[var(--gab-focus-ring)] disabled:cursor-not-allowed disabled:text-ink-muted"
+      <div
+        className={`optical-prism prism-hover prism-focus-within relative flex h-8 w-full items-center rounded-opt-md bg-surface-2 ${
+          open ? "prism-active" : ""
+        }`}
       >
-        <svg
-          className="h-3.5 w-3.5"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
+        <input
+          ref={inputRef}
+          id={id}
+          type="text"
+          value={draft}
+          maxLength={5}
+          autoComplete="off"
+          spellCheck={false}
+          placeholder={placeholder}
+          disabled={disabled}
+          aria-label={ariaLabel}
+          onClick={handleInputClick}
+          onChange={handleInputChange}
+          onBlur={handleBlur}
+          onKeyDown={handleInputKeyDown}
+          className="optical-tabular h-full w-full bg-transparent pl-3 pr-9 font-mono text-xs text-ink-primary placeholder:text-ink-subtle focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+        />
+        <button
+          type="button"
+          tabIndex={-1}
+          disabled={disabled}
+          aria-label="选择时间"
+          title="选择时间"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onMouseDown={stopMouseDown}
+          onClick={handleToggle}
+          className="gab-focus-text absolute right-1 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <circle cx="12" cy="12" r="10" />
-          <polyline points="12 6 12 12 16 14" />
-        </svg>
-      </button>
+          <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      </div>
 
-      {canPortal && open
-        ? createPortal(
+      <PopoverShell
+        open={open && !disabled}
+        onClose={closePopover}
+        anchorRef={rootRef}
+        align="left"
+        placement="auto"
+        offset={TRIGGER_GAP}
+        minWidth={MIN_POPOVER_WIDTH}
+        matchAnchorWidth
+        role="dialog"
+        ariaLabel={ariaLabel ? `${ariaLabel} 时间选择` : "时间选择"}
+        className="flex h-[240px] max-h-[min(240px,calc(100dvh-16px))] flex-col overflow-hidden p-1.5"
+      >
+        <div
+          ref={menuRef}
+          data-timepicker-portal="true"
+          onMouseDown={stopMouseDown}
+          className="flex min-h-0 flex-1 gap-1 overflow-hidden"
+        >
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="shrink-0 px-2 pb-1 pt-0.5 text-center text-xs font-semibold tracking-wider text-ink-muted">
+              时
+            </div>
             <div
-              ref={menuRef}
-              role="dialog"
-              aria-label={ariaLabel ? `${ariaLabel} 时间选择` : "时间选择"}
-              data-open={isMenuVisible ? "true" : "false"}
-              data-placement={menuPos?.placement ?? "bottom"}
-              data-timepicker-portal="true"
-              onMouseDown={stopMouseDown}
-              className="optical-popover flex flex-col rounded-opt-lg bg-surface-2 p-1.5 shadow-[var(--gab-shadow-modal)]"
-              style={menuStyle}
+              role="group"
+              aria-label="小时"
+              className="gab-scroll-thin flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain p-0.5"
             >
-              <div className="flex min-h-0 flex-1 gap-1 overflow-hidden">
-                <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                  <div className="shrink-0 px-2 pb-1 pt-0.5 text-center text-xs font-semibold tracking-wider text-ink-muted">
-                    时
-                  </div>
-                  <div
-                    role="group"
-                    aria-label="小时"
-                    className="optical-thin-scroll flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-0.5"
+              {HOURS.map((hh) => {
+                const active = hh === activeHour;
+                return (
+                  <button
+                    key={hh}
+                    type="button"
+                    data-part="h"
+                    data-val={hh}
+                    data-active={active ? "true" : "false"}
+                    aria-pressed={active}
+                    onClick={() => handleSelectOption("h", hh)}
+                    className={optionClass(active)}
                   >
-                    {HOURS.map((hh) => {
-                      const active = hh === activeHour;
-                      return (
-                        <button
-                          key={hh}
-                          type="button"
-                          data-part="h"
-                          data-val={hh}
-                          data-active={active ? "true" : "false"}
-                          aria-pressed={active}
-                          onClick={() => handleSelectOption("h", hh)}
-                          className={optionClass(active)}
-                        >
-                          {hh}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-                <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                  <div className="shrink-0 px-2 pb-1 pt-0.5 text-center text-xs font-semibold tracking-wider text-ink-muted">
-                    分
-                  </div>
-                  <div
-                    role="group"
-                    aria-label="分钟"
-                    className="optical-thin-scroll flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-0.5"
+                    {hh}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="shrink-0 px-2 pb-1 pt-0.5 text-center text-xs font-semibold tracking-wider text-ink-muted">
+              分
+            </div>
+            <div
+              role="group"
+              aria-label="分钟"
+              className="gab-scroll-thin flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain p-0.5"
+            >
+              {MINUTES.map((mm) => {
+                const active = mm === activeMinute;
+                return (
+                  <button
+                    key={mm}
+                    type="button"
+                    data-part="m"
+                    data-val={mm}
+                    data-active={active ? "true" : "false"}
+                    aria-pressed={active}
+                    onClick={() => handleSelectOption("m", mm)}
+                    className={optionClass(active)}
                   >
-                    {MINUTES.map((mm) => {
-                      const active = mm === activeMinute;
-                      return (
-                        <button
-                          key={mm}
-                          type="button"
-                          data-part="m"
-                          data-val={mm}
-                          data-active={active ? "true" : "false"}
-                          aria-pressed={active}
-                          onClick={() => handleSelectOption("m", mm)}
-                          className={optionClass(active)}
-                        >
-                          {mm}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            </div>,
-            document.body,
-          )
-        : null}
+                    {mm}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </PopoverShell>
     </div>
   );
 }

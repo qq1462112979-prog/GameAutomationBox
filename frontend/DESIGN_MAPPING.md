@@ -1,286 +1,314 @@
-# GAB Design Mapping — Vercel × Optical Lens v3.0
+# GAB Design Mapping — Vercel × Optical Lens v3.0 (Route A Faithful Architecture)
 
-Engineering mapping for the GAB next-generation desktop/mobile console onto the
-vendored `Vercel × Optical Lens v3.0` foundation (`frontend/src/optical/`). This document is
-the implementation contract for layout, borderless solid-block surface/elevation tokens, theme
-defaults, semantic color, GPU budget, and the consolidated issues `#45`, `#46`, and `#47`
-(finalized Optical-Lens-native borderless solid-block visual baseline; vendored foundation untouched).
+Engineering contract for the GAB desktop and mobile console built faithfully on the vendored
+`Vercel × Optical Lens v3.0` foundation (`frontend/src/optical/`). This document defines the
+styling boundary, 4D theme & optical tuning controls, focus contract, unified overlay & z-index
+stack, split external store architecture, and console engineering redlines.
 
-## 1. Borderless Solid Tonal Block Elevation
+---
 
-GAB expresses hierarchy with **calibrated Z0–Z3 tonal surface contrast alone** — no 1px outer contour
-borders on cards, KPI tiles, subpanels, buttons, badges, inputs, or modals.
+## 1. Upstream Fidelity & Thin `@layer` Styling Boundary
 
-- The vendored foundation `frontend/src/optical/` stays **untouched** (never edit `optical-tokens.css`,
-  `tailwind-theme.css`, or `optical-engine.ts`).
-- GAB applies its visual language from `frontend/src/styles/app.css`: it overrides the vendored
-  `--opt-*` variables and defines GAB semantic `--gab-*` variables as **unlayered** rules
-  (outside `@layer`), so they win over the vendored layered tokens without modifying the vendor tree.
-- All four themes (`oled`, `white`, `deep-cyan`, `eclipse-red`) carry their own calibrated Z0–Z3
-  surface/text/semantic token sets so switching never breaks or loses contrast.
-- **Borderless solid-block principle**: distinct surfaces rely on calibrated Z0–Z3 tonal contrast,
-  optical radii (`rounded-opt-sm/md/lg/xl` mapped from `--gab-radius-sm/md/lg` = `8px / 10px / 14px`),
-  and high-contrast WCAG AA typography. `--gab-border`, `--gab-border-subtle`, and
-  `--gab-border-hover` are `transparent`; never add contour outlines, and never dim rows or text
-  with `opacity-45` / `opacity-50` (disabled-state dimming is the only allowed opacity exception).
+GAB follows **Route A (Upstream-Faithful Optical Lens v3.0)**: consume the vendored design engine
+as-is instead of fighting or overriding its token system.
 
-### 1.1 Calibrated 4-Theme Token Palette
+- **Unmodified vendor tree**: `frontend/src/optical/` is 100% unmodified upstream
+  `@optical-lens/template v3.0.0` (`optical-tokens.css`, `tailwind-theme.css`, `optical-engine.ts`,
+  and `optical/react/*`). Never edit files inside `frontend/src/optical/`.
+- **Minimal `@layer` application CSS**: `frontend/src/styles/app.css` uses Tailwind v4
+  `@layer base` and `@layer components` exclusively, with **zero `!important`** and **zero `--opt-*`
+  theme overrides** (plus the top-level `@property --gab-beam-angle` / `@keyframes gab-beam-spin`
+  definition for the running border-beam).
+- **Full upstream feature preservation**: all 4 upstream themes (`oled`, `white`, `deep-cyan`,
+  `eclipse-red`), glass surfaces (`.optical-glass` / `.optical-glass-refract`), prism
+  (`data-prism="on|apo"`, `.optical-prism`), continuous Filter L2 DOF backdrop (`.optical-backdrop`
+  + `setViewportOverlayState`), `.optical-drawer`, `.optical-file-tab`, `.optical-slider`,
+  `.optical-shimmer`, and `.optical-popover` work natively without neutralization hacks.
+- **Derived GAB semantic tokens**: `--gab-status-running/info/success/warning/danger/muted-*`,
+  `--gab-bg-terminal`, `--gab-terminal-fg`, `--gab-shadow-modal`, and `--gab-shadow-popover` are
+  derived directly from upstream `--opt-status-*`, `--opt-accent-*`, `--opt-surface-*`, and
+  `--opt-card-shadow` / `--opt-toast-shadow` (via `color-mix()`), so switching across all 4 themes
+  requires zero per-theme CSS overrides.
+- **5-Level Surface Elevation (zero same-color collision)**:
+  - `L0` Canvas → `var(--opt-canvas)`
+  - `L1` Panel (`.gab-card` / `.gab-panel`) → `var(--opt-surface-1)` + `1px solid var(--opt-divider)`
+  - `L2` Sub-card / Row (`.gab-subpanel` / `.gab-row-card`) → `var(--opt-surface-2)` + `1px solid var(--opt-divider)`
+  - `L3` Input Well (`--gab-input-bg` / `--gab-input-border` / `--gab-input-border-hover`)
+  - `.gab-inset` → `var(--opt-surface-3)` + `var(--opt-radius-sm)` (legacy tonal inset)
+  - **Nested tonal-container redline ($\le 2$ layers)**: primary panel (`L1`) may contain one child
+    tonal `L2` sub-card. Deeper sections separate with `border-divider`, spacing, and typography
+    hierarchy rather than nested boxed borders.
+- **Desktop shell viewport lock**: `html[data-gab-shell="desktop"]` (set by `App.tsx`) locks
+  `height: 100%; overflow: hidden; scrollbar-gutter: auto;` and `#root` to `100dvh`, eliminating any
+  outer document scrollbar or black bottom bar. Mobile `/m` is unaffected. Inner scroll viewports use
+  `.gab-scroll-thin` + `.gab-scroll-stable { scrollbar-gutter: stable; }` so expand/collapse never
+  shifts layout width.
+- **Density & terminal scale**: `html[data-ui-density="compact"]` scales `--gab-work-pad-x/y` and
+  `--gab-work-gap` (`16px` → `10px`); `--gab-terminal-font-size` (`13px` default) scales terminal
+  and run-history log viewports.
 
-| Token | `oled` (default) | `white` | `deep-cyan` | `eclipse-red` |
-| --- | --- | --- | --- | --- |
-| `--opt-canvas` (Z0) | `#050507` | `#edf0f5` | `#030609` | `#060405` |
-| `--opt-surface-1` (Z1) | `#111115` | `#e2e6ef` | `#0b1218` | `#130e10` |
-| `--opt-surface-2` (Z2) | `#1a1a20` | `#ffffff` | `#131e28` | `#1e1619` |
-| `--opt-surface-3` (Z3) | `#25252e` | `#dce1ec` | `#1d2b38` | `#2b2024` |
-| `--opt-surface-hover` | `#30303b` | `#cfd6e5` | `#273848` | `#382a30` |
-| `--opt-text-primary` | `#ffffff` | `#090b10` | `#f5fafe` | `#fcf8f8` |
-| `--opt-text-secondary` | `#d8d8e0` | `#263143` | `#c9d8e3` | `#ddd0d2` |
-| `--opt-text-muted` | `#a8a8b5` | `#455266` | `#98aebf` | `#b3a1a5` |
-| `--opt-text-subtle` | `#8e8e9c` | `#5a677c` | `#8299ab` | `#9b888c` |
-| Accent (`--gab-primary` / accent fg) | `#3b82f6` / `#60a5fa` | `#004bb0` | `#22d3ee` | `#fb7185` |
-| `--opt-btn-primary-bg` / fg | `#ffffff` / `#09090b` | `#090b10` / `#ffffff` | `#f0f9ff` / `#030609` | `#faf6f6` / `#060405` |
-| `--gab-bg-input` | `#25252e` | `#e6eaf2` | `#1d2b38` | `#2b2024` |
-| `--gab-bg-terminal` / fg | `#0a0a0e` / `#e4e4ec` | `#12141a` / `#e4e4ec` | `#060b10` / `#e2eff7` | `#0b0708` / `#f3e8ea` |
+---
 
-- `--opt-divider` uses a subtle alpha rule per theme (`rgba(255,255,255,0.08)` on `oled`,
-  `rgba(15,23,42,0.08)` on `white`, `rgba(203,224,240,0.08)` on `deep-cyan`,
-  `rgba(244,226,228,0.08)` on `eclipse-red`) for hairline table/dividers only — never a box contour.
-- Primary button on `oled` is a monochrome solid block (`#ffffff` bg / `#09090b` fg, hover `#e4e4e7`);
-  on `white` it is `#090b10` bg / `#ffffff` fg (hover `#272d3a`); `deep-cyan` / `eclipse-red` use
-  their light solid block with dark ink as listed above.
-- Focus feedback comes from `--gab-focus-ring` (`0 0 0 2px` theme-matched ring) and hover from
-  `--opt-surface-hover`; no contour border is ever drawn on focus or hover.
+## 2. 4D Orthogonal Controls, Optical Tuning & Shared Primitives
 
-### 1.2 Borderless Component Strategy
+### 2.1 4D State & Anti-FOUC Bootstrap
 
-- **Surfaces**: `.gab-card` = `--opt-surface-2` + `border: none` + `--gab-radius-lg` (`14px`);
-  `.gab-subpanel` = `--opt-surface-3` + `border: none` + `--gab-radius-md` (`10px`);
-  `.gab-inset` = `--opt-surface-1` + `border: none` + `--gab-radius-md`. Shadows are `none` on `oled`
-  cards; overlays use `--gab-shadow-popover` / `--gab-shadow-modal` only.
-- **Nested tonal-container redline ($\le 2$ surface layers)**: at most a primary card (Z2 surface block)
-  $\rightarrow$ one child tonal region (`OpticalCollapse` / `.gab-subpanel`, Z3). Any third level or
-  deeper (inside collapsed sections, drawers, sub-rows) **must not add another card-like surface** —
-  separate with horizontal dividers, spacing, and typography hierarchy instead.
-- **Tables**: header separation uses `--opt-surface-3` / alpha divider rule; hover rows use
-  `--opt-surface-hover`; never dim sibling rows or cells on hover.
-- **Inputs / selects / textareas**: borderless solid well (`--gab-bg-input`), radius `--gab-radius-md`,
-  hover `--opt-surface-hover`, focus `box-shadow: var(--gab-focus-ring)`; terminal input keeps
-  `--gab-bg-terminal` with `--gab-terminal-fg`.
-- **Buttons**: `.optical-btn-primary`, `.optical-btn-tonal`, `.optical-btn-ghost` and `.gab-btn*`
-  are borderless solid tonal blocks (`min-height: 32px`, `--gab-radius-md`, `8px/10px` optical radii);
-  `.gab-btn-primary` consumes `--opt-btn-primary-bg/fg/hover`, tonal consumes `--opt-btn-tonal-*`,
-  ghost is transparent until hover `--opt-surface-hover`.
-- **Badges**: `.gab-badge*` are borderless solid tonal pills (`height: 22px`, `6px` radius, `12px`
-  text); `.gab-badge-blue/green/red/amber` use theme `--gab-*-soft` backgrounds with `--gab-*-fg`
-  text; `.gab-badge-gray` uses `--opt-surface-3` + `--opt-text-secondary`.
-- **Overlays**: `.optical-popover`, `.optical-dialog`, `.optical-drawer` are borderless surfaces
-  (`border: none`) distinguished by elevation shadows and Z-level backdrop.
+`frontend/index.html` applies persisted 4D attributes synchronously before first paint from
+`localStorage["optical-lens-config-v3"]`, matching `GAB_OPTICAL_DEFAULTS` in `frontend/src/main.tsx`:
 
-## 2. 4D Orthogonal Defaults
-
-GAB ships a quiet console default, persisted under localStorage key `optical-lens-config-v3`
-and applied synchronously in `frontend/index.html` before first paint (anti-FOUC):
-
-| Dimension | GAB Default | Runtime Options | Toggle Surface |
+| Dimension | GAB Default | Runtime Options | Control Surface |
 | --- | --- | --- | --- |
-| `data-theme` | `oled` | `oled`, `white`, `deep-cyan`, `eclipse-red` | Settings → theme picker (reusable `OpticalSegmentedControl`) |
-| `data-prism` | `apo` | `on`, `apo` | Removed from Settings UI (engine compatibility only) |
-| `data-ambient` | `off` | `on`, `off` | Removed from Settings UI (engine compatibility only) |
-| `data-font` | `geist` | `geist`, `inter` | Settings → font picker |
+| `data-theme` | `oled` | `oled`, `white`, `deep-cyan`, `eclipse-red` | `AppearanceSection.tsx` theme cards |
+| `data-prism` | `apo` | `on` (full-spectrum), `apo` (achromatic) | `AppearanceSection.tsx` `OpticalSegmentedControl` |
+| `data-ambient` | `off` | `on` (soft ambient), `off` (quiet/low-GPU) | `AppearanceSection.tsx` `OpticalSegmentedControl` |
+| `data-font` | `geist` | `geist`, `inter` (offline Latin WOFF2 + CJK fallback) | `AppearanceSection.tsx` `OpticalSegmentedControl` |
+| `data-optical-reduced` | OS preference / `false` | `true`, `false` | `AppearanceSection.tsx` motion control |
 
-- `data-prism` defaults to `apo` (in both `frontend/index.html` FOUC script and
-  `frontend/src/main.tsx`) to avoid pointless pointermove/rAF spotlight tracking, since spotlight
-  effects are globally disabled in `app.css`.
-- `data-theme="oled"` remains the attribute value for compatibility with `optical-engine.ts` and
-  localStorage; its token values are calibrated to the Obsidian Pure Neutral scale
-  (`#050507` canvas, `#111115` / `#1a1a20` / `#25252e` surfaces); `<meta name="theme-color">` is
-  synced to `#050507`.
-- The other three themes (`white`, `deep-cyan`, `eclipse-red`) each carry full calibrated
-  surface/text/accent/button/semantic token definitions in `app.css` so themed surfaces, buttons,
-  and badges remain legible.
-- **Prism & Ambient toggles were removed from the Settings UI** (`GeneralSettingsTab.tsx`) because
-  their effects are disabled; only effective options remain: theme, font, reduced motion, density,
-  and terminal font size. Legacy persisted `prism: "on"` / `ambient: "on"` values are safely neutralized
-  by the `app.css` overrides; no forced migration.
-- `data-optical-reduced` honors the user/system reduced-motion preference and remains orthogonal to the
-  4D state.
-- Runtime changes flow through `useOpticalConfig().updateConfig()` → `setOpticalConfig()` and update
-  `<html>` attributes plus localStorage in one write.
+### 2.2 Live Optical Surface Tuning
 
-### 2.1 Button & Semantic Color System
+`frontend/src/components/settings/AppearanceSection.tsx` exposes three upstream `.optical-slider`
+controls persisted under `localStorage["gab_optical_tuning_v3"]` (and resets cleanly by removing
+inline CSS variables so upstream defaults take over):
 
-- **Primary button**: `.optical-btn-primary` / `.gab-btn-primary` consume `--opt-btn-primary-bg/fg/hover`
-  and are borderless solid blocks with `--gab-radius-md`. On `oled` this is monochrome `#ffffff` bg /
-  `#09090b` fg (hover `#e4e4e7`); on `white` it is `#090b10` bg / `#ffffff` fg (hover `#272d3a`);
-  `deep-cyan` and `eclipse-red` use their calibrated light solid blocks. Disabled primary falls back
-  to `--opt-surface-3` + `--opt-text-muted` (no opacity fade).
-- **Four-color semantic roles** (single site-wide mapping; do not mix roles):
+- **Glass blur (`8–32px`, default `22px`)**: updates `--opt-glass-filter` & `--opt-glass-filter-refract`.
+- **Prism intensity (`20–120%`, default `86%`)**: updates `--opt-ca-intensity`.
+- **Overlay DOF blur (`0–10px`, default `4px`)**: updates `--opt-dof-viewport-filter`.
 
-| Role | Base | Soft / Text | Assigned UI |
-| --- | --- | --- | --- |
-| Primary blue | `#3b82f6` (OLED; theme accent overrides: `white #004bb0`, `deep-cyan #22d3ee`, `eclipse-red #fb7185`) | `rgba(50,145,255,0.22)` / `#93c5fd` (OLED) | Primary actions, active nav/tab accents, strategy mode badges, tool play buttons, links |
-| Success emerald | `#34d399` | `rgba(52,211,153,0.20)` / `#6ee7b7` (OLED) | Switch on state, running/online status, version badge when current, preset/blackbox progress badges, watchdog active summary, success logs |
-| Danger red | `#fb7185` | `rgba(251,113,133,0.22)` / `#fda4af` (OLED) | Error counts, error-type tags, cleanup/power-off warning, error log text, delete hover |
-| Warning amber | `#fbbf24` | `rgba(251,191,36,0.20)` / `#fde68a` (OLED) | Warning logs, available-update highlight (`最新: vY`), amber metadata |
+### 2.3 Adopted Upstream & GAB Shared Primitives
 
-  Info stays `#38bdf8` (`--gab-info-soft: rgba(56,189,248,0.20)` / `--gab-info-fg: #7dd3fc` on OLED).
-  Each non-default theme defines matching `--gab-*-soft` / `--gab-*-fg` overrides in `app.css`.
+- **Vendored React/CSS primitives** (`frontend/src/optical/`): `OpticalProvider`,
+  `useOpticalConfig`, `OpticalCollapse`, `OpticalSegmentedControl`, `OpticalSelect`,
+  `OpticalScrollArea`, `.optical-switch`, `.optical-btn-primary/tonal/ghost`, `.optical-file-tab`,
+  `.optical-slider`, `.optical-shimmer`, `.optical-popover`, `.optical-drawer`, `.optical-dialog`,
+  `.optical-backdrop`, `.optical-tabular`, and `.optical-field-error`.
+- **GAB form & utility primitives** (`frontend/src/components/ui/FormPrimitives.tsx`):
+  `OpticalCheckbox`, `OpticalToggle`, `SwitchRow`, `Field`, `SectionGroup`, `describeError`,
+  `openExternalUrl` (Tauri opener → `/api/system/open-url` → `window.open` fallback), plus shared
+  `GAB_INPUT_CLASS` / `GAB_TEXTAREA_CLASS` (L3 Input Well class names for Wave 2 forms).
+- **GAB semantic button, badge, chip & form-shell helpers** (`app.css` `@layer components`):
+  `.gab-btn` (`sm 28px / md 32px / lg 36px`, border-box) with `.gab-btn-primary`, `.gab-btn-neutral`,
+  `.gab-btn-blue-outline`, `.gab-btn-success-outline`, `.gab-btn-danger-outline`; `.gab-badge`
+  (`22px`, `sm 20px`) with `.gab-badge-blue/green/red/amber/gray`; `.gab-form-shell`
+  (`max-width: 780px` comfortable reading/editing cap for settings forms, paired with semantic width
+  tiers `max-w-md` / `max-w-lg` / `max-w-2xl` for inputs, grids and editor bodies); `.gab-chip`
+  (static, shimmer-free interactive option pill with `aria-pressed="true"` / `data-active="true"`
+  selected state and 1.5px `:focus-visible` outline); `.gab-eyebrow` and `.gab-chevron`.
+- **Keyboard-only `:focus-visible` ring**: restored globally in upstream `optical-tokens.css`
+  (`1.5px solid var(--opt-focus-outline)`, `outline-offset: 2px`) and inherited by plain buttons,
+  links, switches, sliders, `.gab-chip`, `.gab-btn`, `.gab-focus-text`, and `.gab-checkbox-box`.
+- **Wave 1A unified primitives** (`frontend/src/components/ui/index.ts`): `GabButton`, `GabTabs`,
+  `GabCollapsible`, `GabBadge`, `OpticalCheckbox`, `OpticalToggle`, `OpticalInput`, `OpticalTextarea`;
+  hook `frontend/src/hooks/useAutoSave.ts` (`useAutoSave`). See §7 for the complete SSOT contract.
+  Non-existent ghost classes (`.optical-card`, `.optical-pill`, `.optical-glass`) must not be relied
+  upon.
 
-- **GAB semantic utilities** (defined unlayered in `app.css`; all borderless solid tonal blocks):
-  - Buttons: `.gab-btn` base (`min-height: 32px`, `--gab-radius-md`, `13px`, `font-weight: 500`,
-    `border: none`) with `.gab-btn-primary`, `.gab-btn-blue-outline`, `.gab-btn-success-outline`,
-    `.gab-btn-danger-outline`, `.gab-btn-neutral`, and size modifiers `.gab-btn-sm` (`28px`) /
-    `.gab-btn-lg` (`36px`). Legacy `*-outline` class names are retained for compatibility but render as
-    borderless soft-tonal solid blocks (no border).
-  - Badges: `.gab-badge` base (`22px` height, `6px` radius, `12px`, `font-weight: 500`,
-    `border: none !important`) with `.gab-badge-blue`, `.gab-badge-green`, `.gab-badge-red`,
-    `.gab-badge-amber`, `.gab-badge-gray`, and `.gab-badge-sm` (`20px` height, `11px`).
-  - Prefer tokens / `.gab-*` classes over arbitrary hex values in components; use only valid Tailwind
-    tokens mapped from `optical/core/tailwind-theme.css` plus `rounded-opt-sm/md/lg/xl`.
-- **Radii**: buttons `--gab-radius-md` (`10px`), badges `6px` (no `rounded-full` pills except
-  switch tracks / status dots), cards `--gab-radius-lg` (`14px`), sub-panels/inputs `--gab-radius-md`
-  (`10px`).
-- **Control heights**: `sm 28px / md 32px / lg 36px`; controls in the same toolbar/card-header row
-  must be equal height (`h-8` typical).
-- **Desktop typography scale**: `11px` (rare auxiliary glyphs only) / `12px` (badges, metadata, table
-  headers, small buttons) / `13px` (body, inputs, standard buttons, nav items, log lines) / `14px`
-  (card & section titles) / `16–18px` (page titles); KPI numbers `26–28px` with `tabular-nums`.
-  Retire `text-[10px]` and low-contrast `text-[11px]` body copy. `.gab-text-body` (`13px/20px`) and
-  `.gab-text-meta` (`12px/16px`) provide the shared helpers.
+---
 
-### 2.2 Adopted Vendored Optical Lens v3.0 Primitives
+## 3. Unified Upstream-Faithful Focus & Scroll Contract
 
-The console fully adopts the vendored v3.0 primitive set from `frontend/src/optical/` (render-only
-consumption; the vendored tree remains untouched):
+- **Keyboard-only `:focus-visible` on non-text controls**: the global `1.5px solid
+  var(--opt-focus-outline)` outline (offset `2px`) is restored in upstream `optical-tokens.css` and
+  inherited directly by plain buttons, links, switches, sliders, `.gab-chip`, `.gab-btn`,
+  `.gab-focus-text`, and `.gab-checkbox-box`.
+- **Orthogonal Mutually-Exclusive Focus System (never combine brightness lift + edge glow)**:
+  - `.optical-prism.prism-hover`: local pointer-tracking hover edge spotlight (`::before` border-mask
+    radial gradient via `--gab-mx` / `--gab-my`, updated by a single delegated `pointermove` rAF
+    handler in `App.tsx` with zero React re-renders). **Restricted strictly to primary cards/inputs,
+    with no background-color change on hover.**
+  - `.optical-prism.prism-active.gab-running-prism` (and `.prism-active[data-open="true"]` for open
+    pickers): persistent rotating prism border beam, independent of `data-ambient="off"`; falls back
+    to a static crisp accent border under `prefers-reduced-motion: reduce` or
+    `html[data-optical-reduced="true"]`. `.gab-running-prism` is reserved for active running tasks
+    (running schedules, active queue/tool steps) — no solid blue background fill.
+  - `.gab-focus-text`: pure text luminance gradient (`--opt-text-muted` → hover
+    `--opt-text-secondary` → `[data-active="true"]` / `[aria-selected="true"]` /
+    `[aria-current="page"]` `--opt-text-primary`), zero background pill/fill, used for borderless
+    text navigation and text tabs; pairs with the `1.5px` `:focus-visible` ring.
+- **Unified `.optical-input` / `.optical-select` contract** (`app.css` `@layer components`):
+  - Idle: borderless solid tonal `background-color: var(--opt-surface-2)`, `border: 0`,
+    `border-radius: var(--opt-radius-md)`, `font-size: 13px`, `min-height: 32px`; holds `.gab-chip`
+    and `.gab-form-shell` layout constraints (780px form cap / `max-w-md` / `max-w-lg` tiers).
+  - Focus: `outline: none` on inner field, background shifts to `var(--opt-surface-3)` (no heavy
+    brightness jump or outer glow), theme-neutral across all 4 themes.
+  - Invalid (`[aria-invalid="true"]` / `[data-invalid="true"]`): danger rim.
+  - Disabled: `opacity: 0.5; cursor: not-allowed`.
+- **Wheel-scroll non-hijacking**: `.gab-scroll-thin` intentionally omits `overscroll-behavior`
+  containment so horizontal table wrappers (such as Dashboard Run History) never trap vertical
+  mouse-wheel scrolling meant for the main viewport. Scrollable modal/drawer bodies explicitly use
+  `min-h-0 flex-1 overflow-y-auto overscroll-contain`.
 
-- React/engine primitives: `OpticalProvider`, `OpticalCollapse` (card workbench disclosure),
-  `OpticalSegmentedControl` (theme/policy/window mode pickers), `OpticalSelect` (portal-anchored
-  combobox), `OpticalScrollArea` (log/history/drawer scroll containers).
-- Optical-Lens-native styled primitives/classes: `.optical-btn-primary` / `.optical-btn-tonal` /
-  `.optical-btn-ghost`, `.optical-switch`, `.optical-file-tab`, `.optical-display` /
-  `.optical-display-cjk` / `.optical-tabular`, `.optical-backdrop-frosted`, `.optical-popover`,
-  `.optical-drawer`, and `.optical-field-error`.
-- GAB only calibrates their tokens and borderless solid-block presentation in `app.css`
-  (transparent `--gab-border*`, calibrated tonal scales, optical radii, high-contrast text).
-- Distracting vendored motion effects stay neutralized in `app.css` (see Section 3): no prism
-  spotlight pseudo-elements, no `.optical-ca-text` chromatic aberration, no DOF blur/dimming, and no
-  table/luma sibling dimming.
+---
 
-## 3. Console GPU & Density Guardrails
+## 4. Unified Overlay Stack & Strict Z-Index Ladder
 
-- **No WebGL hero shaders** or canvas particle backgrounds in the console; all optical effects are CSS/DOM based.
-- **Dynamic focus effects are globally disabled** in `app.css` (unlayered overrides with higher
-  precedence than the vendored `@layer` rules):
+All dialogs, drawers, confirmations, popovers, and toasts are consolidated under
+`frontend/src/components/overlay/`:
 
-| Disabled effect | Vendored source | `app.css` override |
+| Primitive | File | Responsibility |
 | --- | --- | --- |
-| Prism spotlight tracking pseudo-elements / dispersion glow / animated ring | `optical-tokens.css` (`::before` / `::after` on `.optical-prism`, `.prism-focus-within`, `.prism-hover`, `.prism-active`) | `content: none` + `display: none` + `animation: none` |
-| `.optical-ca-text` chromatic aberration on hover | `optical-tokens.css` | `text-shadow: none` |
-| `.optical-dof-grid` / `.optical-dof-card` / `.optical-dof-item` depth-of-field blur & dimming | `optical-tokens.css` | `opacity: 1` / `filter: none` / `transform: none` |
-| `.optical-table` hover sibling row/cell dimming | `optical-tokens.css` | `opacity: 1 !important` (native hover background retained) |
-| `.optical-luma-list` / `.optical-luma-item` sibling `opacity: 0.36` dimming | `optical-tokens.css` | `opacity: 1 !important` + `--opt-surface-hover` |
+| Reference-counted lock & stack | `overlayLock.ts` | `acquireOverlayLock` / `releaseOverlayLock` / `useOverlayLock` invoke upstream `setViewportOverlayState(true/false)` strictly on `0 → 1` and `1 → 0` transitions (StrictMode & nested-overlay safe). Tracks ordered stack (`useOverlayStackDepth`, `isTopOverlay`, `getNestedOverlayZIndices`). |
+| Modal dialog | `ModalShell.tsx` | Renders into `document.body` portal and returns `null` when `!open` (zero zombie portals). Uses upstream `.optical-backdrop` + `.optical-dialog-layer.gab-modal-layer` + `.optical-dialog[data-open="true"]` with `pointer-events-auto`, fixed header/footer, natively scrollable body, focus trap/restoration, and topmost Escape/backdrop handling. |
+| Floating drawer | `DrawerShell.tsx` | Portal wrapper over upstream `.optical-drawer` (`side="right" | "left"`), sharing `overlayLock`, topmost Escape, backdrop close, and focus trap. |
+| Imperative confirmation | `ConfirmProvider.tsx` | Root `useConfirm()` promise queue backed by a single `<ModalShell>` with async `onConfirm` busy-lock and inline error display. Replaces legacy per-view confirm dialogs. |
+| Popover / context menu | `PopoverShell.tsx` | Portal wrapper over upstream `.optical-popover` with viewport clamping on mount & resize. Closes on outside `pointerdown`, `Escape`, and `resize` — never on unrelated DOM scroll events (e.g. terminal auto-scroll). |
+| Toast notifications | `ToastProvider.tsx` | Portal `.optical-toast-stack` driven by upstream `createToastStackController` + imperative `toast()` helper. |
 
-  **New components must not reintroduce** spotlight pseudo-elements, hover dimming of sibling rows,
-  blur filters, text aberration, contour borders, or `opacity-45/50` row/text dimming. Keep the
-  Single Focus Mechanism concept only as a semantic guideline (prism/luma/DOF classes remain inert
-  by contract); do not stack competing emphasis markers.
-- **Single Focus Mechanism per container**: use at most one selection/hover emphasis pattern per list
-  container (e.g., `.optical-luma-list` with `data-selected`, or hover background). Never stack prism
-  borders, luma-list dimming, or DOF blur in the same container or row group.
-- Large log/history panels use `.optical-scroll-viewport` / `OpticalScrollArea` with virtualization-friendly
-  rows and no per-row backdrop filters.
+### Strict Z-Index Ladder
 
-## 4. Acceptance Mapping for Consolidated Frozen Issues
+All layers align to upstream `--opt-z-*` tokens; never introduce ad-hoc `z-[9990]` overrides:
 
-### `#45` — Typography Roles, Tabular Numerals, Contrast, Action Grouping
+| Layer | Z-Index | Token / Source |
+| --- | --- | --- |
+| Fixed Navigation (TopBar / Mobile bottom nav) | `50` | `--opt-z-nav` (mobile bottom nav renders outside `#optical-viewport` so DOF/inert never detaches it) |
+| Top-level Overlay Backdrop | `70` | `--opt-z-backdrop` |
+| Floating Drawer (`.optical-drawer`) | `75` | `--opt-z-drawer` |
+| Top-level Modal / Palette (`.optical-dialog-layer`) | `80` | `--opt-z-palette` |
+| Nested Overlay (`depth = 1`, e.g., Confirm over Modal) | `81` / `82` | `getNestedOverlayZIndices(depth)` (backdrop `81`, surface `82`; clamped max `83` / `84`) |
+| Popover / Context Menu / `OpticalSelect` dropdown | `85` | `--opt-z-popover` |
+| Toast Stack (`.optical-toast-stack`) | `90` | `--opt-z-toast` |
 
-- **Font roles**: sans (`--opt-font-sans`, overridden unlayered in `app.css` to Geist Variable → Inter
-  Variable → Noto Sans SC → Microsoft YaHei UI → PingFang SC → system fallbacks) for titles/body/controls;
-  mono (`--opt-font-mono`: Geist Mono / JetBrains Mono / Cascadia Code → Noto Sans SC fallback) for
-  eyebrows, IDs, timestamps, counts, logs, and machine metadata. `data-font="geist|inter"` still swaps
-  the sans stack (`html[data-font="inter"]` override).
-- **Desktop typography scale** replaces scattered `text-[10px]` / dim `text-[11px]`:
-  `11px` only for rare auxiliary glyphs; `12px` badges/metadata/table headers/small buttons; `13px`
-  body/inputs/standard buttons/nav/log lines; `14px` card & section titles; `16–18px` page titles;
-  `26–28px` KPI numbers (`tabular-nums`).
-- **`.optical-tabular`** (or `tabular-nums`) is mandatory on counters, elapsed times, version strings,
-  queue positions, and other changing numeric readouts.
-- **Metadata contrast rule (OLED defaults)**: `text-ink-primary` (`#ffffff`) for primary copy,
-  `text-ink-secondary` (`#d8d8e0`) for secondary text, `text-ink-muted` (`#a8a8b5`) is the minimum
-  contrast for explanatory/metadata copy, `text-ink-subtle` (`#8e8e9c`) is reserved for
-  disabled/placeholder states only and never body copy. The other themes map their own calibrated
-  text tokens (`white`: `#090b10 / #263143 / #455266 / #5a677c`; `deep-cyan`:
-  `#f5fafe / #c9d8e3 / #98aebf / #8299ab`; `eclipse-red`: `#fcf8f8 / #ddd0d2 / #b3a1a5 / #9b888c`).
-  The old low-contrast `text-[10px]` / unlit `text-[11px]` metadata demotion is retired in favor of
-  this scale; secondary metadata uses borderless tonal badges (`.gab-badge-gray` / semantic badges)
-  or `12px` `text-ink-secondary/muted` mono labels rather than filled high-saturation pills.
-- **Action button grouping**: group actions into one visual cluster using the standard primitives —
-  `.optical-btn-primary` / `.gab-btn-primary` (single primary action, theme monochrome/accent solid
-  block), `.optical-btn-tonal` / `.gab-btn-neutral` (secondary tonal block), `.optical-btn-ghost` /
-  soft-tonal variants (tertiary/icon), with uniform `32px` height, `--gab-radius-md`, and no contour
-  borders. No one-off button colors; fixed-width toggle pills prevent layout shift when labels change.
+---
 
-### `#46` — Card Workbench via `OpticalCollapse` + `.optical-spatial-dock`; 3-Tier Game / Tool / Process Separation
+## 5. Split External Store Architecture (`frontend/src/store/`)
 
-- **Card workbench**: cards collapse to a summary line and expand into the working surface with
-  `OpticalCollapse` ("折叠即摘要，展开即工作台"). Spacing between the header and the collapsed body lives
-  inside the child (`pt-4`); zero `gap-*` or `space-y-*` on the collapse wrapper or its immediate parent chain.
-- **Spatial dock**: persistent card actions use `.optical-spatial-dock` so controls glide cleanly between
-  collapsed and expanded anchors without teleporting or layout jumps.
-- **3-tier architecture (Game → Tool → Process)**:
-  - **Game (`GameEntry`)**: launch entry and process-monitoring targets (platform, game/emulator path,
-    default index), plus the fallback default process-control policy (`process_policy`,
-    `policy_custom_config`, `window_control`) tucked inside `GameModal` as the inherited default when a
-    process does not override it.
-  - **Tool (`tool_manager.py`, grouped by normalized `root_dir`)**: shared tool metadata — local `tools/`
-    discovery and custom paths, adapter, CLI/GUI paths, WebUI, unified updater/version state with sibling
-    sync (`updater.py` delegates sibling sync & dedup probing to `tool_manager.py`). Rendered as
-    `ToolGroupCard` (expanding to its process list only) plus `ToolSettingsModal` for tool-body fields.
-    Backend keeps the existing `ToolConfig` array and ids intact (non-breaking for queues/schedules/
-    snapshots).
-  - **Process (`ToolConfig`)**: individual workflow presets — arguments, execution-mode override,
-    emulator index override, internal task/blackbox sequence presets (`task_overrides`), external log,
-    Watchdog, plus optional `process_policy_override` / `policy_custom_config_override` /
-    `window_control_override` (`None` inherits the Game default). Edited in the drill-down
-    `ProcessDetailView` (breadcrumb back to tool list; distinct from the OS Process Monitor in
-    `DiagnosticsRail`).
-  - The card workbench must not merge process controls into game config fields; process monitoring
-    consumes adapter `associated_processes` / `process_hints` only.
+The former monolithic React Context (`realtimeStore.tsx`) has been replaced by domain-split external
+stores backed by `useSyncExternalStore` (all re-exported via `frontend/src/store/index.ts`) so
+high-frequency log/process updates never re-render unrelated views:
 
-### `#47` — Unified Drag-Sort Interaction + `.optical-luma-list`
+| Module | Scope & Performance Contract |
+| --- | --- |
+| `configStore.ts` | Persistent configuration & discovery: `games`, `tools`, `managedTools`, `queues`, `schedules`, `adapters`, `settings`, `appMeta`, `localDiscovery`; abortable refreshes + optimistic CRUD mutations. |
+| `runtimeStore.ts` | Live execution state: `toolStates`, `queueState`, `scheduleStates`, `runHistory`, `watchdogAlerts`, `webuiServices`, `wsStatus`, `authRequired`, `shutdownRemaining`. |
+| `logStore.ts` | High-throughput terminal logs: monotonic `lineId`, single-pass `stripAnsi()` on ingest (never in render), `requestAnimationFrame`-batched subscriber commits (16ms fallback), bounded ring buffer (`maxLines`, default `2000`). |
+| `processMonitorStore.ts` | OS process monitor snapshots: subscriber-counted polling (`acquireProcessMonitor`), single-flight in-flight request deduplication with `AbortController`, tab-visibility pause, and backend cache/staleness metadata. |
+| `uiStore.ts` | Pure UI navigation & layout state: `activeTab`, 3-tier tools hierarchy (`selectedGameId` / `selectedManagedToolKey` / `selectedProcessId`), right diagnostics rail state (`rightRailOpen` / `rightRailWide` / `rightRailTab` + monotonic `focusRailSeq` / `focusRailTarget`), sidebar compat state, `settingsSubTab`, and `opticalSync`. |
+| `wsBridge.ts` | Transport bridge: WebSocket connection lifecycle, exponential backoff (`1s → 30s`), automatic `/api/events/poll` fallback after 2 failures, `300ms` debounced status refresh, and `4401` remote-auth handling. |
 
-- **Unified drag-sort**: one shared drag-sort interaction model across queue, schedule, and task-sequence
-  ordering (same handle, insertion indicator, keyboard move fallback, optimistic order with server
-  confirmation). Do not fork per-view drag implementations.
-- **`.optical-luma-list`**: rows are `.optical-luma-item` with `data-selected="true|false"`; the
-  vendored sibling `opacity: 0.36` dimming is globally disabled in `app.css` (rows stay at full opacity,
-  selected/hover rows use `--opt-surface-hover`). No text blur, no left accent bar, and never combined
-  with `.optical-prism` inside the same list container.
+Shared async workflow orchestration lives in `frontend/src/hooks/`:
+- `useBackendRestart.ts`: triggers backend restart and polls `/api/state` with abortable exponential backoff until healthy.
+- `useToolUpdateRunner.ts`: manages per-group & batch tool update checks and abortable progress polling.
 
-## 5. CSS Engine Redlines
+---
 
-- **Borderless solid blocks**: no 1px outer contour borders on cards, KPI tiles, subpanels, buttons,
-  badges, inputs, or modals; rely on Z0–Z3 tonal contrast, optical radii, and WCAG AA typography.
-  Never dim rows or body text with `opacity-45` / `opacity-50`.
-- **Dynamic focus effects stay disabled**: never remove or weaken the `app.css` unlayered overrides that
-  kill Prism spotlight pseudo-elements, `.optical-ca-text` aberration, DOF blur/dimming, and
-  table/luma sibling opacity dimming. New components must not reintroduce them; no new hover-driven
-  dimming, blur filters, or neon dispersion.
-- **Vendor boundary**: `frontend/src/optical/` is read-only. All GAB visual overrides belong in
-  `frontend/src/styles/app.css` (unlayered) and upper-layer components using valid tokens / `.gab-*`.
-- **Zero-CLS scrollbar**: keep `html { scrollbar-gutter: stable; }` as the only root gutter reservation
-  (never add a second gutter on `body` or scroll containers).
-- **Backdrop Root rule**: never animate or set `opacity < 1` (or add filter/clip transforms) on ancestors
-  of elements using `backdrop-filter` — `.optical-toast-slot`, `.optical-backdrop`, `.optical-dialog`,
-  `.optical-dialog-layer`, `.optical-flat-nav` stay `opacity: 1`; animate transform/height and let child
-  surfaces fade.
-- **`.optical-popover` positioning**: animate only `opacity`, `transform`, and `visibility`; never use
-  `transition-all` and never transition `top` / `left` / `width` (portal coordinates must land instantly
-  at the measured anchor).
-- Modal/drawer open state must call `setOverlayOpen(true)` so `#optical-viewport` and sibling
-  `.optical-flat-nav` receive `inert` + `aria-hidden` while `.optical-toast-stack` remains interactive
-  above overlays.
-- **No hover motion / scale**: interactive cards and buttons use background/color transitions only;
-  no hover translate/scale/blur.
-- Reduced motion: respect `data-optical-reduced="true"` and `prefers-reduced-motion` (collapse/popover/dock
-  transitions disabled, glass falls back to solid `--opt-surface-2`).
+## 6. Console Domain & Rendering Redlines
+
+- **3-Tier Separation (Game → Tool → Process)**:
+  - **Game (`GameEntry`)**: launch target, platform/emulator defaults, and fallback default
+    `process_policy` / `window_control` (edited in `GameModal`).
+  - **Tool (`tool_manager.py`, grouped by normalized `root_dir`)**: shared tool metadata, adapter
+    binding, CLI/GUI/WebUI paths, unified update/sibling sync, and managed-group deletion (rendered
+    by `ToolGroupCard` + `ToolSettingsModal`).
+  - **Process (`ToolConfig`)**: individual workflow presets (args, execution mode/emulator index
+    overrides, non-destructive `task_overrides` snapshot presets, external log, Watchdog, optional
+    `process_policy_override` / `window_control_override`) edited in `ProcessDetailView`.
+- **Card Workbench & Shared Drag-Sort**: cards collapse to summary and expand via `OpticalCollapse`
+  (inner padding only, zero parent `gap-*` on the collapse wrapper); queue, schedule, and task-sequence
+  reordering share one `SortableList` component.
+- **Typography & Tabular Numerals**: use `.optical-tabular` (`tabular-nums`) on all counters, timers,
+  versions, and queue positions; prefer the 6+1 `.gab-type-*` scale in §7.
+- **Desktop Shell & TopBar**: `App.tsx` sets `document.documentElement.dataset.gabShell = "desktop"`
+  and renders a single-row `h-12` `.optical-flat-nav.optical-liquid-glass` TopBar (logo-only brand,
+  left-aligned pure-text nav `任务序列 / 脚本库 / WebUI / 全局设置 / 安卓入口`, no persistent online
+  pill, Tauri window controls) above a locked `h-dvh overflow-hidden` shell with no left sidebar.
+- **Right Diagnostics Rail**: no tab switcher; a single vertical stream (`CockpitCard` →
+  `ProcessMonitorPanel` → `TerminalPanel` → `AnomaliesPanel`) inside
+  `.gab-scroll-thin.gab-scroll-stable`, with `data-rail-section` wrappers and programmatic
+  jump + expand + pulse driven by `focusRightRail()` / `focusRailSeq`. `TerminalPanel` uses
+  `GabCollapsible` + memoized `TerminalLogRow` rows, a fixed `h-[280px]` scroll viewport, and
+  timestamp/flag-guarded auto-follow scrolling.
+- **Zero-CLS Inner Scrollbars**: root gutter is disabled on the desktop shell; inner scroll viewports
+  use `.gab-scroll-stable` (`scrollbar-gutter: stable`) so expand/collapse never shifts layout width.
+- **Backdrop Root Rule**: never set `opacity < 1` or transform/filter wrappers on ancestors of
+  `backdrop-filter` elements (`.optical-backdrop`, `.optical-dialog`, `.optical-dialog-layer`,
+  `.optical-toast-slot`, `.optical-flat-nav`).
+- **Popover Placement**: `.optical-popover` animates only `opacity`, `transform`, and `visibility`
+  (never `transition-all` or `top`/`left`/`width` transitions).
+- **Console GPU Budget**: no WebGL hero shaders or canvas particle backgrounds in the console; respect
+  `data-optical-reduced="true"` and `prefers-reduced-motion`.
+
+---
+
+## 7. Wave 1A Design System Foundation SSOT (Wave 2 Reference)
+
+### 7.1 5-Level Surface Elevation (4-Theme Parity)
+
+| Level | Role | Token / Class | oled / deep-cyan / eclipse-red | white |
+| --- | --- | --- | --- | --- |
+| L0 | Canvas | `bg-canvas` / `--opt-canvas` | `#000000` / `#020305` / `#030202` | `#f7f8fa` |
+| L1 | Panel | `.gab-panel` / `.gab-card` | `--opt-surface-1` + `1px solid --opt-divider` | `#eef1f5` + divider |
+| L2 | Sub-card / Row | `.gab-subpanel` / `.gab-row-card` | `--opt-surface-2` + `1px solid --opt-divider` | `#ffffff` + divider |
+| L3 | Input Well | `.optical-input` / `.optical-select` / `--gab-input-bg` | `color-mix(in srgb, var(--opt-canvas) 62%, var(--opt-surface-1))` | `#ffffff` |
+| L3 border | Input rim | `--gab-input-border` | `color-mix(in srgb, var(--opt-text-primary) 16%, transparent)` | `rgba(15, 23, 42, 0.18)` |
+| L3 border hover | Input hover rim | `--gab-input-border-hover` | `color-mix(in srgb, var(--opt-text-primary) 32%, transparent)` | `rgba(15, 23, 42, 0.34)` |
+
+### 7.2 6+1 Typography Scale
+
+| Class | Size / Line-height | Weight | Family | Extra |
+| --- | --- | --- | --- | --- |
+| `.gab-type-page` | `20px / 28px` | `600` | `--opt-font-sans` | — |
+| `.gab-type-section` | `15px / 22px` | `600` | `--opt-font-sans` | — |
+| `.gab-type-card` | `14px / 20px` | `500` | `--opt-font-sans` | — |
+| `.gab-type-body` | `13px / 20px` | `400` | `--opt-font-sans` | — |
+| `.gab-type-meta` | `12px / 18px` | `400` | `--opt-font-sans` | — |
+| `.gab-type-code` | `12px / 18px` | `400` | `--opt-font-mono` | `font-variant-numeric: tabular-nums` |
+| `.gab-type-kpi` | `28px / 32px` | `600` | `--opt-font-mono` | `font-variant-numeric: tabular-nums` |
+
+### 7.3 Orthogonal Focus Modes (Mutually Exclusive)
+
+| Mode | Class | Trigger | Rule |
+| --- | --- | --- | --- |
+| Hover edge spotlight | `.optical-prism.prism-hover` | pointer hover (`--gab-mx` / `--gab-my`) | Border-mask radial glow only; **restricted strictly to primary cards/inputs**, **no** background change |
+| Active / running prism | `.optical-prism.prism-active.gab-running-prism` (+ `[data-open="true"]` pickers) | active running task / open picker | Ambient-independent prism `::after` border beam; `.gab-running-prism` reserved for active running tasks; reduced-motion static fallback |
+| Text luminance | `.gab-focus-text` | hover / `data-active` / `aria-selected` / `aria-current="page"` | muted → secondary → primary color only; zero pill/fill for borderless text navigation |
+| Global keyboard ring | `:focus-visible` (restored) | keyboard focus | `1.5px solid var(--opt-focus-outline)` + `2px` offset inherited by buttons, links, switches, sliders, `.gab-chip` and `.gab-btn` |
+
+### 7.4 Button, Badge, Tabs, Collapsible & Auto-Save Contracts
+
+- **`GabButton`** (`components/ui/GabButton.tsx`): locked tiers `sm` `h-7 px-3 text-xs` (28px),
+  `md` `h-8 px-3.5 text-[13px]` (32px), `lg` `h-9 px-4 text-[13px]` (36px); all tiers enforce
+  `leading-none` (`line-height: 1`) so CJK fallback glyphs (`HarmonyOS Sans SC` / `Microsoft YaHei`)
+  and Lucide SVG icons stay optically centered inside `inline-flex items-center` boxes (never mix
+  literal `+`/`←` glyphs with SVG icons); `iconOnly` forces exact square `w-7 h-7` / `w-8 h-8` /
+  `w-9 h-9` + `p-0`; variants `primary | secondary | tonal | ghost | danger`. Dense card/row action
+  strips converge to `iconOnly` ghost/semantic buttons with descriptive `title` + `aria-label`
+  tooltips. Legacy `.gab-btn` / `.gab-btn-sm` / `.gab-btn-lg` are height-aligned to `32 / 28 / 36px`
+  with `box-sizing: border-box` and `line-height: 1`.
+- **`ModalShell` Two-Tier Height Contract** (`components/overlay/ModalShell.tsx`):
+  `heightMode="fixed"` (`.optical-dialog-fixed`: `height: min(640px, calc(100dvh - 3rem))` +
+  `gab-scroll-stable` body) is mandatory for multi-mode / tabbed editor modals (`ScheduleEditorModal`,
+  `GameModal`, `ToolSettingsModal`, `ToolDiscoveryModal`) so mode switches never cause vertical
+  window jumps; compact confirmation/prompt dialogs (`ConfirmProvider`, `RemoteAuthModal`) retain
+  `heightMode="auto"` (content-fit).
+- **`GabBadge`** (`components/ui/GabBadge.tsx`): low-saturation restrained pill; `tone` `running |
+  success | warning | danger | neutral`, `size` `sm` (20px) | `md` (22px), optional `dot` and `mono`.
+  Use sparingly for status/counts — never as saturated pills or nav count bubbles.
+- **`GabTabs` (SSOT universal tabs component)** (`components/ui/GabTabs.tsx`): props
+  `items` (`id`, `label`, optional `icon` / `count` / `disabled` / `badgeDot` / `onClose` /
+  `closeAriaLabel`), `value`, `onChange`, `variant: "browser" | "segmented" | "underline"`,
+  `size: "sm" | "md"`, `trailing`, `className`, `ariaLabel`.
+  - `browser`: Chrome/Edge-inspired folder tabs (`.gab-browser-tabs-bar` + `.gab-browser-tab`) with
+    rounded top corners, 10px concave bottom fillets (`--opt-seg-bg`), subtle vertical separators
+    between inactive tabs, optional inline `×` close button, and a full-width lightweight bottom
+    hairline divider (`--opt-divider`). Used globally for entity/document tab strips (Game Tabs,
+    WebUI Takeover Tabs, Config File Slots).
+  - `segmented`: Optical `.optical-seg-group` pill track (`--opt-seg-track`) + gliding pill
+    (`--opt-seg-bg` + `--opt-seg-shadow`). Used for Settings sections, Process Detail sections,
+    Config sub-sections, and mode switches.
+  - Full `tablist` / `tab` roles + Left/Right/Home/End keyboard nav.
+- **`GabCollapsible`** (`components/ui/GabCollapsible.tsx`, thin wrapper over upstream
+  `OpticalCollapsibleCard`): single left-aligned chevron inside `.optical-collapsible-chevron-btn`
+  (`-90deg` collapsed / `0deg` open, `220ms var(--opt-ease)`).
+  - `surface: "panel" (surface-1) | "card" (surface-2)`: outer `<section>` carries
+    `.optical-prism.prism-hover` (and `.prism-active` when `running`).
+  - `surface: "plain"`: transparent canvas section separated by hairline dividers; outer `<section>`
+    omits `.optical-prism.prism-hover` / `.prism-active` completely, keeping the entire header row
+    clickable while concentrating hover/focus onto the left 26px circular `.optical-collapsible-chevron-btn`
+    with symmetric compact vertical spacing.
+  - Body animates via `.optical-collapsible-grid` (`grid-template-rows 0fr → 1fr`, `280ms var(--opt-ease)`)
+    with `inert` on collapsed content and zero ResizeObserver jitter.
+- **`useAutoSave<T>`** (`hooks/useAutoSave.ts`): options `{ save, debounceMs?, validate?, onRollback?,
+  onError? }`; returns `{ schedule(value), flush(value), status: "idle" | "saving" | "saved" | "error",
+  errorMessage, clearStatus() }`. Monotonic sequence counter drops out-of-order stale completions,
+  validates before saving, rolls back via `onRollback` on validation/save failure, and clears timers
+  on unmount. Wave 2 editors should use this for non-destructive auto-saved forms instead of ad-hoc
+  debounce/rollback state.

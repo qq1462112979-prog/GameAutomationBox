@@ -1,31 +1,28 @@
-import { Activity, ChevronDown, Square } from "lucide-react";
+import { Activity, Square } from "lucide-react";
 import {
   useCallback,
+  useMemo,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
 import {
-  ApiError,
   stopActiveQueue,
   stopActiveSchedule,
   stopToolTask,
   stopToolWebService,
 } from "../../api/client.js";
-import type {
-  QueueState,
-  RunningToolSnapshot,
-  ScheduleState,
-} from "../../api/types.js";
+import type { RunningToolSnapshot, ScheduleState } from "../../api/types.js";
 import { formatDuration } from "../../lib/logFormat.js";
 import { useCollapseMemory } from "../../lib/uiMemory.js";
-import { OpticalCollapse } from "../../optical/react/index.js";
-import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
-import type { ConfirmRequest } from "./DiagnosticsRail.js";
-
-export interface CockpitCardProps {
-  onRequestConfirm: (request: ConfirmRequest) => void;
-}
+import {
+  runtimeStore,
+  useQueueState,
+  useRuntimeSelector,
+  useToolStates,
+} from "../../store/index.js";
+import { useConfirm, useToast } from "../overlay/index.js";
+import { describeError } from "../ui/FormPrimitives.js";
+import { GabBadge, GabButton, GabCollapsible, type GabBadgeTone } from "../ui/index.js";
 
 type SignalTone = "default" | "ok" | "warn" | "err";
 type TagTone = "info" | "warn" | "active" | "service" | "danger" | "muted";
@@ -36,63 +33,45 @@ interface GameSignal {
   dot: boolean;
 }
 
-interface HeaderStatusTag {
-  label: string;
-  className: string;
-}
-
-function describeError(error: unknown, fallback: string): string {
-  if (error instanceof ApiError) {
-    return error.status > 0
-      ? `${fallback} (${error.status}): ${error.message}`
-      : `${fallback}: ${error.message}`;
-  }
-  if (error instanceof Error) {
-    return `${fallback}: ${error.message}`;
-  }
-  return fallback;
-}
-
-function signalToneClass(tone: SignalTone): string {
-  if (tone === "ok") return "text-status-success";
-  if (tone === "warn") return "text-status-warning";
-  if (tone === "err") return "text-status-danger";
-  return "text-ink-secondary";
+function signalTone(tone: SignalTone): GabBadgeTone {
+  if (tone === "ok") return "success";
+  if (tone === "warn") return "warning";
+  if (tone === "err") return "danger";
+  return "neutral";
 }
 
 function SignalPill({
   tone = "default",
   title,
+  dot = false,
   children,
 }: {
   tone?: SignalTone;
   title?: string;
+  dot?: boolean;
   children: ReactNode;
 }) {
   return (
-    <span
+    <GabBadge
+      tone={signalTone(tone)}
+      size="sm"
+      mono
+      dot={dot}
       title={title}
-      className={`inline-flex max-w-full items-center gap-1 truncate rounded-opt-md bg-surface-3 px-2 py-0.5 font-mono text-xs ${signalToneClass(tone)}`}
+      className="max-w-full truncate"
     >
       {children}
-    </span>
+    </GabBadge>
   );
 }
 
-function tagClass(tone: TagTone): string {
-  const toneClass =
-    tone === "info"
-      ? "text-accent-fg"
-      : tone === "warn"
-        ? "text-status-warning"
-        : tone === "active"
-          ? "text-status-success"
-          : tone === "service"
-            ? "text-status-info"
-            : tone === "danger"
-              ? "text-status-danger"
-              : "text-ink-muted";
-  return `inline-flex shrink-0 items-center gap-1 rounded-opt-md bg-surface-3 px-2 py-0.5 font-mono text-xs font-medium ${toneClass}`;
+function tagTone(tone: TagTone): GabBadgeTone {
+  if (tone === "info") return "running";
+  if (tone === "warn") return "warning";
+  if (tone === "active") return "success";
+  if (tone === "service") return "running";
+  if (tone === "danger") return "danger";
+  return "neutral";
 }
 
 function meterToneClass(percent: number): string {
@@ -166,18 +145,6 @@ function gameSignal(tool: RunningToolSnapshot): GameSignal {
   return { label: raw || "未绑", tone: "default", dot: false };
 }
 
-function GameSignalPill({ tool }: { tool: RunningToolSnapshot }) {
-  const signal = gameSignal(tool);
-  return (
-    <SignalPill tone={signal.tone}>
-      {signal.dot ? <span aria-hidden="true">●</span> : null}
-      <span className="truncate">
-        {signal.tone === "default" ? `游戏: ${signal.label}` : signal.label}
-      </span>
-    </SignalPill>
-  );
-}
-
 function serviceKindLabel(tool: RunningToolSnapshot): string {
   if (typeof tool.web_port === "number" && tool.web_port > 0) return "Web服务";
   const mode = (tool.mode_label || "").toLowerCase();
@@ -185,99 +152,108 @@ function serviceKindLabel(tool: RunningToolSnapshot): string {
   return "后台服务";
 }
 
-function headerStatusTag(
+function resolveHeaderStatus(
   taskCount: number,
-  serviceCount: number,
   queueRunning: boolean,
-  scheduleCount: number
-): HeaderStatusTag {
+  scheduleCount: number,
+  serviceCount: number,
+): { label: string; className: string; active: boolean } {
   if (taskCount > 0) {
-    return { label: "任务运行中", className: "text-status-success" };
-  }
-  if (serviceCount > 0) {
-    return { label: "后台服务", className: "text-status-info" };
+    return { label: "任务运行中", className: "text-status-success", active: true };
   }
   if (queueRunning) {
-    return { label: "队列等待", className: "text-accent-fg" };
+    return { label: "队列等待", className: "text-accent-fg", active: true };
   }
   if (scheduleCount > 0) {
-    return { label: "计划执行", className: "text-accent-fg" };
+    return { label: "计划执行", className: "text-accent-fg", active: true };
   }
-  return { label: "空闲待命", className: "text-ink-muted" };
+  if (serviceCount > 0) {
+    return { label: `后台服务 (${serviceCount})`, className: "text-status-info", active: false };
+  }
+  return { label: "空闲待命", className: "text-ink-muted", active: false };
 }
 
-export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
-  const { state, refreshState } = useGabStore();
-  const toast = useGabToast();
+export function CockpitCard() {
+  const toast = useToast();
+  const confirm = useConfirm();
+  const toolStates = useToolStates();
+  const queue = useQueueState();
+  const scheduleStates = useRuntimeSelector((s) => s.scheduleStates);
+
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [open, setOpen] = useCollapseMemory("cockpit", true);
-  const toggleOpen = useCallback(() => setOpen((prev) => !prev), [setOpen]);
-  const handleHeaderKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLDivElement>) => {
-      if (event.target !== event.currentTarget) return;
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        toggleOpen();
-      }
-    },
-    [toggleOpen]
+
+  const runningTools = useMemo(() => Object.values(toolStates), [toolStates]);
+  // Gate task readiness strictly on actual task tools (exclude background service tools).
+  const taskTools = useMemo(
+    () => runningTools.filter((tool) => tool.run_kind !== "service"),
+    [runningTools],
+  );
+  const serviceTools = useMemo(
+    () => runningTools.filter((tool) => tool.run_kind === "service"),
+    [runningTools],
+  );
+  const activeSchedules = useMemo(
+    () =>
+      Object.values(scheduleStates).filter(
+        (schedule) => schedule.running !== false,
+      ),
+    [scheduleStates],
   );
 
-  const runningTools = Object.values(state.running_tools ?? {});
-  const taskTools = runningTools.filter((tool) => tool.run_kind !== "service");
-  const serviceTools = runningTools.filter((tool) => tool.run_kind === "service");
-  const queue: QueueState = state.queue_state ?? { running: false };
-  const activeSchedules = Object.values(state.schedule_states ?? {}).filter(
-    (schedule) => schedule.running !== false
-  );
-  const isEmpty =
-    runningTools.length === 0 && !queue.running && activeSchedules.length === 0;
-  const statusTag = headerStatusTag(
+  const hasTaskActivity =
+    taskTools.length > 0 || Boolean(queue.running) || activeSchedules.length > 0;
+  const isEmpty = !hasTaskActivity && serviceTools.length === 0;
+  const statusTag = resolveHeaderStatus(
     taskTools.length,
-    serviceTools.length,
     Boolean(queue.running),
-    activeSchedules.length
+    activeSchedules.length,
+    serviceTools.length,
   );
 
-  // Legacy parity: queue/schedule cards only render when no tool card exists.
-  const showQueueCard = Boolean(queue.running) && runningTools.length === 0;
+  // Queue & schedule cards gate on taskTools.length === 0 so background services never mask queue/schedule state.
+  const showQueueCard = Boolean(queue.running) && taskTools.length === 0;
   const showScheduleCards =
-    !queue.running && runningTools.length === 0 && activeSchedules.length > 0;
+    !queue.running && taskTools.length === 0 && activeSchedules.length > 0;
 
   const reportFailure = useCallback(
     (title: string, error: unknown) => {
-      toast({
-        type: "error",
+      toast.push({
+        tone: "error",
         title,
         description: describeError(error, "操作未完成"),
       });
     },
-    [toast]
+    [toast],
   );
 
   const requestStopTool = useCallback(
     (tool: RunningToolSnapshot) => {
       const name = tool.tool_name || tool.tool_id;
-      onRequestConfirm({
+      void confirm({
         title: `停止任务 ${name}？`,
-        message:
+        description:
           "将终止正在运行的任务并结束其关联的游戏进程，未保存的进度可能丢失。",
-        confirmText: "停止任务",
-        isDanger: true,
+        confirmLabel: "停止任务",
+        tone: "danger",
         onConfirm: async () => {
           setPendingKey(`tool:${tool.tool_id}`);
           try {
             const res = await stopToolTask(tool.tool_id, true);
             if (res.success === false) {
-              toast({
-                type: "error",
+              toast.push({
+                tone: "error",
                 title: "停止任务失败",
                 description: res.error || res.message || name,
               });
             } else {
-              toast({ type: "success", title: "已请求停止任务", description: name });
+              toast.push({
+                tone: "success",
+                title: "已请求停止任务",
+                description: name,
+              });
             }
-            await refreshState();
+            await runtimeStore.refreshRuntime();
           } catch (error) {
             reportFailure("停止任务失败", error);
           } finally {
@@ -286,31 +262,36 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
         },
       });
     },
-    [onRequestConfirm, refreshState, reportFailure, toast]
+    [confirm, reportFailure, toast],
   );
 
   const requestStopService = useCallback(
     (tool: RunningToolSnapshot) => {
       const name = tool.tool_name || tool.tool_id;
-      onRequestConfirm({
+      void confirm({
         title: `停止服务 ${name}？`,
-        message: "将停止托管中的后台服务并释放其监听端口，正在使用该服务的页面将无法访问。",
-        confirmText: "停止服务",
-        isDanger: true,
+        description:
+          "将停止托管中的后台服务并释放其监听端口，正在使用该服务的页面将无法访问。",
+        confirmLabel: "停止服务",
+        tone: "danger",
         onConfirm: async () => {
           setPendingKey(`service:${tool.tool_id}`);
           try {
             const res = await stopToolWebService(tool.tool_id);
             if (res.success === false) {
-              toast({
-                type: "error",
+              toast.push({
+                tone: "error",
                 title: "停止服务失败",
                 description: res.error || res.message || name,
               });
             } else {
-              toast({ type: "success", title: "已请求停止服务", description: name });
+              toast.push({
+                tone: "success",
+                title: "已请求停止服务",
+                description: name,
+              });
             }
-            await refreshState();
+            await runtimeStore.refreshRuntime();
           } catch (error) {
             reportFailure("停止服务失败", error);
           } finally {
@@ -319,30 +300,34 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
         },
       });
     },
-    [onRequestConfirm, refreshState, reportFailure, toast]
+    [confirm, reportFailure, toast],
   );
 
   const requestStopQueue = useCallback(() => {
     const name = queue.queue_name || "当前队列";
-    onRequestConfirm({
+    void confirm({
       title: `停止队列 ${name}？`,
-      message: "将中止当前队列的后续步骤，正在执行的子任务也会被终止。",
-      confirmText: "停止队列",
-      isDanger: true,
+      description: "将中止当前队列的后续步骤，正在执行的子任务也会被终止。",
+      confirmLabel: "停止队列",
+      tone: "danger",
       onConfirm: async () => {
         setPendingKey("queue");
         try {
           const res = await stopActiveQueue();
           if (res.success === false) {
-            toast({
-              type: "error",
+            toast.push({
+              tone: "error",
               title: "停止队列失败",
               description: res.error || res.message || name,
             });
           } else {
-            toast({ type: "success", title: "已请求停止队列", description: name });
+            toast.push({
+              tone: "success",
+              title: "已请求停止队列",
+              description: name,
+            });
           }
-          await refreshState();
+          await runtimeStore.refreshRuntime();
         } catch (error) {
           reportFailure("停止队列失败", error);
         } finally {
@@ -350,30 +335,34 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
         }
       },
     });
-  }, [onRequestConfirm, queue.queue_name, refreshState, reportFailure, toast]);
+  }, [confirm, queue.queue_name, reportFailure, toast]);
 
   const requestStopSchedule = useCallback(
     (schedule: ScheduleState) => {
       const name = schedule.schedule_name || schedule.schedule_id;
-      onRequestConfirm({
+      void confirm({
         title: `停止计划任务 ${name}？`,
-        message: "将中止本次定时调度执行，后续触发不受影响。",
-        confirmText: "停止调度",
-        isDanger: true,
+        description: "将中止本次定时调度执行，后续触发不受影响。",
+        confirmLabel: "停止调度",
+        tone: "danger",
         onConfirm: async () => {
           setPendingKey(`schedule:${schedule.schedule_id}`);
           try {
             const res = await stopActiveSchedule(schedule.schedule_id);
             if (res.success === false) {
-              toast({
-                type: "error",
+              toast.push({
+                tone: "error",
                 title: "停止调度失败",
                 description: res.error || res.message || name,
               });
             } else {
-              toast({ type: "success", title: "已请求停止调度", description: name });
+              toast.push({
+                tone: "success",
+                title: "已请求停止调度",
+                description: name,
+              });
             }
-            await refreshState();
+            await runtimeStore.refreshRuntime();
           } catch (error) {
             reportFailure("停止调度失败", error);
           } finally {
@@ -382,14 +371,17 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
         },
       });
     },
-    [onRequestConfirm, refreshState, reportFailure, toast]
+    [confirm, reportFailure, toast],
   );
 
   const waitRem = Number(queue.wait_remaining_seconds ?? 0);
   const waitTotal = Number(queue.wait_total_seconds ?? 0);
   const waitPct =
     waitTotal > 0
-      ? Math.min(100, Math.max(0, Math.round(((waitTotal - waitRem) / waitTotal) * 100)))
+      ? Math.min(
+          100,
+          Math.max(0, Math.round(((waitTotal - waitRem) / waitTotal) * 100)),
+        )
       : 0;
   const stepNo = (queue.current_step_index ?? 0) + 1;
   const totalSteps = queue.total_steps || 1;
@@ -398,49 +390,36 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
       ? `步间等待 ${waitRem}s · 下一项: ${queue.next_tool_name || "下一步"}`
       : `正在切换序列步骤 (${stepNo}/${totalSteps})...`;
 
-  return (
-    <section className="gab-card overflow-hidden bg-surface-2 rounded-opt-lg" aria-label="运行驾驶舱">
-      <div
-        role="button"
-        tabIndex={0}
-        aria-expanded={open}
-        onClick={toggleOpen}
-        onKeyDown={handleHeaderKeyDown}
-        className="flex w-full cursor-pointer select-none items-center justify-between gap-2 px-3.5 py-2.5 transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:shadow-[var(--gab-focus-ring)]"
-      >
-        <div className="flex min-w-0 items-center gap-2">
-          <ChevronDown
-            className={`h-3.5 w-3.5 shrink-0 text-ink-secondary transition-transform duration-200 ${
-              open ? "rotate-0" : "-rotate-90"
-            }`}
-            aria-hidden="true"
-          />
-          <Activity className="h-[15px] w-[15px] shrink-0 text-ink-secondary" aria-hidden="true" />
-          <h2 className="truncate text-sm font-semibold text-ink-primary">运行驾驶舱</h2>
-          <span
-            className={`gab-badge gab-badge-sm optical-tabular shrink-0 bg-surface-3 font-mono tabular-nums ${statusTag.className}`}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                isEmpty ? "bg-ink-subtle" : "bg-status-info"
-              }`}
-              aria-hidden="true"
-            />
-            {statusTag.label}
-          </span>
-        </div>
-      </div>
+  const headerBadgeTone =
+    taskTools.length > 0
+      ? "success"
+      : queue.running || activeSchedules.length > 0
+        ? "running"
+        : "neutral";
 
-      <OpticalCollapse open={open}>
-        <div className="px-3 pb-3 pt-2">
-          {isEmpty ? (
-            <p className="gab-subpanel px-3 py-4 text-center text-xs text-ink-muted">
-              当前空闲，无运行中任务
-            </p>
-          ) : (
-            <div className="flex flex-col gap-2">
-              {showQueueCard ? (
-                <div className="gab-subpanel p-3">
+  return (
+    <GabCollapsible
+      title="运行驾驶舱"
+      icon={<Activity className="h-[15px] w-[15px]" aria-hidden="true" />}
+      ariaLabel="运行驾驶舱"
+      surface="card"
+      open={open}
+      onOpenChange={setOpen}
+      meta={
+        <GabBadge tone={headerBadgeTone} size="sm" dot mono>
+          {statusTag.label}
+        </GabBadge>
+      }
+    >
+      <div className="px-3 pb-3 pt-0.5">
+        {isEmpty ? (
+          <p className="px-2 py-3 text-center text-xs text-ink-muted">
+            当前空闲，无运行中任务
+          </p>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {showQueueCard ? (
+              <div className="optical-prism prism-hover prism-active gab-running-prism rounded-opt-md bg-surface-3 p-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -451,32 +430,34 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
                         <span className="truncate text-[13px] font-medium text-ink-primary">
                           {queue.queue_name || "任务序列"}
                         </span>
-                        <span className={tagClass("info")}>步间缓冲</span>
+                        <GabBadge size="sm" mono tone={tagTone("info")}>
+                          步间缓冲
+                        </GabBadge>
                       </div>
                       {queue.schedule_name ? (
                         <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-accent-fg">
-                          <span className="gab-badge gab-badge-blue gab-badge-sm shrink-0 font-mono">
+                          <GabBadge size="sm" mono tone="running">
                             定时计划
-                          </span>
+                          </GabBadge>
                           <span className="truncate" title={queue.schedule_name}>
-                            来源: 定时计划 · {queue.schedule_name}
+                            来源: {queue.schedule_name}
                           </span>
                         </div>
                       ) : null}
-                      <p className="mt-1 text-[13px] leading-5 text-ink-secondary">
+                      <p className="mt-1 text-xs leading-5 text-ink-secondary">
                         {waitDesc}
                       </p>
                     </div>
-                    <button
-                      type="button"
+                    <GabButton
+                      variant="danger"
+                      size="sm"
                       onClick={requestStopQueue}
                       disabled={pendingKey === "queue"}
-                      className="gab-btn gab-btn-danger-outline gab-btn-sm shrink-0"
                       aria-label="停止当前队列"
                     >
                       <Square className="h-3.5 w-3.5" aria-hidden="true" />
                       终止
-                    </button>
+                    </GabButton>
                   </div>
                   {waitTotal > 0 ? (
                     <MeterRow
@@ -492,9 +473,13 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
               {showScheduleCards
                 ? activeSchedules.map((schedule) => {
                     const label = schedule.schedule_name || schedule.schedule_id;
-                    const stopping = pendingKey === `schedule:${schedule.schedule_id}`;
+                    const stopping =
+                      pendingKey === `schedule:${schedule.schedule_id}`;
                     return (
-                      <div key={`schedule-${schedule.schedule_id}`} className="gab-subpanel p-3">
+                      <div
+                        key={`schedule-${schedule.schedule_id}`}
+                        className="optical-prism prism-hover prism-active gab-running-prism rounded-opt-md bg-surface-3 p-3"
+                      >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -505,75 +490,35 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
                               <span className="truncate text-[13px] font-medium text-ink-primary">
                                 {schedule.schedule_name || "定时计划"}
                               </span>
-                              <span className={tagClass("info")}>
+                              <GabBadge size="sm" mono tone={tagTone("info")}>
                                 {schedule.phase_label || "执行中"}
-                              </span>
+                              </GabBadge>
                             </div>
                             <p className="mt-1 text-xs leading-5 text-ink-secondary">
-                              目标: {schedule.current_tool_name || "计划收尾阶段"} · 启动于{" "}
-                              {schedule.started_at || "-"}
+                              目标: {schedule.current_tool_name || "计划收尾阶段"}{" "}
+                              · 启动于 {schedule.started_at || "-"}
                             </p>
                           </div>
-                          <button
-                            type="button"
+                          <GabButton
+                            variant="danger"
+                            size="sm"
                             onClick={() => requestStopSchedule(schedule)}
                             disabled={stopping}
-                            className="gab-btn gab-btn-danger-outline gab-btn-sm shrink-0"
                             aria-label={`停止计划任务 ${label}`}
                           >
                             <Square className="h-3.5 w-3.5" aria-hidden="true" />
                             中止
-                          </button>
+                          </GabButton>
                         </div>
                       </div>
                     );
                   })
                 : null}
 
-              {runningTools.map((tool) => {
+              {taskTools.map((tool) => {
                 const label = tool.tool_name || tool.tool_id;
-                const elapsed = Number(tool.elapsed_seconds ?? 0);
-
-                if (tool.run_kind === "service") {
-                  const stopping = pendingKey === `service:${tool.tool_id}`;
-                  const serviceLabel = serviceKindLabel(tool);
-                  return (
-                    <div key={`service-${tool.tool_id}`} className="gab-subpanel p-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                            <span className="truncate text-[13px] font-medium text-ink-primary">
-                              {label}
-                            </span>
-                            <span className={tagClass("service")}>{serviceLabel}</span>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => requestStopService(tool)}
-                          disabled={stopping}
-                          className="gab-btn gab-btn-danger-outline gab-btn-sm shrink-0"
-                          aria-label={`停止服务 ${label}`}
-                        >
-                          <Square className="h-3.5 w-3.5" aria-hidden="true" />
-                          停止服务
-                        </button>
-                      </div>
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                        {typeof tool.web_port === "number" && tool.web_port > 0 ? (
-                          <SignalPill tone="ok">● 端口 :{tool.web_port}</SignalPill>
-                        ) : null}
-                        <SignalPill>日志: {tool.log_channel_mode || "仅控制台"}</SignalPill>
-                        <SignalPill>
-                          PID: {typeof tool.pid === "number" ? tool.pid : "-"}
-                        </SignalPill>
-                      </div>
-                      <MeterRow label="服务已运行" valueText={formatDuration(elapsed)} />
-                    </div>
-                  );
-                }
-
                 const stopping = pendingKey === `tool:${tool.tool_id}`;
+                const elapsed = Number(tool.elapsed_seconds ?? 0);
                 const idle = Number(tool.idle_seconds ?? 0);
                 const maxDur = Number(tool.max_duration_seconds ?? 0);
                 const maxIdle = Number(tool.log_idle_limit_seconds ?? 0);
@@ -590,45 +535,56 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
                       ? "warn"
                       : "active";
                 const showSource =
-                  Boolean(tool.source_label) && tool.trigger_source !== "manual";
+                  Boolean(tool.source_label) &&
+                  tool.trigger_source !== "manual";
+                const signal = gameSignal(tool);
 
                 return (
-                  <div key={`tool-${tool.tool_id}`} className="gab-subpanel p-3">
+                  <div
+                    key={`tool-${tool.tool_id}`}
+                    className="optical-prism prism-hover prism-active gab-running-prism rounded-opt-md bg-surface-3 p-3"
+                  >
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                          <span className="truncate text-[13px] font-medium text-ink-primary">
-                            {label}
-                          </span>
-                          <span className={tagClass(phaseTone)}>
-                            {tool.mode_label || "直连"}
-                          </span>
-                          {retry ? <span className={tagClass("info")}>{retry}</span> : null}
-                        </div>
+                      <div className="min-w-0 flex flex-wrap items-center gap-1.5">
+                        <span className="truncate text-[13px] font-medium text-ink-primary">
+                          {label}
+                        </span>
+                        <GabBadge size="sm" mono tone={tagTone(phaseTone)}>
+                          {tool.mode_label || "直连"}
+                        </GabBadge>
+                        {retry ? (
+                          <GabBadge size="sm" mono tone={tagTone("info")}>
+                            {retry}
+                          </GabBadge>
+                        ) : null}
                       </div>
-                      <button
-                        type="button"
+                      <GabButton
+                        variant="danger"
+                        size="sm"
                         onClick={() => requestStopTool(tool)}
                         disabled={stopping}
-                        className="gab-btn gab-btn-danger-outline gab-btn-sm shrink-0"
                         aria-label={`停止任务 ${label}`}
                       >
                         <Square className="h-3.5 w-3.5" aria-hidden="true" />
                         终止
-                      </button>
+                      </GabButton>
                     </div>
 
                     {showSource ? (
-                      <div
-                        className="mt-1.5 inline-flex max-w-full items-center gap-1 truncate rounded-opt-md bg-accent-bg px-2 py-0.5 text-xs text-accent-fg"
-                        title={tool.source_label}
-                      >
-                        来源: {tool.source_label}
+                      <div className="mt-1.5 flex">
+                        <GabBadge
+                          size="sm"
+                          tone="running"
+                          title={tool.source_label}
+                          className="max-w-full truncate"
+                        >
+                          来源: {tool.source_label}
+                        </GabBadge>
                       </div>
                     ) : null}
                     {tool.target_label ? (
                       <div
-                        className="mt-1.5 truncate text-xs leading-5 text-ink-secondary"
+                        className="mt-1 truncate text-xs leading-5 text-ink-secondary"
                         title={tool.target_label}
                       >
                         目标: {tool.target_label}
@@ -636,8 +592,16 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
                     ) : null}
 
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      <GameSignalPill tool={tool} />
-                      <SignalPill>日志: {tool.log_channel_mode || "仅控制台"}</SignalPill>
+                      <SignalPill tone={signal.tone} dot={signal.dot}>
+                        <span className="truncate">
+                          {signal.tone === "default"
+                            ? `游戏: ${signal.label}`
+                            : signal.label}
+                        </span>
+                      </SignalPill>
+                      <SignalPill>
+                        日志: {tool.log_channel_mode || "仅控制台"}
+                      </SignalPill>
                       <SignalPill>
                         PID: {typeof tool.pid === "number" ? tool.pid : "-"}
                       </SignalPill>
@@ -651,7 +615,10 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
                         toneClass={meterToneClass(durPct)}
                       />
                     ) : (
-                      <MeterRow label="已运行" valueText={formatDuration(elapsed)} />
+                      <MeterRow
+                        label="已运行"
+                        valueText={formatDuration(elapsed)}
+                      />
                     )}
                     {maxIdle > 0 ? (
                       <MeterRow
@@ -664,10 +631,62 @@ export function CockpitCard({ onRequestConfirm }: CockpitCardProps) {
                   </div>
                 );
               })}
-            </div>
-          )}
+
+              {serviceTools.map((tool) => {
+                const label = tool.tool_name || tool.tool_id;
+                const stopping = pendingKey === `service:${tool.tool_id}`;
+                const elapsed = Number(tool.elapsed_seconds ?? 0);
+                return (
+                  <div
+                    key={`service-${tool.tool_id}`}
+                    className="optical-prism prism-hover rounded-opt-md bg-surface-3 p-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex flex-wrap items-center gap-1.5">
+                        <span className="truncate text-[13px] font-medium text-ink-primary">
+                          {label}
+                        </span>
+                        <GabBadge size="sm" mono tone={tagTone("service")}>
+                          {serviceKindLabel(tool)}
+                        </GabBadge>
+                      </div>
+                      <GabButton
+                        variant="danger"
+                        size="sm"
+                        onClick={() => requestStopService(tool)}
+                        disabled={stopping}
+                        aria-label={`停止服务 ${label}`}
+                      >
+                        <Square className="h-3.5 w-3.5" aria-hidden="true" />
+                        停止服务
+                      </GabButton>
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      {typeof tool.web_port === "number" &&
+                      tool.web_port > 0 ? (
+                        <SignalPill tone="ok" dot>
+                          端口 :{tool.web_port}
+                        </SignalPill>
+                      ) : null}
+                      <SignalPill>
+                        日志: {tool.log_channel_mode || "仅控制台"}
+                      </SignalPill>
+                      <SignalPill>
+                        PID: {typeof tool.pid === "number" ? tool.pid : "-"}
+                      </SignalPill>
+                    </div>
+                    <MeterRow
+                      label="服务已运行"
+                      valueText={formatDuration(elapsed)}
+                    />
+                  </div>
+                );
+              })}
         </div>
-      </OpticalCollapse>
-    </section>
+      )}
+      </div>
+    </GabCollapsible>
   );
 }
+
+export default CockpitCard;

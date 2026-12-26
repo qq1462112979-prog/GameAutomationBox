@@ -5,6 +5,7 @@
 提供进程状态查询、内存与运行时长统计，以及安全与强制终止功能
 """
 
+import copy
 import os
 import time
 import threading
@@ -41,9 +42,177 @@ class ProcessMonitorService:
     """监控当前系统中与二游及自动化相关的进程"""
 
     _ADB_CACHE_TTL_SEC = 8.0
+    _ADB_INFLIGHT_WAIT_SEC = 15.0
     _adb_cache_lock = threading.Lock()
     # key: (adb_addr, pkg) -> (timestamp, pid_or_none)
     _adb_cache: Dict[Tuple[str, str], Tuple[float, Optional[int]]] = {}
+    _adb_inflight: Dict[Tuple[str, str], threading.Event] = {}
+
+    _SNAPSHOT_DEFAULT_MAX_AGE_SEC = 2.5
+    _snapshot_lock = threading.Lock()
+    _snapshot_data: Optional[Dict[str, Any]] = None
+    _snapshot_ts: float = 0.0
+    _snapshot_updated_at: float = 0.0
+    _snapshot_refreshing: bool = False
+    _snapshot_pending_refresh: bool = False
+    _snapshot_pending_force_adb: bool = False
+    _snapshot_idle_event = threading.Event()
+    _snapshot_idle_event.set()
+
+    @staticmethod
+    def _empty_snapshot() -> Dict[str, Any]:
+        return {
+            "summary": {"total_running": 0, "total_memory_mb": 0.0},
+            "emulators": [],
+            "games": [],
+            "tools": [],
+            "others": [],
+            "tool_presence": {},
+        }
+
+    @classmethod
+    def invalidate_snapshot_cache(cls) -> None:
+        """标记进程快照缓存过期，下一次查询将在后台触发刷新"""
+        with cls._snapshot_lock:
+            cls._snapshot_ts = 0.0
+            if cls._snapshot_refreshing:
+                cls._snapshot_pending_refresh = True
+
+    @classmethod
+    def reset_snapshot_cache(cls) -> None:
+        """重置进程快照缓存（主要用于测试隔离）"""
+        with cls._snapshot_lock:
+            cls._snapshot_data = None
+            cls._snapshot_ts = 0.0
+            cls._snapshot_updated_at = 0.0
+            cls._snapshot_pending_refresh = False
+            cls._snapshot_pending_force_adb = False
+
+    @classmethod
+    def wait_for_refresh(cls, timeout: float = 5.0) -> bool:
+        """等待当前后台快照刷新完成（供测试与诊断调用）"""
+        return cls._snapshot_idle_event.wait(timeout=timeout)
+
+    @classmethod
+    def _background_refresh_worker(
+        cls,
+        target_names: Optional[Dict[str, str]],
+        configured_tools: Optional[list],
+        configured_games: Optional[list],
+        running_tools_summary: Optional[Dict[str, Any]],
+        force_adb: bool,
+    ) -> None:
+        cur_force_adb = force_adb
+        try:
+            while True:
+                if cur_force_adb:
+                    cls.invalidate_adb_cache()
+                try:
+                    fresh = cls.scan_active_processes(
+                        target_names=target_names,
+                        configured_tools=configured_tools,
+                        configured_games=configured_games,
+                        running_tools_summary=running_tools_summary,
+                    )
+                except Exception:
+                    fresh = None
+
+                with cls._snapshot_lock:
+                    if fresh is not None:
+                        cls._snapshot_data = fresh
+                        cls._snapshot_ts = time.monotonic()
+                        cls._snapshot_updated_at = time.time()
+                    if cls._snapshot_pending_refresh:
+                        cls._snapshot_pending_refresh = False
+                        cur_force_adb = cls._snapshot_pending_force_adb
+                        cls._snapshot_pending_force_adb = False
+                        continue
+                    cls._snapshot_refreshing = False
+                    cls._snapshot_idle_event.set()
+                    break
+        finally:
+            with cls._snapshot_lock:
+                if cls._snapshot_refreshing:
+                    cls._snapshot_refreshing = False
+                    cls._snapshot_pending_refresh = False
+                    cls._snapshot_pending_force_adb = False
+                    cls._snapshot_idle_event.set()
+
+    @classmethod
+    def get_cached_snapshot_with_meta(
+        cls,
+        target_names: Optional[Dict[str, str]] = None,
+        configured_tools: Optional[list] = None,
+        configured_games: Optional[list] = None,
+        running_tools_summary: Optional[Dict[str, Any]] = None,
+        max_age_sec: float = _SNAPSHOT_DEFAULT_MAX_AGE_SEC,
+        force_refresh: bool = False,
+    ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        """
+        非阻塞获取最新缓存的进程扫描快照及缓存元数据。
+        当缓存过期、冷启动或 force_refresh=True 时，最多拉起一个后台单飞刷新线程，
+        绝不阻塞 HTTP 请求或堆积并发扫描。
+        """
+        now_mono = time.monotonic()
+        with cls._snapshot_lock:
+            has_snapshot = cls._snapshot_data is not None
+            age = (now_mono - cls._snapshot_ts) if has_snapshot else float("inf")
+            is_stale = (not has_snapshot) or force_refresh or (age >= max(0.0, max_age_sec))
+            should_spawn = is_stale and not cls._snapshot_refreshing
+            if should_spawn:
+                cls._snapshot_refreshing = True
+                cls._snapshot_idle_event.clear()
+            elif force_refresh and cls._snapshot_refreshing:
+                cls._snapshot_pending_refresh = True
+                cls._snapshot_pending_force_adb = True
+
+            snapshot_copy = (
+                copy.deepcopy(cls._snapshot_data)
+                if cls._snapshot_data is not None
+                else cls._empty_snapshot()
+            )
+            meta: Dict[str, Any] = {
+                "cached": has_snapshot,
+                "stale": is_stale,
+                "refreshing": cls._snapshot_refreshing,
+                "updated_at": cls._snapshot_updated_at,
+            }
+
+        if should_spawn:
+            t_names = dict(target_names) if target_names is not None else None
+            c_tools = list(configured_tools) if configured_tools is not None else None
+            c_games = list(configured_games) if configured_games is not None else None
+            r_summary = dict(running_tools_summary) if running_tools_summary is not None else None
+            worker = threading.Thread(
+                target=cls._background_refresh_worker,
+                args=(t_names, c_tools, c_games, r_summary, force_refresh),
+                daemon=True,
+                name="GAB-ProcessMonitorRefresh",
+            )
+            worker.start()
+
+        return snapshot_copy, meta
+
+    @classmethod
+    def get_cached_snapshot(
+        cls,
+        target_names: Optional[Dict[str, str]] = None,
+        configured_tools: Optional[list] = None,
+        configured_games: Optional[list] = None,
+        running_tools_summary: Optional[Dict[str, Any]] = None,
+        max_age_sec: float = _SNAPSHOT_DEFAULT_MAX_AGE_SEC,
+        force_refresh: bool = False,
+    ) -> Dict[str, Any]:
+        """非阻塞获取最新进程快照字典（单飞后台刷新）"""
+        snapshot, _meta = cls.get_cached_snapshot_with_meta(
+            target_names=target_names,
+            configured_tools=configured_tools,
+            configured_games=configured_games,
+            running_tools_summary=running_tools_summary,
+            max_age_sec=max_age_sec,
+            force_refresh=force_refresh,
+        )
+        return snapshot
 
     @classmethod
     def invalidate_adb_cache(cls, android_package: str = "") -> None:
@@ -453,7 +622,6 @@ class ProcessMonitorService:
 
         has_host_emu = len(results.get("emulators", [])) > 0
         seen_adb_pkg = set()
-        now = time.monotonic()
 
         _get = ProcessMonitorService._attr
         for g in configured_games:
@@ -481,23 +649,54 @@ class ProcessMonitorService:
 
             android_pid: Optional[int] = None
             cache_hit = False
+            leader_event: Optional[threading.Event] = None
+
             if use_cache:
-                with ProcessMonitorService._adb_cache_lock:
-                    cached = ProcessMonitorService._adb_cache.get(dedup_key)
-                    if cached and (now - cached[0]) < ProcessMonitorService._ADB_CACHE_TTL_SEC:
-                        android_pid = cached[1]
-                        cache_hit = True
+                while True:
+                    check_now = time.monotonic()
+                    wait_event: Optional[threading.Event] = None
+                    with ProcessMonitorService._adb_cache_lock:
+                        cached = ProcessMonitorService._adb_cache.get(dedup_key)
+                        if cached and (check_now - cached[0]) < ProcessMonitorService._ADB_CACHE_TTL_SEC:
+                            android_pid = cached[1]
+                            cache_hit = True
+                            break
+                        existing_ev = ProcessMonitorService._adb_inflight.get(dedup_key)
+                        if existing_ev is not None:
+                            wait_event = existing_ev
+                        else:
+                            leader_event = threading.Event()
+                            ProcessMonitorService._adb_inflight[dedup_key] = leader_event
+                            break
+                    if wait_event is not None:
+                        signaled = wait_event.wait(timeout=ProcessMonitorService._ADB_INFLIGHT_WAIT_SEC)
+                        if not signaled:
+                            with ProcessMonitorService._adb_cache_lock:
+                                cached_after = ProcessMonitorService._adb_cache.get(dedup_key)
+                                if cached_after:
+                                    android_pid = cached_after[1]
+                                    cache_hit = True
+                            break
 
             if not cache_hit:
-                if emu_dir:
-                    inst_state = emulator_driver_manager.is_instance_running(emu_dir, emu_idx)
-                    if inst_state is False:
+                try:
+                    skip_probe = False
+                    if emu_dir:
+                        inst_state = emulator_driver_manager.is_instance_running(emu_dir, emu_idx)
+                        if inst_state is False:
+                            with ProcessMonitorService._adb_cache_lock:
+                                ProcessMonitorService._adb_cache[dedup_key] = (time.monotonic(), None)
+                            skip_probe = True
+                    if not skip_probe:
+                        android_pid = AdbHelper.get_package_pid(adb_addr, pkg, emu_dir)
                         with ProcessMonitorService._adb_cache_lock:
-                            ProcessMonitorService._adb_cache[dedup_key] = (now, None)
-                        continue
-                android_pid = AdbHelper.get_package_pid(adb_addr, pkg, emu_dir)
-                with ProcessMonitorService._adb_cache_lock:
-                    ProcessMonitorService._adb_cache[dedup_key] = (now, android_pid)
+                            ProcessMonitorService._adb_cache[dedup_key] = (time.monotonic(), android_pid)
+                finally:
+                    if leader_event is not None:
+                        with ProcessMonitorService._adb_cache_lock:
+                            if ProcessMonitorService._adb_inflight.get(dedup_key) is leader_event:
+                                ProcessMonitorService._adb_inflight.pop(dedup_key, None)
+                        leader_event.set()
 
             if android_pid is not None:
                 results["games"].append({
@@ -530,6 +729,7 @@ class ProcessMonitorService:
                 from gab.services.emulator_driver import AdbHelper
                 ok = AdbHelper.force_stop_package(adb_address, android_package, emu_dir or "")
                 ProcessMonitorService.invalidate_adb_cache(android_package)
+                ProcessMonitorService.invalidate_snapshot_cache()
                 if ok:
                     return {"success": True, "message": f"已通过 ADB 终止模拟器内应用 {android_package} ({adb_address})"}
                 return {"success": False, "error": f"通过 ADB 终止 {android_package} 失败，请检查 ADB 连接 ({adb_address})"}
@@ -544,13 +744,16 @@ class ProcessMonitorService:
                             pass
                     p.kill()
                     taskkill_by_pid(pid, tree=True)
+                    ProcessMonitorService.invalidate_snapshot_cache()
                     return {"success": True, "message": f"已终止进程树 PID={pid}"}
                 except psutil.NoSuchProcess:
+                    ProcessMonitorService.invalidate_snapshot_cache()
                     return {"success": True, "message": f"进程 PID={pid} 已不存在"}
 
             if process_name:
                 clean_name = os.path.basename(process_name)
                 if taskkill_by_image(clean_name):
+                    ProcessMonitorService.invalidate_snapshot_cache()
                     return {"success": True, "message": f"已终止进程 {clean_name}"}
                 return {"success": False, "error": f"未能终止进程 {clean_name}（可能已退出或进程名无效）"}
 
@@ -672,6 +875,7 @@ class ProcessMonitorService:
                 pass
 
         ProcessMonitorService.invalidate_adb_cache()
+        ProcessMonitorService.invalidate_snapshot_cache()
         emulator_driver_manager.invalidate_pid_cache()
 
         return {

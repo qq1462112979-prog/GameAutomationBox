@@ -1,22 +1,36 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { TriangleAlert } from "lucide-react";
 import { cancelShutdown } from "../../api/client.js";
 import { OpticalCollapse } from "../../optical/react/index.js";
-import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
-
-function describeError(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message;
-  return "请稍后重试";
-}
+import {
+  runtimeStore,
+  useShutdownRemaining,
+} from "../../store/index.js";
+import { useToast } from "../overlay/index.js";
+import { describeError } from "../ui/FormPrimitives.js";
+import { GabButton } from "../ui/index.js";
 
 /**
  * Auto-shutdown countdown strip using measured-height `OpticalCollapse`.
  * The `pt-3` gap lives inside the collapsible child (Zero-Gap rule).
  */
 export function ShutdownBanner() {
-  const { shutdownRemaining, refreshState } = useGabStore();
-  const toast = useGabToast();
+  const shutdownRemaining = useShutdownRemaining();
+  const toast = useToast();
   const [cancelling, setCancelling] = useState(false);
+
+  const active = shutdownRemaining > 0;
+
+  // Smooth local 1-second countdown between WebSocket updates.
+  useEffect(() => {
+    if (!active) return;
+    const timer = window.setInterval(() => {
+      runtimeStore.tickShutdownCountdown();
+    }, 1000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [active]);
 
   const handleCancel = async () => {
     if (cancelling) return;
@@ -24,35 +38,30 @@ export function ShutdownBanner() {
     try {
       const res = await cancelShutdown();
       if (res.success === false) {
-        toast({
-          type: "error",
-          title: "取消自动关机失败",
-          description: res.error || res.message || "后端返回失败",
-        });
+        toast.error(
+          "取消自动关机失败",
+          res.error || res.message || "后端返回失败",
+        );
         return;
       }
-      toast({
-        type: "success",
-        title: "已取消自动关机",
-        description: res.message || "系统自动关机计划已取消",
-      });
-      void refreshState();
+      runtimeStore.setShutdownRemainingSeconds(0);
+      toast.success(
+        "已取消自动关机",
+        res.message || "系统自动关机计划已取消",
+      );
+      void runtimeStore.refreshRuntime().catch(() => {});
     } catch (error) {
-      toast({
-        type: "error",
-        title: "取消自动关机失败",
-        description: describeError(error),
-      });
+      toast.error("取消自动关机失败", describeError(error, "请稍后重试"));
     } finally {
       setCancelling(false);
     }
   };
 
   return (
-    <OpticalCollapse open={shutdownRemaining > 0} allowOverflowWhenSettled>
-      <div className="pt-3" data-testid="shutdown-banner">
+    <OpticalCollapse open={active} allowOverflowWhenSettled>
+      <div className="pb-3" data-testid="shutdown-banner">
         <div
-          className="flex flex-wrap items-center gap-3 rounded-opt-lg bg-surface-2 px-4 py-2.5 shadow-[var(--gab-shadow-modal)]"
+          className="optical-liquid-glass flex flex-wrap items-center gap-3 rounded-opt-lg bg-surface-2 px-4 py-2.5 shadow-[var(--gab-shadow-modal)]"
           role="alert"
           aria-live="assertive"
         >
@@ -67,16 +76,16 @@ export function ShutdownBanner() {
           <p className="optical-tabular min-w-0 flex-1 whitespace-nowrap text-xs font-medium text-ink-primary">
             电脑将在 {shutdownRemaining} 秒后自动关机
           </p>
-          <button
-            type="button"
+          <GabButton
+            variant="tonal"
+            size="md"
             disabled={cancelling}
             onClick={() => {
               void handleCancel();
             }}
-            className="optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed "
           >
             {cancelling ? "取消中…" : "取消关机"}
-          </button>
+          </GabButton>
         </div>
       </div>
     </OpticalCollapse>

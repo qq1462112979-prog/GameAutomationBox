@@ -1,7 +1,7 @@
-@import "tailwindcss";
-@import "../optical/core/optical-tokens.css";
-@import "../optical/core/tailwind-theme.css";
 @import "./fonts.css";
+@import "tailwindcss";
+@import "../optical/core/tailwind-theme.css";
+@import "../optical/core/optical-tokens.css";
 
 @layer base {
   #root {
@@ -13,6 +13,26 @@
     --gab-work-pad-y: 16px;
     --gab-work-gap: 16px;
     --gab-terminal-font-size: 13px;
+
+    /* Semantic status tokens derived from upstream --opt-status-* / --opt-accent-* */
+    --gab-status-running-bg: var(--opt-accent-bg);
+    --gab-status-running-fg: var(--opt-accent-fg);
+    --gab-status-info-bg: color-mix(in srgb, var(--opt-status-info) 14%, transparent);
+    --gab-status-info-fg: var(--opt-status-info);
+    --gab-status-success-bg: color-mix(in srgb, var(--opt-status-success) 14%, transparent);
+    --gab-status-success-fg: var(--opt-status-success);
+    --gab-status-warning-bg: color-mix(in srgb, var(--opt-status-warning) 15%, transparent);
+    --gab-status-warning-fg: var(--opt-status-warning);
+    --gab-status-danger-bg: color-mix(in srgb, var(--opt-status-danger) 15%, transparent);
+    --gab-status-danger-fg: var(--opt-status-danger);
+    --gab-status-muted-bg: var(--opt-surface-3);
+    --gab-status-muted-fg: var(--opt-text-muted);
+
+    /* Thin surface aliases backed directly by upstream Optical tokens */
+    --gab-bg-terminal: var(--opt-surface-1);
+    --gab-terminal-fg: var(--opt-text-primary);
+    --gab-shadow-modal: var(--opt-card-shadow);
+    --gab-shadow-popover: var(--opt-toast-shadow);
   }
 
   html[data-ui-density="compact"] {
@@ -20,787 +40,841 @@
     --gab-work-pad-y: 10px;
     --gab-work-gap: 10px;
   }
+
+  /* Desktop shell: lock the viewport so the app never produces an outer
+     document scrollbar / black bottom bar (mobile /m is untouched). */
+  html[data-gab-shell="desktop"],
+  html[data-gab-shell="desktop"] body {
+    height: 100%;
+    overflow: hidden;
+    scrollbar-gutter: auto;
+  }
+
+  html[data-gab-shell="desktop"] #root {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
 }
 
 @layer components {
-  /* GAB mono eyebrow: relies exclusively on Optical Lens semantic tokens. */
   .gab-eyebrow {
     font-family: var(--opt-font-mono);
     font-size: 11px;
     line-height: 1.4;
     letter-spacing: 0.14em;
     text-transform: uppercase;
-    color: var(--opt-text-muted);
+    color: var(--opt-text-subtle);
   }
 
-  /* Full-height flush sidebar: legacy 204px <-> 60px width transition. */
   .gab-sidebar {
-    transition:
-      width 0.3s var(--opt-ease, cubic-bezier(0.22, 1, 0.36, 1)),
-      padding 0.3s var(--opt-ease, cubic-bezier(0.22, 1, 0.36, 1));
+    transition: width 0.3s var(--opt-ease), padding 0.3s var(--opt-ease);
   }
 
   .gab-workspace-main {
-    padding: var(--gab-work-pad-y) var(--gab-work-pad-x);
-    overflow-x: hidden;
-    scrollbar-gutter: stable;
+    padding: calc(48px + var(--gab-work-pad-y)) var(--gab-work-pad-x) var(--gab-work-pad-y);
+    overflow-x: clip;
     user-select: text;
   }
 
-  html[data-ui-density="compact"] .gab-workspace-main {
-    padding: var(--gab-work-pad-y) var(--gab-work-pad-x);
-  }
-
-  /* Subtle thin scrollbar for dense GAB panes without changing platform metrics. */
+  /* Thin scrollbar utility (no overscroll containment so tables never hijack vertical wheel scroll) */
   .gab-scroll-thin {
     scrollbar-width: thin;
     scrollbar-color: var(--opt-scroll-thumb) transparent;
-    overscroll-behavior: contain;
   }
-
   .gab-scroll-thin::-webkit-scrollbar {
     width: 6px;
     height: 6px;
   }
-
   .gab-scroll-thin::-webkit-scrollbar-track,
   .gab-scroll-thin::-webkit-scrollbar-corner {
     background: transparent;
   }
-
   .gab-scroll-thin::-webkit-scrollbar-thumb {
     background: var(--opt-scroll-thumb);
     border-radius: 9999px;
   }
-
   .gab-scroll-thin::-webkit-scrollbar-thumb:hover {
     background: var(--opt-scroll-thumb-hover);
   }
-}
+  .gab-scroll-stable {
+    scrollbar-gutter: stable;
+  }
+  .gab-no-scrollbar {
+    scrollbar-width: none;
+  }
+  .gab-no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
 
-/* These refinements intentionally sit unlayered so they can win over Tailwind
-   utility declarations (e.g. `.space-y-4`, `.text-[12px]`) in the utilities layer. */
-html[data-ui-density="compact"] :is(.gab-tab-fade-enter, .gab-view-enter) .space-y-4 > :not([hidden]) ~ :not([hidden]) {
-  margin-top: 10px;
-}
+  /* Centered modal layer & left-side drawer complements (without modifying frontend/src/optical/) */
+  .optical-dialog-layer.gab-modal-layer {
+    align-items: center;
+    overflow-y: auto;
+    padding: 1rem;
+  }
+  .optical-drawer[data-side="left"] {
+    right: auto;
+    left: 12px;
+    transform: translateX(calc(-100% - 24px));
+  }
+  .optical-drawer[data-side="left"][data-open="true"] {
+    transform: translateX(0);
+  }
 
-html[data-ui-density="compact"] :is(.gab-tab-fade-enter, .gab-view-enter) .space-y-5 > :not([hidden]) ~ :not([hidden]) {
-  margin-top: 12px;
-}
+  /* ==========================================================================
+     Borderless Solid Tonal Hierarchy (Vercel x Optical Lens v3.0)
+     Z0 Canvas    = --opt-canvas   (app root)
+     Z1 Panel     = --opt-surface-1 (0px border)
+     Z2 Sub-card  = --opt-surface-2 (0px border)
+     Z3 Nested    = --opt-surface-3 (0px border)
+     ========================================================================== */
+  .gab-card,
+  .gab-panel {
+    background-color: var(--opt-surface-1);
+    border-radius: var(--opt-radius-lg);
+  }
+  .gab-subpanel,
+  .gab-row-card {
+    background-color: var(--opt-surface-2);
+    border-radius: var(--opt-radius-md);
+  }
+  .gab-inset {
+    background-color: var(--opt-surface-3);
+    border-radius: var(--opt-radius-sm);
+  }
 
-/* Terminal log typography consumes the runtime --gab-terminal-font-size variable. */
-[aria-label="终端日志"] .optical-scroll-viewport,
-[aria-label^="运行历史日志"] .optical-scroll-viewport {
-  font-size: var(--gab-terminal-font-size, 13px);
-}
+  /* ==========================================================================
+     Typography Scale (aligned with Optical Display CJK + tabular numerals)
+     ========================================================================== */
+  .gab-type-page {
+    font-family: var(--opt-font-sans);
+    font-size: 20px;
+    line-height: 28px;
+    letter-spacing: -0.02em;
+    font-weight: 600;
+  }
+  .gab-type-section {
+    font-family: var(--opt-font-sans);
+    font-size: 15px;
+    line-height: 22px;
+    font-weight: 600;
+  }
+  .gab-type-card {
+    font-family: var(--opt-font-sans);
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 500;
+  }
+  .gab-type-body {
+    font-family: var(--opt-font-sans);
+    font-size: 13px;
+    line-height: 20px;
+    font-weight: 400;
+  }
+  .gab-type-meta {
+    font-family: var(--opt-font-sans);
+    font-size: 12px;
+    line-height: 18px;
+    font-weight: 400;
+  }
+  .gab-type-code {
+    font-family: var(--opt-font-mono);
+    font-size: 12px;
+    line-height: 18px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+  .gab-type-kpi {
+    font-family: var(--opt-font-mono);
+    font-size: 28px;
+    line-height: 32px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
 
-/* GPU-friendly entrance animations (transform + opacity only). */
-.gab-backdrop-enter {
-  animation: gab-backdrop-enter 160ms ease-out both;
-}
+  /* ==========================================================================
+     Authentic Optical Prism Active Beam for Running Tasks & Active Inputs/Pickers
+     Reuses upstream Houdini @property (--prism-angle, --prism-s1..s5, --prism-breath)
+     and upstream @keyframes so running tasks, focused inputs, and open pickers
+     retain the exact template chromatic/APO optical beam even when user switches
+     to QUIET (ambient="off").
+     ========================================================================== */
+  html:not([data-prism="apo"])[data-ambient="off"]
+    .optical-prism.prism-active.gab-running-prism:not([data-invalid="true"])::after,
+  html:not([data-prism="apo"])[data-ambient="off"]
+    .optical-prism.prism-focus-within:not([data-invalid="true"]):has(textarea:focus, input:focus)::after,
+  html:not([data-prism="apo"])[data-ambient="off"]
+    .optical-prism.prism-active[data-open="true"]:not([data-invalid="true"])::after,
+  html:not([data-prism="apo"])[data-ambient="off"]
+    .optical-prism.prism-active[aria-expanded="true"]:not([data-invalid="true"])::after {
+    display: block;
+    visibility: visible;
+    background-image: conic-gradient(
+      from var(--prism-angle),
+      transparent 0deg,
+      transparent 34deg,
+      var(--prism-s1) 64deg,
+      var(--prism-s2) 94deg,
+      var(--prism-s3) 124deg,
+      transparent 156deg,
+      transparent 214deg,
+      var(--prism-s4) 244deg,
+      var(--prism-s5) 274deg,
+      var(--prism-s1) 304deg,
+      transparent 336deg,
+      transparent 360deg
+    );
+    opacity: clamp(
+      0,
+      calc(var(--opt-ca-intensity) * var(--opt-ca-ambient-mult) * var(--prism-breath)),
+      0.72
+    );
+    animation:
+      optical-prism-flow 9.5s linear infinite,
+      optical-prism-spectrum 15s linear infinite,
+      optical-prism-breathe 5.4s ease-in-out infinite;
+    transition: opacity 0.28s ease, visibility 0s linear 0s;
+  }
 
-@keyframes gab-backdrop-enter {
-  from {
+  html[data-prism="apo"][data-ambient="off"]
+    .optical-prism.prism-active.gab-running-prism:not([data-invalid="true"])::after,
+  html[data-prism="apo"][data-ambient="off"]
+    .optical-prism.prism-focus-within:not([data-invalid="true"]):has(textarea:focus, input:focus)::after,
+  html[data-prism="apo"][data-ambient="off"]
+    .optical-prism.prism-active[data-open="true"]:not([data-invalid="true"])::after,
+  html[data-prism="apo"][data-ambient="off"]
+    .optical-prism.prism-active[aria-expanded="true"]:not([data-invalid="true"])::after {
+    display: block;
+    visibility: visible;
+    background-image: conic-gradient(
+      from var(--prism-angle),
+      transparent 0deg,
+      transparent 54deg,
+      var(--opt-apo-spot) 90deg,
+      transparent 126deg,
+      transparent 234deg,
+      var(--opt-apo-ambient) 270deg,
+      transparent 306deg,
+      transparent 360deg
+    );
+    opacity: clamp(0, calc(0.58 * var(--prism-breath)), 0.64);
+    animation:
+      optical-prism-flow 12s linear infinite,
+      optical-prism-breathe 5.6s ease-in-out infinite;
+    transition: opacity 0.28s ease, visibility 0s linear 0s;
+  }
+
+  /* Pure text luminance gradient (TopBar navigation & borderless text tabs) */
+  .gab-focus-text {
+    color: var(--opt-text-muted);
+    background-color: transparent;
+    transition: color var(--opt-duration-fast) var(--opt-ease);
+  }
+  .gab-focus-text:hover {
+    color: var(--opt-text-secondary);
+  }
+  .gab-focus-text[data-active="true"],
+  .gab-focus-text[aria-selected="true"],
+  .gab-focus-text[aria-current="page"] {
+    color: var(--opt-text-primary);
+  }
+  .gab-focus-text:focus-visible {
+    outline: 1.5px solid var(--opt-focus-outline);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  /* Full-width workspace form shell (no artificial pane width cap) */
+  .gab-form-shell {
+    width: 100%;
+    max-width: none;
+  }
+
+  /* Static, shimmer-free selectable chip / option toggle */
+  .gab-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: 9999px;
+    background-color: var(--opt-surface-2);
+    color: var(--opt-text-secondary);
+    box-shadow: inset 0 0 0 1px transparent;
+    transition:
+      background-color var(--opt-duration-fast) var(--opt-ease),
+      color var(--opt-duration-fast) var(--opt-ease),
+      box-shadow var(--opt-duration-fast) var(--opt-ease);
+  }
+  .gab-chip:hover:not(:disabled) {
+    background-color: var(--opt-surface-hover);
+    color: var(--opt-text-primary);
+  }
+  .gab-chip[aria-pressed="true"],
+  .gab-chip[data-active="true"] {
+    background-color: var(--opt-surface-3);
+    color: var(--opt-text-primary);
+    box-shadow: inset 0 0 0 1px var(--opt-border-strong);
+  }
+  .gab-chip:focus-visible {
+    outline: 1.5px solid var(--opt-focus-outline);
+    outline-offset: 2px;
+  }
+  .gab-chip:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  /* Custom Optical checkbox box (paired with sr-only native checkbox input) */
+  .gab-checkbox-box {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    border-radius: 5px;
+    background-color: var(--opt-surface-3);
+    color: transparent;
+    box-shadow: inset 0 0 0 1px var(--opt-border-strong);
+    transition:
+      background-color var(--opt-duration-fast) var(--opt-ease),
+      color var(--opt-duration-fast) var(--opt-ease),
+      box-shadow var(--opt-duration-fast) var(--opt-ease);
+  }
+  .gab-checkbox-input:checked + .gab-checkbox-box {
+    background-color: var(--opt-btn-primary-bg);
+    color: var(--opt-btn-primary-fg);
+    box-shadow: inset 0 0 0 1px var(--opt-btn-primary-bg);
+  }
+  .gab-checkbox-input:focus-visible + .gab-checkbox-box {
+    outline: 1.5px solid var(--opt-focus-outline);
+    outline-offset: 2px;
+  }
+  .gab-checkbox-input:disabled + .gab-checkbox-box {
+    opacity: 0.45;
+  }
+
+  /* Borderless solid tonal inputs (matches theme-variants.html: bg-surface-2 -> focus:bg-surface-3) */
+  .optical-input,
+  .optical-select {
+    background-color: var(--opt-surface-2);
+    color: var(--opt-text-primary);
+    border: 0;
+    border-radius: var(--opt-radius-md);
+    font-size: 13px;
+    min-height: 32px;
+    transition: background-color var(--opt-duration-fast) var(--opt-ease);
+  }
+  .optical-input:focus,
+  .optical-select:focus,
+  .optical-input:focus-visible,
+  .optical-select:focus-visible {
+    outline: none;
+    background-color: var(--opt-surface-3);
+  }
+  .optical-input:disabled,
+  .optical-select:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /* ==========================================================================
+     Buttons — 100% Template-Aligned Borderless Pill Controls (rounded-full)
+     Locked 3-tier heights: sm 28px / md 32px / lg 36px
+     ========================================================================== */
+  .gab-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    box-sizing: border-box;
+    height: 32px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 9999px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color var(--opt-duration-fast) ease,
+      color var(--opt-duration-fast) ease,
+      transform 150ms ease;
+  }
+  .gab-btn:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+  .gab-btn:focus-visible {
+    outline: 1.5px solid var(--opt-focus-outline);
+    outline-offset: 2px;
+  }
+  .gab-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .gab-btn-sm {
+    box-sizing: border-box;
+    height: 28px;
+    padding: 0 11px;
+    font-size: 12px;
+  }
+  .gab-btn-lg {
+    box-sizing: border-box;
+    height: 36px;
+    padding: 0 16px;
+    font-size: 13px;
+  }
+  .gab-btn-icon-only {
+    padding: 0;
+  }
+  .gab-btn-sm.gab-btn-icon-only {
+    width: 28px;
+    height: 28px;
+  }
+  .gab-btn.gab-btn-icon-only {
+    width: 32px;
+    height: 32px;
+  }
+  .gab-btn-lg.gab-btn-icon-only {
+    width: 36px;
+    height: 36px;
+  }
+
+  .gab-btn-primary,
+  .gab-btn-variant-primary {
+    background: var(--opt-btn-primary-bg);
+    color: var(--opt-btn-primary-fg);
+  }
+  .gab-btn-primary:hover:not(:disabled),
+  .gab-btn-variant-primary:hover:not(:disabled) {
+    background: var(--opt-btn-primary-hover);
+  }
+
+  .gab-btn-neutral,
+  .gab-btn-variant-secondary {
+    background: var(--opt-btn-tonal-bg);
+    color: var(--opt-text-secondary);
+  }
+  .gab-btn-neutral:hover:not(:disabled),
+  .gab-btn-variant-secondary:hover:not(:disabled) {
+    background: var(--opt-btn-tonal-hover);
+    color: var(--opt-text-primary);
+  }
+
+  .gab-btn-variant-tonal {
+    background: var(--opt-accent-bg);
+    color: var(--opt-accent-fg);
+  }
+  .gab-btn-variant-tonal:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--opt-accent-fg) 20%, transparent);
+  }
+
+  .gab-btn-variant-ghost {
+    background: transparent;
+    color: var(--opt-text-muted);
+  }
+  .gab-btn-variant-ghost:hover:not(:disabled) {
+    background: var(--opt-surface-hover);
+    color: var(--opt-text-primary);
+  }
+
+  .gab-btn-blue-outline {
+    background: var(--gab-status-running-bg);
+    color: var(--gab-status-running-fg);
+  }
+  .gab-btn-blue-outline:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--opt-accent-fg) 22%, transparent);
+  }
+  .gab-btn-success-outline {
+    background: var(--gab-status-success-bg);
+    color: var(--gab-status-success-fg);
+  }
+  .gab-btn-success-outline:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--opt-status-success) 22%, transparent);
+  }
+  .gab-btn-danger-outline,
+  .gab-btn-variant-danger {
+    background: var(--gab-status-danger-bg);
+    color: var(--gab-status-danger-fg);
+  }
+  .gab-btn-danger-outline:hover:not(:disabled),
+  .gab-btn-variant-danger:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--opt-status-danger) 24%, transparent);
+  }
+
+  /* ==========================================================================
+     Restrained Template Status Pills (Solid surface-2 + semantic text/dot)
+     ========================================================================== */
+  .gab-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    box-sizing: border-box;
+    height: 22px;
+    padding: 0 9px;
+    border-radius: 9999px;
+    background: var(--opt-surface-2);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .gab-badge-sm {
+    height: 20px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+  .gab-badge-blue,
+  .gab-badge-tone-running {
+    background: var(--opt-accent-bg);
+    color: var(--opt-accent-fg);
+  }
+  .gab-badge-green,
+  .gab-badge-tone-success {
+    color: var(--opt-status-success);
+  }
+  .gab-badge-red,
+  .gab-badge-tone-danger {
+    color: var(--opt-status-danger);
+  }
+  .gab-badge-amber,
+  .gab-badge-tone-warning {
+    color: var(--opt-status-warning);
+  }
+  .gab-badge-gray,
+  .gab-badge-tone-neutral {
+    color: var(--opt-text-muted);
+  }
+  /* When a badge sits inside a Z2 surface-2 container, step cleanly to Z3 */
+  .gab-subpanel .gab-badge:not(.gab-badge-tone-running):not(.gab-badge-blue),
+  .gab-row-card .gab-badge:not(.gab-badge-tone-running):not(.gab-badge-blue) {
+    background: var(--opt-surface-3);
+  }
+
+  /* ==========================================================================
+     Collapsible / Chevron / Rail helpers
+     ========================================================================== */
+  .gab-chevron {
+    transition: transform 180ms var(--opt-ease);
+  }
+  .gab-chevron[data-collapsed="true"] {
+    transform: rotate(-90deg);
+  }
+  .gab-rail-dock {
+    overflow: hidden;
+    transition:
+      width 0.32s var(--opt-ease),
+      background-color 0.2s ease;
+  }
+  .gab-rail-glass {
+    background: var(--opt-toast-bg);
+    -webkit-backdrop-filter: var(--opt-toast-filter);
+    backdrop-filter: var(--opt-toast-filter);
+  }
+  html[data-optical-reduced="true"] .gab-rail-glass {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: var(--opt-surface-1);
+  }
+  .gab-rail-panel,
+  .gab-rail-strip {
+    transition: opacity 0.22s var(--opt-ease);
+  }
+  .gab-rail-section {
+    border-radius: var(--opt-radius-lg);
+  }
+
+  /* Inline expand-down sheet covering lower workspace content in a shared grid cell */
+  .gab-inline-sheet-grid {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transform: translate3d(0, -10px, 0);
+    transition:
+      grid-template-rows 0.34s var(--opt-ease),
+      opacity 0.24s var(--opt-ease),
+      transform 0.32s var(--opt-ease);
+  }
+  .gab-inline-sheet-grid[data-open="true"] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  .gab-inline-sheet-inner {
+    overflow: hidden;
+    min-height: 0;
+  }
+  .gab-inline-sheet-grid[data-settled="true"] .gab-inline-sheet-inner {
+    overflow: visible;
+  }
+
+  /* File-tab gliding indicator (borderless, matches Optical file tabs) */
+  .gab-tabs-indicator {
+    pointer-events: none;
+    transition:
+      transform 240ms var(--opt-ease),
+      width 240ms var(--opt-ease),
+      height 240ms var(--opt-ease),
+      opacity 180ms var(--opt-ease);
+  }
+  .gab-tabs-container[data-ready="false"] .gab-tabs-indicator {
     opacity: 0;
   }
-  to {
-    opacity: 1;
+
+  /* Browser-style Folder Tabs (`GabTabs variant="browser"`):
+     - Full-width lightweight bottom hairline divider (`--opt-divider`)
+     - Active tab lifts onto `--opt-seg-bg` with rounded top corners & tight
+       5px concave bottom corner fillets connecting seamlessly to the baseline
+     - Inactive tabs stay transparent with subtle vertical separators & gentle
+       rounded-top hover highlight */
+  .gab-browser-tabs-bar {
+    position: relative;
+    display: flex;
+    width: 100%;
+    align-items: flex-end;
+    gap: 4px;
   }
-}
-
-.gab-modal-enter {
-  animation: gab-modal-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-@keyframes gab-modal-enter {
-  from {
+  .gab-browser-tabs-bar::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 1px;
+    background-color: var(--opt-divider);
+    pointer-events: none;
+    z-index: 1;
+  }
+  .gab-browser-tabs-list {
+    gap: 2px;
+  }
+  .gab-browser-tab {
+    position: relative;
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    max-width: 240px;
+    border-radius: 8px 8px 0 0;
+    color: var(--opt-text-muted);
+    background-color: transparent;
+    transition:
+      background-color var(--opt-duration-fast) ease,
+      color var(--opt-duration-fast) ease;
+  }
+  .gab-browser-tab[data-active="false"]:hover {
+    background-color: var(--opt-surface-hover);
+    color: var(--opt-text-primary);
+  }
+  .gab-browser-tab[data-active="false"]:not(:first-child)::before {
+    content: "";
+    position: absolute;
+    left: -1px;
+    top: 50%;
+    width: 1px;
+    height: 14px;
+    transform: translateY(-50%);
+    background-color: var(--opt-divider);
+    pointer-events: none;
+    transition: opacity var(--opt-duration-fast) ease;
+  }
+  .gab-browser-tab[data-active="false"]:hover::before,
+  .gab-browser-tab[data-active="true"] + .gab-browser-tab[data-active="false"]::before,
+  .gab-browser-tab[data-active="false"]:hover + .gab-browser-tab[data-active="false"]::before {
     opacity: 0;
-    transform: translateY(8px) scale(0.985);
   }
-  to {
-    opacity: 1;
-    transform: none;
+  .gab-browser-tab[data-active="true"] {
+    z-index: 2;
+    color: var(--opt-text-primary);
+    background-color: var(--gab-browser-tab-bg, var(--opt-seg-bg));
   }
-}
-
-.gab-popover-enter {
-  animation: gab-popover-enter 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-@keyframes gab-popover-enter {
-  from {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.98);
+  .gab-browser-tab[data-active="true"]::before,
+  .gab-browser-tab[data-active="true"]::after {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    width: 5px;
+    height: 5px;
+    pointer-events: none;
   }
-  to {
-    opacity: 1;
-    transform: none;
+  .gab-browser-tab[data-active="true"]::before {
+    left: -5px;
+    background: radial-gradient(
+      circle at 0 0,
+      transparent 4.5px,
+      var(--gab-browser-tab-bg, var(--opt-seg-bg)) 5px
+    );
   }
-}
-
-.gab-view-enter {
-  animation: gab-view-enter 180ms ease-out both;
-}
-
-@keyframes gab-view-enter {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
+  .gab-browser-tab[data-active="true"]::after {
+    right: -5px;
+    background: radial-gradient(
+      circle at 100% 0,
+      transparent 4.5px,
+      var(--gab-browser-tab-bg, var(--opt-seg-bg)) 5px
+    );
   }
-  to {
-    opacity: 1;
-    transform: none;
+  .gab-browser-tab:has(.gab-browser-tab-btn:focus-visible) {
+    outline: 2px solid var(--opt-focus-outline);
+    outline-offset: -2px;
   }
-}
-
-.gab-chevron {
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.gab-chevron[data-collapsed="true"] {
-  transform: rotate(-90deg);
-}
-
-.gab-tab-fade-enter {
-  animation: gab-tab-fade-enter 180ms var(--opt-ease, cubic-bezier(0.22, 1, 0.36, 1)) both;
-}
-
-@keyframes gab-tab-fade-enter {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
+  .gab-browser-tab-btn {
+    line-height: 1;
   }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+  @media (prefers-reduced-motion: reduce) {
+    .gab-tabs-indicator,
+    .gab-rail-dock,
+    .gab-rail-panel,
+    .gab-rail-strip,
+    .gab-inline-sheet-grid {
+      transition: none;
+    }
+    .gab-rail-glass {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      background: var(--opt-surface-1);
+    }
   }
-}
-
-/* Global concentric radius hygiene for GAB luma lists (without touching optical core). */
-.optical-luma-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  border-radius: var(--opt-radius-md, 12px);
-}
-
-.optical-luma-list > :not([hidden]) ~ :not([hidden]),
-.optical-luma-list > :not(:last-child) {
-  margin-top: 0;
-  margin-bottom: 0;
-  margin-block-start: 0;
-  margin-block-end: 0;
-}
-
-.optical-luma-item {
-  border-radius: var(--opt-radius-md, 12px);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .gab-backdrop-enter,
-  .gab-modal-enter,
-  .gab-popover-enter,
-  .gab-view-enter,
-  .gab-tab-fade-enter {
-    animation: none;
-  }
-
-  .gab-chevron,
-  .gab-sidebar,
-  .gab-collapse-label {
+  html[data-optical-reduced="true"] .gab-rail-dock,
+  html[data-optical-reduced="true"] .gab-rail-panel,
+  html[data-optical-reduced="true"] .gab-rail-strip,
+  html[data-optical-reduced="true"] .gab-inline-sheet-grid {
     transition: none;
   }
-}
 
-html[data-optical-reduced="true"] .gab-backdrop-enter,
-html[data-optical-reduced="true"] .gab-modal-enter,
-html[data-optical-reduced="true"] .gab-popover-enter,
-html[data-optical-reduced="true"] .gab-view-enter,
-html[data-optical-reduced="true"] .gab-tab-fade-enter {
-  animation: none;
-}
-
-html[data-optical-reduced="true"] .gab-chevron,
-html[data-optical-reduced="true"] .gab-sidebar,
-html[data-optical-reduced="true"] .gab-collapse-label {
-  transition: none;
-}
-
-/* ==========================================================================
-   GAB Focus/Spotlight Neutralization Overrides (unlayered, wins over @layer)
-   Appended at the end of app.css; do NOT edit frontend/src/optical/.
-   Disables distracting dynamic chromatic focus/spotlight effects wholesale:
-   - Prism hover spotlight, border-glow, and conic ambient focus pseudo-elements
-   - Text chromatic aberration on hover
-   - Depth-of-field defocus blur/dim/scale on cards, items, and grids
-   - Table row/cell sibling dimming on hover
-   - Luma list sibling dimming on hover/selection (keeps subtle hover bg only)
-   ========================================================================== */
-
-/* 1. Prism dynamic chromatic spotlight / border-glow / conic ambient focus */
-:is(.optical-prism, .prism-focus-within, .prism-hover, .prism-active)::before,
-:is(.optical-prism, .prism-focus-within, .prism-hover, .prism-active):not([data-invalid="true"])::after {
-  content: none !important;
-  display: none !important;
-  opacity: 0 !important;
-  background-image: none !important;
-  animation: none !important;
-  transition: none !important;
-}
-
-/* 2. Micro text chromatic aberration on hover (APO and non-APO) */
-.optical-ca-text,
-html:not([data-prism="apo"]) .optical-ca-text:hover {
-  text-shadow: none !important;
-}
-
-/* 3. Depth-of-field blur/dim/scale across grids, cards, and items */
-.optical-dof-grid,
-.optical-dof-grid .optical-dof-card,
-.optical-dof-grid .optical-dof-item,
-.optical-dof-card,
-.optical-dof-card[data-focused="true"],
-.optical-dof-card[data-focused="false"],
-.optical-dof-item,
-.optical-dof-item:hover,
-.optical-dof-item:focus-within {
-  opacity: 1 !important;
-  filter: none !important;
-  transform: none !important;
-}
-
-/* 4. Table sibling-row dimming on hover (rows/cells only; disabled controls untouched) */
-.optical-table tbody tr,
-.optical-table tbody td,
-.optical-table tbody tr:hover td,
-.optical-table tbody tr:not(:hover) td,
-.optical-table tbody:hover tr:not(:hover) td,
-.optical-table:has(tbody tr:hover) tbody tr:not(:hover) td,
-.optical-table:has(tbody tr:hover) tbody tr:not(:hover) {
-  opacity: 1 !important;
-}
-
-/* 5. Luma list sibling dimming: never dim non-hovered/non-selected items.
-   Keep only the subtle static hover background on the hovered item itself.
-   Do not force opacity on disabled/aria-disabled controls. */
-.optical-luma-list .optical-luma-item,
-.optical-luma-list .optical-luma-item:hover,
-.optical-luma-list .optical-luma-item[data-selected="true"],
-.optical-luma-list .optical-luma-item > :not(:disabled):not([aria-disabled="true"]),
-.optical-luma-list .optical-luma-item:hover > :not(:disabled):not([aria-disabled="true"]),
-.optical-luma-list .optical-luma-item:not([data-selected="true"]) > :not(:disabled):not([aria-disabled="true"]),
-.optical-luma-list:has(.optical-luma-item[data-selected="true"]) .optical-luma-item:not([data-selected="true"]) > :not(:disabled):not([aria-disabled="true"]),
-.optical-luma-list:has(.optical-luma-item:hover) .optical-luma-item:not(:hover):not([data-selected="true"]) > :not(:disabled):not([aria-disabled="true"]) {
-  opacity: 1 !important;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .optical-luma-item:hover {
-    background-color: var(--opt-surface-hover) !important;
+  /* ==========================================================================
+     Translucent TopBar-like Floating Glass (Modals / Drawers / Popovers)
+     Theme-aware across all 4 Optical themes via color-mix(--opt-surface-1)
+     ========================================================================== */
+  .gab-dialog-glass.optical-dialog.optical-dialog-frosted .optical-dialog-surface,
+  .gab-dialog-glass .optical-dialog-surface {
+    background: color-mix(in srgb, var(--opt-surface-1) 56%, transparent);
   }
-}
-/* ==========================================================================
-   GAB Optical Lens v3.0 Theme Baseline (unlayered overrides)
-   - Calibrated 4-theme tonal scales (oled / white / deep-cyan / eclipse-red)
-   - High-contrast text and semantic tokens
-   - Borderless pure solid-block component rules (no outer contour borders)
-   - Vendored frontend/src/optical/ stays untouched.
-   ========================================================================== */
+  .gab-dialog-glass.optical-dialog.optical-liquid-glass[data-open="true"],
+  html.supports-svg-refract:not([data-optical-reduced="true"])
+    .gab-dialog-glass.optical-dialog.optical-liquid-glass[data-open="true"],
+  .gab-dialog-glass.optical-dialog.optical-dialog-frosted.optical-liquid-glass[data-open="true"],
+  html.supports-svg-refract:not([data-optical-reduced="true"])
+    .gab-dialog-glass.optical-dialog.optical-dialog-frosted.optical-liquid-glass[data-open="true"] {
+    -webkit-backdrop-filter: blur(22px) saturate(165%);
+    backdrop-filter: blur(22px) saturate(165%);
+    box-shadow: inset 0 0 0 1px var(--opt-divider), var(--opt-toast-shadow);
+  }
+  .gab-drawer-glass.optical-drawer {
+    background-color: color-mix(in srgb, var(--opt-surface-1) 62%, transparent);
+    -webkit-backdrop-filter: blur(22px) saturate(165%);
+    backdrop-filter: blur(22px) saturate(165%);
+    box-shadow: inset 0 0 0 1px var(--opt-divider), var(--opt-card-shadow);
+  }
+  .gab-popover-glass.optical-popover {
+    background-color: color-mix(in srgb, var(--opt-surface-1) 70%, transparent);
+    -webkit-backdrop-filter: blur(20px) saturate(165%);
+    backdrop-filter: blur(20px) saturate(165%);
+    box-shadow: inset 0 0 0 1px var(--opt-divider), var(--opt-toast-shadow);
+  }
 
-/* Theme 1: Obsidian Pure Neutral (also serves as root baseline) */
-:root,
-html[data-theme="oled"] {
-  --opt-canvas: #050507;
-  --opt-surface-1: #111115;
-  --opt-surface-2: #1a1a20;
-  --opt-surface-3: #25252e;
-  --opt-surface-hover: #30303b;
-  --opt-text-primary: #ffffff;
-  --opt-text-secondary: #d8d8e0;
-  --opt-text-muted: #a8a8b5;
-  --opt-text-subtle: #8e8e9c;
-  --opt-divider: rgba(255, 255, 255, 0.08);
-  --opt-focus-outline: rgba(255, 255, 255, 0.72);
-  --opt-accent-bg: rgba(50, 145, 255, 0.20);
-  --opt-accent-fg: #60a5fa;
-  --opt-status-info: #38bdf8;
-  --opt-status-success: #34d399;
-  --opt-status-warning: #fbbf24;
-  --opt-status-danger: #fb7185;
-  --opt-btn-primary-bg: #ffffff;
-  --opt-btn-primary-fg: #09090b;
-  --opt-btn-primary-hover: #e4e4e7;
-  --opt-btn-tonal-bg: #25252e;
-  --opt-btn-tonal-hover: #32323e;
-  --opt-seg-track: #141419;
-  --opt-seg-bg: #292934;
-  --opt-switch-track: #343442;
-  --opt-switch-thumb: #c8c8d4;
-  --opt-switch-on-bg: #ffffff;
-  --opt-switch-on-thumb: #09090b;
-  --opt-melt-surface-1: linear-gradient(to bottom, transparent 0%, rgba(17, 17, 21, 0.94) 65%, var(--opt-surface-1) 100%);
-  --opt-melt-surface-2: linear-gradient(to bottom, transparent 0%, rgba(26, 26, 32, 0.94) 65%, var(--opt-surface-2) 100%);
-  --gab-bg-input: #25252e;
-  --gab-bg-terminal: #0a0a0e;
-  --gab-terminal-fg: #e4e4ec;
-  --gab-border: transparent;
-  --gab-border-subtle: transparent;
-  --gab-border-hover: transparent;
-  --gab-primary: #3b82f6;
-  --gab-primary-hover: #2563eb;
-  --gab-primary-soft: rgba(50, 145, 255, 0.22);
-  --gab-primary-fg: #93c5fd;
-  --gab-success-soft: rgba(52, 211, 153, 0.20);
-  --gab-success-fg: #6ee7b7;
-  --gab-danger-soft: rgba(251, 113, 133, 0.22);
-  --gab-danger-fg: #fda4af;
-  --gab-warning-soft: rgba(251, 191, 36, 0.20);
-  --gab-warning-fg: #fde68a;
-  --gab-info-soft: rgba(56, 189, 248, 0.20);
-  --gab-info-fg: #7dd3fc;
-  --gab-focus-ring: 0 0 0 2px rgba(255, 255, 255, 0.72);
-  --gab-shadow-card: none;
-  --gab-shadow-modal: 0 20px 52px rgba(0, 0, 0, 0.65);
-  --gab-shadow-popover: 0 14px 34px rgba(0, 0, 0, 0.55);
-  --gab-radius-sm: 8px;
-  --gab-radius-md: 10px;
-  --gab-radius-lg: 14px;
-  --opt-font-sans: "Geist Variable", "Inter Variable", "Noto Sans SC", "Microsoft YaHei UI",
-    "Microsoft YaHei", "PingFang SC", "Source Han Sans SC", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --opt-font-mono: "Geist Mono Variable", "JetBrains Mono Variable", "Cascadia Code",
-    "JetBrains Mono", "Consolas", "Noto Sans SC", "Microsoft YaHei UI", ui-monospace, monospace;
-}
+  html[data-optical-reduced="true"] .gab-dialog-glass .optical-dialog-surface,
+  html[data-optical-reduced="true"]
+    .gab-dialog-glass.optical-dialog.optical-dialog-frosted
+    .optical-dialog-surface {
+    background: var(--opt-surface-2);
+  }
+  html[data-optical-reduced="true"]
+    .gab-dialog-glass.optical-dialog.optical-liquid-glass[data-open="true"],
+  html[data-optical-reduced="true"].supports-svg-refract
+    .gab-dialog-glass.optical-dialog.optical-liquid-glass[data-open="true"],
+  html[data-optical-reduced="true"] .gab-drawer-glass.optical-drawer,
+  html[data-optical-reduced="true"] .gab-popover-glass.optical-popover {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-color: var(--opt-surface-2);
+  }
 
-html[data-font="inter"] {
-  --opt-font-sans: "Inter Variable", "Inter", "Noto Sans SC", "Microsoft YaHei UI",
-    "Microsoft YaHei", "PingFang SC", "Source Han Sans SC", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --opt-font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Cascadia Code", "Consolas",
-    "Noto Sans SC", "Microsoft YaHei UI", ui-monospace, monospace;
-}
+  /* ==========================================================================
+     Progressive Scroll Edge Blur (reuses upstream .optical-pb-* layers)
+     ========================================================================== */
+  .gab-scroll-pb,
+  .gab-scroll-pb-top,
+  .gab-scroll-pb-bottom {
+    position: absolute;
+    left: 0;
+    right: 0;
+    pointer-events: none;
+    z-index: 15;
+    opacity: 0;
+    transition: opacity 0.24s ease;
+  }
+  .gab-scroll-pb-top {
+    top: 0;
+  }
+  .gab-scroll-pb-bottom {
+    bottom: 0;
+  }
+  .gab-scroll-pb[data-visible="true"] {
+    opacity: 1;
+  }
+  html[data-optical-reduced="true"] .gab-scroll-pb .optical-pb-t1,
+  html[data-optical-reduced="true"] .gab-scroll-pb .optical-pb-t2,
+  html[data-optical-reduced="true"] .gab-scroll-pb .optical-pb-t3,
+  html[data-optical-reduced="true"] .gab-scroll-pb .optical-pb-b1 {
+    display: none;
+  }
 
-/* Theme 2: Daylight Optical Ceramic White */
-html[data-theme="white"] {
-  --opt-canvas: #edf0f5;
-  --opt-surface-1: #e2e6ef;
-  --opt-surface-2: #ffffff;
-  --opt-surface-3: #dce1ec;
-  --opt-surface-hover: #cfd6e5;
-  --opt-text-primary: #090b10;
-  --opt-text-secondary: #263143;
-  --opt-text-muted: #455266;
-  --opt-text-subtle: #4f5c70;
-  --opt-divider: rgba(15, 23, 42, 0.08);
-  --opt-focus-outline: rgba(9, 11, 16, 0.72);
-  --opt-accent-bg: rgba(0, 102, 230, 0.12);
-  --opt-accent-fg: #0052bd;
-  --opt-status-info: #0058cc;
-  --opt-status-success: #046c4e;
-  --opt-status-warning: #9a4406;
-  --opt-status-danger: #be123c;
-  --opt-btn-primary-bg: #090b10;
-  --opt-btn-primary-fg: #ffffff;
-  --opt-btn-primary-hover: #272d3a;
-  --opt-btn-tonal-bg: #dce1ec;
-  --opt-btn-tonal-hover: #cdd5e4;
-  --opt-seg-track: #dce1ec;
-  --opt-seg-bg: #ffffff;
-  --opt-switch-track: #8b99ad;
-  --opt-switch-thumb: #ffffff;
-  --opt-switch-on-bg: #090b10;
-  --opt-switch-on-thumb: #ffffff;
-  --opt-melt-surface-1: linear-gradient(to bottom, transparent 0%, rgba(226, 230, 239, 0.94) 65%, var(--opt-surface-1) 100%);
-  --opt-melt-surface-2: linear-gradient(to bottom, transparent 0%, rgba(255, 255, 255, 0.94) 65%, var(--opt-surface-2) 100%);
-  --gab-bg-input: #e6eaf2;
-  --gab-bg-terminal: #12141a;
-  --gab-terminal-fg: #e4e4ec;
-  --gab-primary-soft: rgba(0, 102, 230, 0.12);
-  --gab-primary-fg: #004bb0;
-  --gab-success-soft: rgba(4, 108, 78, 0.13);
-  --gab-success-fg: #046c4e;
-  --gab-danger-soft: rgba(190, 18, 60, 0.12);
-  --gab-danger-fg: #be123c;
-  --gab-warning-soft: rgba(154, 68, 6, 0.13);
-  --gab-warning-fg: #9a4406;
-  --gab-info-soft: rgba(0, 88, 204, 0.12);
-  --gab-info-fg: #0052bd;
-  --gab-focus-ring: 0 0 0 2px rgba(9, 11, 16, 0.68);
-  --gab-shadow-modal: 0 20px 50px rgba(15, 23, 42, 0.16);
-}
+  /* ==========================================================================
+     Unified Vertical Optical Alignment (CJK/Latin line-box balance)
+     ========================================================================== */
+  button[role="combobox"][aria-haspopup="listbox"] > span:first-child {
+    display: inline-flex;
+    align-items: center;
+    line-height: 1.2;
+    transform: translateY(0.06em);
+  }
+  button[role="combobox"][aria-haspopup="listbox"] > svg:last-child {
+    margin-top: -1px;
+  }
+  .gab-btn,
+  .gab-chip,
+  .optical-seg-tab,
+  .optical-file-tab,
+  .gab-browser-tab-btn,
+  .gab-badge {
+    line-height: 1.15;
+  }
+  .gab-btn:not(.gab-btn-icon-only),
+  .gab-chip,
+  .gab-browser-tab-btn,
+  .gab-badge {
+    padding-top: 1px;
+  }
+  .optical-file-tab {
+    padding-top: 5px;
+    padding-bottom: 4px;
+  }
 
-/* Theme 3: Optical Deep Cyan */
-html[data-theme="deep-cyan"] {
-  --opt-canvas: #030609;
-  --opt-surface-1: #0b1218;
-  --opt-surface-2: #131e28;
-  --opt-surface-3: #1d2b38;
-  --opt-surface-hover: #273848;
-  --opt-text-primary: #f5fafe;
-  --opt-text-secondary: #c9d8e3;
-  --opt-text-muted: #98aebf;
-  --opt-text-subtle: #8299ab;
-  --opt-divider: rgba(203, 224, 240, 0.08);
-  --opt-focus-outline: rgba(165, 243, 252, 0.72);
-  --opt-accent-bg: rgba(34, 211, 238, 0.18);
-  --opt-accent-fg: #22d3ee;
-  --opt-btn-primary-bg: #f0f9ff;
-  --opt-btn-primary-fg: #030609;
-  --opt-btn-primary-hover: #cfe8f5;
-  --opt-btn-tonal-bg: #1d2b38;
-  --opt-btn-tonal-hover: #273949;
-  --opt-seg-track: #0f171f;
-  --opt-seg-bg: #223242;
-  --opt-switch-track: #263746;
-  --opt-switch-thumb: #98aebf;
-  --opt-switch-on-bg: #22d3ee;
-  --opt-switch-on-thumb: #030609;
-  --opt-melt-surface-1: linear-gradient(to bottom, transparent 0%, rgba(11, 18, 24, 0.94) 65%, var(--opt-surface-1) 100%);
-  --opt-melt-surface-2: linear-gradient(to bottom, transparent 0%, rgba(19, 30, 40, 0.94) 65%, var(--opt-surface-2) 100%);
-  --gab-bg-input: #1d2b38;
-  --gab-bg-terminal: #060b10;
-  --gab-terminal-fg: #e2eff7;
-  --gab-primary: #22d3ee;
-  --gab-primary-hover: #06b6d4;
-  --gab-primary-soft: rgba(34, 211, 238, 0.20);
-  --gab-primary-fg: #67e8f9;
-  --gab-focus-ring: 0 0 0 2px rgba(34, 211, 238, 0.78);
-}
+  @media (prefers-reduced-motion: reduce) {
+    .gab-dialog-glass .optical-dialog-surface,
+    .gab-dialog-glass.optical-dialog.optical-dialog-frosted .optical-dialog-surface {
+      background: var(--opt-surface-2);
+    }
+    .gab-dialog-glass.optical-dialog.optical-liquid-glass[data-open="true"],
+    .gab-drawer-glass.optical-drawer,
+    .gab-popover-glass.optical-popover {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      background-color: var(--opt-surface-2);
+    }
+    .gab-scroll-pb {
+      transition: none;
+    }
+    .gab-scroll-pb .optical-pb-t1,
+    .gab-scroll-pb .optical-pb-t2,
+    .gab-scroll-pb .optical-pb-t3,
+    .gab-scroll-pb .optical-pb-b1 {
+      display: none;
+    }
+  }
 
-/* Theme 4: Optical Eclipse Red */
-html[data-theme="eclipse-red"] {
-  --opt-canvas: #060405;
-  --opt-surface-1: #130e10;
-  --opt-surface-2: #1e1619;
-  --opt-surface-3: #2b2024;
-  --opt-surface-hover: #382a30;
-  --opt-text-primary: #fcf8f8;
-  --opt-text-secondary: #ddd0d2;
-  --opt-text-muted: #b3a1a5;
-  --opt-text-subtle: #9b888c;
-  --opt-divider: rgba(244, 226, 228, 0.08);
-  --opt-focus-outline: rgba(253, 164, 175, 0.74);
-  --opt-accent-bg: rgba(244, 63, 94, 0.22);
-  --opt-accent-fg: #fb7185;
-  --opt-btn-primary-bg: #faf6f6;
-  --opt-btn-primary-fg: #060405;
-  --opt-btn-primary-hover: #e3d8d9;
-  --opt-btn-tonal-bg: #2b2024;
-  --opt-btn-tonal-hover: #382a30;
-  --opt-seg-track: #171113;
-  --opt-seg-bg: #32252a;
-  --opt-switch-track: #3b2c32;
-  --opt-switch-thumb: #b3a1a5;
-  --opt-switch-on-bg: #fb7185;
-  --opt-switch-on-thumb: #060405;
-  --opt-melt-surface-1: linear-gradient(to bottom, transparent 0%, rgba(19, 14, 16, 0.94) 65%, var(--opt-surface-1) 100%);
-  --opt-melt-surface-2: linear-gradient(to bottom, transparent 0%, rgba(30, 22, 25, 0.94) 65%, var(--opt-surface-2) 100%);
-  --gab-bg-input: #2b2024;
-  --gab-bg-terminal: #0b0708;
-  --gab-terminal-fg: #f3e8ea;
-  --gab-primary: #fb7185;
-  --gab-primary-hover: #f43f5e;
-  --gab-primary-soft: rgba(244, 63, 94, 0.22);
-  --gab-primary-fg: #fda4af;
-  --gab-focus-ring: 0 0 0 2px rgba(251, 113, 133, 0.78);
-}
-
-@layer components {
-/* Borderless pure solid-block containers */
-.gab-card {
-  background: var(--opt-surface-2);
-  border: none;
-  border-radius: var(--gab-radius-lg);
-}
-
-.gab-subpanel {
-  background: var(--opt-surface-3);
-  border: none;
-  border-radius: var(--gab-radius-md);
-}
-
-.gab-inset {
-  background: var(--opt-surface-1);
-  border: none;
-  border-radius: var(--gab-radius-md);
-}
-
-/* Optical Lens buttons: borderless solid blocks */
-.optical-btn-primary,
-.optical-btn-tonal,
-.optical-btn-ghost {
-  border: none !important;
-  border-radius: var(--gab-radius-md);
-  min-height: 32px;
-  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
-}
-
-.optical-btn-primary {
-  background-color: var(--opt-btn-primary-bg);
-  color: var(--opt-btn-primary-fg);
-}
-.optical-btn-primary:hover {
-  background-color: var(--opt-btn-primary-hover);
-}
-.optical-btn-primary:active {
-  transform: none;
-}
-.optical-btn-primary:disabled,
-.optical-btn-primary[aria-disabled="true"] {
-  background-color: var(--opt-surface-3);
-  color: var(--opt-text-muted);
-  opacity: 1;
-  cursor: not-allowed;
-}
-.optical-btn-primary:focus-visible {
-  outline: none;
-  box-shadow: var(--gab-focus-ring);
-}
-
-.optical-btn-tonal {
-  background-color: var(--opt-btn-tonal-bg);
-  color: var(--opt-text-primary);
-}
-.optical-btn-tonal:hover,
-.optical-btn-tonal:focus-visible {
-  background-color: var(--opt-btn-tonal-hover);
-}
-.optical-btn-tonal:active {
-  transform: none;
-}
-.optical-btn-tonal:disabled,
-.optical-btn-tonal[aria-disabled="true"] {
-  background-color: var(--opt-surface-3);
-  color: var(--opt-text-muted);
-  opacity: 1;
-  cursor: not-allowed;
-}
-.optical-btn-tonal:focus-visible {
-  outline: none;
-  box-shadow: var(--gab-focus-ring);
-}
-
-.optical-btn-ghost {
-  background-color: transparent;
-  color: var(--opt-text-secondary);
-}
-.optical-btn-ghost:hover,
-.optical-btn-ghost:focus-visible {
-  background-color: var(--opt-surface-hover);
-  color: var(--opt-text-primary);
-}
-.optical-btn-ghost:active {
-  transform: none;
-}
-.optical-btn-ghost:disabled,
-.optical-btn-ghost[aria-disabled="true"] {
-  background-color: transparent;
-  color: var(--opt-text-subtle);
-  opacity: 1;
-  cursor: not-allowed;
-}
-.optical-btn-ghost:focus-visible {
-  outline: none;
-  box-shadow: var(--gab-focus-ring);
-}
-
-/* Optical Lens switch: let native --opt-switch-* tokens drive it */
-.optical-switch:focus-visible {
-  outline: none;
-  box-shadow: var(--gab-focus-ring);
-}
-
-/* GAB semantic buttons */
-.gab-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 0 12px;
-  border-radius: var(--gab-radius-md);
-  border: none;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease, filter 0.15s ease, box-shadow 0.15s ease;
-}
-.gab-btn:focus-visible {
-  outline: none;
-  box-shadow: var(--gab-focus-ring);
-}
-.gab-btn:disabled,
-.gab-btn[aria-disabled="true"] {
-  cursor: not-allowed;
-  background: var(--opt-surface-3);
-  color: var(--opt-text-muted);
-  opacity: 1;
-}
-.gab-btn-sm {
-  min-height: 28px;
-  padding: 0 10px;
-  font-size: 12px;
-}
-.gab-btn-lg {
-  min-height: 36px;
-  padding: 0 16px;
-  font-size: 13px;
-}
-
-.gab-btn-primary {
-  background: var(--opt-btn-primary-bg);
-  color: var(--opt-btn-primary-fg);
-}
-.gab-btn-primary:hover {
-  background: var(--opt-btn-primary-hover);
-}
-.gab-btn-primary:disabled,
-.gab-btn-primary[aria-disabled="true"] {
-  background: var(--opt-surface-3);
-  color: var(--opt-text-muted);
-  opacity: 1;
-}
-
-.gab-btn-blue-outline {
-  background: var(--gab-primary-soft);
-  color: var(--gab-primary-fg);
-}
-.gab-btn-blue-outline:hover {
-  filter: brightness(1.12);
-}
-.gab-btn-blue-outline:disabled,
-.gab-btn-blue-outline[aria-disabled="true"] {
-  background: var(--opt-surface-3);
-  color: var(--opt-text-muted);
-  opacity: 1;
-}
-
-.gab-btn-success-outline {
-  background: var(--gab-success-soft);
-  color: var(--gab-success-fg);
-}
-.gab-btn-success-outline:hover {
-  filter: brightness(1.12);
-}
-
-.gab-btn-danger-outline {
-  background: var(--gab-danger-soft);
-  color: var(--gab-danger-fg);
-}
-.gab-btn-danger-outline:hover {
-  filter: brightness(1.12);
-}
-
-.gab-btn-neutral {
-  background: var(--opt-btn-tonal-bg);
-  color: var(--opt-text-primary);
-}
-.gab-btn-neutral:hover {
-  background: var(--opt-btn-tonal-hover);
-}
-
-/* GAB semantic badges: borderless solid tonal pills */
-.gab-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 8px;
-  border: none !important;
-  border-radius: 6px;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1;
-  white-space: nowrap;
-}
-.gab-badge-sm {
-  height: 20px;
-  padding: 0 6px;
-  font-size: 11px;
-}
-.gab-badge-blue {
-  color: var(--gab-primary-fg);
-  background: var(--gab-primary-soft);
-}
-.gab-badge-green {
-  color: var(--gab-success-fg);
-  background: var(--gab-success-soft);
-}
-.gab-badge-red {
-  color: var(--gab-danger-fg);
-  background: var(--gab-danger-soft);
-}
-.gab-badge-amber {
-  color: var(--gab-warning-fg);
-  background: var(--gab-warning-soft);
-}
-.gab-badge-gray {
-  color: var(--opt-text-secondary);
-  background: var(--opt-surface-3);
-}
-
-/* Unified borderless inputs */
-.optical-input,
-.optical-select,
-select.optical-select,
-textarea.optical-input,
-button[role="combobox"].optical-prism {
-  border: none !important;
-  background-color: var(--gab-bg-input);
-  color: var(--opt-text-primary);
-  border-radius: var(--gab-radius-md);
-  font-size: 13px;
-  min-height: 32px;
-  transition: background-color 0.15s ease, box-shadow 0.15s ease;
-}
-.optical-input::placeholder,
-.optical-select::placeholder,
-textarea.optical-input::placeholder {
-  color: var(--opt-text-muted);
-  opacity: 1;
-}
-.optical-input:hover,
-.optical-select:hover,
-select.optical-select:hover,
-textarea.optical-input:hover,
-button[role="combobox"].optical-prism:hover {
-  background-color: var(--opt-surface-hover);
-}
-.optical-input:focus,
-.optical-input:focus-visible,
-.optical-select:focus,
-.optical-select:focus-visible,
-select.optical-select:focus,
-select.optical-select:focus-visible,
-textarea.optical-input:focus,
-textarea.optical-input:focus-visible,
-button[role="combobox"].optical-prism:focus,
-button[role="combobox"].optical-prism:focus-visible {
-  box-shadow: var(--gab-focus-ring);
-  outline: none;
-}
-
-/* Elevation surfaces: clean borderless Optical Lens overlays */
-.optical-popover {
-  border: none;
-  box-shadow: var(--gab-shadow-popover);
-  color: var(--opt-text-primary);
-}
-
-.optical-dialog,
-.optical-drawer {
-  border: none;
-  box-shadow: var(--gab-shadow-modal);
-  color: var(--opt-text-primary);
-}
-
-/* Typography helpers */
-.gab-text-body {
-  font-size: 13px;
-  line-height: 20px;
-}
-.gab-text-meta {
-  font-size: 12px;
-  line-height: 16px;
-}
+  [aria-label="终端日志"] .optical-scroll-viewport,
+  [aria-label^="运行历史日志"] .optical-scroll-viewport {
+    font-size: var(--gab-terminal-font-size, 13px);
+  }
 }

@@ -1,14 +1,12 @@
+import { Trash2 } from "lucide-react";
 import {
-  useCallback,
   useEffect,
   useId,
   useMemo,
   useRef,
   useState,
   type FormEvent,
-  type ReactNode,
 } from "react";
-import { Trash2 } from "lucide-react";
 import type {
   ActionCondition,
   AppConfigSummary,
@@ -18,13 +16,8 @@ import type {
   ScheduleTargetType,
   TaskQueueConfig,
 } from "../../api/types.js";
-import {
-  OpticalCollapse,
-  OpticalSegmentedControl,
-  OpticalSelect,
-  type OpticalSegmentedOption,
-  type OpticalSelectOption,
-} from "../../optical/react/index.js";
+import { useAutoSave } from "../../hooks/useAutoSave.js";
+import { OpticalSelect, OpticalSlideView } from "../../optical/react/index.js";
 import {
   FlowPicker,
   type FlowPickerAdapter,
@@ -32,6 +25,14 @@ import {
   type FlowPickerSelection,
 } from "../common/FlowPicker.js";
 import { TimePicker, normalizeTimeStr } from "../common/TimePicker.js";
+import { ModalShell, useToast } from "../overlay/index.js";
+import {
+  Field,
+  SectionGroup,
+  SwitchRow,
+  describeError,
+} from "../ui/FormPrimitives.js";
+import { GabButton, GabTabs, OpticalInput, type GabTabItem } from "../ui/index.js";
 import {
   ACTION_CONDITION_OPTIONS,
   POST_ACTION_OPTIONS,
@@ -43,24 +44,22 @@ import {
 export type ScheduleToolSummary = NonNullable<AppConfigSummary["tools"]>[number];
 export type ScheduleSavePayload = ScheduleItem;
 
-export interface ScheduleEditorRevisions {
-  gameIconRevision?: number | string;
-  toolIconRevisions?: Readonly<Record<string, number | string>>;
-}
-
-export interface ScheduleInlineEditorProps {
-  initialSchedule?: ScheduleItem | null;
+export interface ScheduleEditorModalProps {
+  open: boolean;
   isNew?: boolean;
+  initialSchedule: ScheduleItem | null;
   queues: readonly TaskQueueConfig[];
   tools: readonly ScheduleToolSummary[];
   games?: readonly FlowPickerGame[];
   adapters?: readonly FlowPickerAdapter[];
-  revisions?: ScheduleEditorRevisions;
   gameIconRevision?: number | string;
   toolIconRevisions?: Readonly<Record<string, number | string>>;
   saving?: boolean;
   onSave: (payload: ScheduleSavePayload) => Promise<void> | void;
-  onCancel?: () => void;
+  onAutoSave?: (
+    payload: ScheduleItem,
+  ) => Promise<ScheduleItem | void> | ScheduleItem | void;
+  onClose: () => void;
   onDelete?: () => void;
 }
 
@@ -90,9 +89,8 @@ export interface ScheduleDraft {
 }
 
 const HHMM_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
-
 const DAILY_TIME_PRESETS: readonly string[] = ["04:00", "04:30", "08:00", "20:00"];
-const MONTH_DAYS: readonly number[] = Array.from({ length: 31 }, (_, index) => index + 1);
+const MONTH_DAYS: readonly number[] = Array.from({ length: 31 }, (_, i) => i + 1);
 const EMPTY_GAMES: readonly FlowPickerGame[] = [];
 const EMPTY_ADAPTERS: readonly FlowPickerAdapter[] = [];
 const EMPTY_TOOL_REVISIONS: Readonly<Record<string, number | string>> = {};
@@ -109,38 +107,19 @@ const MONTHLY_PRESETS: readonly { label: string; days: readonly number[] }[] = [
   { label: "1日与16日", days: [1, 16] },
 ];
 
-const TARGET_TYPE_OPTIONS: readonly OpticalSegmentedOption<ScheduleTargetType>[] = [
-  { value: "queue", label: "流水线队列" },
-  { value: "tool", label: "单个脚本" },
+const MODE_TABS: readonly GabTabItem[] = SCHEDULE_MODE_OPTIONS.map((option) => ({
+  id: option.value,
+  label: option.label,
+}));
+
+const SCHEDULE_MODE_ORDER: readonly ScheduleMode[] = SCHEDULE_MODE_OPTIONS.map(
+  (option) => option.value,
+);
+
+const INTERVAL_UNIT_TABS: readonly GabTabItem[] = [
+  { id: "minutes", label: "分钟" },
+  { id: "hours", label: "小时" },
 ];
-
-const MODE_OPTIONS: readonly OpticalSegmentedOption<ScheduleMode>[] =
-  SCHEDULE_MODE_OPTIONS.map((option) => ({ value: option.value, label: option.label }));
-
-const INTERVAL_UNIT_OPTIONS: readonly OpticalSegmentedOption<IntervalUnit>[] = [
-  { value: "minutes", label: "分钟" },
-  { value: "hours", label: "小时" },
-];
-
-const POST_ACTION_SELECT_OPTIONS: readonly OpticalSelectOption<PostAction>[] =
-  POST_ACTION_OPTIONS.map((option) => ({
-    value: option.value,
-    label: option.label,
-  }));
-
-const ACTION_CONDITION_SELECT_OPTIONS: readonly OpticalSelectOption<ActionCondition>[] =
-  ACTION_CONDITION_OPTIONS.map((option) => ({
-    value: option.value,
-    label: option.label,
-  }));
-
-const INPUT_CLASS =
-  "h-9 w-full rounded-opt-md bg-surface-3 px-3 text-xs text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-muted focus:bg-surface-2 disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted";
-const INPUT_MONO_CLASS = `${INPUT_CLASS} optical-tabular font-mono`;
-const PILL_INACTIVE_CLASS =
-  "bg-surface-3 text-ink-secondary hover:bg-surface-hover hover:text-ink-primary";
-const PILL_CLASS =
-  "inline-flex h-7 items-center justify-center whitespace-nowrap rounded-full px-2.5 text-[11px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted";
 
 function pad2(value: number): string {
   return String(value).padStart(2, "0");
@@ -152,23 +131,21 @@ function getNextDayDateString(): string {
   return `${tomorrow.getFullYear()}-${pad2(tomorrow.getMonth() + 1)}-${pad2(tomorrow.getDate())}`;
 }
 
-function splitOnceDateTime(value: string | undefined): { date: string; time: string } | null {
-  const match = /^(\d{4}-\d{2}-\d{2})[T ]((?:[01]\d|2[0-3]):[0-5]\d)(?::[0-5]\d)?$/.exec(
-    (value ?? "").trim()
-  );
+function splitOnceDateTime(
+  value: string | undefined,
+): { date: string; time: string } | null {
+  const match =
+    /^(\d{4}-\d{2}-\d{2})[T ]((?:[01]\d|2[0-3]):[0-5]\d)(?::[0-5]\d)?$/.exec(
+      (value ?? "").trim(),
+    );
   if (!match) return null;
   return { date: match[1] ?? "", time: match[2] ?? "" };
-}
-
-function normalizeOnceDateTime(value: string): string | null {
-  const parts = splitOnceDateTime(value);
-  return parts ? `${parts.date} ${parts.time}` : null;
 }
 
 function sameDaySet(left: readonly number[], right: readonly number[]): boolean {
   const a = [...new Set(left)].sort((x, y) => x - y);
   const b = [...new Set(right)].sort((x, y) => x - y);
-  return a.length === b.length && a.every((value, index) => value === b[index]);
+  return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
 export function buildScheduleDraft(source: ScheduleItem): ScheduleDraft {
@@ -178,12 +155,16 @@ export function buildScheduleDraft(source: ScheduleItem): ScheduleDraft {
       : 240;
   const useHours = rawInterval >= 60 && rawInterval % 60 === 0;
   const weekdays = Array.isArray(source.weekdays)
-    ? [...new Set(source.weekdays.filter((day) => Number.isInteger(day) && day >= 0 && day <= 6))]
-        .sort((a, b) => a - b)
+    ? [...new Set(source.weekdays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort(
+        (a, b) => a - b,
+      )
     : [];
   const monthDays = Array.isArray(source.month_days)
-    ? [...new Set(source.month_days.filter((day) => Number.isInteger(day) && day >= 1 && day <= 31))]
-        .sort((a, b) => a - b)
+    ? [
+        ...new Set(
+          source.month_days.filter((d) => Number.isInteger(d) && d >= 1 && d <= 31),
+        ),
+      ].sort((a, b) => a - b)
     : [];
   const onceParts = splitOnceDateTime(source.once_datetime);
 
@@ -224,7 +205,7 @@ function resolveIntervalMinutes(draft: ScheduleDraft): number | null {
 
 export function buildSchedulePayload(
   draft: ScheduleDraft,
-  baseSchedule: ScheduleItem
+  baseSchedule: ScheduleItem,
 ): ScheduleItem | string {
   const name = draft.name.trim();
   if (!name) return "请输入定时计划名称";
@@ -245,7 +226,9 @@ export function buildSchedulePayload(
     case "daily":
     case "weekly":
     case "monthly": {
-      if (!HHMM_PATTERN.test(dailyTimeRaw)) return "请设置有效的触发时间 (HH:MM)";
+      if (!HHMM_PATTERN.test(dailyTimeRaw)) {
+        return "请设置有效的触发时间 (HH:MM)";
+      }
       if (draft.schedule_mode === "weekly" && draft.weekdays.length === 0) {
         return "每周模式至少需要选择一天";
       }
@@ -265,7 +248,10 @@ export function buildSchedulePayload(
           : "间隔小时数换算后至少为 1 分钟";
       }
       if (draft.interval_window_enabled) {
-        if (!HHMM_PATTERN.test(windowStartRaw) || !HHMM_PATTERN.test(windowEndRaw)) {
+        if (
+          !HHMM_PATTERN.test(windowStartRaw) ||
+          !HHMM_PATTERN.test(windowEndRaw)
+        ) {
           return "限定触发时段的开始与结束时间格式无效";
         }
         if (windowStartRaw === windowEndRaw) {
@@ -275,45 +261,24 @@ export function buildSchedulePayload(
       break;
     }
     case "once": {
-      const combined = draft.once_date.trim() && draft.once_time.trim()
-        ? `${draft.once_date.trim()} ${draft.once_time.trim()}`
-        : "";
-      const normalized = normalizeOnceDateTime(combined);
-      if (!normalized) return "请选择单次执行的日期与时间";
-      onceDateTime = normalized;
+      const combined =
+        draft.once_date.trim() && draft.once_time.trim()
+          ? `${draft.once_date.trim()} ${draft.once_time.trim()}`
+          : "";
+      const parts = splitOnceDateTime(combined);
+      if (!parts) return "请选择单次执行的日期与时间";
+      onceDateTime = `${parts.date} ${parts.time}`;
       break;
     }
     default:
       return "不支持的周期模式";
   }
 
-  const baseDailyTime = normalizeTimeStr(baseSchedule.daily_time, "04:30");
-  const dailyTime = HHMM_PATTERN.test(dailyTimeRaw) ? dailyTimeRaw : baseDailyTime;
-  const windowStart = HHMM_PATTERN.test(windowStartRaw)
-    ? windowStartRaw
-    : normalizeTimeStr(baseSchedule.interval_window_start, "08:00");
-  const windowEnd = HHMM_PATTERN.test(windowEndRaw)
-    ? windowEndRaw
-    : normalizeTimeStr(baseSchedule.interval_window_end, "23:00");
   const fallbackInterval =
-    Number.isFinite(baseSchedule.interval_minutes) && baseSchedule.interval_minutes > 0
+    Number.isFinite(baseSchedule.interval_minutes) &&
+    baseSchedule.interval_minutes > 0
       ? Math.round(baseSchedule.interval_minutes)
       : 240;
-  const finalInterval =
-    draft.schedule_mode === "interval"
-      ? (intervalMinutes ?? 240)
-      : (intervalMinutes ?? fallbackInterval);
-  const finalOnce =
-    draft.schedule_mode === "once"
-      ? onceDateTime
-      : (baseSchedule.once_datetime ?? "");
-
-  const weekdays = [...new Set(draft.weekdays)]
-    .filter((day) => Number.isInteger(day) && day >= 0 && day <= 6)
-    .sort((a, b) => a - b);
-  const monthDays = [...new Set(draft.month_days)]
-    .filter((day) => Number.isInteger(day) && day >= 1 && day <= 31)
-    .sort((a, b) => a - b);
 
   return {
     ...baseSchedule,
@@ -323,15 +288,31 @@ export function buildSchedulePayload(
     target_type: draft.target_type,
     target_id: targetId,
     schedule_mode: draft.schedule_mode,
-    daily_time: dailyTime,
-    interval_minutes: finalInterval,
+    daily_time: HHMM_PATTERN.test(dailyTimeRaw)
+      ? dailyTimeRaw
+      : normalizeTimeStr(baseSchedule.daily_time, "04:30"),
+    interval_minutes:
+      draft.schedule_mode === "interval"
+        ? (intervalMinutes ?? 240)
+        : (intervalMinutes ?? fallbackInterval),
     interval_window_enabled: draft.interval_window_enabled,
-    interval_window_start: windowStart,
-    interval_window_end: windowEnd,
-    weekdays,
-    month_days: monthDays,
+    interval_window_start: HHMM_PATTERN.test(windowStartRaw)
+      ? windowStartRaw
+      : normalizeTimeStr(baseSchedule.interval_window_start, "08:00"),
+    interval_window_end: HHMM_PATTERN.test(windowEndRaw)
+      ? windowEndRaw
+      : normalizeTimeStr(baseSchedule.interval_window_end, "23:00"),
+    weekdays: [...new Set(draft.weekdays)]
+      .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+      .sort((a, b) => a - b),
+    month_days: [...new Set(draft.month_days)]
+      .filter((d) => Number.isInteger(d) && d >= 1 && d <= 31)
+      .sort((a, b) => a - b),
     monthly_last_day: draft.monthly_last_day,
-    once_datetime: finalOnce,
+    once_datetime:
+      draft.schedule_mode === "once"
+        ? onceDateTime
+        : (baseSchedule.once_datetime ?? ""),
     post_action: draft.post_action,
     action_condition: draft.action_condition,
     sync_to_windows: draft.sync_to_windows,
@@ -339,114 +320,31 @@ export function buildSchedulePayload(
   };
 }
 
-function FieldLabel({
-  children,
-  htmlFor,
-}: {
-  children: ReactNode;
-  htmlFor?: string;
-}) {
-  if (htmlFor) {
-    return (
-      <label htmlFor={htmlFor} className="mb-1.5 block text-[11px] font-medium text-ink-secondary">
-        {children}
-      </label>
-    );
-  }
-  return (
-    <span className="mb-1.5 block text-[11px] font-medium text-ink-secondary">{children}</span>
-  );
-}
-
-function ToggleSwitch({
-  checked,
-  onChange,
-  ariaLabel,
-  disabled = false,
-}: {
-  checked: boolean;
-  onChange: (next: boolean) => void;
-  ariaLabel: string;
-  disabled?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={ariaLabel}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className="optical-switch disabled:cursor-not-allowed disabled:bg-surface-3 disabled:after:bg-ink-subtle"
-    />
-  );
-}
-
-function TimeField({
-  id,
-  value,
-  onChange,
-  disabled = false,
-  className = "w-full",
-}: {
-  id?: string;
-  value: string;
-  onChange: (next: string) => void;
-  disabled?: boolean;
-  className?: string;
-}) {
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    const node = wrapRef.current;
-    if (!node) return;
-    const handleInput = (event: Event) => {
-      const target = event.target;
-      if (!(target instanceof HTMLInputElement)) return;
-      const next = target.value.trim();
-      if (HHMM_PATTERN.test(next)) onChange(next);
-    };
-    node.addEventListener("input", handleInput, true);
-    node.addEventListener("change", handleInput, true);
-    return () => {
-      node.removeEventListener("input", handleInput, true);
-      node.removeEventListener("change", handleInput, true);
-    };
-  }, [onChange]);
-
-  return (
-    <div ref={wrapRef} className={className}>
-      <TimePicker
-        id={id}
-        value={value}
-        onChange={onChange}
-        disabled={disabled}
-        className="w-full"
-      />
-    </div>
-  );
-}
-
 /**
- * Inline schedule editor rendered directly inside an expanded Z2 schedule card.
- * Uses strict Z3 controls and exposes the full `ScheduleItem` contract with
- * inline Chinese validation, reset, cancel and delete actions.
+ * Clean modal schedule editor:
+ * - Existing schedules auto-save in real time (500ms debounce for name/time/number edits,
+ *   immediate flush for toggles/selects/mode changes) with validation guard + rollback.
+ * - New schedules keep explicit "创建计划" / "取消" actions so incomplete drafts never persist.
+ * - All inputs/selects use borderless Optical prism fields (`OpticalInput` / `OpticalSelect`); segmented pickers use `GabTabs`.
  */
-export function ScheduleInlineEditor({
-  initialSchedule = null,
+export function ScheduleEditorModal({
+  open,
   isNew = false,
+  initialSchedule,
   queues,
   tools,
   games = EMPTY_GAMES,
   adapters = EMPTY_ADAPTERS,
-  revisions,
   gameIconRevision,
   toolIconRevisions = EMPTY_TOOL_REVISIONS,
   saving = false,
   onSave,
-  onCancel,
+  onAutoSave,
+  onClose,
   onDelete,
-}: ScheduleInlineEditorProps) {
+}: ScheduleEditorModalProps) {
+  const toast = useToast();
+  const formId = useId();
   const nameId = useId();
   const dailyTimeId = useId();
   const intervalValueId = useId();
@@ -454,168 +352,183 @@ export function ScheduleInlineEditor({
   const windowEndId = useId();
   const onceDateId = useId();
   const onceTimeId = useId();
-  const titleId = useId();
-
-  const resolvedGameIconRevision = revisions?.gameIconRevision ?? gameIconRevision;
-  const resolvedToolIconRevisions = revisions?.toolIconRevisions ?? toolIconRevisions;
 
   const baseSchedule = useMemo(
     () => initialSchedule ?? createEmptySchedule("", "queue"),
-    [initialSchedule]
+    [initialSchedule],
   );
 
-  const buildInitialDraft = useCallback(() => {
-    const next = buildScheduleDraft(baseSchedule);
-    if (!next.target_id) {
-      if (next.target_type === "queue") {
-        const firstQueueId = queues[0]?.id;
-        const firstToolId = tools[0]?.id;
-        if (firstQueueId) {
-          next.target_id = firstQueueId;
-        } else if (firstToolId) {
-          next.target_type = "tool";
-          next.target_id = firstToolId;
-        }
-      } else {
-        next.target_id = tools[0]?.id ?? "";
-      }
-    }
-    return next;
-  }, [baseSchedule, queues, tools]);
-
-  const baselineDraft = useMemo(() => buildInitialDraft(), [buildInitialDraft]);
-  const baselineSig = JSON.stringify(baselineDraft);
-
-  const [draft, setDraft] = useState<ScheduleDraft>(() => baselineDraft);
+  const [draft, setDraft] = useState<ScheduleDraft>(() =>
+    buildScheduleDraft(baseSchedule),
+  );
   const [error, setError] = useState<string | null>(null);
-  const syncedSigRef = useRef(baselineSig);
+
+  const draftRef = useRef<ScheduleDraft>(draft);
+  draftRef.current = draft;
+  const lastSavedRef = useRef<ScheduleItem>(baseSchedule);
+  const queuesRef = useRef(queues);
+  queuesRef.current = queues;
+  const toolsRef = useRef(tools);
+  toolsRef.current = tools;
+
+  const autoSave = useAutoSave<ScheduleDraft>({
+    debounceMs: 500,
+    validate: (value) => {
+      const result = buildSchedulePayload(value, lastSavedRef.current);
+      return typeof result === "string" ? result : null;
+    },
+    save: async (value) => {
+      if (!onAutoSave) throw new Error("未配置自动保存接口");
+      const result = buildSchedulePayload(value, lastSavedRef.current);
+      if (typeof result === "string") throw new Error(result);
+      const saved = await onAutoSave(result);
+      lastSavedRef.current =
+        saved && typeof saved === "object" ? saved : result;
+    },
+    onRollback: () => {
+      const restored = buildScheduleDraft(lastSavedRef.current);
+      draftRef.current = restored;
+      setDraft(restored);
+    },
+    onError: (err) => {
+      toast.push({
+        tone: "error",
+        title: "保存定时计划失败",
+        description: describeError(err, "操作未完成"),
+      });
+    },
+  });
+  const {
+    schedule: scheduleAutoSave,
+    flush: flushAutoSave,
+    status: autoSaveStatus,
+    errorMessage: autoSaveError,
+    clearStatus: clearAutoSaveStatus,
+  } = autoSave;
 
   useEffect(() => {
-    if (syncedSigRef.current === baselineSig) return;
-    syncedSigRef.current = baselineSig;
-    setDraft(baselineDraft);
+    if (!open) return;
+    const next = buildScheduleDraft(baseSchedule);
+    if (!next.target_id) {
+      if (next.target_type === "queue" && queuesRef.current[0]?.id) {
+        next.target_id = queuesRef.current[0].id;
+      } else if (toolsRef.current[0]?.id) {
+        next.target_type = "tool";
+        next.target_id = toolsRef.current[0].id;
+      }
+    }
+    lastSavedRef.current = baseSchedule;
+    draftRef.current = next;
+    setDraft(next);
     setError(null);
-  }, [baselineDraft, baselineSig]);
+    clearAutoSaveStatus();
+  }, [open, baseSchedule, clearAutoSaveStatus]);
 
-  const isDirty = JSON.stringify(draft) !== baselineSig;
-
-  const queueOptions = useMemo<readonly OpticalSelectOption[]>(
-    () => queues.map((queue) => ({ value: queue.id, label: queue.name || queue.id })),
-    [queues]
-  );
-  const toolOptions = useMemo<readonly OpticalSelectOption[]>(
-    () => tools.map((tool) => ({ value: tool.id, label: tool.name || tool.id })),
-    [tools]
-  );
-
-  const patchDraft = (patch: Partial<ScheduleDraft>) => {
+  const pushDraft = (
+    patch: Partial<ScheduleDraft>,
+    mode: "schedule" | "flush" | "none" = "schedule",
+  ) => {
     setError(null);
-    setDraft((prev) => ({ ...prev, ...patch }));
-  };
-
-  const handleTargetTypeChange = (nextType: ScheduleTargetType) => {
-    if (nextType === draft.target_type) return;
-    const nextOptions = nextType === "queue" ? queueOptions : toolOptions;
-    patchDraft({
-      target_type: nextType,
-      target_id: nextOptions[0]?.value ?? "",
-    });
+    const next = { ...draftRef.current, ...patch };
+    draftRef.current = next;
+    setDraft(next);
+    if (isNew || mode === "none") return;
+    if (mode === "flush") void flushAutoSave(next);
+    else scheduleAutoSave(next);
   };
 
   const handleTargetChange = (next: FlowPickerSelection) => {
-    patchDraft({
-      target_type: next.targetType === "tool" ? "tool" : "queue",
-      target_id: next.targetId,
-    });
+    pushDraft(
+      {
+        target_type: next.targetType === "tool" ? "tool" : "queue",
+        target_id: next.targetId,
+      },
+      "flush",
+    );
   };
 
   const handleModeChange = (nextMode: ScheduleMode) => {
-    if (nextMode === draft.schedule_mode) return;
+    if (nextMode === draftRef.current.schedule_mode) return;
+    const current = draftRef.current;
     const patch: Partial<ScheduleDraft> = { schedule_mode: nextMode };
-    if (nextMode === "weekly") {
-      if (draft.weekdays.length === 0) patch.weekdays = [0, 1, 2, 3, 4];
+    if (nextMode === "weekly" && current.weekdays.length === 0) {
+      patch.weekdays = [0, 1, 2, 3, 4];
     } else if (nextMode === "daily") {
       patch.weekdays = [0, 1, 2, 3, 4, 5, 6];
-    } else if (nextMode === "monthly") {
-      if (draft.month_days.length === 0 && !draft.monthly_last_day) patch.month_days = [1];
-    } else if (nextMode === "once") {
-      if (!draft.once_date || !draft.once_time) {
-        patch.once_date = getNextDayDateString();
-        patch.once_time = "08:00";
-      }
+    } else if (
+      nextMode === "monthly" &&
+      current.month_days.length === 0 &&
+      !current.monthly_last_day
+    ) {
+      patch.month_days = [1];
+    } else if (nextMode === "once" && (!current.once_date || !current.once_time)) {
+      patch.once_date = getNextDayDateString();
+      patch.once_time = "08:00";
     }
-    patchDraft(patch);
+    pushDraft(patch, "flush");
   };
 
   const handleIntervalUnitChange = (nextUnit: IntervalUnit) => {
-    if (nextUnit === draft.interval_unit) return;
-    const numeric = Number(draft.interval_value);
-    let nextValue = draft.interval_value;
+    const current = draftRef.current;
+    if (nextUnit === current.interval_unit) return;
+    const numeric = Number(current.interval_value);
+    let nextValue = current.interval_value;
     if (Number.isFinite(numeric) && numeric > 0) {
-      if (nextUnit === "hours") {
-        nextValue = String(Math.max(0.01, Math.round((numeric / 60) * 100) / 100));
-      } else {
-        nextValue = String(Math.max(1, Math.round(numeric * 60)));
-      }
+      nextValue =
+        nextUnit === "hours"
+          ? String(Math.max(0.01, Math.round((numeric / 60) * 100) / 100))
+          : String(Math.max(1, Math.round(numeric * 60)));
     }
-    patchDraft({ interval_unit: nextUnit, interval_value: nextValue });
+    pushDraft({ interval_unit: nextUnit, interval_value: nextValue }, "flush");
   };
 
   const toggleWeekday = (day: number) => {
-    const selected = draft.weekdays.includes(day);
-    if (selected && draft.weekdays.length <= 1) {
+    const current = draftRef.current;
+    const selected = current.weekdays.includes(day);
+    if (selected && current.weekdays.length <= 1) {
       setError("每周模式至少需要选择一天");
       return;
     }
-    setError(null);
-    setDraft((prev) => ({
-      ...prev,
-      weekdays: selected
-        ? prev.weekdays.filter((value) => value !== day)
-        : [...prev.weekdays, day].sort((a, b) => a - b),
-    }));
+    pushDraft(
+      {
+        weekdays: selected
+          ? current.weekdays.filter((d) => d !== day)
+          : [...current.weekdays, day].sort((a, b) => a - b),
+      },
+      "flush",
+    );
   };
 
   const toggleMonthDay = (day: number) => {
-    const selected = draft.month_days.includes(day);
-    if (selected && draft.month_days.length <= 1 && !draft.monthly_last_day) {
+    const current = draftRef.current;
+    const selected = current.month_days.includes(day);
+    if (selected && current.month_days.length <= 1 && !current.monthly_last_day) {
       setError("每月模式至少选择一个日期，或启用月末最后一天");
       return;
     }
-    setError(null);
-    setDraft((prev) => ({
-      ...prev,
-      month_days: selected
-        ? prev.month_days.filter((value) => value !== day)
-        : [...prev.month_days, day].sort((a, b) => a - b),
-    }));
+    pushDraft(
+      {
+        month_days: selected
+          ? current.month_days.filter((d) => d !== day)
+          : [...current.month_days, day].sort((a, b) => a - b),
+      },
+      "flush",
+    );
   };
 
   const toggleMonthlyLastDay = (next: boolean) => {
-    if (!next && draft.month_days.length === 0) {
+    if (!next && draftRef.current.month_days.length === 0) {
       setError("每月模式至少选择一个日期，或启用月末最后一天");
       return;
     }
-    patchDraft({ monthly_last_day: next });
+    pushDraft({ monthly_last_day: next }, "flush");
   };
-
-  const handleReset = () => {
-    if (saving) return;
-    setDraft(baselineDraft);
-    setError(null);
-  };
-
-  const windowIsOvernight = Boolean(
-    draft.interval_window_enabled &&
-      HHMM_PATTERN.test(draft.interval_window_start) &&
-      HHMM_PATTERN.test(draft.interval_window_end) &&
-      draft.interval_window_end < draft.interval_window_start
-  );
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!isNew) return;
     if (saving) return;
-    const payload = buildSchedulePayload(draft, baseSchedule);
+    const payload = buildSchedulePayload(draftRef.current, lastSavedRef.current);
     if (typeof payload === "string") {
       setError(payload);
       return;
@@ -624,545 +537,502 @@ export function ScheduleInlineEditor({
     void Promise.resolve()
       .then(() => onSave(payload))
       .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : "保存定时计划失败，请稍后重试");
+        setError(
+          err instanceof Error ? err.message : "保存定时计划失败，请稍后重试",
+        );
       });
   };
 
-  const intervalPreview = (() => {
-    if (draft.schedule_mode !== "interval") return null;
-    const minutes = resolveIntervalMinutes(draft);
-    if (minutes === null) return null;
-    return `等效每 ${minutes} 分钟执行一次`;
-  })();
-
-  const scheduleTitle = draft.name.trim() || (isNew ? "新建定时计划" : "编辑定时计划");
+  const windowIsOvernight = Boolean(
+    draft.interval_window_enabled &&
+      HHMM_PATTERN.test(draft.interval_window_start) &&
+      HHMM_PATTERN.test(draft.interval_window_end) &&
+      draft.interval_window_end < draft.interval_window_start,
+  );
+  const syncLabel =
+    autoSaveStatus === "saving"
+      ? "保存中…"
+      : autoSaveStatus === "error"
+        ? "保存失败"
+        : "已实时保存";
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      noValidate
-      aria-label={`编辑定时计划 ${scheduleTitle}`}
-      aria-busy={saving || undefined}
-      className="m-3 rounded-opt-md bg-surface-2 px-4 pb-4 pt-3.5"
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      busy={isNew && saving}
+      size="lg"
+      heightMode="fixed"
+      eyebrow={isNew ? "NEW SCHEDULE" : "EDIT SCHEDULE"}
+      title={isNew ? "新建定时计划" : `编辑定时计划 · ${baseSchedule.name}`}
+      footer={
+        isNew ? (
+          <div className="flex w-full flex-wrap items-center justify-end gap-2">
+            {error ? (
+              <span
+                role="alert"
+                className="gab-type-meta min-w-0 flex-1 truncate text-status-danger"
+              >
+                {error}
+              </span>
+            ) : null}
+            <GabButton
+              variant="ghost"
+              size="md"
+              onClick={onClose}
+              disabled={saving}
+            >
+              取消
+            </GabButton>
+            <GabButton
+              variant="primary"
+              size="md"
+              type="submit"
+              form={formId}
+              disabled={saving}
+            >
+              {saving ? "创建中…" : "创建计划"}
+            </GabButton>
+          </div>
+        ) : (
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              {onDelete ? (
+                <GabButton variant="danger" size="md" onClick={onDelete}>
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  删除计划
+                </GabButton>
+              ) : null}
+              {autoSaveStatus === "error" && autoSaveError ? (
+                <span
+                  role="alert"
+                  className="gab-type-meta min-w-0 truncate text-status-danger"
+                >
+                  {autoSaveError}
+                </span>
+              ) : null}
+            </div>
+            <span
+              role="status"
+              aria-live="polite"
+              data-testid="schedule-autosave-status"
+              className={`gab-type-meta ${
+                autoSaveStatus === "error"
+                  ? "text-status-danger"
+                  : "text-ink-muted"
+              }`}
+            >
+              {syncLabel}
+            </span>
+          </div>
+        )
+      }
     >
-      <div className="space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <p id={titleId} className="text-[11px] font-medium text-ink-muted">
-            {isNew ? "新建定时计划" : "展开编辑"}
-          </p>
-          <span className="text-[10px] text-ink-muted">
-            {isNew ? "填写完成后保存即可生效" : "修改后点击保存计划生效"}
-          </span>
-        </div>
+      <form id={formId} onSubmit={handleSubmit} noValidate className="space-y-5">
+        <SectionGroup
+          index="01"
+          title="基本信息"
+          bodyClassName="grid max-w-lg grid-cols-1 gap-3 sm:grid-cols-2"
+        >
+          <Field label="计划名称" htmlFor={nameId} required>
+            <OpticalInput
+              id={nameId}
+              type="text"
+              surface="z2"
+              value={draft.name}
+              maxLength={80}
+              disabled={saving}
+              onChange={(event) => pushDraft({ name: event.target.value })}
+              placeholder="例如：每日二游日常清理"
+              wrapperClassName="h-8"
+              className="h-8 text-xs"
+            />
+          </Field>
 
-        <div>
-          <FieldLabel htmlFor={nameId}>计划名称</FieldLabel>
-          <input
-            id={nameId}
-            type="text"
-            value={draft.name}
-            maxLength={80}
-            disabled={saving}
-            aria-label="计划名称"
-            onChange={(event) => patchDraft({ name: event.target.value })}
-            placeholder="例如：每日二游日常清理"
-            className={INPUT_CLASS}
-          />
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="min-w-0">
-            <FieldLabel>目标流程</FieldLabel>
+          <Field label="目标流程" required>
             <FlowPicker
               games={games}
               tools={tools}
               queues={queues}
-              includeQueues={true}
+              includeQueues
+              compact
+              surface="z2"
               value={{ targetType: draft.target_type, targetId: draft.target_id }}
               onChange={handleTargetChange}
-              gameIconRevision={resolvedGameIconRevision}
-              toolIconRevisions={resolvedToolIconRevisions}
+              gameIconRevision={gameIconRevision}
+              toolIconRevisions={toolIconRevisions}
               adapters={adapters}
               disabled={saving}
-              placeholder={
-                draft.target_type === "queue" ? "选择流水线队列" : "选择单个脚本"
-              }
-              ariaLabel={draft.target_type === "queue" ? "选择流水线队列" : "选择单个脚本"}
+              placeholder="选择流水线队列或单个脚本"
+              ariaLabel="选择目标流程"
               className="w-full"
             />
-          </div>
-          <div>
-            <FieldLabel>目标类型</FieldLabel>
-            <OpticalSegmentedControl<ScheduleTargetType>
-              options={TARGET_TYPE_OPTIONS}
-              value={draft.target_type}
-              onChange={handleTargetTypeChange}
-              ariaLabel="执行目标类型"
+          </Field>
+        </SectionGroup>
+
+        <SectionGroup
+          index="02"
+          title="触发周期"
+          divider
+          actions={
+            <GabTabs
+              items={MODE_TABS}
+              value={draft.schedule_mode}
+              onChange={(id) => handleModeChange(id as ScheduleMode)}
+              variant="segmented"
+              size="sm"
+              ariaLabel="周期模式"
             />
-          </div>
-        </div>
-
-        <div>
-          <FieldLabel>周期模式</FieldLabel>
-          <OpticalSegmentedControl<ScheduleMode>
-            options={MODE_OPTIONS}
-            value={draft.schedule_mode}
-            onChange={handleModeChange}
-            ariaLabel="周期模式"
-          />
-        </div>
-
-        {draft.schedule_mode === "daily" ? (
-          <div className="flex flex-wrap items-end gap-3 rounded-opt-md bg-surface-1 px-3.5 py-3">
-            <div>
-              <FieldLabel htmlFor={dailyTimeId}>每日触发时间</FieldLabel>
-              <TimeField
-                id={dailyTimeId}
-                value={draft.daily_time}
-                onChange={(next) => patchDraft({ daily_time: next })}
-                disabled={saving}
-                className="w-[132px]"
-              />
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
-              <span className="text-[10px] text-ink-muted">快捷</span>
-              {DAILY_TIME_PRESETS.map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  disabled={saving}
-                  onClick={() => patchDraft({ daily_time: preset })}
-                  className={`optical-tabular ${PILL_CLASS} font-mono ${
-                    draft.daily_time === preset
-                      ? "bg-accent-bg text-ink-primary"
-                      : PILL_INACTIVE_CLASS
-                  }`}
-                >
-                  {preset}
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : null}
-
-        {draft.schedule_mode === "weekly" ? (
-          <div className="rounded-opt-md bg-surface-1 px-3.5 py-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <FieldLabel>每周触发日（至少选择 1 天）</FieldLabel>
-              <div
-                role="group"
-                aria-label="每周快捷预设"
-                className="mb-1.5 flex flex-wrap items-center gap-1.5"
-              >
-                {WEEKLY_PRESETS.map((preset) => {
-                  const active = sameDaySet(draft.weekdays, preset.days);
-                  return (
-                    <button
-                      key={preset.label}
-                      type="button"
-                      aria-pressed={active}
-                      disabled={saving}
-                      onClick={() => patchDraft({ weekdays: [...preset.days] })}
-                      className={`${PILL_CLASS} ${
-                        active ? "bg-accent-bg text-ink-primary" : PILL_INACTIVE_CLASS
-                      }`}
-                    >
-                      {preset.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-            <div role="group" aria-label="每周触发日" className="flex flex-wrap gap-1.5">
-              {WEEKDAY_OPTIONS.map((day) => {
-                const active = draft.weekdays.includes(day.value);
-                return (
-                  <button
-                    key={day.value}
-                    type="button"
-                    aria-pressed={active}
-                    aria-label={day.label}
-                    title={day.label}
+          }
+        >
+          <OpticalSlideView
+            activeKey={draft.schedule_mode}
+            order={SCHEDULE_MODE_ORDER}
+          >
+            {draft.schedule_mode === "daily" ? (
+              <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[156px_minmax(0,1fr)]">
+                <Field label="每日触发时间" htmlFor={dailyTimeId}>
+                  <TimePicker
+                    id={dailyTimeId}
+                    value={draft.daily_time}
+                    onChange={(next) => pushDraft({ daily_time: next })}
                     disabled={saving}
-                    onClick={() => toggleWeekday(day.value)}
-                    className={`inline-flex h-8 w-9 items-center justify-center rounded-full text-xs font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted ${
-                      active ? "bg-accent-bg text-ink-primary" : PILL_INACTIVE_CLASS
-                    }`}
-                  >
-                    {day.short}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="mt-3">
-              <FieldLabel htmlFor={dailyTimeId}>触发时间</FieldLabel>
-              <TimeField
-                id={dailyTimeId}
-                value={draft.daily_time}
-                onChange={(next) => patchDraft({ daily_time: next })}
-                disabled={saving}
-                className="w-[132px]"
-              />
-            </div>
-          </div>
-        ) : null}
-
-        {draft.schedule_mode === "interval" ? (
-          <div className="rounded-opt-md bg-surface-1 px-3.5 py-3">
-            <div className="flex flex-wrap items-end gap-3">
-              <div>
-                <FieldLabel htmlFor={intervalValueId}>间隔执行周期</FieldLabel>
-                <input
-                  id={intervalValueId}
-                  type="number"
-                  inputMode="decimal"
-                  min={draft.interval_unit === "minutes" ? 1 : 0.01}
-                  step={draft.interval_unit === "minutes" ? 1 : "any"}
-                  value={draft.interval_value}
-                  disabled={saving}
-                  onChange={(event) => patchDraft({ interval_value: event.target.value })}
-                  className={`${INPUT_MONO_CLASS} w-[132px]`}
-                />
-              </div>
-              <div>
-                <FieldLabel>时间单位</FieldLabel>
-                <OpticalSegmentedControl<IntervalUnit>
-                  options={INTERVAL_UNIT_OPTIONS}
-                  value={draft.interval_unit}
-                  onChange={handleIntervalUnitChange}
-                  ariaLabel="间隔时间单位"
-                />
-              </div>
-            </div>
-            {intervalPreview ? (
-              <p className="optical-tabular mt-2 font-mono text-[10px] text-ink-muted">
-                {intervalPreview}
-              </p>
-            ) : null}
-
-            <div className="mt-3 flex items-center justify-between gap-3 pt-3">
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-ink-primary">限定触发时段</p>
-                <p className="mt-0.5 text-[10px] text-ink-muted">
-                  仅在每日指定的起止时间窗口内按间隔触发
-                </p>
-              </div>
-              <ToggleSwitch
-                checked={draft.interval_window_enabled}
-                onChange={(next) => patchDraft({ interval_window_enabled: next })}
-                ariaLabel="限定触发时段"
-                disabled={saving}
-              />
-            </div>
-            {draft.interval_window_enabled ? (
-              <>
-                <div className="mt-3 grid grid-cols-2 gap-3">
-                  <div>
-                    <FieldLabel htmlFor={windowStartId}>时段开始</FieldLabel>
-                    <TimeField
-                      id={windowStartId}
-                      value={draft.interval_window_start}
-                      onChange={(next) => patchDraft({ interval_window_start: next })}
+                    className="w-full"
+                  />
+                </Field>
+                <div className="flex min-h-8 flex-wrap items-center gap-1.5">
+                  <span className="gab-type-meta text-ink-muted">快捷</span>
+                  {DAILY_TIME_PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      aria-pressed={draft.daily_time === preset}
                       disabled={saving}
-                    />
-                  </div>
-                  <div>
-                    <FieldLabel htmlFor={windowEndId}>时段结束</FieldLabel>
-                    <TimeField
-                      id={windowEndId}
-                      value={draft.interval_window_end}
-                      onChange={(next) => patchDraft({ interval_window_end: next })}
-                      disabled={saving}
-                    />
-                  </div>
+                      onClick={() => pushDraft({ daily_time: preset }, "flush")}
+                      className="optical-tabular gab-chip h-7 px-2.5 font-mono text-[11px] font-medium"
+                    >
+                      {preset}
+                    </button>
+                  ))}
                 </div>
-                {windowIsOvernight ? (
-                  <p className="mt-2 text-[10px] leading-4 text-status-warning">
-                    跨夜窗口（次日 {draft.interval_window_end} 结束）
-                  </p>
-                ) : null}
-              </>
-            ) : null}
-          </div>
-        ) : null}
-
-        {draft.schedule_mode === "monthly" ? (
-          <div className="rounded-opt-md bg-surface-1 px-3.5 py-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <FieldLabel>每月触发日期（至少选择 1 日或启用月末）</FieldLabel>
-              <div
-                role="group"
-                aria-label="每月快捷预设"
-                className="mb-1.5 flex flex-wrap items-center gap-1.5"
-              >
-                {MONTHLY_PRESETS.map((preset) => {
-                  const active =
-                    !draft.monthly_last_day && sameDaySet(draft.month_days, preset.days);
-                  return (
-                    <button
-                      key={preset.label}
-                      type="button"
-                      aria-pressed={active}
-                      disabled={saving}
-                      onClick={() =>
-                        patchDraft({
-                          month_days: [...preset.days],
-                          monthly_last_day: false,
-                        })
-                      }
-                      className={`${PILL_CLASS} ${
-                        active ? "bg-accent-bg text-ink-primary" : PILL_INACTIVE_CLASS
-                      }`}
-                    >
-                      {preset.label}
-                    </button>
-                  );
-                })}
               </div>
-            </div>
-            <div role="group" aria-label="每月触发日期" className="grid grid-cols-7 gap-1.5">
-              {MONTH_DAYS.map((day) => {
-                const active = draft.month_days.includes(day);
-                return (
-                  <button
-                    key={day}
-                    type="button"
-                    aria-pressed={active}
-                    aria-label={`${day}日`}
-                    disabled={saving}
-                    onClick={() => toggleMonthDay(day)}
-                    className={`optical-tabular inline-flex h-7 items-center justify-center rounded-opt-sm text-[11px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted ${
-                      active ? "bg-accent-bg text-ink-primary" : PILL_INACTIVE_CLASS
-                    }`}
+            ) : null}
+
+            {draft.schedule_mode === "weekly" ? (
+              <div className="space-y-3">
+                <Field
+                  label="每周触发日（至少选择 1 天）"
+                  action={
+                    <div className="flex flex-wrap items-center gap-1">
+                      {WEEKLY_PRESETS.map((preset) => {
+                        const active = sameDaySet(draft.weekdays, preset.days);
+                        return (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            aria-pressed={active}
+                            disabled={saving}
+                            onClick={() =>
+                              pushDraft({ weekdays: [...preset.days] }, "flush")
+                            }
+                            className="gab-chip h-7 px-2.5 text-[11px] font-medium"
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  }
+                >
+                  <div
+                    role="group"
+                    aria-label="每周触发日"
+                    className="grid grid-cols-7 gap-1.5"
                   >
-                    {day}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="mt-3 flex items-center justify-between gap-3 pt-3">
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-ink-primary">月末最后一天</p>
-                <p className="mt-0.5 text-[10px] text-ink-muted">
-                  自动适配当月 28 / 29 / 30 / 31 日
-                </p>
-              </div>
-              <ToggleSwitch
-                checked={draft.monthly_last_day}
-                onChange={toggleMonthlyLastDay}
-                ariaLabel="月末最后一天"
-                disabled={saving}
-              />
-            </div>
-            <div className="mt-3">
-              <FieldLabel htmlFor={dailyTimeId}>触发时间</FieldLabel>
-              <TimeField
-                id={dailyTimeId}
-                value={draft.daily_time}
-                onChange={(next) => patchDraft({ daily_time: next })}
-                disabled={saving}
-                className="w-[132px]"
-              />
-            </div>
-          </div>
-        ) : null}
-
-        {draft.schedule_mode === "once" ? (
-          <div className="rounded-opt-md bg-surface-1 px-3.5 py-3">
-            <div className="flex flex-wrap items-end gap-3">
-              <div>
-                <FieldLabel htmlFor={onceDateId}>单次执行日期</FieldLabel>
-                <input
-                  id={onceDateId}
-                  type="date"
-                  value={draft.once_date}
-                  disabled={saving}
-                  onChange={(event) => patchDraft({ once_date: event.target.value })}
-                  className={`${INPUT_MONO_CLASS} w-[180px]`}
-                />
-              </div>
-              <div>
-                <FieldLabel htmlFor={onceTimeId}>单次执行时间</FieldLabel>
-                <TimeField
-                  id={onceTimeId}
-                  value={draft.once_time}
-                  onChange={(next) => patchDraft({ once_time: next })}
-                  disabled={saving}
-                  className="w-[132px]"
-                />
-              </div>
-            </div>
-            <p className="mt-1.5 text-[10px] text-ink-muted">
-              按本机本地时间执行一次，保存后将转换为 YYYY-MM-DD HH:MM。
-            </p>
-          </div>
-        ) : null}
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <FieldLabel>完成后动作</FieldLabel>
-            <OpticalSelect<PostAction>
-              options={POST_ACTION_SELECT_OPTIONS}
-              value={draft.post_action}
-              onChange={(value) => patchDraft({ post_action: value })}
-              ariaLabel="完成后动作"
-              disabled={saving}
-              size="md"
-              className="flex w-full"
-              triggerClassName="w-full"
-            />
-          </div>
-          <div>
-            <FieldLabel>动作触发条件</FieldLabel>
-            <OpticalSelect<ActionCondition>
-              options={ACTION_CONDITION_SELECT_OPTIONS}
-              value={draft.action_condition}
-              onChange={(value) => patchDraft({ action_condition: value })}
-              ariaLabel="动作触发条件"
-              disabled={saving || draft.post_action === "none"}
-              size="md"
-              className="flex w-full"
-              triggerClassName="w-full"
-            />
-            {draft.post_action === "none" ? (
-              <p className="mt-1 text-[10px] text-ink-muted">
-                未选择完成后动作时无需触发条件。
-              </p>
-            ) : null}
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          {isNew ? (
-            <div className="flex items-center justify-between gap-3 rounded-opt-md bg-surface-1 px-3.5 py-2.5">
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-ink-primary">保存后立即启用定时计划</p>
-                <p className="mt-0.5 text-[10px] text-ink-muted">
-                  关闭后保留配置，但不会按周期自动触发
-                </p>
-              </div>
-              <ToggleSwitch
-                checked={draft.enabled}
-                onChange={(next) => patchDraft({ enabled: next })}
-                ariaLabel="保存后立即启用定时计划"
-                disabled={saving}
-              />
-            </div>
-          ) : null}
-
-          <div className="rounded-opt-md bg-surface-1 px-3.5 py-2.5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-ink-primary">
-                  同步至 Windows 任务计划程序 (支持息屏/休眠唤醒)
-                </p>
-                <p className="mt-0.5 text-[10px] text-ink-muted">
-                  即使退出 GAB 进程也能由系统计划任务准时拉起执行
-                </p>
-              </div>
-              <ToggleSwitch
-                checked={draft.sync_to_windows}
-                onChange={(next) => patchDraft({ sync_to_windows: next })}
-                ariaLabel="同步至 Windows 任务计划程序"
-                disabled={saving}
-              />
-            </div>
-            <div className="mt-2 flex items-center gap-1.5 text-[10px]">
-              <span
-                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                  draft.sync_to_windows ? "bg-status-success" : "bg-ink-muted"
-                }`}
-                aria-hidden="true"
-              />
-              <span
-                className={
-                  draft.sync_to_windows ? "text-status-success" : "text-ink-muted"
-                }
-              >
-                {draft.sync_to_windows
-                  ? "已托管至 Windows 计划任务"
-                  : "仅 GAB 运行时触发"}
-              </span>
-            </div>
-            <OpticalCollapse open={draft.sync_to_windows}>
-              <div className="pt-3">
-                <div className="flex items-center justify-between gap-3 pt-2">
-                  <div className="min-w-0">
-                    <p className="text-xs font-medium text-ink-primary">
-                      唤醒处于睡眠状态的电脑执行
-                    </p>
-                    <p className="mt-0.5 text-[10px] text-ink-muted">
-                      允许 Windows 计划任务在睡眠或休眠状态下唤醒本机
-                    </p>
+                    {WEEKDAY_OPTIONS.map((day) => {
+                      const active = draft.weekdays.includes(day.value);
+                      return (
+                        <button
+                          key={day.value}
+                          type="button"
+                          aria-pressed={active}
+                          aria-label={day.label}
+                          title={day.label}
+                          disabled={saving}
+                          onClick={() => toggleWeekday(day.value)}
+                          className="gab-chip h-8 w-full justify-center text-xs font-medium"
+                        >
+                          {day.short}
+                        </button>
+                      );
+                    })}
                   </div>
-                  <ToggleSwitch
-                    checked={draft.wake_to_run}
-                    onChange={(next) => patchDraft({ wake_to_run: next })}
-                    ariaLabel="唤醒处于睡眠状态的电脑执行"
+                </Field>
+
+                <Field label="触发时间" htmlFor={dailyTimeId}>
+                  <TimePicker
+                    id={dailyTimeId}
+                    value={draft.daily_time}
+                    onChange={(next) => pushDraft({ daily_time: next })}
+                    disabled={saving}
+                    className="w-[156px]"
+                  />
+                </Field>
+              </div>
+            ) : null}
+
+            {draft.schedule_mode === "interval" ? (
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-[156px_minmax(0,1fr)]">
+                  <Field label="间隔执行周期" htmlFor={intervalValueId}>
+                    <OpticalInput
+                      id={intervalValueId}
+                      type="number"
+                      inputMode="decimal"
+                      surface="z2"
+                      min={draft.interval_unit === "minutes" ? 1 : 0.01}
+                      step={draft.interval_unit === "minutes" ? 1 : "any"}
+                      value={draft.interval_value}
+                      disabled={saving}
+                      onChange={(event) =>
+                        pushDraft({ interval_value: event.target.value })
+                      }
+                      wrapperClassName="h-8 w-full"
+                      className="optical-tabular h-8 font-mono text-xs"
+                    />
+                  </Field>
+                  <Field label="时间单位">
+                    <GabTabs
+                      items={INTERVAL_UNIT_TABS}
+                      value={draft.interval_unit}
+                      onChange={(id) =>
+                        handleIntervalUnitChange(id as IntervalUnit)
+                      }
+                      variant="segmented"
+                      size="sm"
+                      ariaLabel="间隔时间单位"
+                    />
+                  </Field>
+                </div>
+
+                <div className="border-t border-divider pt-2">
+                  <SwitchRow
+                    label="限定触发时段"
+                    checked={draft.interval_window_enabled}
+                    onChange={(next) =>
+                      pushDraft({ interval_window_enabled: next }, "flush")
+                    }
                     disabled={saving}
                   />
+                  {draft.interval_window_enabled ? (
+                    <div className="mt-2.5 space-y-2">
+                      <div className="grid grid-cols-2 gap-3">
+                        <Field label="时段开始" htmlFor={windowStartId}>
+                          <TimePicker
+                            id={windowStartId}
+                            value={draft.interval_window_start}
+                            onChange={(next) =>
+                              pushDraft({ interval_window_start: next })
+                            }
+                            disabled={saving}
+                          />
+                        </Field>
+                        <Field label="时段结束" htmlFor={windowEndId}>
+                          <TimePicker
+                            id={windowEndId}
+                            value={draft.interval_window_end}
+                            onChange={(next) =>
+                              pushDraft({ interval_window_end: next })
+                            }
+                            disabled={saving}
+                          />
+                        </Field>
+                      </div>
+                      {windowIsOvernight ? (
+                        <p className="gab-type-meta text-status-warning">
+                          跨夜窗口（次日 {draft.interval_window_end} 结束）
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
               </div>
-            </OpticalCollapse>
-          </div>
-        </div>
-      </div>
+            ) : null}
 
-      <div className="mt-4 flex flex-wrap items-end justify-between gap-2 pt-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
-          {error ? (
-            <div
-              role="alert"
-              className="rounded-opt-md bg-surface-1 px-3 py-2 text-[11px] leading-5 text-status-danger"
-            >
-              {error}
-            </div>
-          ) : null}
-          {!isNew && onDelete ? (
-            <button
-              type="button"
-              onClick={onDelete}
-              disabled={saving}
-              className="inline-flex h-8 w-fit items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-medium text-status-danger transition-colors duration-150 hover:bg-status-danger/10 disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted"
-            >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              删除计划
-            </button>
-          ) : null}
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {isNew ? (
-            onCancel ? (
-              <button
-                type="button"
-                onClick={onCancel}
+            {draft.schedule_mode === "monthly" ? (
+              <div className="space-y-3">
+                <Field
+                  label="每月触发日期"
+                  action={
+                    <div className="flex flex-wrap items-center gap-1">
+                      {MONTHLY_PRESETS.map((preset) => {
+                        const active =
+                          !draft.monthly_last_day &&
+                          sameDaySet(draft.month_days, preset.days);
+                        return (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            aria-pressed={active}
+                            disabled={saving}
+                            onClick={() =>
+                              pushDraft(
+                                {
+                                  month_days: [...preset.days],
+                                  monthly_last_day: false,
+                                },
+                                "flush",
+                              )
+                            }
+                            className="gab-chip h-7 px-2.5 text-[11px] font-medium"
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  }
+                >
+                  <div
+                    role="group"
+                    aria-label="每月触发日期"
+                    className="grid grid-cols-7 gap-1.5"
+                  >
+                    {MONTH_DAYS.map((day) => {
+                      const active = draft.month_days.includes(day);
+                      return (
+                        <button
+                          key={day}
+                          type="button"
+                          aria-pressed={active}
+                          aria-label={`${day}日`}
+                          disabled={saving}
+                          onClick={() => toggleMonthDay(day)}
+                          className="optical-tabular gab-chip h-7 w-full justify-center text-[11px] font-medium"
+                        >
+                          {day}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </Field>
+
+                <div className="space-y-3 border-t border-divider pt-2">
+                  <SwitchRow
+                    label="月末最后一天"
+                    checked={draft.monthly_last_day}
+                    onChange={toggleMonthlyLastDay}
+                    disabled={saving}
+                  />
+
+                  <Field label="触发时间" htmlFor={dailyTimeId}>
+                    <TimePicker
+                      id={dailyTimeId}
+                      value={draft.daily_time}
+                      onChange={(next) => pushDraft({ daily_time: next })}
+                      disabled={saving}
+                      className="w-[156px]"
+                    />
+                  </Field>
+                </div>
+              </div>
+            ) : null}
+
+            {draft.schedule_mode === "once" ? (
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
+                  <Field label="单次执行日期" htmlFor={onceDateId}>
+                    <OpticalInput
+                      id={onceDateId}
+                      type="date"
+                      surface="z2"
+                      value={draft.once_date}
+                      disabled={saving}
+                      onChange={(event) =>
+                        pushDraft({ once_date: event.target.value })
+                      }
+                      wrapperClassName="h-8 w-full"
+                      className="optical-tabular h-8 font-mono text-xs"
+                    />
+                  </Field>
+                  <Field label="单次执行时间" htmlFor={onceTimeId}>
+                    <TimePicker
+                      id={onceTimeId}
+                      value={draft.once_time}
+                      onChange={(next) => pushDraft({ once_time: next })}
+                      disabled={saving}
+                      className="w-full"
+                    />
+                  </Field>
+                </div>
+              </div>
+            ) : null}
+          </OpticalSlideView>
+        </SectionGroup>
+
+        <SectionGroup
+          index="03"
+          title="终局与系统托管"
+          divider
+          bodyClassName="space-y-3"
+        >
+          <div className="grid max-w-lg gap-3 sm:grid-cols-2">
+            <Field label="完成后动作">
+              <OpticalSelect<PostAction>
+                options={POST_ACTION_OPTIONS}
+                value={draft.post_action}
+                onChange={(value) => pushDraft({ post_action: value }, "flush")}
+                ariaLabel="完成后动作"
                 disabled={saving}
-                className="optical-btn-tonal inline-flex h-8 items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted"
-              >
-                取消
-              </button>
-            ) : null
-          ) : isDirty ? (
-            <button
-              type="button"
-              onClick={handleReset}
+                surface="z2"
+                size="md"
+                className="flex w-full"
+                triggerClassName="w-full"
+              />
+            </Field>
+            <Field label="动作触发条件">
+              <OpticalSelect<ActionCondition>
+                options={ACTION_CONDITION_OPTIONS}
+                value={draft.action_condition}
+                onChange={(value) =>
+                  pushDraft({ action_condition: value }, "flush")
+                }
+                ariaLabel="动作触发条件"
+                disabled={saving || draft.post_action === "none"}
+                surface="z2"
+                size="md"
+                className="flex w-full"
+                triggerClassName="w-full"
+              />
+            </Field>
+          </div>
+
+          <div className="divide-y divide-divider border-t border-divider pt-1">
+            <SwitchRow
+              label="启用定时计划"
+              checked={draft.enabled}
+              onChange={(next) => pushDraft({ enabled: next }, "flush")}
               disabled={saving}
-              className="optical-btn-tonal inline-flex h-8 items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted"
-            >
-              重置
-            </button>
-          ) : null}
-          <button
-            type="submit"
-            disabled={saving}
-            className="optical-btn-primary inline-flex h-8 min-w-[96px] items-center justify-center whitespace-nowrap rounded-full px-4 text-xs font-medium disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted"
-          >
-            {saving ? "保存中…" : "保存计划"}
-          </button>
-        </div>
-      </div>
-    </form>
+            />
+            <SwitchRow
+              label="同步至 Windows 任务计划程序"
+              checked={draft.sync_to_windows}
+              onChange={(next) => pushDraft({ sync_to_windows: next }, "flush")}
+              disabled={saving}
+            />
+            {draft.sync_to_windows ? (
+              <SwitchRow
+                label="唤醒处于睡眠状态的电脑执行"
+                checked={draft.wake_to_run}
+                onChange={(next) => pushDraft({ wake_to_run: next }, "flush")}
+                disabled={saving}
+              />
+            ) : null}
+          </div>
+        </SectionGroup>
+      </form>
+    </ModalShell>
   );
 }
 
-export default ScheduleInlineEditor;
+export default ScheduleEditorModal;

@@ -1,7 +1,9 @@
 import type { paths } from "./schema.js";
 import type {
+  AdapterDeleteResponse,
   AdapterDetailResponse,
   AdapterDraftResponse,
+  AdapterSaveResponse,
   AdaptersListResponse,
   AdapterTestResponse,
   AppStatePayload,
@@ -13,6 +15,8 @@ import type {
   GamePlatform,
   GameProcessItem,
   GameProcessesPayload,
+  GetGameProcessesOptions,
+  GetHistoryLogOptions,
   GlobalPresetSettings,
   HistoryLogResponse,
   LaunchGameResponse,
@@ -21,6 +25,7 @@ import type {
   LocalDiscoveryInspectCandidateResponse,
   LocalDiscoveryScanResponse,
   LocalDiscoverySummary,
+  ManagedToolDeleteResponse,
   ManagedToolSavePayload,
   ManagedToolSaveResponse,
   ManagedToolsListResponse,
@@ -67,10 +72,15 @@ import type {
 } from "./types.js";
 
 export type {
+  AdapterDeleteAction,
+  AdapterDeleteResponse,
+  AdapterDetail,
   AdapterDetailPayload,
   AdapterDetailResponse,
   AdapterDraftResponse,
+  AdapterSaveResponse,
   AdaptersListResponse,
+  AdapterSummaryItem,
   AdapterTestResponse,
   AppSettings,
   AppStatePayload,
@@ -88,6 +98,9 @@ export type {
   GamePlatform,
   GameProcessItem,
   GameProcessesPayload,
+  GameProcessesResponse,
+  GetGameProcessesOptions,
+  GetHistoryLogOptions,
   GlobalPresetSettings,
   HistoryLogResponse,
   LaunchGameResponse,
@@ -96,6 +109,7 @@ export type {
   LocalDiscoveryInspectCandidateResponse,
   LocalDiscoveryScanResponse,
   LocalDiscoverySummary,
+  ManagedToolDeleteResponse,
   ManagedToolProcessSummary,
   ManagedToolSavePayload,
   ManagedToolSaveResponse,
@@ -301,6 +315,25 @@ export type DeleteApiPath = {
 
 export type DeleteApiPathWithQuery = DeleteApiPath | `${DeleteApiPath}?${string}`;
 
+function apiRequestWithBody<T>(
+  method: "POST" | "DELETE",
+  path: string,
+  body?: unknown,
+  init?: ApiFetchInit
+): Promise<T> {
+  const headers: Record<string, string> = { ...(init?.headers ?? {}) };
+  const requestInit: ApiFetchInit = {
+    ...init,
+    method,
+    headers,
+  };
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    requestInit.body = JSON.stringify(body);
+  }
+  return apiFetch<T>(path, requestInit);
+}
+
 export function apiGet<T>(path: GetApiPathWithQuery, init?: ApiFetchInit): Promise<T> {
   return apiFetch<T>(path, init);
 }
@@ -310,17 +343,7 @@ export function apiDelete<T>(
   body?: unknown,
   init?: ApiFetchInit
 ): Promise<T> {
-  const headers: Record<string, string> = { ...(init?.headers ?? {}) };
-  const requestInit: ApiFetchInit = {
-    ...init,
-    method: "DELETE",
-    headers,
-  };
-  if (body !== undefined) {
-    headers["Content-Type"] = "application/json";
-    requestInit.body = JSON.stringify(body);
-  }
-  return apiFetch<T>(path, requestInit);
+  return apiRequestWithBody<T>("DELETE", path, body, init);
 }
 
 export function apiPost<T>(
@@ -328,17 +351,7 @@ export function apiPost<T>(
   body?: unknown,
   init?: ApiFetchInit
 ): Promise<T> {
-  const headers: Record<string, string> = { ...(init?.headers ?? {}) };
-  const requestInit: ApiFetchInit = {
-    ...init,
-    method: "POST",
-    headers,
-  };
-  if (body !== undefined) {
-    headers["Content-Type"] = "application/json";
-    requestInit.body = JSON.stringify(body);
-  }
-  return apiFetch<T>(path, requestInit);
+  return apiRequestWithBody<T>("POST", path, body, init);
 }
 
 export interface SimpleActionResponse {
@@ -474,6 +487,11 @@ export function saveQueue(queue: TaskQueueConfig): Promise<SaveQueueResponse> {
   return apiPost<SaveQueueResponse>("/api/queues", queue);
 }
 
+export function deleteQueue(queueId: string): Promise<SimpleActionResponse> {
+  const path = `/api/queues/${encodeURIComponent(queueId)}` as DeleteApiPath;
+  return apiDelete<SimpleActionResponse>(path);
+}
+
 export function startQueue(queueId: string): Promise<SimpleActionResponse> {
   const path = `/api/queues/${encodeURIComponent(queueId)}/start` as PostApiPath;
   return apiPost<SimpleActionResponse>(path);
@@ -508,9 +526,28 @@ export function clearAllAnomalies(): Promise<SimpleActionResponse> {
   return apiPost<SimpleActionResponse>("/api/anomalies/clear");
 }
 
-export function fetchHistoryLog(runId: string): Promise<HistoryLogResponse> {
-  const path = `/api/history/${encodeURIComponent(runId)}/log` as GetApiPath;
-  return apiGet<HistoryLogResponse>(path);
+export function getHistoryLog(
+  runId: string,
+  opts?: GetHistoryLogOptions
+): Promise<HistoryLogResponse> {
+  const qs = buildQueryString([
+    ["tail_bytes", opts?.tailBytes],
+    ["tail_lines", opts?.tailLines],
+    ["full", opts?.full],
+  ]);
+  const path =
+    `/api/history/${encodeURIComponent(runId)}/log${qs}` as GetApiPathWithQuery;
+  return apiGet<HistoryLogResponse>(
+    path,
+    opts?.signal ? { signal: opts.signal } : undefined
+  );
+}
+
+export function fetchHistoryLog(
+  runId: string,
+  opts?: GetHistoryLogOptions
+): Promise<HistoryLogResponse> {
+  return getHistoryLog(runId, opts);
 }
 
 export function openHistoryLogFile(runId: string): Promise<SimpleActionResponse> {
@@ -518,15 +555,31 @@ export function openHistoryLogFile(runId: string): Promise<SimpleActionResponse>
   return apiPost<SimpleActionResponse>(path);
 }
 
-export async function fetchGameProcesses(): Promise<GameProcessesPayload> {
+export async function getGameProcesses(
+  optsOrRefresh?: GetGameProcessesOptions | boolean,
+  positionalSignal?: AbortSignal
+): Promise<GameProcessesPayload> {
+  const opts: GetGameProcessesOptions =
+    typeof optsOrRefresh === "boolean"
+      ? { refresh: optsOrRefresh, signal: positionalSignal }
+      : (optsOrRefresh ?? {});
+
+  const qs = buildQueryString([["refresh", opts.refresh]]);
+  const path = `/api/system/game-processes${qs}` as GetApiPathWithQuery;
+
   type RawGameProcessesResponse = Partial<GameProcessesPayload> & {
     success?: boolean;
     data?: Partial<GameProcessesPayload>;
     active_count?: number;
     total_memory_mb?: number;
+    cached?: boolean;
+    stale?: boolean;
+    refreshing?: boolean;
+    updated_at?: number;
   };
   const res = await apiGet<RawGameProcessesResponse>(
-    "/api/system/game-processes"
+    path,
+    opts.signal ? { signal: opts.signal } : undefined
   );
   const data = (res.data ?? res) as Partial<GameProcessesPayload>;
   const summary: Partial<GameProcessesPayload["summary"]> = data.summary ?? {};
@@ -548,7 +601,22 @@ export async function fetchGameProcesses(): Promise<GameProcessesPayload> {
     tools: data.tools ?? [],
     others: data.others ?? [],
     tool_presence: data.tool_presence ?? res.tool_presence,
+    ...(typeof res.cached === "boolean" ? { cached: res.cached } : {}),
+    ...(typeof res.stale === "boolean" ? { stale: res.stale } : {}),
+    ...(typeof res.refreshing === "boolean"
+      ? { refreshing: res.refreshing }
+      : {}),
+    ...(typeof res.updated_at === "number"
+      ? { updated_at: res.updated_at }
+      : {}),
   };
+}
+
+export function fetchGameProcesses(
+  optsOrRefresh?: GetGameProcessesOptions | boolean,
+  positionalSignal?: AbortSignal
+): Promise<GameProcessesPayload> {
+  return getGameProcesses(optsOrRefresh, positionalSignal);
 }
 
 export function killManagedProcess(item: GameProcessItem): Promise<SimpleActionResponse> {
@@ -934,42 +1002,41 @@ export function fetchManagedTools(
   gameId?: string
 ): Promise<ManagedToolsListResponse> {
   const qs = buildQueryString([["game_id", gameId]]);
-  return apiFetch<ManagedToolsListResponse>(`/api/tools/managed${qs}`);
+  const path = `/api/tools/managed${qs}` as GetApiPathWithQuery;
+  return apiGet<ManagedToolsListResponse>(path);
 }
 
 export function saveManagedTool(
   payload: ManagedToolSavePayload
 ): Promise<ManagedToolSaveResponse> {
-  return apiFetch<ManagedToolSaveResponse>("/api/tools/managed/save", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
+  return apiPost<ManagedToolSaveResponse>("/api/tools/managed/save", payload);
+}
+
+export function deleteManagedTool(
+  representativeToolId: string
+): Promise<ManagedToolDeleteResponse> {
+  const qs = buildQueryString([
+    ["representative_tool_id", representativeToolId],
+  ]);
+  const path = `/api/tools/managed${qs}` as DeleteApiPathWithQuery;
+  return apiDelete<ManagedToolDeleteResponse>(path);
 }
 
 export function checkManagedToolUpdate(
   representativeToolId: string
 ): Promise<ManagedToolUpdateCheckResponse> {
-  return apiFetch<ManagedToolUpdateCheckResponse>(
+  return apiPost<ManagedToolUpdateCheckResponse>(
     "/api/tools/managed/check-update",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ representative_tool_id: representativeToolId }),
-    }
+    { representative_tool_id: representativeToolId }
   );
 }
 
 export function executeManagedToolUpdate(
   representativeToolId: string
 ): Promise<ManagedToolUpdateExecuteResponse> {
-  return apiFetch<ManagedToolUpdateExecuteResponse>(
+  return apiPost<ManagedToolUpdateExecuteResponse>(
     "/api/tools/managed/execute-update",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ representative_tool_id: representativeToolId }),
-    }
+    { representative_tool_id: representativeToolId }
   );
 }
 
@@ -1016,9 +1083,7 @@ export function applySelfUpdate(): Promise<SimpleActionResponse> {
 export function exitApp(
   stopRunningTools = false
 ): Promise<SimpleActionResponse> {
-  const path =
-    `/api/system/exit?stop_running_tools=${stopRunningTools ? "true" : "false"}` as PostApiPathWithQuery;
-  return apiPost<SimpleActionResponse>(path);
+  return exitGab(stopRunningTools);
 }
 
 export function openExternalUrl(url: string): Promise<SimpleActionResponse> {
@@ -1072,18 +1137,18 @@ export function getAdapterDetail(
 export function saveAdapterYaml(
   adapterId: string,
   rawYaml: string
-): Promise<SimpleActionResponse> {
+): Promise<AdapterSaveResponse> {
   const path =
     `/api/adapters/${encodeURIComponent(adapterId)}` as PostApiPath;
-  return apiPost<SimpleActionResponse>(path, { raw_yaml: rawYaml });
+  return apiPost<AdapterSaveResponse>(path, { raw_yaml: rawYaml });
 }
 
 export function deleteAdapter(
   adapterId: string
-): Promise<SimpleActionResponse> {
+): Promise<AdapterDeleteResponse> {
   const path =
     `/api/adapters/${encodeURIComponent(adapterId)}` as DeleteApiPath;
-  return apiDelete<SimpleActionResponse>(path);
+  return apiDelete<AdapterDeleteResponse>(path);
 }
 
 export function createAdapterDraft(payload: {

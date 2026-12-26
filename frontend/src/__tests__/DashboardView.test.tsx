@@ -6,8 +6,23 @@ import type { AppStatePayload, ScheduleItem, SequenceStep } from "../api/types.j
 import { DashboardView } from "../components/dashboard/DashboardView.js";
 import { PipelineSection } from "../components/dashboard/PipelineSection.js";
 import { SchedulesSection } from "../components/dashboard/SchedulesSection.js";
-import { formatScheduleSummary } from "../components/dashboard/dashboardConstants.js";
+import {
+  cloneScheduleItem,
+  formatScheduleSummary,
+} from "../components/dashboard/dashboardConstants.js";
+import { ConfirmProvider, ToastProvider } from "../components/overlay/index.js";
 import { OpticalProvider, type OpticalConfig } from "../optical/react/index.js";
+import {
+  applyAppStateConfig,
+  applyRuntimeSnapshot,
+  getUiSnapshot,
+  resetConfigStore,
+  resetLogStore,
+  resetProcessMonitorStore,
+  resetRuntimeStore,
+  resetUiStore,
+  wsBridge,
+} from "../store/index.js";
 
 const apiMock = vi.hoisted(() => {
   class ApiError extends Error {
@@ -22,13 +37,17 @@ const apiMock = vi.hoisted(() => {
 
   return {
     ApiError,
+    apiGet: vi.fn(),
+    apiFetch: vi.fn(),
     saveQueue: vi.fn(),
+    deleteQueue: vi.fn(),
     startQueue: vi.fn(),
     stopActiveQueue: vi.fn(),
     saveSchedule: vi.fn(),
     deleteSchedule: vi.fn(),
     stopActiveSchedule: vi.fn(),
     triggerSchedule: vi.fn(),
+    getHistoryLog: vi.fn(),
     fetchHistoryLog: vi.fn(),
     openHistoryLogFile: vi.fn(),
     getGameIconUrl: vi.fn(),
@@ -36,38 +55,32 @@ const apiMock = vi.hoisted(() => {
   };
 });
 
-const storeMock = vi.hoisted(() => ({
-  state: undefined as unknown as AppStatePayload,
-  toast: vi.fn(),
-  refreshState: vi.fn(async () => undefined),
-}));
-
-vi.mock("../api/client.js", () => ({
-  ApiError: apiMock.ApiError,
-  saveQueue: apiMock.saveQueue,
-  startQueue: apiMock.startQueue,
-  stopActiveQueue: apiMock.stopActiveQueue,
-  saveSchedule: apiMock.saveSchedule,
-  deleteSchedule: apiMock.deleteSchedule,
-  stopActiveSchedule: apiMock.stopActiveSchedule,
-  triggerSchedule: apiMock.triggerSchedule,
-  fetchHistoryLog: apiMock.fetchHistoryLog,
-  openHistoryLogFile: apiMock.openHistoryLogFile,
-  getGameIconUrl: apiMock.getGameIconUrl,
-  getToolIconUrl: apiMock.getToolIconUrl,
-}));
-
-vi.mock("../store/realtimeStore.js", () => ({
-  useGabStore: () => ({
-    state: storeMock.state,
-    refreshState: storeMock.refreshState,
-  }),
-  useGabToast: () => storeMock.toast,
-}));
+vi.mock("../api/client.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../api/client.js")>();
+  return {
+    ...actual,
+    ApiError: apiMock.ApiError,
+    apiGet: apiMock.apiGet,
+    apiFetch: apiMock.apiFetch,
+    saveQueue: apiMock.saveQueue,
+    deleteQueue: apiMock.deleteQueue,
+    startQueue: apiMock.startQueue,
+    stopActiveQueue: apiMock.stopActiveQueue,
+    saveSchedule: apiMock.saveSchedule,
+    deleteSchedule: apiMock.deleteSchedule,
+    stopActiveSchedule: apiMock.stopActiveSchedule,
+    triggerSchedule: apiMock.triggerSchedule,
+    getHistoryLog: apiMock.getHistoryLog,
+    fetchHistoryLog: apiMock.fetchHistoryLog,
+    openHistoryLogFile: apiMock.openHistoryLogFile,
+    getGameIconUrl: apiMock.getGameIconUrl,
+    getToolIconUrl: apiMock.getToolIconUrl,
+  };
+});
 
 const OPTICAL_DEFAULTS: OpticalConfig = {
   theme: "oled",
-  prism: "on",
+  prism: "apo",
   ambient: "off",
   font: "geist",
 };
@@ -95,10 +108,6 @@ function makeStep(
   overrides: Partial<SequenceStep> & Pick<SequenceStep, "step_id" | "tool_id">,
 ): SequenceStep {
   return {
-    enabled: true,
-    param_mode: "preset",
-    override_args: "",
-    use_gui_mode: false,
     wait_after_seconds: 10,
     ...overrides,
   };
@@ -107,16 +116,12 @@ function makeStep(
 const STEP_PRESET = makeStep({
   step_id: "step-1",
   tool_id: "t1",
-  param_mode: "preset",
-  override_args: "--ignored-because-preset",
   wait_after_seconds: 10,
 });
 
 const STEP_CUSTOM = makeStep({
   step_id: "step-2",
   tool_id: "t2",
-  param_mode: "custom",
-  override_args: "",
   wait_after_seconds: 25,
 });
 
@@ -171,7 +176,7 @@ function makeState(options: StateOptions = {}): AppStatePayload {
       queues: options.queues ?? [makeQueue()],
       schedules: (options.schedules ?? []) as unknown as AppStatePayload["config"]["schedules"],
       remote: { enabled: false },
-      settings: { close_to_tray_behavior: "ask" },
+      settings: { close_to_tray_behavior: "ask", confirm_before_delete: true },
     },
     adapters: {},
     running_tools: {},
@@ -185,12 +190,36 @@ function makeState(options: StateOptions = {}): AppStatePayload {
   };
 }
 
-function renderWithOptical(ui: ReactNode) {
+let seededPayload: AppStatePayload = makeState();
+
+function resetAllStores(): void {
+  wsBridge.stop();
+  resetConfigStore();
+  resetRuntimeStore();
+  resetLogStore();
+  resetProcessMonitorStore();
+  resetUiStore();
+}
+
+function seedStores(options: StateOptions = {}): AppStatePayload {
+  seededPayload = makeState(options);
+  applyAppStateConfig(seededPayload);
+  applyRuntimeSnapshot(seededPayload);
+  return seededPayload;
+}
+
+function renderWithProviders(ui: ReactNode) {
   return render(
     <OpticalProvider defaults={OPTICAL_DEFAULTS} storageKey="gab-dashboard-test-optical">
-      {ui}
+      <ToastProvider>
+        <ConfirmProvider>{ui}</ConfirmProvider>
+      </ToastProvider>
     </OpticalProvider>,
   );
+}
+
+function getToastRegion(): HTMLElement {
+  return screen.getByRole("region", { name: "系统通知" });
 }
 
 function stepOrder(container: HTMLElement): string[] {
@@ -201,11 +230,18 @@ function stepOrder(container: HTMLElement): string[] {
 
 beforeEach(() => {
   window.localStorage.clear();
-  storeMock.state = makeState({ queues: [makeQueue()] });
-  storeMock.toast.mockReset();
+  resetAllStores();
+  seedStores({ queues: [makeQueue()] });
 
-  storeMock.refreshState.mockReset();
-  storeMock.refreshState.mockResolvedValue(undefined);
+  apiMock.apiGet.mockReset();
+  apiMock.apiGet.mockImplementation(async (path: unknown) => {
+    const url = String(path);
+    if (url.startsWith("/api/state")) return seededPayload;
+    if (url.startsWith("/api/adapters")) return { success: true, adapters: [] };
+    return { success: true };
+  });
+  apiMock.apiFetch.mockReset();
+  apiMock.apiFetch.mockResolvedValue({ success: true });
 
   apiMock.saveQueue.mockReset();
   apiMock.saveQueue.mockImplementation(async (queue: unknown) => ({
@@ -231,14 +267,17 @@ beforeEach(() => {
   apiMock.stopActiveSchedule.mockReset();
   apiMock.triggerSchedule.mockReset();
 
-  apiMock.fetchHistoryLog.mockReset();
-  apiMock.fetchHistoryLog.mockResolvedValue({
+  const logPayload = {
     success: true,
     run_id: "run-1",
     tool_name: "每日签到",
     status: "success",
     content: "每日签到日志内容",
-  });
+  };
+  apiMock.getHistoryLog.mockReset();
+  apiMock.getHistoryLog.mockResolvedValue(logPayload);
+  apiMock.fetchHistoryLog.mockReset();
+  apiMock.fetchHistoryLog.mockResolvedValue(logPayload);
   apiMock.openHistoryLogFile.mockReset();
   apiMock.openHistoryLogFile.mockResolvedValue({ success: true });
   apiMock.getGameIconUrl.mockReset();
@@ -251,6 +290,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  resetAllStores();
   vi.clearAllMocks();
   window.localStorage.clear();
   for (const attr of [
@@ -265,55 +305,82 @@ afterEach(() => {
   }
 });
 
-describe("PipelineSection + PipelineStepModal", () => {
-  it("renders existing queue steps with tool names, mode badges, explicit empty args, and wait seconds", () => {
-    storeMock.state = makeState({
+describe("PipelineSection · Process SSOT inline steps & auto-save", () => {
+  it("renders inline process pickers and wait inputs without edit modal, toggles, or manual save", () => {
+    seedStores({
       queues: [makeQueue([STEP_PRESET, STEP_CUSTOM])],
     });
 
-    const { container } = renderWithOptical(<PipelineSection />);
+    const { container } = renderWithProviders(<PipelineSection />);
     const rows = Array.from(container.querySelectorAll<HTMLElement>("[data-step-id]"));
     expect(rows.map((row) => row.dataset.stepId)).toEqual(["step-1", "step-2"]);
 
     const presetRow = rows[0]!;
-    expect(within(presetRow).getByText("每日签到")).toBeInTheDocument();
-    expect(within(presetRow).getByText("测试游戏")).toBeInTheDocument();
-    expect(within(presetRow).getByText("卡片预设")).toBeInTheDocument();
-    expect(within(presetRow).queryByText("独立覆写")).not.toBeInTheDocument();
-    expect(within(presetRow).queryByText("--ignored-because-preset")).not.toBeInTheDocument();
-    expect(within(presetRow).getByText("+10s")).toBeInTheDocument();
+    expect(presetRow).toHaveClass("gab-panel", "optical-prism", "prism-hover");
+    expect(
+      within(presetRow).getByRole("combobox", { name: "步骤 1 执行流程" }),
+    ).toHaveTextContent(/每日签到/);
+    expect(
+      within(presetRow).getByLabelText("步骤 1 完成后等待秒数"),
+    ).toHaveValue(10);
 
     const customRow = rows[1]!;
-    expect(within(customRow).getByText("素材采集")).toBeInTheDocument();
-    expect(within(customRow).getByText("独立覆写")).toBeInTheDocument();
-    expect(within(customRow).getByText("<显式空参>")).toBeInTheDocument();
-    expect(within(customRow).getByText("+25s")).toBeInTheDocument();
+    expect(
+      within(customRow).getByRole("combobox", { name: "步骤 2 执行流程" }),
+    ).toHaveTextContent(/素材采集/);
+    expect(
+      within(customRow).getByLabelText("步骤 2 完成后等待秒数"),
+    ).toHaveValue(25);
 
-    expect(screen.queryByRole("button", { name: /上移步骤/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /下移步骤/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "保存编排" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /编辑步骤/ })).not.toBeInTheDocument();
   });
 
-  it("adds a custom-mode step with explicit empty override_args and saves that exact step", async () => {
-    storeMock.state = makeState({ queues: [makeQueue()] });
-    renderWithOptical(<PipelineSection />);
-
-    fireEvent.click(screen.getByRole("button", { name: "添加步骤" }));
-    const dialog = await screen.findByRole("dialog", { name: "添加流水线步骤" });
-
-    fireEvent.click(within(dialog).getByRole("radio", { name: "步骤独立覆写" }));
-    expect(within(dialog).getByLabelText("自定义启动参数")).toHaveValue("");
-
-    fireEvent.click(within(dialog).getByRole("button", { name: "确认添加" }));
-    await waitFor(() => {
-      expect(
-        screen.queryByRole("dialog", { name: "添加流水线步骤" }),
-      ).not.toBeInTheDocument();
+  it("highlights the active running step strictly by step_id with the running beam and no solid accent fill", () => {
+    const firstStep = makeStep({ step_id: "step-idle", tool_id: "t1" });
+    const runningSecond = makeStep({ step_id: "step-active", tool_id: "t2" });
+    seedStores({
+      queues: [makeQueue([firstStep, runningSecond])],
+      queue_state: {
+        running: true,
+        queue_id: "q1",
+        queue_name: "默认队列",
+        // Even though current_step_index is 0, highlight must map via step_id.
+        current_step_index: 0,
+        total_steps: 2,
+        step_results: {
+          "step-idle": "pending",
+          "step-active": "running",
+        },
+      },
     });
 
-    expect(screen.getByText("独立覆写")).toBeInTheDocument();
-    expect(screen.getByText("<显式空参>")).toBeInTheDocument();
+    const { container } = renderWithProviders(<PipelineSection />);
+    const idleRow = container.querySelector<HTMLElement>('[data-step-id="step-idle"]');
+    const activeRow = container.querySelector<HTMLElement>('[data-step-id="step-active"]');
+    expect(idleRow).not.toBeNull();
+    expect(activeRow).not.toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "保存编排" }));
+    expect(activeRow).toHaveClass("optical-prism", "prism-active", "gab-running-prism");
+    expect(activeRow).not.toHaveClass("bg-accent-bg");
+    expect(activeRow).toHaveAttribute("data-running", "true");
+    expect(within(activeRow!).getByText("运行中")).toBeInTheDocument();
+
+    expect(idleRow).not.toHaveClass("prism-active");
+    expect(idleRow).not.toHaveClass("gab-running-prism");
+    expect(idleRow).not.toHaveClass("bg-accent-bg");
+  });
+
+  it("adds a step immediately on 添加步骤 with the cleaned SequenceStep contract and saves", async () => {
+    seedStores({ queues: [makeQueue()] });
+    renderWithProviders(<PipelineSection />);
+
+    fireEvent.click(screen.getByRole("button", { name: "添加步骤" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(document.querySelector(".optical-dialog-layer")).toBeNull();
+
     await waitFor(() => {
       expect(apiMock.saveQueue).toHaveBeenCalledTimes(1);
     });
@@ -325,23 +392,81 @@ describe("PipelineSection + PipelineStepModal", () => {
     expect(savedQueue.id).toBe("q1");
     expect(savedQueue.steps).toHaveLength(1);
     const savedStep = savedQueue.steps[0]!;
+    expect(Object.keys(savedStep).sort()).toEqual([
+      "step_id",
+      "tool_id",
+      "wait_after_seconds",
+    ]);
     expect(savedStep).toMatchObject({
       tool_id: "t1",
-      enabled: true,
-      param_mode: "custom",
-      override_args: "",
-      use_gui_mode: false,
-      wait_after_seconds: 10,
+      wait_after_seconds: 0,
     });
     expect(savedStep.step_id.length).toBeGreaterThan(0);
-    expect(savedStep.step_id).not.toBe("");
+    await waitFor(() => {
+      expect(screen.getByRole("combobox", { name: "步骤 1 执行流程" })).toHaveTextContent(
+        /每日签到/,
+      );
+    });
+  });
+
+  it("debounces wait-seconds edits (450ms) and shows quiet sync status while auto-saving", async () => {
+    seedStores({
+      queues: [makeQueue([STEP_PRESET])],
+    });
+    renderWithProviders(<PipelineSection />);
+
+    const waitInput = screen.getByLabelText("步骤 1 完成后等待秒数");
+    fireEvent.change(waitInput, { target: { value: "30" } });
+
+    expect(apiMock.saveQueue).not.toHaveBeenCalled();
+    expect(waitInput).toHaveValue(30);
+
+    await waitFor(
+      () => {
+        expect(apiMock.saveQueue).toHaveBeenCalledTimes(1);
+      },
+      { timeout: 1600 },
+    );
+    const savedQueue = apiMock.saveQueue.mock.calls[0]?.[0] as {
+      steps: SequenceStep[];
+    };
+    expect(savedQueue.steps[0]).toMatchObject({
+      step_id: "step-1",
+      tool_id: "t1",
+      wait_after_seconds: 30,
+    });
+  });
+
+  it("flushes post-action and trigger-condition select changes immediately", async () => {
+    seedStores({
+      queues: [makeQueue([STEP_PRESET])],
+    });
+    renderWithProviders(<PipelineSection />);
+
+    const postActionBar = screen
+      .getByText("完成后动作")
+      .closest("div")?.parentElement;
+    expect(postActionBar).not.toBeNull();
+    expect(postActionBar?.className).not.toContain("border-t");
+
+    fireEvent.click(screen.getByRole("combobox", { name: "队列完成后动作" }));
+    const option = await screen.findByRole("option", { name: /系统关机/ });
+    fireEvent.click(option);
+
+    await waitFor(() => {
+      expect(apiMock.saveQueue).toHaveBeenCalledTimes(1);
+    });
+    const savedQueue = apiMock.saveQueue.mock.calls[0]?.[0] as {
+      post_action: string;
+    };
+    expect(savedQueue.post_action).toBe("system_shutdown");
   });
 
   it("reorders via keyboard handle optimistically and saves the new step order", async () => {
-    storeMock.state = makeState({
+    seedStores({
       queues: [makeQueue([STEP_PRESET, STEP_CUSTOM])],
     });
-    const { container } = renderWithOptical(<PipelineSection />);
+    const { container } = renderWithProviders(<PipelineSection />);
 
     const handles = container.querySelectorAll<HTMLButtonElement>(
       '[data-drag-handle="true"]',
@@ -351,7 +476,9 @@ describe("PipelineSection + PipelineStepModal", () => {
     fireEvent.keyDown(handles[0]!, { key: "ArrowDown" });
 
     expect(stepOrder(container)).toEqual(["step-2", "step-1"]);
-    expect(apiMock.saveQueue).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(apiMock.saveQueue).toHaveBeenCalledTimes(1);
+    });
 
     const savedQueue = apiMock.saveQueue.mock.calls[0]?.[0] as {
       steps: SequenceStep[];
@@ -359,19 +486,16 @@ describe("PipelineSection + PipelineStepModal", () => {
     expect(savedQueue.steps.map((step) => step.step_id)).toEqual(["step-2", "step-1"]);
 
     await waitFor(() => {
-      expect(storeMock.refreshState).toHaveBeenCalled();
+      expect(getToastRegion()).not.toHaveTextContent("保存编排失败");
     });
-    expect(storeMock.toast).not.toHaveBeenCalledWith(
-      expect.objectContaining({ title: "步骤排序保存失败" }),
-    );
   });
 
   it("rolls back the optimistic order and toasts when reorder saveQueue rejects", async () => {
     apiMock.saveQueue.mockRejectedValueOnce(new Error("网络异常"));
-    storeMock.state = makeState({
+    seedStores({
       queues: [makeQueue([STEP_PRESET, STEP_CUSTOM])],
     });
-    const { container } = renderWithOptical(<PipelineSection />);
+    const { container } = renderWithProviders(<PipelineSection />);
 
     const handles = container.querySelectorAll<HTMLButtonElement>(
       '[data-drag-handle="true"]',
@@ -384,22 +508,17 @@ describe("PipelineSection + PipelineStepModal", () => {
       expect(stepOrder(container)).toEqual(["step-1", "step-2"]);
     });
     await waitFor(() => {
-      expect(storeMock.toast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: "error",
-          title: "步骤排序保存失败",
-          description: expect.stringContaining("网络异常"),
-        }),
-      );
+      expect(getToastRegion()).toHaveTextContent("保存编排失败");
+      expect(getToastRegion()).toHaveTextContent("网络异常");
     });
   });
 
   it("starts the active queue when clicking 立即执行", async () => {
-    storeMock.state = makeState({
+    seedStores({
       queues: [makeQueue([STEP_PRESET])],
       queue_state: { running: false },
     });
-    renderWithOptical(<PipelineSection />);
+    renderWithProviders(<PipelineSection />);
 
     fireEvent.click(screen.getByRole("button", { name: "立即执行" }));
 
@@ -407,24 +526,23 @@ describe("PipelineSection + PipelineStepModal", () => {
       expect(apiMock.startQueue).toHaveBeenCalledWith("q1");
     });
     await waitFor(() => {
-      expect(storeMock.toast).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "success", title: "已启动自动化流水线" }),
-      );
+      expect(getToastRegion()).toHaveTextContent("已启动自动化流水线");
     });
   });
 
   it("renders 停止队列 while running and stops the active queue on click", async () => {
-    storeMock.state = makeState({
+    seedStores({
       queues: [makeQueue([STEP_PRESET, STEP_CUSTOM])],
       queue_state: {
         running: true,
+        queue_id: "q1",
         queue_name: "默认队列",
         current_step_index: 0,
         total_steps: 2,
         current_tool_name: "每日签到",
       },
     });
-    renderWithOptical(<PipelineSection />);
+    renderWithProviders(<PipelineSection />);
 
     expect(screen.queryByRole("button", { name: "立即执行" })).not.toBeInTheDocument();
     expect(screen.getByText("队列运行中")).toBeInTheDocument();
@@ -436,16 +554,58 @@ describe("PipelineSection + PipelineStepModal", () => {
       expect(apiMock.stopActiveQueue).toHaveBeenCalledTimes(1);
     });
     await waitFor(() => {
-      expect(storeMock.toast).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "success", title: "已请求停止队列" }),
+      expect(getToastRegion()).toHaveTextContent("已请求停止队列");
+    });
+  });
+
+  it("renders 预设 label + dropdown + '+' ghost button to create/switch presets and preserves narrow OpticalInput width", async () => {
+    apiMock.saveQueue.mockImplementation(async (queue) => ({
+      success: true,
+      queue,
+    }));
+    seedStores({
+      queues: [
+        { ...makeQueue([STEP_PRESET]), id: "q1", name: "日常流水线" },
+        { ...makeQueue([STEP_CUSTOM]), id: "q2", name: "周末清体力" },
+      ],
+    });
+    const { container } = renderWithProviders(<PipelineSection />);
+
+    // Plain canvas collapsible omits outer prism hover glow and uses left chevron button focus
+    const outerSection = container.querySelector("section.optical-collapsible-card");
+    expect(outerSection).toHaveAttribute("data-surface", "plain");
+    expect(outerSection).not.toHaveClass("optical-prism");
+    expect(outerSection).not.toHaveClass("prism-hover");
+    expect(
+      outerSection?.querySelector(".optical-collapsible-chevron-btn"),
+    ).not.toBeNull();
+
+    // Preset bar: plain 预设 text + dropdown + '+' ghost button
+    expect(screen.getByText("预设")).toBeInTheDocument();
+    const presetTrigger = screen.getByRole("combobox", { name: "选择流水线预设" });
+    expect(presetTrigger).toHaveTextContent("日常流水线");
+
+    // Wait input wrapper respects w-16 without conflicting w-full
+    const waitInput = screen.getByLabelText("步骤 1 完成后等待秒数");
+    expect(waitInput.parentElement).toHaveClass("w-16");
+    expect(waitInput.parentElement).not.toHaveClass("w-full");
+
+    // Clicking '+' ghost button creates and switches to a new preset
+    fireEvent.click(screen.getByRole("button", { name: "新增流水线预设" }));
+    await waitFor(() => {
+      expect(apiMock.saveQueue).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "流水线预设 3", steps: [] }),
       );
+    });
+    await waitFor(() => {
+      expect(presetTrigger).toHaveTextContent("流水线预设 3");
     });
   });
 });
 
-describe("DashboardView · history table & centered log modal", () => {
-  it("uses .optical-table rows without inline 查看日志 buttons and opens the centered log modal on row click", async () => {
-    storeMock.state = makeState({
+describe("DashboardView · history table & HistoryLogDrawer", () => {
+  it("uses .optical-table rows without inline 查看日志 buttons and opens HistoryLogDrawer on row click", async () => {
+    seedStores({
       history: [
         {
           run_id: "run-1",
@@ -460,7 +620,7 @@ describe("DashboardView · history table & centered log modal", () => {
       ],
     });
 
-    const { container } = renderWithOptical(<DashboardView />);
+    const { container } = renderWithProviders(<DashboardView />);
 
     expect(container.querySelector("table.optical-table")).not.toBeNull();
     expect(screen.queryByRole("button", { name: "查看日志" })).not.toBeInTheDocument();
@@ -471,19 +631,101 @@ describe("DashboardView · history table & centered log modal", () => {
     const row = screen.getByRole("button", { name: "查看 每日签到 运行日志" });
     fireEvent.click(row);
 
-    const dialog = await screen.findByRole("dialog", {
-      name: /运行历史日志/,
-    });
+    const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveAttribute("aria-modal", "true");
-    expect(within(dialog).getByRole("heading", { name: "每日签到" })).toBeInTheDocument();
-    expect(within(dialog).queryByText("Run History Log")).not.toBeInTheDocument();
+    expect(dialog).toHaveClass("optical-drawer");
     expect(await within(dialog).findByText("每日签到日志内容")).toBeInTheDocument();
-    expect(apiMock.fetchHistoryLog).toHaveBeenCalledWith("run-1");
+    expect(apiMock.getHistoryLog).toHaveBeenCalledWith(
+      "run-1",
+      expect.objectContaining({ tailBytes: 262_144 }),
+    );
+  });
+});
+
+describe("DashboardView · KPI navigation & GabCollapsible sections", () => {
+  it("renders all four KPI tiles as clickable GabCard focus-edge tiles without hover background lift", () => {
+    seedStores({ queues: [makeQueue([STEP_PRESET])] });
+    const onNavigateTab = vi.fn();
+    renderWithProviders(<DashboardView onNavigateTab={onNavigateTab} />);
+
+    for (const label of ["已纳管工具", "运行中任务", "启用中的计划", "累计拦截异常"]) {
+      const tile = screen.getByRole("button", { name: label });
+      expect(tile).toHaveClass("gab-card", "optical-prism", "prism-hover");
+      expect(tile.className).not.toMatch(/(?:^|\s)hover:bg-|optical-card/);
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: "已纳管工具" }));
+    expect(onNavigateTab).toHaveBeenCalledWith("tools");
+
+    fireEvent.click(screen.getByRole("button", { name: "累计拦截异常" }));
+    expect(getUiSnapshot().focusRailTarget).toBe("diagnostics");
+
+    fireEvent.click(screen.getByRole("button", { name: "运行中任务" }));
+    expect(getUiSnapshot().focusRailTarget).toBe("cockpit");
+  });
+
+  it("auto-expands pipeline/schedules sections from KPI clicks without blue pulse outline", () => {
+    seedStores({
+      queues: [makeQueue([STEP_PRESET])],
+      queue_state: {
+        running: true,
+        queue_id: "q1",
+        queue_name: "默认队列",
+        current_step_index: 0,
+        total_steps: 1,
+      },
+    });
+    renderWithProviders(<DashboardView />);
+
+    const pipelineSection = screen.getByLabelText("自动化流水线");
+    const pipelineHeader = within(pipelineSection)
+      .getByText("自动化流水线")
+      .closest('[role="button"]') as HTMLElement;
+    expect(pipelineHeader).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(pipelineHeader);
+    expect(pipelineHeader).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(screen.getByRole("button", { name: "运行中任务" }));
+    expect(pipelineHeader).toHaveAttribute("aria-expanded", "true");
+    expect(pipelineSection).not.toHaveAttribute("data-pulse");
+    expect(getUiSnapshot().focusRailTarget).toBe("cockpit");
+
+    const schedulesSection = screen.getByLabelText("多周期定时计划");
+    const schedulesHeader = within(schedulesSection)
+      .getByText("多周期定时计划")
+      .closest('[role="button"]') as HTMLElement;
+    fireEvent.click(schedulesHeader);
+    expect(schedulesHeader).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(screen.getByRole("button", { name: "启用中的计划" }));
+    expect(schedulesHeader).toHaveAttribute("aria-expanded", "true");
+    expect(schedulesSection).not.toHaveAttribute("data-pulse");
+  });
+
+  it("renders run history inside GabCollapsible and toggles collapsed state", () => {
+    seedStores({ queues: [makeQueue([])] });
+    renderWithProviders(<DashboardView />);
+
+    const historySection = screen.getByLabelText("运行历史记录");
+    expect(historySection).toHaveAttribute("data-surface", "plain");
+    expect(historySection.className).not.toContain("optical-prism");
+    expect(historySection.className).not.toContain("prism-hover");
+    expect(
+      historySection.querySelector(".optical-collapsible-chevron-btn"),
+    ).not.toBeNull();
+    const header = within(historySection)
+      .getByText("运行历史记录")
+      .closest('[role="button"]') as HTMLElement;
+    expect(header).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(header);
+    expect(header).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(header);
+    expect(header).toHaveAttribute("aria-expanded", "true");
   });
 });
 
 describe("SchedulesSection + ScheduleEditorModal", () => {
-  it("renders existing schedules with formatted summaries, targets, and Windows sync badges", () => {
+  it("renders existing schedules with formatted summaries, targets, and Windows sync badges and opens ScheduleEditorModal on edit", async () => {
     const daily = makeSchedule({
       id: "s1",
       name: "每日计划",
@@ -505,30 +747,30 @@ describe("SchedulesSection + ScheduleEditorModal", () => {
       daily_time: "07:15",
       sync_to_windows: false,
     });
-    storeMock.state = makeState({ schedules: [daily, weekly] });
+    seedStores({ schedules: [daily, weekly] });
 
-    renderWithOptical(<SchedulesSection />);
+    renderWithProviders(<SchedulesSection />);
 
     expect(screen.getByText("每日计划")).toBeInTheDocument();
     expect(screen.getByText("每天 04:30")).toBeInTheDocument();
-    expect(screen.getByText("目标：默认队列")).toBeInTheDocument();
+    expect(screen.getByText("默认队列")).toBeInTheDocument();
     expect(screen.getAllByText("Win 托管")).toHaveLength(2);
     expect(screen.queryByText("Windows 同步")).not.toBeInTheDocument();
 
     expect(screen.getByText("每周巡检")).toBeInTheDocument();
     expect(screen.getByText("每周 一、三 07:15")).toBeInTheDocument();
-    expect(screen.getByText("目标：每日签到")).toBeInTheDocument();
+    expect(screen.getByText("[测试游戏] 每日签到")).toBeInTheDocument();
     expect(
-      screen.getByRole("switch", { name: "启用定时计划 每周巡检" })
+      screen.getByRole("switch", { name: "启用定时计划 每周巡检" }),
     ).toHaveAttribute("aria-checked", "false");
     expect(
-      screen.getByRole("switch", { name: "停用定时计划 每日计划" })
+      screen.getByRole("switch", { name: "停用定时计划 每日计划" }),
     ).toHaveAttribute("aria-checked", "true");
 
-    fireEvent.click(screen.getByRole("button", { name: "展开定时计划 每日计划" }));
-    const editForm = screen.getByRole("form", { name: /编辑定时计划 每日计划/ });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(within(editForm).getByLabelText("计划名称")).toHaveValue("每日计划");
+    const editButtons = screen.getAllByRole("button", { name: "编辑定时计划 每日计划" });
+    fireEvent.click(editButtons[0]!);
+    const dialog = await screen.findByRole("dialog", { name: /编辑定时计划/ });
+    expect(within(dialog).getByLabelText(/计划名称/)).toHaveValue("每日计划");
   });
 
   it("toggles enabled state via saveSchedule and surfaces Windows sync warning toasts", async () => {
@@ -538,14 +780,14 @@ describe("SchedulesSection + ScheduleEditorModal", () => {
       enabled: true,
       sync_to_windows: true,
     });
-    storeMock.state = makeState({ schedules: [schedule] });
+    seedStores({ schedules: [schedule] });
     apiMock.saveSchedule.mockResolvedValueOnce({
       success: true,
       schedule: { ...schedule, enabled: false },
       windows_sync: { success: false, error: "schtasks 拒绝访问" },
     });
 
-    renderWithOptical(<SchedulesSection />);
+    renderWithProviders(<SchedulesSection />);
     fireEvent.click(screen.getByRole("switch", { name: "停用定时计划 每日计划" }));
 
     await waitFor(() => {
@@ -558,37 +800,130 @@ describe("SchedulesSection + ScheduleEditorModal", () => {
       );
     });
     await waitFor(() => {
-      expect(storeMock.toast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: "warning",
-          title: "计划已停用，但 Windows 任务移除失败",
-          description: "schtasks 拒绝访问",
-        }),
-      );
+      expect(getToastRegion()).toHaveTextContent("计划已停用，但 Windows 任务移除失败");
+      expect(getToastRegion()).toHaveTextContent("schtasks 拒绝访问");
     });
   });
 
-  it("creates a weekly schedule with normalized weekdays and time", async () => {
-    storeMock.state = makeState({ schedules: [] });
-    renderWithOptical(<SchedulesSection />);
+  it("edits existing schedules with real-time auto-save (debounced text, immediate toggle flush) and no save/cancel footer buttons", async () => {
+    const schedule = makeSchedule({
+      id: "s1",
+      name: "每日计划",
+      enabled: true,
+      sync_to_windows: false,
+    });
+    seedStores({ schedules: [schedule] });
+    renderWithProviders(<SchedulesSection />);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "编辑定时计划 每日计划" })[0]!);
+    const dialog = await screen.findByRole("dialog", { name: /编辑定时计划/ });
+    expect(within(dialog).queryByRole("button", { name: "保存计划" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "取消" })).not.toBeInTheDocument();
+    expect(within(dialog).getByTestId("schedule-autosave-status")).toHaveTextContent("已实时保存");
+
+    const nameInput = within(dialog).getByLabelText(/计划名称/);
+    fireEvent.change(nameInput, { target: { value: "每日计划改" } });
+    expect(apiMock.saveSchedule).not.toHaveBeenCalled();
+
+    await waitFor(
+      () => {
+        expect(apiMock.saveSchedule).toHaveBeenCalledTimes(1);
+      },
+      { timeout: 1600 },
+    );
+    expect(apiMock.saveSchedule.mock.calls[0]?.[0]).toMatchObject({
+      id: "s1",
+      name: "每日计划改",
+    });
+
+    fireEvent.click(within(dialog).getByRole("switch", { name: "启用定时计划" }));
+    await waitFor(() => {
+      expect(apiMock.saveSchedule).toHaveBeenCalledTimes(2);
+    });
+    expect(apiMock.saveSchedule.mock.calls[1]?.[0]).toMatchObject({
+      id: "s1",
+      name: "每日计划改",
+      enabled: false,
+    });
+  });
+
+  it("rolls back an existing schedule draft and toasts when auto-save fails", async () => {
+    const schedule = makeSchedule({
+      id: "s1",
+      name: "每日计划",
+      enabled: true,
+    });
+    seedStores({ schedules: [schedule] });
+    renderWithProviders(<SchedulesSection />);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "编辑定时计划 每日计划" })[0]!);
+    const dialog = await screen.findByRole("dialog", { name: /编辑定时计划/ });
+
+    apiMock.saveSchedule.mockRejectedValueOnce(new Error("网络异常"));
+    const nameInput = within(dialog).getByLabelText(/计划名称/);
+    fireEvent.change(nameInput, { target: { value: "异常修改" } });
+
+    await waitFor(
+      () => {
+        expect(apiMock.saveSchedule).toHaveBeenCalledTimes(1);
+      },
+      { timeout: 1600 },
+    );
+    await waitFor(() => {
+      expect(getToastRegion()).toHaveTextContent("保存定时计划失败");
+      expect(getToastRegion()).toHaveTextContent("网络异常");
+    });
+    await waitFor(() => {
+      expect(within(dialog).getByLabelText(/计划名称/)).toHaveValue("每日计划");
+    });
+  });
+
+  it("guards existing-schedule auto-save with validation so invalid intervals never hit the backend", async () => {
+    const schedule = makeSchedule({
+      id: "s1",
+      name: "间隔计划",
+      schedule_mode: "interval",
+      interval_minutes: 45,
+    });
+    seedStores({ schedules: [schedule] });
+    renderWithProviders(<SchedulesSection />);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "编辑定时计划 间隔计划" })[0]!);
+    const dialog = await screen.findByRole("dialog", { name: /编辑定时计划/ });
+    const intervalInput = within(dialog).getByLabelText("间隔执行周期");
+    fireEvent.change(intervalInput, { target: { value: "0" } });
+
+    await waitFor(() => {
+      expect(getToastRegion()).toHaveTextContent("间隔分钟数必须为不小于 1 的整数");
+    });
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(apiMock.saveSchedule).not.toHaveBeenCalled();
+    expect(within(dialog).getByLabelText("间隔执行周期")).toHaveValue(45);
+  });
+
+  it("creates a weekly schedule via ScheduleEditorModal with normalized weekdays and time", async () => {
+    seedStores({ schedules: [] });
+    renderWithProviders(<SchedulesSection />);
 
     fireEvent.click(screen.getByRole("button", { name: "新建定时计划" }));
 
-    const form = await screen.findByRole("form", { name: /编辑定时计划/ });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const dialog = await screen.findByRole("dialog", { name: "新建定时计划" });
 
-    fireEvent.change(within(form).getByLabelText("计划名称"), {
+    fireEvent.change(within(dialog).getByLabelText(/计划名称/), {
       target: { value: "每周巡检" },
     });
-    fireEvent.click(within(form).getByRole("radio", { name: "每周" }));
-    fireEvent.click(within(form).getByRole("button", { name: "周六" }));
-    fireEvent.click(within(form).getByRole("button", { name: "周日" }));
-    fireEvent.change(within(form).getByLabelText("触发时间"), {
+    fireEvent.click(within(dialog).getByRole("tab", { name: "每周" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "周六" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "周日" }));
+    const triggerTime = within(dialog).getByLabelText("触发时间");
+    fireEvent.change(triggerTime, {
       target: { value: "06:15" },
     });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    fireEvent.blur(triggerTime);
 
-    fireEvent.click(within(form).getByRole("button", { name: "保存计划" }));
+    // New schedules never auto-save before the explicit create action.
+    expect(apiMock.saveSchedule).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "创建计划" }));
 
     await waitFor(() => {
       expect(apiMock.saveSchedule).toHaveBeenCalledTimes(1);
@@ -606,34 +941,36 @@ describe("SchedulesSection + ScheduleEditorModal", () => {
     });
 
     await waitFor(() => {
-      expect(screen.queryByRole("form", { name: /编辑定时计划/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog", { name: "新建定时计划" })).not.toBeInTheDocument();
+      expect(document.querySelector(".optical-dialog-layer")).toBeNull();
     });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("creates an interval schedule with normalized interval_minutes and time window", async () => {
-    storeMock.state = makeState({ schedules: [] });
-    renderWithOptical(<SchedulesSection />);
+  it("creates an interval schedule via ScheduleEditorModal with normalized interval_minutes and time window", async () => {
+    seedStores({ schedules: [] });
+    renderWithProviders(<SchedulesSection />);
 
     fireEvent.click(screen.getByRole("button", { name: "新建定时计划" }));
 
-    const form = await screen.findByRole("form", { name: /编辑定时计划/ });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const dialog = await screen.findByRole("dialog", { name: "新建定时计划" });
 
-    fireEvent.click(within(form).getByRole("radio", { name: "间隔循环" }));
-    fireEvent.change(within(form).getByLabelText("间隔执行周期"), {
+    fireEvent.click(within(dialog).getByRole("tab", { name: "间隔循环" }));
+    fireEvent.change(within(dialog).getByLabelText("间隔执行周期"), {
       target: { value: "3" },
     });
-    fireEvent.click(within(form).getByRole("switch", { name: "限定触发时段" }));
-    fireEvent.change(within(form).getByLabelText("时段开始"), {
+    fireEvent.click(within(dialog).getByRole("switch", { name: "限定触发时段" }));
+    const startInput = within(dialog).getByLabelText("时段开始");
+    fireEvent.change(startInput, {
       target: { value: "09:00" },
     });
-    fireEvent.change(within(form).getByLabelText("时段结束"), {
+    fireEvent.blur(startInput);
+    const endInput = within(dialog).getByLabelText("时段结束");
+    fireEvent.change(endInput, {
       target: { value: "21:30" },
     });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    fireEvent.blur(endInput);
 
-    fireEvent.click(within(form).getByRole("button", { name: "保存计划" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "创建计划" }));
 
     await waitFor(() => {
       expect(apiMock.saveSchedule).toHaveBeenCalledTimes(1);
@@ -646,10 +983,12 @@ describe("SchedulesSection + ScheduleEditorModal", () => {
       interval_window_start: "09:00",
       interval_window_end: "21:30",
     });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
   });
 
-  it("clones a schedule with a unique 副本 name, preserved enabled state, and disabled Windows sync", async () => {
+  it("clones a schedule with unique 副本 name, enabled: false (safety fix), and disabled Windows sync", async () => {
     const source = makeSchedule({
       id: "s1",
       name: "每日计划",
@@ -662,8 +1001,15 @@ describe("SchedulesSection + ScheduleEditorModal", () => {
       enabled: false,
       sync_to_windows: false,
     });
-    storeMock.state = makeState({ schedules: [source, existingCopy] });
-    renderWithOptical(<SchedulesSection />);
+
+    // Direct unit check on cloneScheduleItem helper as well.
+    const unitClone = cloneScheduleItem(source, ["每日计划", "每日计划 副本"]);
+    expect(unitClone.enabled).toBe(false);
+    expect(unitClone.sync_to_windows).toBe(false);
+    expect(unitClone.name).toBe("每日计划 副本 2");
+
+    seedStores({ schedules: [source, existingCopy] });
+    renderWithProviders(<SchedulesSection />);
 
     fireEvent.click(screen.getByRole("button", { name: "克隆定时计划 每日计划" }));
 
@@ -673,7 +1019,7 @@ describe("SchedulesSection + ScheduleEditorModal", () => {
     const clone = apiMock.saveSchedule.mock.calls[0]?.[0] as ScheduleItem;
     expect(clone).toMatchObject({
       name: "每日计划 副本 2",
-      enabled: true,
+      enabled: false,
       sync_to_windows: false,
       target_type: "queue",
       target_id: "q1",
@@ -683,20 +1029,24 @@ describe("SchedulesSection + ScheduleEditorModal", () => {
     expect(clone.id).not.toBe("s2");
   });
 
-  it("opens ConfirmDialog on delete and calls deleteSchedule after confirmation", async () => {
+  it("opens ConfirmProvider on delete, calls deleteSchedule on confirm, and unmounts layer when closed", async () => {
     const schedule = makeSchedule({ id: "s1", name: "每日计划" });
-    storeMock.state = makeState({ schedules: [schedule] });
-    renderWithOptical(<SchedulesSection />);
+    seedStores({ schedules: [schedule] });
+    renderWithProviders(<SchedulesSection />);
 
     fireEvent.click(screen.getByRole("button", { name: "删除定时计划 每日计划" }));
 
-    const dialog = await screen.findByRole("dialog", {
+    const dialog = await screen.findByRole("alertdialog", {
       name: "删除定时计划「每日计划」？",
     });
     fireEvent.click(within(dialog).getByRole("button", { name: "删除计划" }));
 
     await waitFor(() => {
       expect(apiMock.deleteSchedule).toHaveBeenCalledWith("s1");
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(document.querySelector(".optical-dialog-layer")).toBeNull();
     });
   });
 });

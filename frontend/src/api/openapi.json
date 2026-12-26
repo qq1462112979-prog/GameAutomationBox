@@ -1,6 +1,323 @@
 {
   "components": {
     "schemas": {
+      "AdapterDeleteResponse": {
+        "properties": {
+          "action": {
+            "default": "delete",
+            "title": "Action",
+            "type": "string"
+          },
+          "adapter": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adapter"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "title": "AdapterDeleteResponse",
+        "type": "object"
+      },
+      "AdapterDetailEnvelopeResponse": {
+        "properties": {
+          "adapter": {
+            "additionalProperties": true,
+            "title": "Adapter",
+            "type": "object"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "adapter"
+        ],
+        "title": "AdapterDetailEnvelopeResponse",
+        "type": "object"
+      },
+      "AdapterDraftResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "adapter_id": {
+            "default": "",
+            "title": "Adapter Id",
+            "type": "string"
+          },
+          "is_draft": {
+            "default": true,
+            "title": "Is Draft",
+            "type": "boolean"
+          },
+          "raw_yaml": {
+            "default": "",
+            "title": "Raw Yaml",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "title": "AdapterDraftResponse",
+        "type": "object"
+      },
+      "AdapterListResponse": {
+        "properties": {
+          "adapters": {
+            "items": {
+              "$ref": "#/components/schemas/AdapterSummaryResponse"
+            },
+            "title": "Adapters",
+            "type": "array"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "adapters"
+        ],
+        "title": "AdapterListResponse",
+        "type": "object"
+      },
+      "AdapterSaveResponse": {
+        "properties": {
+          "adapter": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adapter"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "title": "AdapterSaveResponse",
+        "type": "object"
+      },
+      "AdapterSummaryResponse": {
+        "properties": {
+          "adapter_id": {
+            "title": "Adapter Id",
+            "type": "string"
+          },
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "delete_action": {
+            "title": "Delete Action",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "execution_mode": {
+            "title": "Execution Mode",
+            "type": "string"
+          },
+          "has_cli_flags": {
+            "title": "Has Cli Flags",
+            "type": "boolean"
+          },
+          "has_config_files": {
+            "title": "Has Config Files",
+            "type": "boolean"
+          },
+          "has_task_sequence": {
+            "title": "Has Task Sequence",
+            "type": "boolean"
+          },
+          "is_builtin": {
+            "title": "Is Builtin",
+            "type": "boolean"
+          },
+          "is_deletable": {
+            "title": "Is Deletable",
+            "type": "boolean"
+          },
+          "is_user_override": {
+            "title": "Is User Override",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "supports_help_probe": {
+            "title": "Supports Help Probe",
+            "type": "boolean"
+          },
+          "supports_schema_edit": {
+            "title": "Supports Schema Edit",
+            "type": "boolean"
+          },
+          "takeover_mode": {
+            "title": "Takeover Mode",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          },
+          "web_enabled": {
+            "title": "Web Enabled",
+            "type": "boolean"
+          },
+          "web_launch_mode": {
+            "title": "Web Launch Mode",
+            "type": "string"
+          },
+          "web_single_instance": {
+            "title": "Web Single Instance",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "adapter_id",
+          "name",
+          "version",
+          "author",
+          "description",
+          "has_cli_flags",
+          "supports_help_probe",
+          "supports_schema_edit",
+          "has_config_files",
+          "has_task_sequence",
+          "execution_mode",
+          "takeover_mode",
+          "web_enabled",
+          "web_launch_mode",
+          "web_single_instance",
+          "is_builtin",
+          "is_user_override",
+          "is_deletable",
+          "delete_action"
+        ],
+        "title": "AdapterSummaryResponse",
+        "type": "object"
+      },
+      "AdapterTestResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "adapter_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adapter Id"
+          },
+          "adapter_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adapter Name"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "matched": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matched"
+          },
+          "root_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Root Dir"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "title": "AdapterTestResponse",
+        "type": "object"
+      },
       "BlackboxProfileCaptureRequest": {
         "properties": {
           "rel_paths": {
@@ -52,6 +369,35 @@
         "title": "DialogPickRequest",
         "type": "object"
       },
+      "DialogPickResponse": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "path": {
+            "default": "",
+            "title": "Path",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "title": "DialogPickResponse",
+        "type": "object"
+      },
       "DraftAdapterRequest": {
         "properties": {
           "adapter_id": {
@@ -78,6 +424,72 @@
           "adapter_id"
         ],
         "title": "DraftAdapterRequest",
+        "type": "object"
+      },
+      "EmulatorPackagesResponse": {
+        "properties": {
+          "adb_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adb Address"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "foreground": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Foreground"
+          },
+          "packages": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Packages",
+            "type": "array"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "title": "EmulatorPackagesResponse",
+        "type": "object"
+      },
+      "GameDeleteResponse": {
+        "properties": {
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "title": "GameDeleteResponse",
         "type": "object"
       },
       "GameEntry": {
@@ -166,6 +578,106 @@
           "name"
         ],
         "title": "GameEntry",
+        "type": "object"
+      },
+      "GameProcessesDataModel": {
+        "properties": {
+          "emulators": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Emulators",
+            "type": "array"
+          },
+          "games": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Games",
+            "type": "array"
+          },
+          "others": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Others",
+            "type": "array"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ProcessSummaryModel"
+          },
+          "tool_presence": {
+            "additionalProperties": true,
+            "title": "Tool Presence",
+            "type": "object"
+          },
+          "tools": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "title": "GameProcessesDataModel",
+        "type": "object"
+      },
+      "GameProcessesResponse": {
+        "properties": {
+          "cached": {
+            "default": false,
+            "title": "Cached",
+            "type": "boolean"
+          },
+          "data": {
+            "$ref": "#/components/schemas/GameProcessesDataModel"
+          },
+          "refreshing": {
+            "default": false,
+            "title": "Refreshing",
+            "type": "boolean"
+          },
+          "stale": {
+            "default": false,
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "success": {
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          },
+          "updated_at": {
+            "default": 0.0,
+            "title": "Updated At",
+            "type": "number"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "GameProcessesResponse",
+        "type": "object"
+      },
+      "GameSaveResponse": {
+        "properties": {
+          "game": {
+            "$ref": "#/components/schemas/GameEntry"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "game"
+        ],
+        "title": "GameSaveResponse",
         "type": "object"
       },
       "GlobalPresetSettings": {
@@ -275,6 +787,90 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HistoryLogResponse": {
+        "properties": {
+          "command_line": {
+            "default": "",
+            "title": "Command Line",
+            "type": "string"
+          },
+          "content": {
+            "default": "",
+            "title": "Content",
+            "type": "string"
+          },
+          "duration_seconds": {
+            "default": 0.0,
+            "title": "Duration Seconds",
+            "type": "number"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "log_path": {
+            "default": "",
+            "title": "Log Path",
+            "type": "string"
+          },
+          "path": {
+            "default": "",
+            "title": "Path",
+            "type": "string"
+          },
+          "returned_bytes": {
+            "default": 0,
+            "title": "Returned Bytes",
+            "type": "integer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "start_time": {
+            "default": "",
+            "title": "Start Time",
+            "type": "string"
+          },
+          "status": {
+            "default": "",
+            "title": "Status",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "tool_name": {
+            "default": "",
+            "title": "Tool Name",
+            "type": "string"
+          },
+          "total_bytes": {
+            "default": 0,
+            "title": "Total Bytes",
+            "type": "integer"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "run_id"
+        ],
+        "title": "HistoryLogResponse",
+        "type": "object"
+      },
       "InspectCliRequest": {
         "properties": {
           "adapter_id": {
@@ -350,6 +946,36 @@
         "title": "KillAllGamesRequest",
         "type": "object"
       },
+      "KillAllGamesResponse": {
+        "properties": {
+          "killed_count": {
+            "default": 0,
+            "title": "Killed Count",
+            "type": "integer"
+          },
+          "killed_processes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Killed Processes",
+            "type": "array"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "title": "KillAllGamesResponse",
+        "type": "object"
+      },
       "KillProcessRequest": {
         "properties": {
           "adb_address": {
@@ -423,6 +1049,41 @@
         "title": "KillProcessRequest",
         "type": "object"
       },
+      "KillProcessResponse": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "title": "KillProcessResponse",
+        "type": "object"
+      },
       "LocalDiscoveryImportItem": {
         "properties": {
           "adapter_id": {
@@ -488,6 +1149,354 @@
         "title": "LocalDiscoveryInspectCandidateRequest",
         "type": "object"
       },
+      "ManagedToolActionRequest": {
+        "properties": {
+          "representative_tool_id": {
+            "title": "Representative Tool Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "representative_tool_id"
+        ],
+        "title": "ManagedToolActionRequest",
+        "type": "object"
+      },
+      "ManagedToolDeleteResponse": {
+        "properties": {
+          "deleted_count": {
+            "default": 0,
+            "title": "Deleted Count",
+            "type": "integer"
+          },
+          "deleted_tool_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Deleted Tool Ids",
+            "type": "array"
+          },
+          "removed_queue_steps": {
+            "default": 0,
+            "title": "Removed Queue Steps",
+            "type": "integer"
+          },
+          "removed_schedules": {
+            "default": 0,
+            "title": "Removed Schedules",
+            "type": "integer"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "title": "ManagedToolDeleteResponse",
+        "type": "object"
+      },
+      "ManagedToolListResponse": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "managed_tools": {
+            "items": {
+              "$ref": "#/components/schemas/ManagedToolUnitResponse"
+            },
+            "title": "Managed Tools",
+            "type": "array"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/ManagedToolUnitResponse"
+            },
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "success",
+          "tools",
+          "managed_tools",
+          "count"
+        ],
+        "title": "ManagedToolListResponse",
+        "type": "object"
+      },
+      "ManagedToolProcessSummary": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "execution_mode_override": {
+            "default": "",
+            "title": "Execution Mode Override",
+            "type": "string"
+          },
+          "has_policy_override": {
+            "default": false,
+            "title": "Has Policy Override",
+            "type": "boolean"
+          },
+          "has_window_override": {
+            "default": false,
+            "title": "Has Window Override",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_run_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run Time"
+          },
+          "last_status": {
+            "default": "idle",
+            "title": "Last Status",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "enabled"
+        ],
+        "title": "ManagedToolProcessSummary",
+        "type": "object"
+      },
+      "ManagedToolSaveRequest": {
+        "properties": {
+          "adapter_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adapter Id"
+          },
+          "cli_exec_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cli Exec Path"
+          },
+          "gui_exec_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gui Exec Path"
+          },
+          "representative_tool_id": {
+            "title": "Representative Tool Id",
+            "type": "string"
+          },
+          "require_admin": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Require Admin"
+          },
+          "root_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Root Dir"
+          },
+          "update": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UpdateConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "web_ui_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Web Ui Url"
+          }
+        },
+        "required": [
+          "representative_tool_id"
+        ],
+        "title": "ManagedToolSaveRequest",
+        "type": "object"
+      },
+      "ManagedToolSaveResponse": {
+        "properties": {
+          "root_dir": {
+            "default": "",
+            "title": "Root Dir",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "synced_tool_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Synced Tool Ids",
+            "type": "array"
+          },
+          "tool_unit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ManagedToolUnitResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "title": "ManagedToolSaveResponse",
+        "type": "object"
+      },
+      "ManagedToolUnitResponse": {
+        "properties": {
+          "adapter_id": {
+            "title": "Adapter Id",
+            "type": "string"
+          },
+          "cli_exec_path": {
+            "title": "Cli Exec Path",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "game_id": {
+            "title": "Game Id",
+            "type": "string"
+          },
+          "group_key": {
+            "title": "Group Key",
+            "type": "string"
+          },
+          "gui_exec_path": {
+            "title": "Gui Exec Path",
+            "type": "string"
+          },
+          "is_in_tools_dir": {
+            "title": "Is In Tools Dir",
+            "type": "boolean"
+          },
+          "process_count": {
+            "title": "Process Count",
+            "type": "integer"
+          },
+          "process_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Process Ids",
+            "type": "array"
+          },
+          "processes": {
+            "items": {
+              "$ref": "#/components/schemas/ManagedToolProcessSummary"
+            },
+            "title": "Processes",
+            "type": "array"
+          },
+          "representative_tool_id": {
+            "title": "Representative Tool Id",
+            "type": "string"
+          },
+          "require_admin": {
+            "title": "Require Admin",
+            "type": "boolean"
+          },
+          "root_dir": {
+            "title": "Root Dir",
+            "type": "string"
+          },
+          "update": {
+            "$ref": "#/components/schemas/UpdateConfig"
+          },
+          "web_ui_url": {
+            "title": "Web Ui Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_key",
+          "game_id",
+          "display_name",
+          "adapter_id",
+          "root_dir",
+          "is_in_tools_dir",
+          "cli_exec_path",
+          "gui_exec_path",
+          "web_ui_url",
+          "require_admin",
+          "update",
+          "representative_tool_id",
+          "process_ids",
+          "process_count",
+          "processes"
+        ],
+        "title": "ManagedToolUnitResponse",
+        "type": "object"
+      },
       "OnRetryGameAction": {
         "description": "重试期间对关联游戏/模拟器的处置方式",
         "enum": [
@@ -515,6 +1524,59 @@
           }
         },
         "title": "OpenExternalUrlRequest",
+        "type": "object"
+      },
+      "OpenHistoryLogResponse": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "title": "OpenHistoryLogResponse",
+        "type": "object"
+      },
+      "OpenLocalToolsDirResponse": {
+        "properties": {
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "tools_dir": {
+            "title": "Tools Dir",
+            "type": "string"
+          }
+        },
+        "required": [
+          "success",
+          "tools_dir"
+        ],
+        "title": "OpenLocalToolsDirResponse",
         "type": "object"
       },
       "PairingQrRequest": {
@@ -545,6 +1607,22 @@
         ],
         "title": "ProcessControlPolicy",
         "type": "string"
+      },
+      "ProcessSummaryModel": {
+        "properties": {
+          "total_memory_mb": {
+            "default": 0.0,
+            "title": "Total Memory Mb",
+            "type": "number"
+          },
+          "total_running": {
+            "default": 0,
+            "title": "Total Running",
+            "type": "integer"
+          }
+        },
+        "title": "ProcessSummaryModel",
+        "type": "object"
       },
       "RemoteAuthRequest": {
         "properties": {
@@ -799,25 +1877,8 @@
         "type": "object"
       },
       "SequenceStep": {
-        "description": "序列化执行的单个步骤",
+        "description": "序列化执行的单个步骤 (仅引用流程卡，运行参数完全以 ToolConfig 为唯一事实源)",
         "properties": {
-          "enabled": {
-            "default": true,
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "override_args": {
-            "default": "",
-            "description": "自定义覆盖启动参数 (仅在 param_mode='custom' 时生效)",
-            "title": "Override Args",
-            "type": "string"
-          },
-          "param_mode": {
-            "default": "preset",
-            "description": "启动参数来源模式: 'preset' (跟随脚本库预设) 或 'custom' (使用自定义覆盖参数)",
-            "title": "Param Mode",
-            "type": "string"
-          },
           "step_id": {
             "title": "Step Id",
             "type": "string"
@@ -827,15 +1888,10 @@
             "title": "Tool Id",
             "type": "string"
           },
-          "use_gui_mode": {
-            "default": false,
-            "description": "是否使用 GUI 程序配合自启动参数运行",
-            "title": "Use Gui Mode",
-            "type": "boolean"
-          },
           "wait_after_seconds": {
-            "default": 10,
+            "default": 0,
             "description": "该任务完成后等待多少秒再启动下一个任务",
+            "minimum": 0.0,
             "title": "Wait After Seconds",
             "type": "integer"
           }
@@ -844,6 +1900,17 @@
           "tool_id"
         ],
         "title": "SequenceStep",
+        "type": "object"
+      },
+      "SimpleSuccessResponse": {
+        "properties": {
+          "success": {
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "title": "SimpleSuccessResponse",
         "type": "object"
       },
       "StdinRequest": {
@@ -973,6 +2040,33 @@
           }
         },
         "title": "TestPcWindowRequest",
+        "type": "object"
+      },
+      "ToolBlackboxProfileResponse": {
+        "properties": {
+          "blackbox_status": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Blackbox Status",
+            "type": "array"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "tool": {
+            "additionalProperties": true,
+            "title": "Tool",
+            "type": "object"
+          }
+        },
+        "required": [
+          "success",
+          "tool"
+        ],
+        "title": "ToolBlackboxProfileResponse",
         "type": "object"
       },
       "ToolConfig": {
@@ -1136,11 +2230,35 @@
             "title": "Notes",
             "type": "string"
           },
+          "policy_custom_config_override": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选：流程卡级自定义进程管控细节覆盖（仅生效策略为 custom 时使用）",
+            "title": "Policy Custom Config Override"
+          },
           "process_policy": {
             "default": "standard",
             "description": "进程管控策略预设 (standard/pipeline/keep_alive/night_idle/custom)",
             "title": "Process Policy",
             "type": "string"
+          },
+          "process_policy_override": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcessControlPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选：流程卡级进程管控策略覆盖（为空则跟随所属游戏默认）"
           },
           "require_admin": {
             "default": false,
@@ -1173,12 +2291,57 @@
             "description": "若工具带有本地 Web 前端，可配置其 URL 直接内嵌到 GAB",
             "title": "Web Ui Url",
             "type": "string"
+          },
+          "window_control_override": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WindowControlConfig"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "可选：流程卡级窗口控制与自启动参数覆盖（为空则跟随所属游戏默认）"
           }
         },
         "required": [
           "name"
         ],
         "title": "ToolConfig",
+        "type": "object"
+      },
+      "ToolConfigSnapshotsResponse": {
+        "properties": {
+          "snapshots": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Snapshots",
+            "type": "array"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "title": "ToolConfigSnapshotsResponse",
+        "type": "object"
+      },
+      "ToolDeleteResponse": {
+        "properties": {
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "title": "ToolDeleteResponse",
         "type": "object"
       },
       "ToolPresetSequenceRequest": {
@@ -1230,6 +2393,25 @@
           }
         },
         "title": "ToolPresetSequenceRequest",
+        "type": "object"
+      },
+      "ToolSaveResponse": {
+        "properties": {
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "tool": {
+            "additionalProperties": true,
+            "title": "Tool",
+            "type": "object"
+          }
+        },
+        "required": [
+          "success",
+          "tool"
+        ],
+        "title": "ToolSaveResponse",
         "type": "object"
       },
       "TrayNotifyRequest": {
@@ -1654,7 +2836,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/AdapterListResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -1680,7 +2864,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/AdapterDraftResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -1717,7 +2903,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/AdapterDeleteResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -1752,7 +2940,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/AdapterDetailEnvelopeResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -1797,7 +2987,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/AdapterSaveResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -1844,7 +3036,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/AdapterTestResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -1870,7 +3064,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleSuccessResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -1897,7 +3093,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/DialogPickResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -1956,7 +3154,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/EmulatorPackagesResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -2009,7 +3209,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/GameSaveResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -2376,7 +3578,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/GameDeleteResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -2435,7 +3639,7 @@
     },
     "/api/history/{run_id}/log": {
       "get": {
-        "description": "获取指定运行记录留档的完整终端监控日志",
+        "description": "获取指定运行记录留档的有界终端监控日志（默认读取尾部 256KB，按 UTF-8 字符边界安全截断）",
         "operationId": "get_history_task_log_api_history__run_id__log_get",
         "parameters": [
           {
@@ -2446,13 +3650,51 @@
               "title": "Run Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "tail_bytes",
+            "required": false,
+            "schema": {
+              "default": 262144,
+              "title": "Tail Bytes",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tail_lines",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tail Lines"
+            }
+          },
+          {
+            "in": "query",
+            "name": "full",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Full",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryLogResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -2490,7 +3732,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/OpenHistoryLogResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -2516,7 +3760,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SimpleSuccessResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -3123,16 +4369,40 @@
     },
     "/api/system/game-processes": {
       "get": {
-        "description": "实时扫描检测模拟器、游戏客户端与自动化脚本进程的运行状态与内存消耗",
+        "description": "非阻塞返回最新缓存的模拟器、游戏客户端与自动化脚本进程快照（后台单飞刷新）",
         "operationId": "get_system_game_processes_api_system_game_processes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Refresh",
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/GameProcessesResponse"
+                }
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Get System Game Processes"
@@ -3180,7 +4450,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/KillAllGamesResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -3217,7 +4489,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/KillProcessResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -3417,7 +4691,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ToolSaveResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -3587,7 +4863,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/OpenLocalToolsDirResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -3628,6 +4906,199 @@
         "summary": "Get Local Tools Summary"
       }
     },
+    "/api/tools/managed": {
+      "delete": {
+        "operationId": "delete_managed_tool_api_tools_managed_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "representative_tool_id",
+            "required": true,
+            "schema": {
+              "title": "Representative Tool Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagedToolDeleteResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Managed Tool"
+      },
+      "get": {
+        "operationId": "list_managed_tools_api_tools_managed_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "game_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Game Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagedToolListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Managed Tools"
+      }
+    },
+    "/api/tools/managed/check-update": {
+      "post": {
+        "operationId": "check_managed_tool_update_api_tools_managed_check_update_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManagedToolActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Managed Tool Update"
+      }
+    },
+    "/api/tools/managed/execute-update": {
+      "post": {
+        "operationId": "execute_managed_tool_update_api_tools_managed_execute_update_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManagedToolActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Execute Managed Tool Update"
+      }
+    },
+    "/api/tools/managed/save": {
+      "post": {
+        "operationId": "save_managed_tool_api_tools_managed_save_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManagedToolSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagedToolSaveResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Managed Tool"
+      }
+    },
     "/api/tools/{tool_id}": {
       "delete": {
         "operationId": "remove_tool_config_api_tools__tool_id__delete",
@@ -3646,7 +5117,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ToolDeleteResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -3684,7 +5157,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ToolBlackboxProfileResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -3730,7 +5205,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ToolBlackboxProfileResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -3907,7 +5384,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ToolConfigSnapshotsResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -4142,7 +5621,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/ToolSaveResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -4495,6 +5976,38 @@
           }
         },
         "summary": "List Window Monitors"
+      }
+    },
+    "/legacy": {
+      "get": {
+        "operationId": "serve_legacy_index_legacy_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Serve Legacy Index"
+      }
+    },
+    "/legacy/m": {
+      "get": {
+        "operationId": "serve_legacy_mobile_legacy_m_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Serve Legacy Mobile"
       }
     },
     "/m": {

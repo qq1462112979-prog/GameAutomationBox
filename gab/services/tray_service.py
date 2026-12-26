@@ -184,9 +184,9 @@ class SystemTrayService:
             q_label = q_state.get("queue_name") or "当前序列"
             items.append({"kind": "item", "label": f"停止当前序列 ({q_label})", "action": "stop_active_queue", "enabled": True})
         elif main_queue:
-            enabled_steps = [s for s in main_queue.steps if s.enabled]
-            q_txt = f"静默执行主序列 ({len(enabled_steps)} 步)" if enabled_steps else "静默执行主序列 (未配置步骤)"
-            items.append({"kind": "item", "label": q_txt, "action": "start_main_queue", "payload": main_queue.id, "enabled": bool(enabled_steps)})
+            step_count = len(main_queue.steps)
+            q_txt = f"静默执行主序列 ({step_count} 步)" if step_count else "静默执行主序列 (未配置步骤)"
+            items.append({"kind": "item", "label": q_txt, "action": "start_main_queue", "payload": main_queue.id, "enabled": step_count > 0})
 
         sched_children: List[Dict[str, Any]] = []
         for s in cfg.schedules:

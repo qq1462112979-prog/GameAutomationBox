@@ -65,6 +65,17 @@ def resolve_effective_window_control(
     return WindowControlConfig()
 
 
+def _read_int_setting(custom: Dict[str, Any], key: str, default: int) -> int:
+    """读取整型配置；仅 None / 空串回落默认值，显式 0 必须保留"""
+    raw = custom.get(key)
+    if raw is None or (isinstance(raw, str) and raw.strip() == ""):
+        return default
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return default
+
+
 class GameEnvironmentManager:
     """统一管理游戏客户端与模拟器的策略解析、启动与清理"""
 
@@ -136,11 +147,11 @@ class GameEnvironmentManager:
             "adb_address": adb_address,
             "pre_start": bool(custom.get("pre_start_emulator", def_pre_start)),
             "pre_kill_stale": bool(custom.get("pre_kill_stale", False)),
-            "pre_wait_sec": int(custom.get("pre_wait_sec", 8) or 8),
+            "pre_wait_sec": _read_int_setting(custom, "pre_wait_sec", 8),
             "pre_launch_cmd": (custom.get("pre_launch_cmd") or "").strip(),
             "post_on_success": post_on_success,
             "post_on_failure": post_on_failure,
-            "post_delay_sec": int(custom.get("post_delay_sec", 0) or 0),
+            "post_delay_sec": _read_int_setting(custom, "post_delay_sec", 0),
             "game_procs": game_procs,
         }
 

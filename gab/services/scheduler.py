@@ -130,9 +130,9 @@ class QueueSchedulerService:
         if not target_q:
             return {"success": False, "error": f"未找到任务队列 ID: {queue_id}"}
 
-        enabled_steps = [s for s in target_q.steps if s.enabled]
-        if not enabled_steps:
-            return {"success": False, "error": "该队列中没有已启用的任务步骤"}
+        steps = list(target_q.steps)
+        if not steps:
+            return {"success": False, "error": "该队列中没有任务步骤"}
 
         with self._lock:
             if self.active_queue_state.get("running"):
@@ -142,7 +142,7 @@ class QueueSchedulerService:
                 "queue_id": target_q.id,
                 "queue_name": target_q.name,
                 "current_step_index": 0,
-                "total_steps": len(enabled_steps),
+                "total_steps": len(steps),
                 "current_tool_id": None,
                 "current_tool_name": "",
                 "wait_remaining_seconds": 0,
@@ -152,7 +152,7 @@ class QueueSchedulerService:
                 "schedule_name": schedule_name,
                 "step_results": [
                     {"step_id": s.step_id, "tool_id": s.tool_id, "status": "pending"}
-                    for s in enabled_steps
+                    for s in steps
                 ],
                 "stop_requested": False,
             }
@@ -200,16 +200,16 @@ class QueueSchedulerService:
         schedule_id: Optional[str] = None,
         schedule_name: str = "",
     ):
-        enabled_steps = [s for s in queue.steps if s.enabled]
+        steps = list(queue.steps)
         all_succeeded = False
         was_stopped = False
         try:
             runner_service.broadcast_event("queue_update", self.get_queue_state())
             runner_service.emit_system_log(
-                f"========== 开始执行任务序列: 【{queue.name}】 (共 {len(enabled_steps)} 项任务) =========="
+                f"========== 开始执行任务序列: 【{queue.name}】 (共 {len(steps)} 项任务) =========="
             )
 
-            for idx, step in enumerate(enabled_steps):
+            for idx, step in enumerate(steps):
                 if self.active_queue_state.get("stop_requested"):
                     runner_service.emit_system_log(f"序列 【{queue.name}】 已被手动中止。")
                     break
@@ -235,19 +235,13 @@ class QueueSchedulerService:
                         schedule_id,
                         current_tool_id=tool.id,
                         current_tool_name=tool.name,
-                        phase_label=f"序列步骤 {idx + 1}/{len(enabled_steps)}",
+                        phase_label=f"序列步骤 {idx + 1}/{len(steps)}",
                     )
 
-                # 确定该步骤实际生效的启动参数模式 (preset: 跟随脚本库配置; custom: 自定义覆盖)
-                param_mode = getattr(step, "param_mode", "preset")
-                is_custom_args = (param_mode == "custom")
-                effective_args = step.override_args if is_custom_args else ""
-
-                tool_preset_args = ((tool.gui_args or tool.cli_args) if step.use_gui_mode else tool.cli_args) or ""
-                if is_custom_args:
-                    mode_desc = f"自定义覆盖: {step.override_args or '(空)'}"
-                else:
-                    mode_desc = f"脚本库预设: {tool_preset_args or '(默认)'}"
+                # 运行参数完全以流程卡 (ToolConfig) 本身为唯一事实源
+                exec_mode = getattr(tool, "execution_mode_override", "") or "cli"
+                preset_args = (tool.gui_args or tool.cli_args) if exec_mode == "gui_observe" else tool.cli_args
+                mode_desc = f"流程卡预设 ({exec_mode}): {preset_args or '(默认)'}"
 
                 if getattr(tool, "config_override_enabled", False):
                     ov_mode = (getattr(tool, "config_override_mode", "sequence") or "sequence").lower()
@@ -258,30 +252,27 @@ class QueueSchedulerService:
 
                 runner_service.broadcast_event("queue_update", self.get_queue_state())
                 runner_service.emit_system_log(
-                    f"---> [序列步骤 {idx + 1}/{len(enabled_steps)}] 正在启动: {tool.name} ({tool.game_name}) [{mode_desc}]"
+                    f"---> [序列步骤 {idx + 1}/{len(steps)}] 正在启动: {tool.name} ({tool.game_name}) [{mode_desc}]"
                 )
 
                 src_type = "schedule" if schedule_id else "queue"
                 src_id = schedule_id or queue.id
                 src_label = (
-                    f"定时 · {schedule_name} ({idx + 1}/{len(enabled_steps)})"
+                    f"定时 · {schedule_name} ({idx + 1}/{len(steps)})"
                     if schedule_id
-                    else f"序列 ({idx + 1}/{len(enabled_steps)})"
+                    else f"序列 ({idx + 1}/{len(steps)})"
                 )
 
                 record = runner_service.run_tool_sync(
                     tool=tool,
-                    override_args=effective_args,
-                    use_gui=step.use_gui_mode,
                     trigger_source=src_type,
                     source_id=src_id,
                     source_label=src_label,
-                    force_override_args=is_custom_args,
                 )
 
                 self._update_step_status(idx, record.status)
                 runner_service.emit_system_log(
-                    f"<--- [序列步骤 {idx + 1}/{len(enabled_steps)}] {tool.name} 执行结束，状态: {record.status} (耗时 {record.duration_seconds}s)"
+                    f"<--- [序列步骤 {idx + 1}/{len(steps)}] {tool.name} 执行结束，状态: {record.status} (耗时 {record.duration_seconds}s)"
                 )
 
                 # 方案 A：若用户在脚本卡片或驾驶舱手动终止当前步骤，则联动中止整个所属序列
@@ -306,10 +297,10 @@ class QueueSchedulerService:
                         )
 
                 # 步骤间缓冲等待（向监控驾驶舱推送实时倒计时）
-                if idx < len(enabled_steps) - 1 and not self.active_queue_state.get("stop_requested"):
+                if idx < len(steps) - 1 and not self.active_queue_state.get("stop_requested"):
                     wait_sec = max(0, step.wait_after_seconds or 0)
                     if wait_sec > 0:
-                        next_step = enabled_steps[idx + 1]
+                        next_step = steps[idx + 1]
                         next_tool = config_manager.get_tool(next_step.tool_id)
                         next_name = next_tool.name if next_tool else next_step.tool_id
                         runner_service.emit_system_log(f"等待 {wait_sec} 秒后启动下一项任务: {next_name}...")

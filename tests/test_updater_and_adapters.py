@@ -304,3 +304,26 @@ class TestUpdaterAndAdapterSpecs(unittest.TestCase):
             mock_extract.assert_called_once()
             self.assertTrue(mock_extract.call_args.kwargs.get("verify_crc"))
             self.assertEqual(svc.get_tool_update_progress(tool.id)["status"], "completed")
+
+    def test_adapter_cli_options_preserve_label_and_deduplicate_same_alias(self):
+        from gab.adapters.registry import adapter_registry
+
+        zzz = adapter_registry.get_adapter_exact("zzzauto")
+        self.assertIsNotNone(zzz)
+        assert zzz is not None
+
+        summary = zzz.get_summary()
+        self.assertTrue(summary.get("cli_presets"))
+        cli_options = summary.get("cli_options") or []
+        by_flag = {opt["flag"]: opt for opt in cli_options}
+        self.assertIn("-o", by_flag)
+        self.assertEqual(by_flag["-o"].get("label"), "运行一条龙")
+        self.assertTrue(by_flag["-o"].get("default"))
+        self.assertIn("--hibernate", by_flag)
+        self.assertEqual(by_flag["--hibernate"].get("display"), "--hibernate")
+        self.assertEqual(by_flag["--hibernate"].get("label"), "完成后休眠")
+
+        inspected = zzz.inspect_cli_options(run_probe=False)
+        inspected_by_flag = {opt["flag"]: opt for opt in inspected["options"]}
+        self.assertEqual(inspected_by_flag["--hibernate"]["display"], "--hibernate")
+        self.assertEqual(inspected_by_flag["--hibernate"]["label"], "完成后休眠")

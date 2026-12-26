@@ -98,6 +98,82 @@ class ManagedToolActionRequest(BaseModel):
     representative_tool_id: str
 
 
+class OpenLocalToolsDirResponse(BaseModel):
+    success: bool
+    tools_dir: str
+
+
+class ManagedToolProcessSummary(BaseModel):
+    id: str
+    name: str
+    enabled: bool
+    execution_mode_override: str = ""
+    last_status: str = "idle"
+    last_run_time: Optional[str] = None
+    has_policy_override: bool = False
+    has_window_override: bool = False
+
+
+class ManagedToolUnitResponse(BaseModel):
+    group_key: str
+    game_id: str
+    display_name: str
+    adapter_id: str
+    root_dir: str
+    is_in_tools_dir: bool
+    cli_exec_path: str
+    gui_exec_path: str
+    web_ui_url: str
+    require_admin: bool
+    update: UpdateConfig
+    representative_tool_id: str
+    process_ids: List[str]
+    process_count: int
+    processes: List[ManagedToolProcessSummary]
+
+
+class ManagedToolListResponse(BaseModel):
+    success: bool
+    tools: List[ManagedToolUnitResponse]
+    managed_tools: List[ManagedToolUnitResponse]
+    count: int
+
+
+class ManagedToolSaveResponse(BaseModel):
+    success: bool
+    synced_tool_ids: List[str] = Field(default_factory=list)
+    root_dir: str = ""
+    tool_unit: Optional[ManagedToolUnitResponse] = None
+
+
+class ManagedToolDeleteResponse(BaseModel):
+    success: bool
+    deleted_tool_ids: List[str] = Field(default_factory=list)
+    deleted_count: int = 0
+    removed_queue_steps: int = 0
+    removed_schedules: int = 0
+
+
+class ToolSaveResponse(BaseModel):
+    success: bool
+    tool: Dict[str, Any]
+
+
+class ToolDeleteResponse(BaseModel):
+    success: bool
+
+
+class ToolBlackboxProfileResponse(BaseModel):
+    success: bool
+    tool: Dict[str, Any]
+    blackbox_status: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class ToolConfigSnapshotsResponse(BaseModel):
+    success: bool
+    snapshots: List[Dict[str, Any]] = Field(default_factory=list)
+
+
 @router.get("/api/tools/local-discovery/summary")
 def get_local_tools_summary():
     return get_local_tools_discovery_summary()
@@ -123,7 +199,11 @@ def import_local_discovered_tools(req: LocalDiscoveryImportRequest):
     return import_local_tools([item.model_dump() for item in req.items])
 
 
-@router.post("/api/tools/local-discovery/open-dir", dependencies=[Depends(require_local_request)])
+@router.post(
+    "/api/tools/local-discovery/open-dir",
+    dependencies=[Depends(require_local_request)],
+    response_model=OpenLocalToolsDirResponse,
+)
 def open_local_tools_directory():
     tools_dir = get_local_tools_dir()
     tools_dir.mkdir(parents=True, exist_ok=True)
@@ -151,13 +231,13 @@ def inspect_tool_cli_options(req: InspectCliRequest):
     )
 
 
-@router.get("/api/tools/managed")
+@router.get("/api/tools/managed", response_model=ManagedToolListResponse)
 def list_managed_tools(game_id: Optional[str] = None):
     units = tool_manager.list_managed_tools(game_id=game_id)
     return {"success": True, "tools": units, "managed_tools": units, "count": len(units)}
 
 
-@router.post("/api/tools/managed/save")
+@router.post("/api/tools/managed/save", response_model=ManagedToolSaveResponse)
 def save_managed_tool(req: ManagedToolSaveRequest):
     existing = config_manager.get_tool(req.representative_tool_id)
     if not existing:
@@ -175,6 +255,20 @@ def save_managed_tool(req: ManagedToolSaveRequest):
     if not result.get("tool_unit"):
         raise HTTPException(status_code=404, detail="未找到可保存的流程卡")
     return {"success": True, **result}
+
+
+@router.delete("/api/tools/managed", response_model=ManagedToolDeleteResponse)
+def delete_managed_tool(representative_tool_id: str):
+    res = tool_manager.delete_managed_tool(
+        representative_tool_id,
+        is_tool_running=runner_service.is_tool_running,
+    )
+    if not res.get("success"):
+        raise HTTPException(
+            status_code=int(res.get("status_code") or 400),
+            detail=str(res.get("error") or "删除托管工具组失败"),
+        )
+    return res
 
 
 @router.post("/api/tools/managed/check-update")
@@ -219,7 +313,7 @@ def get_tool_executable_icon(tool_id: str, size: int = 48, v: str = ""):
     )
 
 
-@router.post("/api/tools")
+@router.post("/api/tools", response_model=ToolSaveResponse)
 def save_tool_config(tool: ToolConfig):
     existing_tool = config_manager.get_tool(tool.id)
     old_root_dir = existing_tool.root_dir if existing_tool is not None else ""
@@ -256,7 +350,7 @@ def save_tool_config(tool: ToolConfig):
     return {"success": True, "tool": tool_dump}
 
 
-@router.delete("/api/tools/{tool_id}")
+@router.delete("/api/tools/{tool_id}", response_model=ToolDeleteResponse)
 def remove_tool_config(tool_id: str):
     if runner_service.is_tool_running(tool_id):
         raise HTTPException(status_code=400, detail="该工具正在运行中，请先停止后再删除")
@@ -299,7 +393,7 @@ def _ensure_tool_disk_writable(tool: ToolConfig, action_desc: str) -> None:
         )
 
 
-@router.post("/api/tools/{tool_id}/preset-sequence")
+@router.post("/api/tools/{tool_id}/preset-sequence", response_model=ToolSaveResponse)
 def save_tool_preset_sequence(tool_id: str, req: ToolPresetSequenceRequest):
     """保存或清除脚本卡片的非破坏性任务序列预设（仅写入 GAB 配置，不动工具磁盘源文件）"""
     tool = config_manager.get_tool(tool_id)
@@ -334,7 +428,7 @@ def save_tool_preset_sequence(tool_id: str, req: ToolPresetSequenceRequest):
     return {"success": True, "tool": tool_dump}
 
 
-@router.post("/api/tools/{tool_id}/blackbox-profile")
+@router.post("/api/tools/{tool_id}/blackbox-profile", response_model=ToolBlackboxProfileResponse)
 def capture_tool_blackbox_profile(tool_id: str, req: BlackboxProfileCaptureRequest):
     """只读捕获工具当前磁盘配置文件为卡片黑盒模板（运行前快照替换，结束后无损还原）"""
     tool = config_manager.get_tool(tool_id)
@@ -367,7 +461,7 @@ def capture_tool_blackbox_profile(tool_id: str, req: BlackboxProfileCaptureReque
     return {"success": True, "tool": tool_dump, "blackbox_status": blackbox_status}
 
 
-@router.delete("/api/tools/{tool_id}/blackbox-profile")
+@router.delete("/api/tools/{tool_id}/blackbox-profile", response_model=ToolBlackboxProfileResponse)
 def clear_tool_blackbox_profile(tool_id: str):
     """清除脚本卡片的黑盒配置模板（不动工具磁盘源文件）"""
     tool = config_manager.get_tool(tool_id)
@@ -397,7 +491,7 @@ def read_tool_config_file_slot(tool_id: str, key: str):
     return res
 
 
-@router.get("/api/tools/{tool_id}/config-snapshots")
+@router.get("/api/tools/{tool_id}/config-snapshots", response_model=ToolConfigSnapshotsResponse)
 def list_tool_config_snapshots(tool_id: str):
     tool = config_manager.get_tool(tool_id)
     if not tool:

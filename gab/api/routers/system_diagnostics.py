@@ -3,10 +3,10 @@
 
 import asyncio
 import os
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Body, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from gab.core.config import config_manager
 from gab.services.process_monitor import process_monitor_service
@@ -15,12 +15,46 @@ from gab.services.runner import runner_service
 
 router = APIRouter()
 
+DEFAULT_HISTORY_LOG_TAIL_BYTES = 256 * 1024
+MAX_HISTORY_LOG_TAIL_BYTES = 2 * 1024 * 1024
+MAX_HISTORY_LOG_FULL_BYTES = 8 * 1024 * 1024
+MAX_HISTORY_LOG_TAIL_LINES = 50000
+
 
 class DialogPickRequest(BaseModel):
     mode: str = "folder"
     initial_dir: str = ""
     title: str = ""
     filetypes: Optional[List[List[str]]] = None
+
+
+class DialogPickResponse(BaseModel):
+    success: bool
+    path: str = ""
+    error: Optional[str] = None
+
+
+class ProcessSummaryModel(BaseModel):
+    total_running: int = 0
+    total_memory_mb: float = 0.0
+
+
+class GameProcessesDataModel(BaseModel):
+    summary: ProcessSummaryModel = Field(default_factory=ProcessSummaryModel)
+    emulators: List[Dict[str, Any]] = Field(default_factory=list)
+    games: List[Dict[str, Any]] = Field(default_factory=list)
+    tools: List[Dict[str, Any]] = Field(default_factory=list)
+    others: List[Dict[str, Any]] = Field(default_factory=list)
+    tool_presence: Dict[str, Any] = Field(default_factory=dict)
+
+
+class GameProcessesResponse(BaseModel):
+    success: bool = True
+    data: GameProcessesDataModel
+    cached: bool = False
+    stale: bool = False
+    refreshing: bool = False
+    updated_at: float = 0.0
 
 
 class KillProcessRequest(BaseModel):
@@ -32,11 +66,90 @@ class KillProcessRequest(BaseModel):
     emu_dir: Optional[str] = ""
 
 
+class KillProcessResponse(BaseModel):
+    success: bool
+    message: Optional[str] = None
+    error: Optional[str] = None
+
+
 class KillAllGamesRequest(BaseModel):
     additional_names: Optional[List[str]] = None
 
 
-@router.post("/api/dialog/pick", dependencies=[Depends(require_local_request)])
+class KillAllGamesResponse(BaseModel):
+    success: bool
+    killed_count: int = 0
+    killed_processes: List[str] = Field(default_factory=list)
+    message: str = ""
+
+
+class SimpleSuccessResponse(BaseModel):
+    success: bool = True
+
+
+class HistoryLogResponse(BaseModel):
+    success: bool
+    run_id: str
+    tool_name: str = ""
+    start_time: str = ""
+    status: str = ""
+    duration_seconds: float = 0.0
+    command_line: str = ""
+    log_path: str = ""
+    path: str = ""
+    content: str = ""
+    truncated: bool = False
+    total_bytes: int = 0
+    returned_bytes: int = 0
+    error: Optional[str] = None
+
+
+class OpenHistoryLogResponse(BaseModel):
+    success: bool
+    message: Optional[str] = None
+    error: Optional[str] = None
+
+
+def _read_bounded_tail_utf8(
+    log_path: str,
+    max_bytes: int,
+    tail_lines: Optional[int] = None,
+) -> Tuple[str, bool, int, int]:
+    """从文件尾部安全按 UTF-8 字符边界读取有界日志，避免大日志文件撑爆内存"""
+    total_bytes = os.path.getsize(log_path)
+    capped_bytes = max(1, max_bytes)
+    truncated = total_bytes > capped_bytes
+
+    with open(log_path, "rb") as f:
+        if truncated:
+            offset = total_bytes - capped_bytes
+            f.seek(offset)
+            raw = f.read(capped_bytes)
+            # 跳过落入多字节 UTF-8 字符中间的续字节 (10xxxxxx)，保证解码边界干净
+            skip = 0
+            raw_len = len(raw)
+            while skip < raw_len and (raw[skip] & 0xC0) == 0x80:
+                skip += 1
+            if skip > 0:
+                raw = raw[skip:]
+        else:
+            raw = f.read()
+
+    returned_bytes = len(raw)
+    content = raw.decode("utf-8", errors="replace")
+
+    if tail_lines is not None and tail_lines > 0:
+        line_limit = min(tail_lines, MAX_HISTORY_LOG_TAIL_LINES)
+        lines = content.splitlines(keepends=True)
+        if len(lines) > line_limit:
+            content = "".join(lines[-line_limit:])
+            truncated = True
+            returned_bytes = len(content.encode("utf-8"))
+
+    return content, truncated, total_bytes, returned_bytes
+
+
+@router.post("/api/dialog/pick", dependencies=[Depends(require_local_request)], response_model=DialogPickResponse)
 async def open_native_file_dialog(req: DialogPickRequest):
     """调用 Windows 原生文件夹/文件选择对话框（异步线程池执行，避免阻塞事件循环）"""
     def _open_tk() -> Dict[str, Any]:
@@ -73,22 +186,25 @@ async def open_native_file_dialog(req: DialogPickRequest):
         return {"success": False, "path": "", "error": "文件选择超时"}
 
 
-@router.get("/api/system/game-processes")
-def get_system_game_processes():
-    """实时扫描检测模拟器、游戏客户端与自动化脚本进程的运行状态与内存消耗"""
-    target_names = process_monitor_service.get_target_process_names(
-        configured_tools=config_manager.config.tools,
-        configured_games=config_manager.config.games,
+@router.get("/api/system/game-processes", response_model=GameProcessesResponse)
+async def get_system_game_processes(refresh: bool = False):
+    """非阻塞返回最新缓存的模拟器、游戏客户端与自动化脚本进程快照（后台单飞刷新）"""
+    data, meta = process_monitor_service.get_cached_snapshot_with_meta(
+        configured_tools=list(config_manager.config.tools),
+        configured_games=list(config_manager.config.games),
+        force_refresh=refresh,
     )
-    data = process_monitor_service.scan_active_processes(
-        target_names=target_names,
-        configured_tools=config_manager.config.tools,
-        configured_games=config_manager.config.games,
-    )
-    return {"success": True, "data": data}
+    return {
+        "success": True,
+        "data": data,
+        "cached": bool(meta.get("cached", False)),
+        "stale": bool(meta.get("stale", False)),
+        "refreshing": bool(meta.get("refreshing", False)),
+        "updated_at": float(meta.get("updated_at", 0.0)),
+    }
 
 
-@router.post("/api/system/kill-process")
+@router.post("/api/system/kill-process", response_model=KillProcessResponse)
 def kill_single_process(req: KillProcessRequest):
     """强行终止指定的进程 (PID、进程名或 ADB 模拟器内包名)"""
     res = process_monitor_service.kill_process(
@@ -102,7 +218,7 @@ def kill_single_process(req: KillProcessRequest):
     return res
 
 
-@router.post("/api/system/kill-all-games")
+@router.post("/api/system/kill-all-games", response_model=KillAllGamesResponse)
 def kill_all_game_processes(req: Optional[KillAllGamesRequest] = Body(default=None)):
     """一键清理并强行终止所有相关的游戏客户端与模拟器残余进程"""
     additional_names = req.additional_names if req else None
@@ -111,27 +227,32 @@ def kill_all_game_processes(req: Optional[KillAllGamesRequest] = Body(default=No
     return res
 
 
-@router.post("/api/logs/clear")
+@router.post("/api/logs/clear", response_model=SimpleSuccessResponse)
 def clear_global_logs():
     runner_service.clear_global_logs()
     return {"success": True}
 
 
-@router.post("/api/anomalies/clear")
+@router.post("/api/anomalies/clear", response_model=SimpleSuccessResponse)
 def clear_anomaly_reports():
     config_manager.clear_anomalies()
     return {"success": True}
 
 
-@router.get("/api/history/{run_id}/log")
-def get_history_task_log(run_id: str):
-    """获取指定运行记录留档的完整终端监控日志"""
+@router.get("/api/history/{run_id}/log", response_model=HistoryLogResponse)
+def get_history_task_log(
+    run_id: str,
+    tail_bytes: int = DEFAULT_HISTORY_LOG_TAIL_BYTES,
+    tail_lines: Optional[int] = None,
+    full: bool = False,
+):
+    """获取指定运行记录留档的有界终端监控日志（默认读取尾部 256KB，按 UTF-8 字符边界安全截断）"""
     history = config_manager.load_history(200)
     target = next((item for item in history if item.get("run_id") == run_id), None)
     if not target:
         raise HTTPException(status_code=404, detail="未找到指定的历史运行记录")
 
-    log_path = target.get("log_file", "")
+    log_path = str(target.get("log_file") or "")
     if not log_path or not os.path.exists(log_path):
         return {
             "success": False,
@@ -140,13 +261,26 @@ def get_history_task_log(run_id: str):
             "start_time": target.get("start_time", ""),
             "status": target.get("status", ""),
             "duration_seconds": target.get("duration_seconds", 0),
+            "command_line": target.get("command_line", ""),
             "log_path": log_path,
+            "path": log_path,
             "content": f"[系统提示] 本次运行记录 ({run_id}) 未找到物理日志文件或已被清理。\n任务: {target.get('tool_name')} | 状态: {target.get('status')} | 耗时: {target.get('duration_seconds')}s\n命令行: {target.get('command_line')}",
+            "truncated": False,
+            "total_bytes": 0,
+            "returned_bytes": 0,
         }
 
+    effective_max_bytes = (
+        MAX_HISTORY_LOG_FULL_BYTES
+        if full
+        else max(1, min(tail_bytes, MAX_HISTORY_LOG_TAIL_BYTES))
+    )
     try:
-        with open(log_path, "r", encoding="utf-8", errors="replace") as f:
-            content = f.read()
+        content, truncated, total_bytes, returned_bytes = _read_bounded_tail_utf8(
+            log_path,
+            max_bytes=effective_max_bytes,
+            tail_lines=tail_lines,
+        )
         return {
             "success": True,
             "run_id": run_id,
@@ -156,13 +290,32 @@ def get_history_task_log(run_id: str):
             "duration_seconds": target.get("duration_seconds", 0),
             "command_line": target.get("command_line", ""),
             "log_path": log_path,
+            "path": log_path,
             "content": content,
+            "truncated": truncated,
+            "total_bytes": total_bytes,
+            "returned_bytes": returned_bytes,
         }
     except Exception as e:
-        return {"success": False, "run_id": run_id, "error": f"读取日志文件失败: {e}"}
+        return {
+            "success": False,
+            "run_id": run_id,
+            "tool_name": target.get("tool_name", ""),
+            "start_time": target.get("start_time", ""),
+            "status": target.get("status", ""),
+            "duration_seconds": target.get("duration_seconds", 0),
+            "command_line": target.get("command_line", ""),
+            "log_path": log_path,
+            "path": log_path,
+            "content": "",
+            "truncated": False,
+            "total_bytes": 0,
+            "returned_bytes": 0,
+            "error": f"读取日志文件失败: {e}",
+        }
 
 
-@router.post("/api/history/{run_id}/open-file", dependencies=[Depends(require_local_request)])
+@router.post("/api/history/{run_id}/open-file", dependencies=[Depends(require_local_request)], response_model=OpenHistoryLogResponse)
 def open_history_log_in_editor(run_id: str):
     """在 Windows 系统默认文本编辑器中直接打开该运行记录的留档日志文件"""
     history = config_manager.load_history(200)

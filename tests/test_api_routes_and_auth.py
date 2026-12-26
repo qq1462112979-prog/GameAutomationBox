@@ -250,6 +250,28 @@ class TestAdaptersAndScheduleRouters(unittest.TestCase):
             r_q = client.post("/api/queues", json=TaskQueueConfig(id="q_ut", name="UT Queue").model_dump())
             self.assertEqual(r_q.status_code, 200)
 
+            r_q2 = client.post("/api/queues", json=TaskQueueConfig(id="q_ut_2", name="UT Queue 2").model_dump())
+            self.assertEqual(r_q2.status_code, 200)
+
+            r_q_bad = client.delete("/api/queues/bad!id")
+            self.assertEqual(r_q_bad.status_code, 400)
+
+            r_q_miss = client.delete("/api/queues/nonexistent_q")
+            self.assertEqual(r_q_miss.status_code, 404)
+
+            with patch.object(scheduler_service, "get_queue_state", return_value={"running": True, "queue_id": "q_ut_2"}):
+                r_q_busy = client.delete("/api/queues/q_ut_2")
+                self.assertEqual(r_q_busy.status_code, 409)
+
+            with patch.object(scheduler_service, "get_queue_state", return_value={"running": False}):
+                r_q_del = client.delete("/api/queues/q_ut_2")
+                self.assertEqual(r_q_del.status_code, 200)
+                self.assertIsNone(config_manager.get_queue("q_ut_2"))
+                if len(config_manager.config.queues) == 1:
+                    only_id = config_manager.config.queues[0].id
+                    r_q_last = client.delete(f"/api/queues/{only_id}")
+                    self.assertEqual(r_q_last.status_code, 400)
+
             r_s = client.post(
                 "/api/schedules",
                 json=ScheduleItem(id="sched_ut", name="UT Sched", sync_to_windows=False).model_dump(),

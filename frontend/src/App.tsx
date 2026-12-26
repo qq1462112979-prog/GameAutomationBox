@@ -1,18 +1,7 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { OpticalSlideView } from "./optical/react/index.js";
 import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import {
-  Activity,
-  ChevronLeft,
-  Cpu,
   LayoutDashboard,
-  ListChecks,
-  PanelLeftClose,
-  PanelLeftOpen,
   RefreshCw,
   Settings,
   SlidersHorizontal,
@@ -21,6 +10,7 @@ import {
   Zap,
 } from "lucide-react";
 import { exitGab, notifyTray } from "./api/client.js";
+import type { NavView } from "./api/types.js";
 import {
   ContextMenuProvider,
   buildEditableContextMenuItems,
@@ -29,121 +19,141 @@ import {
   type ContextMenuItem,
 } from "./components/common/ContextMenu.js";
 import { DashboardView } from "./components/dashboard/DashboardView.js";
+import { DiagnosticsRail } from "./components/diagnostics/DiagnosticsRail.js";
+import { HistoryLogDrawer } from "./components/diagnostics/HistoryLogDrawer.js";
 import {
-  DiagnosticsRail,
-  type ConfirmRequest,
-} from "./components/diagnostics/DiagnosticsRail.js";
+  ModalShell,
+  useConfirm,
+  useToast,
+} from "./components/overlay/index.js";
 import { SettingsView } from "./components/settings/SettingsView.js";
-import {
-  ConfirmDialog,
-  type ConfirmDialogSecondaryAction,
-  type ConfirmDialogTone,
-} from "./components/shell/ConfirmDialog.js";
-import { LeftNav } from "./components/shell/LeftNav.js";
 import { RemoteAuthModal } from "./components/shell/RemoteAuthModal.js";
 import { ShutdownBanner } from "./components/shell/ShutdownBanner.js";
 import { TopBar } from "./components/shell/TopBar.js";
 import { ToolsWorkspaceView } from "./components/tools/ToolsWorkspaceView.js";
+import { ScrollEdgeFade } from "./components/ui/index.js";
 import { WebuiView } from "./components/webui/WebuiView.js";
-import { closeTauriWindow } from "./lib/tauri.js";
 import {
-  STORAGE_SIDEBAR_COLLAPSED,
-  usePersistedBoolean,
-} from "./lib/uiMemory.js";
+  buildCloseWindowPrompt,
+  buildExitActiveTasksPrompt,
+  closeTauriWindow,
+  normalizeCloseBehavior,
+} from "./lib/tauri.js";
 import {
-  useGabStore,
-  type RightRailTab,
-} from "./store/realtimeStore.js";
+  configStore,
+  openSettingsTab,
+  openWebuiForTool,
+  runtimeStore,
+  setActiveTab,
+  useActiveTab,
+  useAppMeta,
+  useRuntimeSelector,
+  useSettings,
+  useUiSelector,
+  wsBridge,
+} from "./store/index.js";
 
 export const ACTIVE_VIEW_STORAGE_KEY = "gab_next_active_view";
 export const RAIL_OPEN_STORAGE_KEY = "gab_next_rail_open";
 
-interface AppConfirmRequest {
-  title: string;
-  message: string;
-  confirmLabel: string;
-  tone: ConfirmDialogTone;
-  details?: string[];
-  secondaryAction?: ConfirmDialogSecondaryAction;
-  onConfirm: () => void | Promise<void>;
+const DEFAULT_TERMINAL_FONT_SIZE = 13;
+const MIN_TERMINAL_FONT_SIZE = 10;
+const MAX_TERMINAL_FONT_SIZE = 20;
+
+function isNavView(value: string): value is NavView {
+  return (
+    value === "dashboard" ||
+    value === "tools" ||
+    value === "webui" ||
+    value === "settings"
+  );
 }
 
-interface RailQuickAction {
-  tab: RightRailTab;
-  label: string;
-  icon: ReactNode;
+function normalizeUiDensity(value: unknown): "compact" | "standard" | "comfortable" {
+  const raw = typeof value === "string" ? value.trim().toLowerCase() : "";
+  if (raw === "compact") return "compact";
+  if (raw === "standard") return "standard";
+  return "comfortable";
 }
 
-const RAIL_QUICK_ACTIONS: readonly RailQuickAction[] = [
-  {
-    tab: "all",
-    label: "全部监控",
-    icon: <ListChecks className="h-4 w-4" aria-hidden="true" />,
-  },
-  {
-    tab: "processes",
-    label: "进程监控",
-    icon: <Cpu className="h-4 w-4" aria-hidden="true" />,
-  },
-  {
-    tab: "terminal",
-    label: "终端日志",
-    icon: <Terminal className="h-4 w-4" aria-hidden="true" />,
-  },
-  {
-    tab: "diagnostics",
-    label: "异常诊断",
-    icon: <Activity className="h-4 w-4" aria-hidden="true" />,
-  },
-];
-
-const LEGACY_RAIL_TAB: Record<RightRailTab, string> = {
-  all: "all",
-  processes: "procs",
-  terminal: "monitor",
-  diagnostics: "diagnostics",
-};
+function normalizeTerminalFontSize(value: unknown): number {
+  const parsed =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && value.trim()
+        ? Number(value)
+        : Number.NaN;
+  if (!Number.isFinite(parsed)) return DEFAULT_TERMINAL_FONT_SIZE;
+  return Math.min(
+    MAX_TERMINAL_FONT_SIZE,
+    Math.max(MIN_TERMINAL_FONT_SIZE, Math.round(parsed)),
+  );
+}
 
 function AppShell() {
-  const {
-    state,
-    activeView,
-    setActiveView,
-    settingsSubTab,
-    openSettingsTab,
-    refreshState,
-    rightRailTab,
-    rightRailCollapsed,
-    rightRailWide,
-    setRightRailCollapsed,
-    focusRightSection,
-  } = useGabStore();
+  const activeTab = useActiveTab();
+  const rightRailOpen = useUiSelector((s) => s.rightRailOpen);
+  const settings = useSettings();
+  const appMeta = useAppMeta();
+  const trayStatus = useRuntimeSelector((s) => s.trayStatus);
+
   const { openMenu } = useContextMenu();
+  const confirm = useConfirm();
+  const toast = useToast();
+
   const mainRef = useRef<HTMLElement | null>(null);
+  const [historyRunId, setHistoryRunId] = useState<string | null>(null);
+  const [closeAskOpen, setCloseAskOpen] = useState(false);
+  const [closeAskBusy, setCloseAskBusy] = useState(false);
 
-  const [sidebarCollapsed, setSidebarCollapsed] = usePersistedBoolean(
-    STORAGE_SIDEBAR_COLLAPSED,
-    false
-  );
-  const [confirmRequest, setConfirmRequest] = useState<AppConfirmRequest | null>(
-    null
-  );
-  const [confirmBusy, setConfirmBusy] = useState(false);
+  // Mark the document as the desktop shell (locks root viewport scroll; /m mobile untouched).
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const root = document.documentElement;
+    root.dataset.gabShell = "desktop";
+    return () => {
+      delete root.dataset.gabShell;
+    };
+  }, []);
 
-  // Preserve the legacy rail-open storage flag consumed by older shells.
+  // Bootstrap stores + WebSocket bridge once on mount, tear down cleanly on unmount.
+  useEffect(() => {
+    let disposed = false;
+    void (async () => {
+      const ok = await wsBridge.bootstrap();
+      if (!disposed && ok) {
+        void configStore.refreshAll().catch(() => {});
+      }
+    })();
+
+    return () => {
+      disposed = true;
+      wsBridge.stop();
+    };
+  }, []);
+
+  // Sync persisted UI density & terminal font size onto document root.
+  const settingsUiDensity = settings.ui_density;
+  const settingsTerminalFontSize = settings.terminal_font_size;
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const root = document.documentElement;
+    root.dataset.uiDensity = normalizeUiDensity(settingsUiDensity);
+    const fontSize = normalizeTerminalFontSize(settingsTerminalFontSize);
+    root.style.setProperty("--gab-terminal-font-size", `${fontSize}px`);
+    root.style.setProperty("--terminal-font-size", `${fontSize}px`);
+  }, [settingsUiDensity, settingsTerminalFontSize]);
+
+  // Preserve the legacy rail-open storage flag consumed by older shells/tests.
   useEffect(() => {
     try {
-      window.localStorage.setItem(
-        RAIL_OPEN_STORAGE_KEY,
-        String(!rightRailCollapsed)
-      );
+      window.localStorage.setItem(RAIL_OPEN_STORAGE_KEY, String(rightRailOpen));
     } catch {
       // localStorage unavailable: keep in-memory rail state only.
     }
-  }, [rightRailCollapsed]);
+  }, [rightRailOpen]);
 
-  // Reset the scroll container whenever the active view changes to avoid
-  // carrying the previous view's scroll offset into a newly opened view.
+  // Reset main scroll position whenever the active view changes.
   useEffect(() => {
     try {
       mainRef.current?.scrollTo?.({ top: 0 });
@@ -157,10 +167,9 @@ function AppShell() {
         // Ignore environments that do not implement window scrolling.
       }
     }
-  }, [activeView]);
+  }, [activeTab]);
 
-  // Global context-menu dispatcher. Specific workspace cards/steps can call
-  // `event.preventDefault()` in their own handlers to take priority.
+  // Global context-menu dispatcher (specific cards/steps can preventDefault() to take priority).
   useEffect(() => {
     const handleContextMenu = (event: MouseEvent) => {
       if (event.defaultPrevented) return;
@@ -170,7 +179,6 @@ function AppShell() {
         return;
       }
 
-      // 100% takeover: suppress native WebView/browser context menu everywhere.
       event.preventDefault();
 
       const editable = isEditableContextTarget(event.target);
@@ -190,20 +198,28 @@ function AppShell() {
           hint: "同步",
           icon: <RefreshCw className={iconClass} aria-hidden="true" />,
           onSelect: () => {
-            void refreshState();
+            void configStore
+              .refreshAll()
+              .then(() => runtimeStore.refreshRuntime())
+              .then(() => {
+                toast.success("状态已刷新");
+              })
+              .catch(() => {
+                toast.error("刷新状态失败");
+              });
           },
         },
         {
           id: "workspace-dashboard",
           label: "前往控制台",
           icon: <LayoutDashboard className={iconClass} aria-hidden="true" />,
-          onSelect: () => setActiveView("dashboard"),
+          onSelect: () => setActiveTab("dashboard"),
         },
         {
           id: "workspace-tools",
           label: "前往脚本库",
           icon: <Terminal className={iconClass} aria-hidden="true" />,
-          onSelect: () => setActiveView("tools"),
+          onSelect: () => setActiveTab("tools"),
         },
         {
           id: "workspace-adapters",
@@ -223,16 +239,6 @@ function AppShell() {
           icon: <Smartphone className={iconClass} aria-hidden="true" />,
           onSelect: () => openSettingsTab("remote"),
         },
-        {
-          id: "workspace-sidebar",
-          label: sidebarCollapsed ? "展开左侧导航栏" : "收起左侧导航栏",
-          icon: sidebarCollapsed ? (
-            <PanelLeftOpen className={iconClass} aria-hidden="true" />
-          ) : (
-            <PanelLeftClose className={iconClass} aria-hidden="true" />
-          ),
-          onSelect: () => setSidebarCollapsed((prev) => !prev),
-        },
       ];
 
       openMenu(event, items, {
@@ -246,52 +252,39 @@ function AppShell() {
 
     document.addEventListener("contextmenu", handleContextMenu);
     return () => document.removeEventListener("contextmenu", handleContextMenu);
-  }, [
-    openMenu,
-    refreshState,
-    setActiveView,
-    openSettingsTab,
-    setSidebarCollapsed,
-    sidebarCollapsed,
-  ]);
+  }, [openMenu, toast]);
 
-  const anomalyCount = (state.anomalies ?? []).length;
-  const handleToggleSidebar = useCallback(() => {
-    setSidebarCollapsed((prev) => !prev);
-  }, [setSidebarCollapsed]);
-
-  const handleQuickRailAction = useCallback(
-    (tab: RightRailTab) => {
-      try {
-        window.localStorage.setItem("gab_next_right_tab", LEGACY_RAIL_TAB[tab]);
-      } catch {
-        // localStorage unavailable: tab switches in-memory only.
-      }
-      focusRightSection(tab);
-    },
-    [focusRightSection]
-  );
-
-  const handleRequestConfirm = useCallback((request: ConfirmRequest) => {
-    setConfirmRequest({
-      title: request.title,
-      message: request.message,
-      confirmLabel: request.confirmText ?? "确认",
-      tone: request.isDanger ? "danger" : "warning",
-      onConfirm: request.onConfirm,
-    });
+  const handleNavigateTab = useCallback((tab: string) => {
+    if (isNavView(tab)) {
+      setActiveTab(tab);
+      return;
+    }
+    if (tab === "remote" || tab === "adapters" || tab === "general") {
+      openSettingsTab(tab);
+    }
   }, []);
 
-  const handleAskClose = useCallback(() => {
-    const behavior = state.config?.settings?.close_to_tray_behavior;
-    const trayActive = Boolean(state.tray_status?.active);
+  const handleOpenHistoryLog = useCallback((runId: string) => {
+    const trimmed = runId.trim();
+    if (!trimmed) return;
+    setHistoryRunId(trimmed);
+  }, []);
 
+  const handleOpenWebui = useCallback((toolId: string) => {
+    openWebuiForTool(toolId);
+  }, []);
+
+  const trayActive = Boolean(trayStatus.active || appMeta.trayStatus.active);
+
+  const handleAskClose = useCallback(async () => {
+    const behavior = normalizeCloseBehavior(settings.close_to_tray_behavior);
     if (behavior === "exit") {
-      setConfirmRequest({
-        title: "确认彻底退出 GAB",
-        message:
-          "当前仍有自动化任务或序列正在运行。确定要中止任务并彻底退出 GameAutomationBox 吗？",
-        confirmLabel: "停止任务并退出",
+      const prompt = buildExitActiveTasksPrompt();
+      const confirmed = await confirm({
+        title: prompt.title,
+        description: prompt.message,
+        confirmLabel: prompt.confirmText,
+        cancelLabel: prompt.cancelText,
         tone: "danger",
         onConfirm: async () => {
           try {
@@ -302,202 +295,161 @@ function AppShell() {
           await closeTauriWindow();
         },
       });
+      if (!confirmed) return;
       return;
     }
 
-    setConfirmRequest({
-      title: "退出 GAB 控制台？",
-      message:
-        "关闭桌面窗口前，请选择彻底退出 GAB（停止正在运行的工具并关闭后端），或仅关闭当前窗口。",
-      confirmLabel: "彻底退出 GAB",
-      tone: "warning",
-      secondaryAction: {
-        label: trayActive ? "最小化到托盘" : "仅关闭窗口",
-        onClick: () => {
-          setConfirmRequest(null);
-          if (trayActive) {
-            void notifyTray("minimized_to_tray").catch(() => {});
-          }
-          void closeTauriWindow();
-        },
-      },
-      onConfirm: async () => {
-        try {
-          await exitGab(true);
-        } catch {
-          // Backend may close before responding; still close the desktop window.
-        }
-        await closeTauriWindow();
-      },
-    });
-  }, [
-    state.config?.settings?.close_to_tray_behavior,
-    state.tray_status?.active,
-  ]);
+    setCloseAskOpen(true);
+  }, [confirm, settings.close_to_tray_behavior]);
 
-  const handleCancelConfirm = useCallback(() => {
-    if (confirmBusy) return;
-    setConfirmRequest(null);
-  }, [confirmBusy]);
-
-  const handleConfirm = useCallback(async () => {
-    if (!confirmRequest || confirmBusy) return;
-    setConfirmBusy(true);
-    try {
-      await confirmRequest.onConfirm();
-    } catch {
-      // Action handlers surface their own errors via toast.
-    } finally {
-      setConfirmBusy(false);
-      setConfirmRequest(null);
+  const handleCloseToTray = useCallback(async () => {
+    if (closeAskBusy) return;
+    setCloseAskOpen(false);
+    if (trayActive) {
+      void notifyTray("minimized_to_tray").catch(() => {});
     }
-  }, [confirmRequest, confirmBusy]);
+    await closeTauriWindow();
+  }, [closeAskBusy, trayActive]);
+
+  const handleConfirmExitGab = useCallback(async () => {
+    if (closeAskBusy) return;
+    setCloseAskBusy(true);
+    try {
+      try {
+        await exitGab(true);
+      } catch {
+        // Backend may close before responding; still close the desktop window.
+      }
+      await closeTauriWindow();
+    } finally {
+      setCloseAskBusy(false);
+      setCloseAskOpen(false);
+    }
+  }, [closeAskBusy]);
+
+  const closeAskPrompt = buildCloseWindowPrompt(trayActive);
 
   return (
-    <>
+    <div className="relative flex h-dvh w-full flex-col overflow-hidden bg-canvas">
       <TopBar
-        onNavigate={setActiveView}
-        onOpenRemote={() => openSettingsTab("remote")}
+        onNavigate={setActiveTab}
         onAskClose={handleAskClose}
       />
 
       <div
         id="optical-viewport"
-        className="flex min-h-[calc(100dvh_-_3rem)] flex-col"
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
       >
-        <ShutdownBanner />
-
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row lg:items-stretch">
-          <LeftNav
-            activeView={activeView}
-            onNavigate={setActiveView}
-            collapsed={sidebarCollapsed}
-            onToggleCollapse={handleToggleSidebar}
-          />
-
-          <main
-            ref={mainRef}
-            className="gab-workspace-main min-w-0 flex-1 lg:h-[calc(100dvh_-_3rem)] lg:overflow-y-auto"
-          >
-            <div
-              key={activeView}
-              className="gab-view-enter min-w-0"
-              data-active-view={activeView}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden lg:flex-row">
+          <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
+            <main
+              ref={mainRef}
+              className="gab-workspace-main gab-scroll-thin gab-scroll-stable min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto lg:h-full"
             >
-              {activeView === "dashboard" ? (
-                <DashboardView onNavigate={setActiveView} />
-              ) : activeView === "tools" ? (
-                <ToolsWorkspaceView />
-              ) : activeView === "webui" ? (
-                <WebuiView />
-              ) : (
-                <SettingsView
-                  key={settingsSubTab}
-                  initialTab={settingsSubTab}
-                />
-              )}
-            </div>
-          </main>
-
-          <div
-            className={`min-w-0 shrink-0 transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-              rightRailCollapsed
-                ? "w-full lg:w-[44px]"
-                : rightRailWide
-                  ? "w-full lg:max-w-[48vw] lg:w-[540px] xl:w-[600px]"
-                  : "w-full lg:max-w-[48vw] lg:w-[400px] xl:w-[440px]"
-            }`}
-            data-rail-collapsed={rightRailCollapsed ? "true" : "false"}
-            data-rail-wide={rightRailWide ? "true" : "false"}
-          >
-            {rightRailCollapsed ? (
-              <aside
-                aria-label="折叠的右侧诊断栏"
-                className="flex w-full min-w-0 shrink-0 flex-row items-center gap-1 bg-surface-1 px-2 py-2 lg:h-[calc(100dvh_-_3rem)] lg:w-[44px] lg:flex-col lg:px-0 lg:py-3"
-              >
-                <button
-                  type="button"
-                  aria-label="展开右侧诊断栏"
-                  title="展开右侧诊断栏"
-                  onClick={() => setRightRailCollapsed(false)}
-                  className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full"
-                >
-                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-                </button>
-                <div
-                  className="mx-1 h-5 w-px shrink-0 bg-divider lg:mx-0 lg:my-1 lg:h-px lg:w-5"
-                  aria-hidden="true"
-                />
-                {RAIL_QUICK_ACTIONS.map((action) => {
-                  const active = rightRailTab === action.tab;
-                  return (
-                    <button
-                      key={action.tab}
-                      type="button"
-                      aria-label={action.label}
-                      title={action.label}
-                      aria-pressed={active}
-                      onClick={() => handleQuickRailAction(action.tab)}
-                      className={`inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-opt-sm transition-colors duration-150 ${
-                        active
-                          ? "bg-accent-bg text-ink-primary"
-                          : "text-ink-muted hover:bg-surface-2 hover:text-ink-primary"
-                      }`}
-                    >
-                      {action.icon}
-                    </button>
-                  );
-                })}
-                {anomalyCount > 0 ? (
-                  <span
-                    className="optical-tabular inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-status-danger/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-status-danger lg:mt-1"
-                    title={`${anomalyCount} 条异常`}
-                    aria-label={`${anomalyCount} 条异常`}
-                  >
-                    {anomalyCount > 99 ? "99+" : anomalyCount}
-                  </span>
-                ) : null}
-                <span className="hidden min-w-0 select-none text-[11px] font-medium tracking-[0.2em] text-ink-secondary [writing-mode:vertical-rl] lg:mt-1 lg:block">
-                  监控诊断
-                </span>
-              </aside>
-            ) : null}
-
-            <div
-              className={
-                rightRailCollapsed
-                  ? "hidden"
-                  : "min-w-0 lg:sticky lg:top-12 lg:h-[calc(100dvh_-_3rem)] lg:w-full lg:overflow-hidden"
-              }
-              data-testid={
-                rightRailCollapsed ? undefined : "gab-diagnostics-rail"
-              }
+              <ShutdownBanner />
+            <OpticalSlideView
+              activeKey={activeTab}
+              order={["dashboard", "tools", "webui", "settings"]}
+              className="min-w-0"
+              paneClassName="min-w-0"
             >
-              <DiagnosticsRail
-                key={rightRailTab}
-                onRequestConfirm={handleRequestConfirm}
-              />
-            </div>
+              <div className="min-w-0" data-active-view={activeTab}>
+                {activeTab === "dashboard" ? (
+                  <DashboardView
+                    onOpenHistoryLog={handleOpenHistoryLog}
+                    onNavigateTab={handleNavigateTab}
+                  />
+                ) : activeTab === "tools" ? (
+                  <ToolsWorkspaceView onOpenWebui={handleOpenWebui} />
+                ) : activeTab === "webui" ? (
+                  <WebuiView />
+                ) : (
+                  <SettingsView />
+                )}
+              </div>
+            </OpticalSlideView>
+            </main>
+            <ScrollEdgeFade
+              targetRef={mainRef}
+              topHeight={84}
+              bottomHeight={48}
+            />
           </div>
+
+          <DiagnosticsRail onOpenHistoryLog={handleOpenHistoryLog} />
         </div>
       </div>
 
-      <ConfirmDialog
-        open={confirmRequest !== null}
-        title={confirmRequest?.title ?? ""}
-        description={confirmRequest?.message ?? ""}
-        details={confirmRequest?.details}
-        confirmLabel={confirmRequest?.confirmLabel ?? "确认"}
-        tone={confirmRequest?.tone ?? "warning"}
-        secondaryAction={confirmRequest?.secondaryAction}
-        busy={confirmBusy}
-        onConfirm={() => {
-          void handleConfirm();
-        }}
-        onCancel={handleCancelConfirm}
+      <HistoryLogDrawer
+        runId={historyRunId}
+        onClose={() => setHistoryRunId(null)}
       />
+
+      <ModalShell
+        open={closeAskOpen}
+        onClose={() => {
+          if (!closeAskBusy) setCloseAskOpen(false);
+        }}
+        size="sm"
+        variant="frosted"
+        role="alertdialog"
+        ariaLabel={closeAskPrompt.title}
+        hideCloseButton
+        busy={closeAskBusy}
+        header={null}
+        bodyClassName="p-5"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={closeAskBusy}
+              onClick={() => setCloseAskOpen(false)}
+              className="optical-btn-ghost inline-flex h-8 cursor-pointer items-center justify-center whitespace-nowrap rounded-full px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {closeAskPrompt.cancelText}
+            </button>
+            <button
+              type="button"
+              disabled={closeAskBusy}
+              onClick={() => {
+                void handleCloseToTray();
+              }}
+              className="optical-btn-tonal inline-flex h-8 cursor-pointer items-center justify-center whitespace-nowrap rounded-full px-3.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {closeAskPrompt.altText || "最小化到托盘"}
+            </button>
+            <button
+              type="button"
+              disabled={closeAskBusy}
+              onClick={() => {
+                void handleConfirmExitGab();
+              }}
+              className="inline-flex h-8 cursor-pointer items-center justify-center whitespace-nowrap rounded-full bg-[var(--gab-status-danger-bg)] px-3.5 text-xs font-medium text-[var(--gab-status-danger-fg)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {closeAskBusy ? "退出中…" : closeAskPrompt.confirmText}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-2.5">
+          <div className="flex items-center gap-2.5">
+            <span
+              className="optical-toast-dot shrink-0"
+              data-type="error"
+              aria-hidden="true"
+            />
+            <h2 className="optical-display-cjk text-sm font-semibold text-ink-primary">
+              {closeAskPrompt.title}
+            </h2>
+          </div>
+          <p className="text-xs leading-relaxed text-ink-secondary">
+            {closeAskPrompt.message}
+          </p>
+        </div>
+      </ModalShell>
+
       <RemoteAuthModal />
-    </>
+    </div>
   );
 }
 

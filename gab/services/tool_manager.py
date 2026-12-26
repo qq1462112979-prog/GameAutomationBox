@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import os
-from typing import Any, Dict, List, Optional, Set, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
 
 from gab.core.config import config_manager
 from gab.core.models import ToolConfig, UpdateConfig
@@ -348,6 +348,82 @@ class ToolManager:
             "tool_unit": tool_unit,
         }
 
+    def delete_managed_tool(
+        self,
+        representative_tool_id: str,
+        is_tool_running: Optional[Callable[[str], bool]] = None,
+    ) -> Dict[str, Any]:
+        """原子删除代表性流程卡所属托管工具单元的全部兄弟流程卡（含运行态冲突保护与级联清理）"""
+        rep_id = (representative_tool_id or "").strip()
+        if not rep_id:
+            return {
+                "success": False,
+                "status_code": 404,
+                "error": "未找到指定的托管工具组",
+                "deleted_tool_ids": [],
+                "deleted_count": 0,
+                "removed_queue_steps": 0,
+                "removed_schedules": 0,
+            }
+
+        with config_manager._lock:
+            rep = next((item for item in config_manager.config.tools if item.id == rep_id), None)
+            if rep is None:
+                return {
+                    "success": False,
+                    "status_code": 404,
+                    "error": "未找到指定的托管工具组",
+                    "deleted_tool_ids": [],
+                    "deleted_count": 0,
+                    "removed_queue_steps": 0,
+                    "removed_schedules": 0,
+                }
+            target_key = (rep.game_id or "", get_tool_group_key(rep))
+            siblings = [
+                item
+                for item in config_manager.config.tools
+                if (item.game_id or "", get_tool_group_key(item)) == target_key
+            ]
+
+        check_running = is_tool_running
+        if check_running is None:
+            from gab.services.runner import runner_service
+
+            check_running = runner_service.is_tool_running
+
+        running_siblings = [item for item in siblings if check_running(item.id)]
+        if running_siblings:
+            running_names = "、".join(item.name or item.id for item in running_siblings)
+            return {
+                "success": False,
+                "status_code": 409,
+                "error": f"无法删除托管工具组：关联流程 [{running_names}] 正在运行中，请先停止后再删除",
+                "running_tool_ids": [item.id for item in running_siblings],
+                "deleted_tool_ids": [],
+                "deleted_count": 0,
+                "removed_queue_steps": 0,
+                "removed_schedules": 0,
+            }
+
+        stats = config_manager.delete_tools([item.id for item in siblings])
+        if stats["deleted_count"] == 0:
+            return {
+                "success": False,
+                "status_code": 404,
+                "error": "未找到指定的托管工具组",
+                "deleted_tool_ids": [],
+                "deleted_count": 0,
+                "removed_queue_steps": 0,
+                "removed_schedules": 0,
+            }
+        return {
+            "success": True,
+            "deleted_tool_ids": stats["deleted_tool_ids"],
+            "deleted_count": stats["deleted_count"],
+            "removed_queue_steps": stats["removed_queue_steps"],
+            "removed_schedules": stats["removed_schedules"],
+        }
+
 
 tool_manager = ToolManager()
 
@@ -355,3 +431,4 @@ list_managed_tools = tool_manager.list_managed_tools
 sync_sibling_update_state = tool_manager.sync_sibling_update_state
 sync_sibling_shared_fields = tool_manager.sync_sibling_shared_fields
 save_managed_tool = tool_manager.save_managed_tool
+delete_managed_tool = tool_manager.delete_managed_tool

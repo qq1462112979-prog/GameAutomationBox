@@ -1,87 +1,79 @@
 import {
   useCallback,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
-  type ChangeEvent,
   type MouseEvent as ReactMouseEvent,
+  type Ref,
 } from "react";
 import {
   ArrowDown,
   ArrowUp,
-  ChevronDown,
-  Copy,
+  Check,
   GripVertical,
   ListChecks,
   Pencil,
   Play,
   Plus,
-  Save,
-  SlidersHorizontal,
   Square,
   Trash2,
-  TriangleAlert,
   Workflow,
-  Zap,
+  X,
 } from "lucide-react";
 import {
-  ApiError,
+  deleteQueue,
   saveQueue,
   startQueue,
   stopActiveQueue,
 } from "../../api/client.js";
 import type {
   ActionCondition,
-  CliInspectOption,
-  CliInspectPreset,
-  CliInspectResult,
   PostAction,
   SequenceStep,
-  StepParamMode,
   TaskQueueConfig,
 } from "../../api/types.js";
-import { inspectToolCliCached, resolveToolEffectiveArgs } from "../../lib/cliCache.js";
-import { ToolAvatar } from "../../lib/icons.js";
+import { useAutoSave } from "../../hooks/useAutoSave.js";
 import { useCollapseMemory } from "../../lib/uiMemory.js";
+import { OpticalSelect } from "../../optical/react/index.js";
 import {
-  OpticalCollapse,
-  OpticalSegmentedControl,
-  OpticalSelect,
-  type OpticalSegmentedOption,
-  type OpticalSelectOption,
-} from "../../optical/react/index.js";
-import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
+  removeQueue,
+  runtimeStore,
+  upsertQueue,
+  useConfigSelector,
+  useGames,
+  useQueues,
+  useQueueState,
+  useTools,
+} from "../../store/index.js";
+import { FlowPicker } from "../common/FlowPicker.js";
 import {
   useContextMenu,
   type ContextMenuContextValue,
   type ContextMenuItem,
 } from "../common/ContextMenu.js";
 import {
-  FlowPicker,
-  type FlowPickerSelection,
-} from "../common/FlowPicker.js";
-import { SectionHeader } from "../common/SectionHeader.js";
-import {
   SortableList,
   type SortableListItemControls,
 } from "../common/SortableList.js";
-import { ConfirmDialog } from "../shell/ConfirmDialog.js";
+import { useConfirm, useToast } from "../overlay/index.js";
+import { describeError } from "../ui/FormPrimitives.js";
+import { GabButton, GabCollapsible, OpticalInput } from "../ui/index.js";
 import {
   ACTION_CONDITION_OPTIONS,
   POST_ACTION_OPTIONS,
   createDefaultQueue,
+  createStepForTool,
   generateShortId,
 } from "./dashboardConstants.js";
-import {
-  PipelineStepModal,
-  resolveToolPresetBadge,
-  type GameEntrySummary,
-  type ToolConfigSummary,
-} from "./PipelineStepModal.js";
 
 type RawQueue = Partial<TaskQueueConfig> & Pick<TaskQueueConfig, "id" | "name">;
+
+export interface PipelineSectionProps {
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  sectionRef?: Ref<HTMLElement>;
+}
 
 interface StepStatusMeta {
   label: string;
@@ -89,70 +81,53 @@ interface StepStatusMeta {
   text: string;
 }
 
-interface StepModalState {
-  open: boolean;
-  mode: "add" | "edit";
-  step: SequenceStep | null;
-}
-
-interface DeleteTarget {
-  step: SequenceStep;
-  index: number;
-}
-
 const STEP_STATUS_META: Record<string, StepStatusMeta> = {
   running: { label: "运行中", dot: "bg-status-info", text: "text-status-info" },
-  completed: { label: "已完成", dot: "bg-status-success", text: "text-status-success" },
-  success: { label: "已完成", dot: "bg-status-success", text: "text-status-success" },
-  stuck: { label: "卡死拦截", dot: "bg-status-danger", text: "text-status-danger" },
+  completed: {
+    label: "已完成",
+    dot: "bg-status-success",
+    text: "text-status-success",
+  },
+  success: {
+    label: "已完成",
+    dot: "bg-status-success",
+    text: "text-status-success",
+  },
+  stuck: {
+    label: "卡死拦截",
+    dot: "bg-status-danger",
+    text: "text-status-danger",
+  },
   failed: { label: "失败", dot: "bg-status-danger", text: "text-status-danger" },
   error: { label: "失败", dot: "bg-status-danger", text: "text-status-danger" },
-  terminated: { label: "已中止", dot: "bg-status-warning", text: "text-status-warning" },
+  terminated: {
+    label: "已中止",
+    dot: "bg-status-warning",
+    text: "text-status-warning",
+  },
+  skipped: { label: "已跳过", dot: "bg-ink-subtle", text: "text-ink-muted" },
   pending: { label: "待执行", dot: "bg-ink-muted", text: "text-ink-muted" },
 };
-
-const DRAWER_MODE_OPTIONS: readonly OpticalSegmentedOption<StepParamMode>[] = [
-  { value: "preset", label: "跟随卡片预设" },
-  { value: "custom", label: "自定义覆盖参数" },
-];
-
-const ICON_BUTTON_CLASS =
-  "optical-btn-ghost inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-opt-md disabled:cursor-not-allowed disabled:bg-transparent disabled:text-ink-subtle disabled:hover:bg-transparent";
 
 function useOptionalContextMenu(): ContextMenuContextValue | null {
   try {
     return useContextMenu();
   } catch {
-    // ContextMenuProvider is optional for isolated renders of the section.
     return null;
   }
 }
 
-function describeError(error: unknown, fallback: string): string {
-  if (error instanceof ApiError) {
-    return error.status > 0
-      ? `${fallback} (${error.status}): ${error.message}`
-      : `${fallback}: ${error.message}`;
-  }
-  if (error instanceof Error) {
-    return `${fallback}: ${error.message}`;
-  }
-  return fallback;
-}
-
 function normalizeStep(step: Partial<SequenceStep>): SequenceStep {
   const rawWait = Number(step.wait_after_seconds);
-  const waitSeconds = Number.isFinite(rawWait) ? Math.max(0, Math.trunc(rawWait)) : 10;
+  const waitSeconds = Number.isFinite(rawWait)
+    ? Math.max(0, Math.trunc(rawWait))
+    : 0;
   return {
     step_id:
       typeof step.step_id === "string" && step.step_id.length > 0
         ? step.step_id
         : generateShortId("step"),
     tool_id: typeof step.tool_id === "string" ? step.tool_id : "",
-    enabled: step.enabled !== false,
-    param_mode: step.param_mode === "custom" ? "custom" : "preset",
-    override_args: typeof step.override_args === "string" ? step.override_args : "",
-    use_gui_mode: step.use_gui_mode === true,
     wait_after_seconds: waitSeconds,
   };
 }
@@ -160,1062 +135,512 @@ function normalizeStep(step: Partial<SequenceStep>): SequenceStep {
 function normalizeQueue(raw: RawQueue): TaskQueueConfig {
   return {
     id: raw.id,
-    name: typeof raw.name === "string" && raw.name.trim() ? raw.name : "未命名队列",
-    steps: Array.isArray(raw.steps) ? raw.steps.map((step) => normalizeStep(step)) : [],
+    name:
+      typeof raw.name === "string" && raw.name.trim() ? raw.name : "未命名队列",
+    steps: Array.isArray(raw.steps)
+      ? raw.steps.map((step) => normalizeStep(step))
+      : [],
     post_action: raw.post_action ?? "none",
     action_condition: raw.action_condition ?? "on_success",
   };
 }
 
-function resolveLiveStepStatus(
-  rawResults: unknown,
-  stepId: string,
-  index: number
-): string | undefined {
-  if (Array.isArray(rawResults)) {
-    const entry: unknown = rawResults[index];
-    if (entry && typeof entry === "object" && "status" in entry) {
-      const status = (entry as { status?: unknown }).status;
-      if (typeof status === "string" && status.length > 0) return status;
-    }
-    return undefined;
-  }
-  if (rawResults && typeof rawResults === "object") {
-    const byKey = rawResults as Record<string, unknown>;
-    const direct = byKey[stepId];
-    if (typeof direct === "string" && direct.length > 0) return direct;
-    if (direct && typeof direct === "object" && "status" in direct) {
-      const status = (direct as { status?: unknown }).status;
-      if (typeof status === "string" && status.length > 0) return status;
-    }
-    const byIndex = byKey[String(index)];
-    if (typeof byIndex === "string" && byIndex.length > 0) return byIndex;
-  }
-  return undefined;
+function prepareQueue(queue: TaskQueueConfig): TaskQueueConfig {
+  return {
+    ...queue,
+    name: queue.name.trim() || "未命名队列",
+    steps: queue.steps.map((step) => normalizeStep(step)),
+  };
 }
 
-function resolveStepStatus(
-  status: string | undefined,
-  isActive: boolean
+function resolveStepStatusMeta(
+  statusByStepId: string | undefined,
 ): StepStatusMeta {
-  if (typeof status === "string" && status.length > 0) {
+  if (statusByStepId && statusByStepId.length > 0) {
     return (
-      STEP_STATUS_META[status] ?? {
-        label: status,
+      STEP_STATUS_META[statusByStepId] ?? {
+        label: statusByStepId,
         dot: "bg-ink-muted",
         text: "text-ink-muted",
       }
     );
   }
-  if (isActive) return STEP_STATUS_META.running ?? {
-    label: "运行中",
-    dot: "bg-status-info",
-    text: "text-status-info",
-  };
-  return STEP_STATUS_META.pending ?? {
-    label: "待执行",
-    dot: "bg-ink-muted",
-    text: "text-ink-muted",
-  };
+  return STEP_STATUS_META.pending!;
 }
 
-function parseWaitSeconds(raw: string): number {
+function clampWaitSeconds(raw: string): number {
+  if (raw.trim() === "") return 0;
   const parsed = Number(raw);
   if (!Number.isFinite(parsed)) return 0;
-  return Math.max(0, Math.trunc(parsed));
-}
-
-function resolveOptionFlag(option: CliInspectOption): string {
-  return (option.long || option.flag || option.short || "").trim();
-}
-
-function resolveOptionList(
-  inspect: CliInspectResult | null
-): readonly CliInspectOption[] {
-  if (!inspect) return [];
-  const merged: CliInspectOption[] = [];
-  const seen = new Set<string>();
-  const items = [...(inspect.options ?? []), ...(inspect.subcommands ?? [])];
-  for (const item of items) {
-    const flag = resolveOptionFlag(item);
-    if (!flag || seen.has(flag)) continue;
-    seen.add(flag);
-    merged.push(item);
-  }
-  return merged;
-}
-
-function resolveDrawerPresets(
-  tool: ToolConfigSummary | null | undefined,
-  inspect: CliInspectResult | null
-): readonly CliInspectPreset[] {
-  const loaded = inspect?.presets ?? [];
-  if (loaded.length > 0) return loaded;
-  const raw = tool?.cli_presets ?? [];
-  return raw.map((preset, index) => ({
-    name:
-      (preset.name ?? "").trim() ||
-      (preset.label ?? "").trim() ||
-      (preset.args ?? "").trim() ||
-      `预设 ${index + 1}`,
-    args: preset.args ?? "",
-    desc: (preset.desc ?? "").trim() || (preset.description ?? "").trim(),
-  }));
-}
-
-function appendArgs(previous: string, addition: string): string {
-  const base = previous.trim();
-  if (!base) return addition;
-  return `${base} ${addition}`;
-}
-
-interface PipelineStepCardProps {
-  step: SequenceStep;
-  index: number;
-  controls: SortableListItemControls;
-  tool: ToolConfigSummary | undefined;
-  game: GameEntrySummary | undefined;
-  tools: readonly ToolConfigSummary[];
-  games: readonly GameEntrySummary[];
-  statusMeta: StepStatusMeta;
-  isActiveStep: boolean;
-  queueRunning: boolean;
-  onToggle: (stepId: string) => void;
-  onToolChange: (stepId: string, toolId: string) => void;
-  onParamModeChange: (stepId: string, mode: StepParamMode) => void;
-  onOverrideArgsChange: (stepId: string, args: string) => void;
-  onApplyOverrideArgs: (stepId: string, args: string) => void;
-  onFillPresetArgs: (stepId: string) => void;
-  onWaitChange: (stepId: string, seconds: number) => void;
-  onEdit: (step: SequenceStep) => void;
-  onRequestRemove: (step: SequenceStep, index: number) => void;
-}
-
-function PipelineStepCard({
-  step,
-  index,
-  controls,
-  tool,
-  game,
-  tools,
-  games,
-  statusMeta,
-  isActiveStep,
-  queueRunning,
-  onToggle,
-  onToolChange,
-  onParamModeChange,
-  onOverrideArgsChange,
-  onApplyOverrideArgs,
-  onFillPresetArgs,
-  onWaitChange,
-  onEdit,
-  onRequestRemove,
-}: PipelineStepCardProps) {
-  const [expanded, setExpanded] = useCollapseMemory(`pipe_step_${step.step_id}`, false);
-  const [cliInspect, setCliInspect] = useState<CliInspectResult | null>(null);
-  const waitInputId = useId();
-  const argsInputId = useId();
-  const menu = useOptionalContextMenu();
-
-  const isCustom = step.param_mode === "custom";
-  const toolLabel = tool ? tool.name || tool.id : `未知脚本 (${step.tool_id})`;
-  const gameLabel = game ? game.name || game.id : "";
-  const presetBadge = resolveToolPresetBadge(tool);
-  const presetArgs = resolveToolEffectiveArgs(tool);
-  const overridePreview = step.override_args.trim() || "<显式空参>";
-  const modeLabel = isCustom ? "独立覆写" : presetBadge || "卡片预设";
-
-  useEffect(() => {
-    if (!expanded || !tool) {
-      setCliInspect(null);
-      return;
-    }
-    let cancelled = false;
-    setCliInspect(null);
-    try {
-      const request = inspectToolCliCached({
-        toolId: tool.id,
-        exec_path: (tool.cli_exec_path || tool.exec_path || "").trim(),
-        adapter_id: (tool.adapter_id || "generic").trim() || "generic",
-        root_dir: (tool.root_dir || "").trim(),
-      });
-      void request
-        .then((result) => {
-          if (!cancelled) setCliInspect(result);
-        })
-        .catch(() => {
-          if (!cancelled) setCliInspect(null);
-        });
-    } catch {
-      // Ignore CLI inspection failures; manual args remain available.
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [expanded, tool]);
-
-  const presetList = useMemo(
-    () => resolveDrawerPresets(tool, cliInspect),
-    [cliInspect, tool]
-  );
-  const optionList = useMemo(() => resolveOptionList(cliInspect), [cliInspect]);
-
-  const handleHeaderClick = (event: ReactMouseEvent<HTMLDivElement>) => {
-    const target = event.target;
-    if (
-      target instanceof Element &&
-      target.closest(
-        "input, textarea, select, button, a, label, [role='switch'], [role='combobox'], [data-no-drag='true']"
-      )
-    ) {
-      return;
-    }
-    setExpanded((prev) => !prev);
-  };
-
-  const handleContextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (!menu) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const items: ContextMenuItem[] = [
-      {
-        id: "pipeline-step-toggle",
-        label: step.enabled ? "跳过该步骤" : "启用该步骤",
-        icon: <Zap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />,
-        disabled: queueRunning,
-        onSelect: () => onToggle(step.step_id),
-      },
-      {
-        id: "pipeline-step-mode",
-        label: isCustom ? "切换为库预设参数" : "切换为自定义覆盖参数",
-        icon: (
-          <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        ),
-        disabled: queueRunning,
-        onSelect: () =>
-          onParamModeChange(step.step_id, isCustom ? "preset" : "custom"),
-      },
-    ];
-    if (isCustom) {
-      items.push({
-        id: "pipeline-step-fill",
-        label: "填入当前脚本库参数",
-        icon: <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />,
-        disabled: queueRunning,
-        onSelect: () => onFillPresetArgs(step.step_id),
-      });
-    }
-    items.push(
-      { id: "pipeline-step-divider-1", type: "divider" },
-      {
-        id: "pipeline-step-up",
-        label: "上移一位",
-        icon: <ArrowUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />,
-        disabled: queueRunning || index === 0,
-        onSelect: () => controls.moveUp(),
-      },
-      {
-        id: "pipeline-step-down",
-        label: "下移一位",
-        icon: <ArrowDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />,
-        disabled: queueRunning || index >= controls.count - 1,
-        onSelect: () => controls.moveDown(),
-      },
-      { id: "pipeline-step-divider-2", type: "divider" },
-      {
-        id: "pipeline-step-remove",
-        label: "移除该步骤",
-        danger: true,
-        icon: <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />,
-        disabled: queueRunning,
-        onSelect: () => onRequestRemove(step, index),
-      }
-    );
-    menu.openMenu(
-      { clientX: event.clientX, clientY: event.clientY },
-      items,
-      {
-        key: "pipeline_step",
-        targetId: String(index),
-        title: `步骤 #${index + 1} · ${toolLabel}`,
-        subtitle: `${step.enabled ? "已启用" : "已跳过"} · ${
-          isCustom ? "自定义覆盖参数" : "库预设参数"
-        }`,
-        icon: <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />,
-      }
-    );
-  };
-
-  const handleDrawerToolChange = (selection: FlowPickerSelection) => {
-    if (selection.targetType === "tool") {
-      onToolChange(step.step_id, selection.targetId);
-    }
-  };
-
-  const handleWaitInput = (event: ChangeEvent<HTMLInputElement>) => {
-    onWaitChange(step.step_id, parseWaitSeconds(event.target.value));
-  };
-
-  return (
-    <div
-      data-step-id={step.step_id}
-      onContextMenu={handleContextMenu}
-      className={[
-        "rounded-opt-md transition-colors duration-150",
-        isActiveStep
-          ? "bg-accent-bg"
-          : step.enabled
-            ? "bg-surface-3 hover:bg-surface-hover"
-            : "bg-surface-1 hover:bg-surface-2",
-      ].join(" ")}
-    >
-      <div
-        onClick={handleHeaderClick}
-        className="flex cursor-pointer flex-wrap items-start gap-2.5 px-3.5 py-3"
-      >
-        <div className="flex shrink-0 items-center gap-0.5">
-          <button
-            type="button"
-            {...controls.dragHandleProps}
-            disabled={controls.disabled}
-            title="拖拽排序"
-            className="inline-flex h-8 w-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-opt-md text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink-primary active:cursor-grabbing disabled:cursor-not-allowed disabled:bg-transparent disabled:text-ink-subtle disabled:hover:bg-transparent"
-          >
-            <GripVertical className="h-4 w-4" aria-hidden="true" />
-          </button>
-          <span className="optical-tabular inline-flex h-6 min-w-[26px] items-center justify-center rounded-opt-sm bg-surface-2 px-1.5 font-mono text-xs font-medium text-ink-secondary">
-            {String(index + 1).padStart(2, "0")}
-          </span>
-        </div>
-
-        <ToolAvatar tool={tool} size={28} />
-
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            {!tool ? (
-              <TriangleAlert
-                className="h-3.5 w-3.5 shrink-0 text-status-warning"
-                aria-hidden="true"
-              />
-            ) : null}
-            {gameLabel ? (
-              <span className="gab-badge gab-badge-sm shrink-0 bg-surface-2 text-ink-secondary">
-                {gameLabel}
-              </span>
-            ) : null}
-            <span
-              title={gameLabel ? `${gameLabel} · ${toolLabel}` : toolLabel}
-              className={`truncate text-[13px] font-medium ${
-                !tool
-                  ? "text-status-warning"
-                  : step.enabled
-                    ? "text-ink-primary"
-                    : "text-ink-secondary"
-              }`}
-            >
-              {toolLabel}
-            </span>
-          </div>
-
-          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-muted">
-            <span
-              title={`参数预览：${
-                isCustom
-                  ? overridePreview
-                  : presetArgs.trim() || "(未配置参数)"
-              }`}
-              className={`gab-badge gab-badge-sm shrink-0 ${
-                !isCustom && presetBadge ? "gab-badge-green" : "gab-badge-blue"
-              }`}
-            >
-              {modeLabel}
-            </span>
-            {isCustom && presetBadge ? (
-              <span className="gab-badge gab-badge-green gab-badge-sm shrink-0">
-                {presetBadge}
-              </span>
-            ) : null}
-            {isCustom ? (
-              <code
-                className="min-w-0 max-w-[220px] truncate rounded-opt-sm bg-surface-2 px-1.5 py-0.5 font-mono text-xs text-ink-secondary"
-                title={step.override_args.trim() || "显式空参"}
-              >
-                {overridePreview}
-              </code>
-            ) : null}
-            <span className="optical-tabular inline-flex shrink-0 items-center rounded-opt-sm bg-surface-2 px-1.5 py-0.5 font-mono text-xs tabular-nums text-ink-secondary">
-              +{step.wait_after_seconds}s
-            </span>
-            {step.use_gui_mode ? (
-              <span className="inline-flex shrink-0 items-center rounded-opt-sm bg-surface-2 px-1.5 py-0.5 text-xs font-medium text-ink-secondary">
-                GUI
-              </span>
-            ) : null}
-            <span
-              className={`inline-flex shrink-0 items-center gap-1 rounded-opt-sm px-1.5 py-0.5 text-xs font-medium ${statusMeta.text}`}
-            >
-              <span
-                className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusMeta.dot}`}
-                aria-hidden="true"
-              />
-              {statusMeta.label}
-            </span>
-          </div>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={step.enabled}
-            aria-label={`启用步骤 ${index + 1}`}
-            title={step.enabled ? "点击禁用该步骤" : "点击启用该步骤"}
-            disabled={queueRunning}
-            onClick={() => onToggle(step.step_id)}
-            className="optical-switch before:absolute before:-inset-1.5 before:content-[''] disabled:cursor-not-allowed disabled:bg-surface-3 disabled:after:bg-ink-subtle"
-          />
-          <button
-            type="button"
-            onClick={() => setExpanded((prev) => !prev)}
-            aria-expanded={expanded}
-            aria-label={expanded ? `收起步骤 ${index + 1}` : `展开步骤 ${index + 1}`}
-            title={expanded ? "收起参数抽屉" : "展开参数抽屉"}
-            className={ICON_BUTTON_CLASS}
-          >
-            <ChevronDown
-              className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                expanded ? "" : "-rotate-90"
-              }`}
-              aria-hidden="true"
-            />
-          </button>
-          <button
-            type="button"
-            onClick={() => onEdit(step)}
-            disabled={queueRunning}
-            aria-label={`编辑步骤 ${index + 1}`}
-            title="编辑步骤"
-            className={ICON_BUTTON_CLASS}
-          >
-            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={() => onRequestRemove(step, index)}
-            disabled={queueRunning}
-            aria-label={`移除步骤 ${index + 1}`}
-            title="移除步骤"
-            className={ICON_BUTTON_CLASS}
-          >
-            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-
-      <OpticalCollapse open={expanded}>
-        <div className="mx-3 mb-3 rounded-opt-md bg-surface-2 px-3.5 pb-3 pt-3">
-          <div className="flex flex-wrap items-end gap-2.5">
-            <div className="min-w-[200px] flex-1">
-              <span className="text-xs font-medium text-ink-secondary">切换脚本</span>
-              <div className="mt-1.5">
-                <FlowPicker
-                  games={games}
-                  tools={tools}
-                  value={
-                    step.tool_id
-                      ? { targetType: "tool", targetId: step.tool_id }
-                      : null
-                  }
-                  onChange={handleDrawerToolChange}
-                  placeholder="选择要执行的脚本"
-                  ariaLabel={`步骤 ${index + 1} 切换脚本`}
-                  compact
-                  disabled={queueRunning}
-                  className="w-full"
-                />
-              </div>
-            </div>
-
-            <div>
-              <span className="text-xs font-medium text-ink-secondary">参数调度</span>
-              <div className="mt-1.5">
-                <OpticalSegmentedControl<StepParamMode>
-                  options={DRAWER_MODE_OPTIONS}
-                  value={isCustom ? "custom" : "preset"}
-                  onChange={(mode) => {
-                    if (!queueRunning) onParamModeChange(step.step_id, mode);
-                  }}
-                  ariaLabel={`步骤 ${index + 1} 参数模式`}
-                />
-              </div>
-            </div>
-
-            <div className="shrink-0">
-              <label
-                htmlFor={waitInputId}
-                className="text-xs font-medium text-ink-secondary"
-              >
-                步间等待
-              </label>
-              <div className="mt-1.5 flex items-center gap-1.5">
-                <input
-                  id={waitInputId}
-                  type="number"
-                  min={0}
-                  max={3600}
-                  step={1}
-                  value={step.wait_after_seconds}
-                  onChange={handleWaitInput}
-                  onBlur={(event) =>
-                    onWaitChange(
-                      step.step_id,
-                      parseWaitSeconds(event.target.value)
-                    )
-                  }
-                  disabled={queueRunning}
-                  aria-label={`步骤 ${index + 1} 步间等待秒数`}
-                  className="optical-input optical-tabular h-8 w-[92px] px-2.5 font-mono text-[13px] tabular-nums text-ink-primary disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted"
-                />
-                <span className="text-xs text-ink-secondary">秒</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-2.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <label
-                htmlFor={argsInputId}
-                className="shrink-0 text-xs font-medium text-ink-secondary"
-              >
-                {isCustom ? "自定义启动参数" : "卡片预设参数"}
-              </label>
-              <button
-                type="button"
-                disabled={queueRunning}
-                onClick={() => onFillPresetArgs(step.step_id)}
-                className="gab-btn gab-btn-neutral gab-btn-sm h-8 shrink-0 rounded-opt-md disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted"
-              >
-                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                填入库预设参数
-              </button>
-            </div>
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              {isCustom ? (
-                <input
-                  id={argsInputId}
-                  type="text"
-                  value={step.override_args}
-                  onChange={(event) =>
-                    onOverrideArgsChange(step.step_id, event.target.value)
-                  }
-                  disabled={queueRunning}
-                  placeholder="输入自定义命令行参数，如 -o -c"
-                  aria-label={`步骤 ${index + 1} 自定义启动参数`}
-                  className="optical-input min-w-[180px] flex-1 px-2.5 font-mono text-[13px] text-ink-primary placeholder:text-ink-muted disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted"
-                />
-              ) : (
-                <input
-                  id={argsInputId}
-                  type="text"
-                  readOnly
-                  value={presetArgs.trim() ? presetArgs : "(未配置参数)"}
-                  title="当前跟随脚本库默认启动参数；切换为自定义覆盖后可单步修改"
-                  aria-label={`步骤 ${index + 1} 卡片预设参数`}
-                  className="optical-input min-w-[180px] flex-1 px-2.5 font-mono text-[13px] text-ink-secondary"
-                />
-              )}
-            </div>
-
-            {presetList.length > 0 ? (
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                <span className="shrink-0 text-xs font-medium text-ink-secondary">参数预设</span>
-                {presetList.map((preset, presetIndex) => {
-                  const chipArgs = preset.args ?? "";
-                  const chipLabel =
-                    preset.name?.trim() || chipArgs.trim() || `预设 ${presetIndex + 1}`;
-                  const isActive = isCustom && step.override_args === chipArgs;
-                  return (
-                    <button
-                      key={`${chipLabel}-${presetIndex}`}
-                      type="button"
-                      aria-label={chipLabel}
-                      title={preset.desc || chipArgs || chipLabel}
-                      disabled={queueRunning}
-                      onClick={() => onApplyOverrideArgs(step.step_id, chipArgs)}
-                      className={[
-                        "inline-flex max-w-[220px] cursor-pointer items-center truncate rounded-opt-sm px-2.5 py-1 text-xs font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted",
-                        isActive
-                          ? "bg-accent-bg text-accent-fg"
-                          : "bg-surface-3 text-ink-secondary hover:bg-surface-hover hover:text-ink-primary",
-                      ].join(" ")}
-                    >
-                      <span className="truncate">+ {chipLabel}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
-
-            {optionList.length > 0 ? (
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                <span className="shrink-0 text-xs font-medium text-ink-secondary">CLI 参数</span>
-                {optionList.map((option, optionIndex) => {
-                  const flag = resolveOptionFlag(option);
-                  const display = (option.display || flag).trim() || flag;
-                  return (
-                    <button
-                      key={`${flag}-${optionIndex}`}
-                      type="button"
-                      aria-label={display}
-                      title={option.desc ? `${display} · ${option.desc}` : display}
-                      disabled={queueRunning}
-                      onClick={() =>
-                        onApplyOverrideArgs(
-                          step.step_id,
-                          appendArgs(isCustom ? step.override_args : "", flag)
-                        )
-                      }
-                      className="inline-flex max-w-[240px] cursor-pointer items-center gap-1.5 truncate rounded-opt-sm bg-surface-3 px-2.5 py-1 text-xs text-ink-secondary transition-colors duration-150 hover:bg-surface-hover hover:text-ink-primary disabled:cursor-not-allowed disabled:bg-surface-3 disabled:text-ink-muted"
-                    >
-                      <code className="shrink-0 font-mono text-xs text-ink-primary">
-                        {display}
-                      </code>
-                      {option.kind === "subcommand" ? (
-                        <span className="shrink-0 rounded-md bg-accent-bg px-1.5 text-xs text-ink-primary">
-                          子命令
-                        </span>
-                      ) : null}
-                      {option.desc ? (
-                        <span className="truncate text-xs text-ink-muted">
-                          {option.desc}
-                        </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
-          </div>
-        </div>
-      </OpticalCollapse>
-    </div>
-  );
+  return Math.max(0, Math.min(86400, Math.trunc(parsed)));
 }
 
 /**
- * Pipeline queue section (borderless `.bg-surface-2` card) with shared
- * `SortableList` whole-card drag/keyboard reordering, divider-separated step
- * rows, inline step drawers, legacy context menu, optimistic auto-save with
- * rollback, and a divider-separated post-action footer strip.
+ * Process-SSOT pipeline orchestrator:
+ * inline FlowPicker + wait auto-save rows (L2 subpanel + focus edge),
+ * `.optical-prism.prism-active.gab-running-prism` active step state, `GabTabs` queue switcher,
+ * `GabButton` action groups, and `useAutoSave` (450ms debounce / immediate flush).
  */
-export function PipelineSection() {
-  const { state, refreshState } = useGabStore();
-  const toast = useGabToast();
-  const queueNameId = useId();
-  const queueBodyId = useId();
-  const [sectionOpen, setSectionOpen] = useCollapseMemory("dashboard_pipeline", true);
+export function PipelineSection({
+  open,
+  onOpenChange,
+  sectionRef,
+}: PipelineSectionProps = {}) {
+  const toast = useToast();
+  const confirm = useConfirm();
+  const contextMenu = useOptionalContextMenu();
 
-  const tools = useMemo<readonly ToolConfigSummary[]>(
-    () => state.config?.tools ?? [],
-    [state.config?.tools]
+  const serverQueues = useQueues();
+  const tools = useTools();
+  const games = useGames();
+  const queueState = useQueueState();
+  const confirmBeforeDelete = useConfigSelector(
+    (s) => s.settings?.confirm_before_delete !== false,
   );
-  const games = useMemo<readonly GameEntrySummary[]>(
-    () => state.config?.games ?? [],
-    [state.config?.games]
+
+  const [internalOpen, setInternalOpen] = useCollapseMemory(
+    "dashboard_pipeline",
+    true,
   );
+  const isControlled = open !== undefined;
+  const sectionOpen = isControlled ? open : internalOpen;
+  const setSectionOpen = useCallback(
+    (next: boolean) => {
+      if (!isControlled) setInternalOpen(next);
+      onOpenChange?.(next);
+    },
+    [isControlled, onOpenChange, setInternalOpen],
+  );
+
   const toolMap = useMemo(() => {
-    const map = new Map<string, ToolConfigSummary>();
-    for (const tool of tools) map.set(tool.id, tool);
+    const map = new Map(tools.map((tool) => [tool.id, tool]));
     return map;
   }, [tools]);
-  const gameMap = useMemo(() => {
-    const map = new Map<string, GameEntrySummary>();
-    for (const game of games) map.set(game.id, game);
-    return map;
-  }, [games]);
 
-  const serverQueues = state.config?.queues;
   const normalizedQueues = useMemo<TaskQueueConfig[]>(() => {
-    if (serverQueues && serverQueues.length > 0) {
-      return serverQueues.map((queue) => normalizeQueue(queue));
+    if (serverQueues.length > 0) {
+      return serverQueues.map((q) => normalizeQueue(q));
     }
     return [createDefaultQueue()];
   }, [serverQueues]);
 
   const [selectedQueueId, setSelectedQueueId] = useState("");
   const [draft, setDraft] = useState<TaskQueueConfig>(
-    () => normalizedQueues[0] ?? createDefaultQueue()
+    () => normalizedQueues[0] ?? createDefaultQueue(),
   );
-  const [isDirty, setIsDirty] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [starting, setStarting] = useState(false);
   const [stopping, setStopping] = useState(false);
-  const [modalState, setModalState] = useState<StepModalState>({
-    open: false,
-    mode: "add",
-    step: null,
-  });
-  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const [creatingQueue, setCreatingQueue] = useState(false);
+  const [deletingQueue, setDeletingQueue] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [renameValue, setRenameValue] = useState("");
 
-  const serverSnapshotRef = useRef<{ id: string; sig: string } | null>(null);
-  const saveInFlightRef = useRef(false);
-  const reorderSeqRef = useRef(0);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const lastSavedRef = useRef<TaskQueueConfig>(
+    normalizedQueues[0] ?? createDefaultQueue(),
+  );
+  const serverSigRef = useRef<string>("");
+  const queueIdRef = useRef<string | null>(null);
+  const selfSaveSigRef = useRef<string>("");
 
   const activeServerQueue = useMemo<TaskQueueConfig>(() => {
     const matched = selectedQueueId
-      ? normalizedQueues.find((queue) => queue.id === selectedQueueId)
+      ? normalizedQueues.find((q) => q.id === selectedQueueId)
       : undefined;
     return matched ?? normalizedQueues[0] ?? createDefaultQueue();
   }, [normalizedQueues, selectedQueueId]);
+
   const activeServerSig = useMemo(
     () => JSON.stringify(activeServerQueue),
-    [activeServerQueue]
+    [activeServerQueue],
   );
 
+  const rollbackToLastSaved = useCallback(() => {
+    const rolledBack = lastSavedRef.current;
+    draftRef.current = rolledBack;
+    setDraft(rolledBack);
+  }, []);
+
+  const persistQueue = useCallback(async (queue: TaskQueueConfig) => {
+    const res = await saveQueue(queue);
+    if (res.success === false) {
+      throw new Error(res.error || res.message || "保存编排失败");
+    }
+    const saved = res.queue ? normalizeQueue(res.queue) : queue;
+    lastSavedRef.current = saved;
+    selfSaveSigRef.current = JSON.stringify(saved);
+    upsertQueue(saved);
+  }, []);
+
+  const autoSave = useAutoSave<TaskQueueConfig>({
+    save: persistQueue,
+    debounceMs: 450,
+    onRollback: rollbackToLastSaved,
+    onError: (error) => {
+      toast.push({
+        tone: "error",
+        title: "保存编排失败",
+        description: describeError(error, "操作未完成"),
+      });
+    },
+  });
+  const { schedule: scheduleAutoSave, flush: flushAutoSave } = autoSave;
+  const autoSaveStatus = autoSave.status;
+  const clearAutoSaveStatus = autoSave.clearStatus;
+
+  // Adopt server snapshots on queue switch or genuine external updates.
   useEffect(() => {
-    const last = serverSnapshotRef.current;
     const queueChanged =
-      last === null ||
-      last.id !== activeServerQueue.id ||
-      draft.id !== activeServerQueue.id;
-    const serverChanged = last === null || last.sig !== activeServerSig;
-    if (!queueChanged && !serverChanged) return;
-
-    serverSnapshotRef.current = { id: activeServerQueue.id, sig: activeServerSig };
-
+      queueIdRef.current === null ||
+      queueIdRef.current !== activeServerQueue.id ||
+      draftRef.current.id !== activeServerQueue.id;
     if (queueChanged) {
+      queueIdRef.current = activeServerQueue.id;
+      serverSigRef.current = activeServerSig;
+      lastSavedRef.current = activeServerQueue;
+      draftRef.current = activeServerQueue;
       setDraft(activeServerQueue);
-      setIsDirty(false);
+      clearAutoSaveStatus();
       return;
     }
-    if (!isDirty) {
+    if (activeServerSig === serverSigRef.current) return;
+    const previousServerSig = serverSigRef.current;
+    serverSigRef.current = activeServerSig;
+    if (activeServerSig === selfSaveSigRef.current) {
+      lastSavedRef.current = activeServerQueue;
+      return;
+    }
+    const localSig = JSON.stringify(normalizeQueue(draftRef.current));
+    lastSavedRef.current = activeServerQueue;
+    if (localSig === previousServerSig || localSig === activeServerSig) {
+      draftRef.current = activeServerQueue;
       setDraft(activeServerQueue);
     }
-  }, [activeServerQueue, activeServerSig, draft.id, isDirty]);
+  }, [activeServerQueue, activeServerSig, clearAutoSaveStatus]);
 
-  const queueState = state.queue_state ?? { running: false };
+  // Keep the quiet "已同步" indicator minimal.
+  useEffect(() => {
+    if (autoSaveStatus !== "saved") return;
+    const timer = window.setTimeout(() => {
+      clearAutoSaveStatus();
+    }, 1600);
+    return () => window.clearTimeout(timer);
+  }, [autoSaveStatus, clearAutoSaveStatus]);
+
   const isQueueRunning = Boolean(queueState.running);
-  const confirmBeforeDelete = state.config?.settings?.confirm_before_delete !== false;
-  const enabledCount = draft.steps.filter((step) => step.enabled).length;
+  const isCurrentQueueRunning =
+    isQueueRunning &&
+    (!queueState.queue_id || queueState.queue_id === draft.id);
   const totalSteps = queueState.total_steps ?? draft.steps.length;
   const currentStepNumber = (queueState.current_step_index ?? 0) + 1;
 
-  const queueOptions = useMemo<readonly OpticalSelectOption[]>(
+  const applyDraft = useCallback(
+    (
+      updater: (prev: TaskQueueConfig) => TaskQueueConfig,
+      mode: "schedule" | "flush" | "none" = "schedule",
+    ): TaskQueueConfig | null => {
+      if (isQueueRunning) return null;
+      const next = updater(draftRef.current);
+      draftRef.current = next;
+      setDraft(next);
+      if (mode === "none") return next;
+      const payload = prepareQueue(next);
+      if (mode === "flush") void flushAutoSave(payload);
+      else scheduleAutoSave(payload);
+      return next;
+    },
+    [flushAutoSave, isQueueRunning, scheduleAutoSave],
+  );
+
+  const handleSelectQueue = useCallback(
+    (nextQueueId: string) => {
+      if (nextQueueId === draftRef.current.id) return;
+      const target = normalizedQueues.find((q) => q.id === nextQueueId);
+      if (!target) return;
+      setRenaming(false);
+      setSelectedQueueId(nextQueueId);
+    },
+    [normalizedQueues],
+  );
+
+  const queueSelectOptions = useMemo(
     () =>
       normalizedQueues.map((queue) => ({
         value: queue.id,
         label: queue.name || queue.id,
       })),
-    [normalizedQueues]
+    [normalizedQueues],
   );
 
-  const handleSelectQueue = (nextQueueId: string) => {
-    if (nextQueueId === draft.id) return;
-    const target = normalizedQueues.find((queue) => queue.id === nextQueueId);
-    if (!target) return;
-    if (isDirty) {
-      toast({
-        type: "info",
-        title: "已切换队列",
-        description: "未保存的编排变更已放弃",
+  const handleCreateQueue = useCallback(async () => {
+    if (isQueueRunning || creatingQueue) return;
+    setCreatingQueue(true);
+    try {
+      const existingNames = new Set(
+        normalizedQueues.map((q) => q.name.trim()),
+      );
+      let index = normalizedQueues.length + 1;
+      let nextName = `流水线预设 ${index}`;
+      while (existingNames.has(nextName)) {
+        index += 1;
+        nextName = `流水线预设 ${index}`;
+      }
+      const newQueue: TaskQueueConfig = {
+        id: generateShortId("queue"),
+        name: nextName,
+        steps: [],
+        post_action: "none",
+        action_condition: "on_success",
+      };
+      const res = await saveQueue(newQueue);
+      if (res.success === false) {
+        throw new Error(res.error || res.message || "新增流水线预设失败");
+      }
+      const saved = res.queue ? normalizeQueue(res.queue) : newQueue;
+      upsertQueue(saved);
+      setRenaming(false);
+      setSelectedQueueId(saved.id);
+      toast.push({
+        tone: "success",
+        title: "已新增流水线预设",
+        description: saved.name,
       });
+    } catch (error) {
+      toast.push({
+        tone: "error",
+        title: "新增流水线预设失败",
+        description: describeError(error, "操作未完成"),
+      });
+    } finally {
+      setCreatingQueue(false);
     }
-    setSelectedQueueId(nextQueueId);
-    serverSnapshotRef.current = { id: target.id, sig: JSON.stringify(target) };
-    setDraft(target);
-    setIsDirty(false);
-  };
+  }, [creatingQueue, isQueueRunning, normalizedQueues, toast]);
 
-  const handleQueueNameChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const nextName = event.target.value;
-    setDraft((prev) => ({ ...prev, name: nextName }));
-    setIsDirty(true);
-  };
+  const handleStartRename = useCallback(() => {
+    if (isQueueRunning) return;
+    setRenameValue(draftRef.current.name);
+    setRenaming(true);
+  }, [isQueueRunning]);
 
-  const handlePostActionChange = (value: PostAction) => {
-    setDraft((prev) => ({ ...prev, post_action: value }));
-    setIsDirty(true);
-  };
+  const handleCancelRename = useCallback(() => {
+    setRenaming(false);
+  }, []);
 
-  const handleActionConditionChange = (value: ActionCondition) => {
-    setDraft((prev) => ({ ...prev, action_condition: value }));
-    setIsDirty(true);
-  };
+  const handleCommitRename = useCallback(() => {
+    const trimmed = renameValue.trim();
+    setRenaming(false);
+    if (!trimmed || trimmed === draftRef.current.name) return;
+    applyDraft((prev) => ({ ...prev, name: trimmed }), "flush");
+  }, [applyDraft, renameValue]);
 
-  const handleToggleStep = useCallback(
-    (stepId: string) => {
-      if (isQueueRunning) return;
-      setDraft((prev) => ({
-        ...prev,
-        steps: prev.steps.map((step) =>
-          step.step_id === stepId ? { ...step, enabled: !step.enabled } : step
-        ),
-      }));
-      setIsDirty(true);
+  const performDeleteQueue = useCallback(
+    async (target: TaskQueueConfig) => {
+      if (deletingQueue || isQueueRunning) return;
+      setDeletingQueue(true);
+      try {
+        const res = await deleteQueue(target.id);
+        if (res.success === false) {
+          throw new Error(res.error || res.message || "删除流水线预设失败");
+        }
+        const fallback = normalizedQueues.find((q) => q.id !== target.id);
+        removeQueue(target.id);
+        setRenaming(false);
+        if (fallback) {
+          setSelectedQueueId(fallback.id);
+        }
+        toast.push({
+          tone: "success",
+          title: "已删除流水线预设",
+          description: target.name,
+        });
+      } catch (error) {
+        toast.push({
+          tone: "error",
+          title: "删除流水线预设失败",
+          description: describeError(error, "操作未完成"),
+        });
+      } finally {
+        setDeletingQueue(false);
+      }
     },
-    [isQueueRunning]
+    [deletingQueue, isQueueRunning, normalizedQueues, toast],
   );
 
-  const handleRemoveStepById = useCallback(
+  const handleRequestDeleteQueue = useCallback(() => {
+    if (isQueueRunning || normalizedQueues.length <= 1) return;
+    const target = draftRef.current;
+    if (!confirmBeforeDelete) {
+      void performDeleteQueue(target);
+      return;
+    }
+    void confirm({
+      title: "删除流水线预设",
+      description: `确定要删除预设「${target.name || target.id}」吗？`,
+      confirmLabel: "删除预设",
+      tone: "danger",
+      onConfirm: async () => {
+        await performDeleteQueue(target);
+      },
+    });
+  }, [
+    confirm,
+    confirmBeforeDelete,
+    isQueueRunning,
+    normalizedQueues.length,
+    performDeleteQueue,
+  ]);
+
+  const removeStepById = useCallback(
     (stepId: string) => {
-      if (isQueueRunning) return;
-      setDraft((prev) => ({
-        ...prev,
-        steps: prev.steps.filter((step) => step.step_id !== stepId),
-      }));
-      setIsDirty(true);
+      applyDraft(
+        (prev) => ({
+          ...prev,
+          steps: prev.steps.filter((s) => s.step_id !== stepId),
+        }),
+        "flush",
+      );
     },
-    [isQueueRunning]
+    [applyDraft],
   );
 
   const handleRequestRemove = useCallback(
     (step: SequenceStep, index: number) => {
       if (isQueueRunning) return;
-      if (confirmBeforeDelete) {
-        setDeleteTarget({ step, index });
+      if (!confirmBeforeDelete) {
+        removeStepById(step.step_id);
         return;
       }
-      handleRemoveStepById(step.step_id);
-    },
-    [confirmBeforeDelete, handleRemoveStepById, isQueueRunning]
-  );
-
-  const handleStepToolChange = useCallback(
-    (stepId: string, nextToolId: string) => {
-      if (isQueueRunning) return;
-      setDraft((prev) => {
-        let changed = false;
-        const nextSteps = prev.steps.map((step) => {
-          if (step.step_id !== stepId) return step;
-          const previousTool = toolMap.get(step.tool_id);
-          const nextTool = toolMap.get(nextToolId);
-          const previousPreset = resolveToolEffectiveArgs(previousTool);
-          const nextPreset = resolveToolEffectiveArgs(nextTool);
-          let overrideArgs = step.override_args;
-          if (
-            step.param_mode === "custom" &&
-            (!overrideArgs.trim() ||
-              overrideArgs === previousPreset ||
-              overrideArgs.trim() === previousPreset.trim())
-          ) {
-            overrideArgs = nextPreset;
-          }
-          changed = true;
-          return {
-            ...step,
-            tool_id: nextToolId,
-            override_args: overrideArgs,
-          };
-        });
-        return changed ? { ...prev, steps: nextSteps } : prev;
-      });
-      setIsDirty(true);
-    },
-    [isQueueRunning, toolMap]
-  );
-
-  const handleStepParamModeChange = useCallback(
-    (stepId: string, mode: StepParamMode) => {
-      if (isQueueRunning) return;
-      setDraft((prev) => ({
-        ...prev,
-        steps: prev.steps.map((step) => {
-          if (step.step_id !== stepId) return step;
-          let overrideArgs = step.override_args;
-          if (mode === "custom" && !overrideArgs.trim()) {
-            overrideArgs = resolveToolEffectiveArgs(toolMap.get(step.tool_id));
-          }
-          return { ...step, param_mode: mode, override_args: overrideArgs };
-        }),
-      }));
-      setIsDirty(true);
-    },
-    [isQueueRunning, toolMap]
-  );
-
-  const handleStepOverrideArgsChange = useCallback(
-    (stepId: string, args: string) => {
-      if (isQueueRunning) return;
-      setDraft((prev) => ({
-        ...prev,
-        steps: prev.steps.map((step) =>
-          step.step_id === stepId ? { ...step, override_args: args } : step
-        ),
-      }));
-      setIsDirty(true);
-    },
-    [isQueueRunning]
-  );
-
-  const handleStepApplyOverrideArgs = useCallback(
-    (stepId: string, args: string) => {
-      if (isQueueRunning) return;
-      setDraft((prev) => ({
-        ...prev,
-        steps: prev.steps.map((step) =>
-          step.step_id === stepId
-            ? { ...step, param_mode: "custom", override_args: args }
-            : step
-        ),
-      }));
-      setIsDirty(true);
-    },
-    [isQueueRunning]
-  );
-
-  const handleStepFillPresetArgs = useCallback(
-    (stepId: string) => {
-      if (isQueueRunning) return;
-      setDraft((prev) => ({
-        ...prev,
-        steps: prev.steps.map((step) => {
-          if (step.step_id !== stepId) return step;
-          return {
-            ...step,
-            param_mode: "custom",
-            override_args: resolveToolEffectiveArgs(toolMap.get(step.tool_id)),
-          };
-        }),
-      }));
-      setIsDirty(true);
-      toast({
-        type: "success",
-        title: "已填入当前脚本库参数",
+      const tool = toolMap.get(step.tool_id);
+      const label = tool ? tool.name || tool.id : step.tool_id;
+      void confirm({
+        title: "移除流水线步骤",
+        description: `确定要移除步骤 #${index + 1}${label ? `（${label}）` : ""}吗？`,
+        confirmLabel: "移除步骤",
+        tone: "danger",
+        onConfirm: () => {
+          removeStepById(step.step_id);
+        },
       });
     },
-    [isQueueRunning, toast, toolMap]
+    [confirm, confirmBeforeDelete, isQueueRunning, removeStepById, toolMap],
   );
 
-  const handleStepWaitChange = useCallback(
-    (stepId: string, seconds: number) => {
-      if (isQueueRunning) return;
-      setDraft((prev) => ({
-        ...prev,
-        steps: prev.steps.map((step) =>
-          step.step_id === stepId
-            ? { ...step, wait_after_seconds: Math.max(0, Math.trunc(seconds)) }
-            : step
-        ),
-      }));
-      setIsDirty(true);
-    },
-    [isQueueRunning]
-  );
-
-  const openAddModal = useCallback(() => {
+  const handleAddStep = useCallback(() => {
     if (isQueueRunning) return;
-    setModalState({ open: true, mode: "add", step: null });
-  }, [isQueueRunning]);
-
-  const openEditModal = useCallback(
-    (step: SequenceStep) => {
-      if (isQueueRunning) return;
-      setModalState({ open: true, mode: "edit", step });
-    },
-    [isQueueRunning]
-  );
-
-  const closeModal = useCallback(() => {
-    setModalState((prev) => ({ ...prev, open: false }));
-  }, []);
-
-  const handleStepSubmit = useCallback((step: SequenceStep) => {
-    setDraft((prev) => {
-      const exists = prev.steps.some((item) => item.step_id === step.step_id);
-      return {
+    const firstTool = tools[0];
+    if (!firstTool) {
+      toast.push({
+        tone: "warning",
+        title: "暂无可用脚本",
+        description: "请先在脚本库中添加脚本",
+      });
+      return;
+    }
+    applyDraft(
+      (prev) => ({
         ...prev,
-        steps: exists
-          ? prev.steps.map((item) => (item.step_id === step.step_id ? step : item))
-          : [...prev.steps, step],
-      };
-    });
-    setIsDirty(true);
-    setModalState({ open: false, mode: "add", step: null });
-  }, []);
+        steps: [...prev.steps, createStepForTool(firstTool.id)],
+      }),
+      "flush",
+    );
+  }, [applyDraft, isQueueRunning, toast, tools]);
 
-  const persistQueue = useCallback(
-    async (queue: TaskQueueConfig): Promise<boolean> => {
-      if (saveInFlightRef.current) return false;
-      saveInFlightRef.current = true;
-      setSaving(true);
-      try {
-        const res = await saveQueue(queue);
-        if (res.success === false) {
-          toast({
-            type: "error",
-            title: "保存编排失败",
-            description: res.error || res.message || "操作未完成",
-          });
-          return false;
-        }
-        const saved = res.queue ? normalizeQueue(res.queue) : queue;
-        setDraft(saved);
-        setIsDirty(false);
-        toast({
-          type: "success",
-          title: "编排已保存",
-          description: saved.name || undefined,
-        });
-        await refreshState();
-        return true;
-      } catch (error) {
-        toast({
-          type: "error",
-          title: "保存编排失败",
-          description: describeError(error, "操作未完成"),
-        });
-        return false;
-      } finally {
-        saveInFlightRef.current = false;
-        setSaving(false);
-      }
+  const handleToolChange = useCallback(
+    (stepId: string, toolId: string) => {
+      if (!toolId) return;
+      applyDraft(
+        (prev) => ({
+          ...prev,
+          steps: prev.steps.map((step) =>
+            step.step_id === stepId ? { ...step, tool_id: toolId } : step,
+          ),
+        }),
+        "flush",
+      );
     },
-    [refreshState, toast]
+    [applyDraft],
   );
 
-  const handleSave = useCallback(async (): Promise<boolean> => {
-    if (isQueueRunning) return false;
-    const queueToSave: TaskQueueConfig = {
-      ...draft,
-      name: draft.name.trim() || "未命名队列",
-    };
-    return persistQueue(queueToSave);
-  }, [draft, isQueueRunning, persistQueue]);
+  const handleWaitChange = useCallback(
+    (stepId: string, rawValue: string) => {
+      const waitSeconds = clampWaitSeconds(rawValue);
+      applyDraft(
+        (prev) => ({
+          ...prev,
+          steps: prev.steps.map((step) =>
+            step.step_id === stepId
+              ? { ...step, wait_after_seconds: waitSeconds }
+              : step,
+          ),
+        }),
+        "schedule",
+      );
+    },
+    [applyDraft],
+  );
+
+  const handlePostActionChange = useCallback(
+    (value: PostAction) => {
+      applyDraft((prev) => ({ ...prev, post_action: value }), "flush");
+    },
+    [applyDraft],
+  );
+
+  const handleActionConditionChange = useCallback(
+    (value: ActionCondition) => {
+      applyDraft((prev) => ({ ...prev, action_condition: value }), "flush");
+    },
+    [applyDraft],
+  );
+
+  const handleReorder = useCallback(
+    (nextSteps: SequenceStep[]) => {
+      applyDraft((prev) => ({ ...prev, steps: nextSteps }), "flush");
+    },
+    [applyDraft],
+  );
 
   const handleStartQueue = useCallback(async () => {
-    if (starting) return;
+    if (starting || isQueueRunning) return;
     setStarting(true);
     try {
-      if (isDirty) {
-        const saved = await handleSave();
-        if (!saved) return;
+      const current = prepareQueue(draftRef.current);
+      const currentSig = JSON.stringify(normalizeQueue(current));
+      const lastSig = JSON.stringify(normalizeQueue(lastSavedRef.current));
+      if (currentSig !== lastSig) {
+        await flushAutoSave(current);
+        if (
+          JSON.stringify(normalizeQueue(lastSavedRef.current)) !== currentSig
+        ) {
+          return;
+        }
       }
-      const res = await startQueue(draft.id);
+      const res = await startQueue(current.id);
       if (res.success === false) {
-        toast({
-          type: "error",
+        toast.push({
+          tone: "error",
           title: "启动队列失败",
           description: res.error || res.message || "操作未完成",
         });
         return;
       }
-      toast({
-        type: "success",
+      toast.push({
+        tone: "success",
         title: "已启动自动化流水线",
-        description: res.message || draft.name,
+        description: res.message || current.name,
       });
-      await refreshState();
+      await runtimeStore.refreshRuntime();
     } catch (error) {
-      toast({
-        type: "error",
+      toast.push({
+        tone: "error",
         title: "启动队列失败",
         description: describeError(error, "操作未完成"),
       });
     } finally {
       setStarting(false);
     }
-  }, [draft.id, draft.name, handleSave, isDirty, refreshState, starting, toast]);
+  }, [flushAutoSave, isQueueRunning, starting, toast]);
 
   const handleStopQueue = useCallback(async () => {
     if (stopping) return;
@@ -1223,363 +648,489 @@ export function PipelineSection() {
     try {
       const res = await stopActiveQueue();
       if (res.success === false) {
-        toast({
-          type: "error",
+        toast.push({
+          tone: "error",
           title: "停止队列失败",
           description: res.error || res.message || "操作未完成",
         });
         return;
       }
-      toast({
-        type: "success",
+      toast.push({
+        tone: "success",
         title: "已请求停止队列",
         description: res.message || "正在中止当前任务序列",
       });
-      await refreshState();
+      await runtimeStore.refreshRuntime();
     } catch (error) {
-      toast({
-        type: "error",
+      toast.push({
+        tone: "error",
         title: "停止队列失败",
         description: describeError(error, "操作未完成"),
       });
     } finally {
       setStopping(false);
     }
-  }, [refreshState, stopping, toast]);
+  }, [stopping, toast]);
 
-  const handleReorder = useCallback(
-    (nextSteps: SequenceStep[]) => {
-      const previousDraft = draft;
-      const wasDirty = isDirty;
-      const nextDraft: TaskQueueConfig = { ...draft, steps: nextSteps };
-      setDraft(nextDraft);
-      setIsDirty(true);
-      const seq = reorderSeqRef.current + 1;
-      reorderSeqRef.current = seq;
-
-      void (async () => {
-        try {
-          const res = await saveQueue(nextDraft);
-          if (res.success === false) {
-            throw new Error(res.error || res.message || "后端返回失败");
-          }
-          if (reorderSeqRef.current === seq) {
-            const saved = res.queue ? normalizeQueue(res.queue) : nextDraft;
-            setDraft(saved);
-            setIsDirty(false);
-          }
-          await refreshState();
-        } catch (error) {
-          if (reorderSeqRef.current === seq) {
-            setDraft(previousDraft);
-            setIsDirty(wasDirty);
-            toast({
-              type: "error",
-              title: "步骤排序保存失败",
-              description: describeError(error, "已恢复原顺序"),
-            });
-          }
-        }
-      })();
+  const openStepContextMenu = useCallback(
+    (
+      event: ReactMouseEvent<HTMLDivElement>,
+      step: SequenceStep,
+      index: number,
+      controls: SortableListItemControls,
+      toolLabel: string,
+    ) => {
+      if (!contextMenu) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const items: ContextMenuItem[] = [
+        {
+          id: "pipeline-step-up",
+          label: "上移一位",
+          icon: <ArrowUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />,
+          disabled: isQueueRunning || index === 0,
+          onSelect: () => controls.moveUp(),
+        },
+        {
+          id: "pipeline-step-down",
+          label: "下移一位",
+          icon: (
+            <ArrowDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          ),
+          disabled: isQueueRunning || index >= controls.count - 1,
+          onSelect: () => controls.moveDown(),
+        },
+        { id: "pipeline-step-div", type: "divider" },
+        {
+          id: "pipeline-step-remove",
+          label: "移除该步骤",
+          danger: true,
+          icon: <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />,
+          disabled: isQueueRunning,
+          onSelect: () => handleRequestRemove(step, index),
+        },
+      ];
+      contextMenu.openMenu(
+        { clientX: event.clientX, clientY: event.clientY },
+        items,
+        {
+          key: "pipeline_step",
+          targetId: step.step_id,
+          title: `步骤 #${index + 1} · ${toolLabel}`,
+          subtitle: `等待 ${step.wait_after_seconds}s`,
+          icon: <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />,
+        },
+      );
     },
-    [draft, isDirty, refreshState, toast]
+    [contextMenu, handleRequestRemove, isQueueRunning],
   );
 
-  const renderStep = (step: SequenceStep, controls: SortableListItemControls) => {
+  const renderStep = (
+    step: SequenceStep,
+    controls: SortableListItemControls,
+  ) => {
     const index = controls.index;
     const tool = toolMap.get(step.tool_id);
-    const game = tool?.game_id ? gameMap.get(tool.game_id) : undefined;
-    const liveStatus = resolveLiveStepStatus(queueState.step_results, step.step_id, index);
-    const activeByTool =
-      isQueueRunning &&
-      typeof queueState.current_tool_id === "string" &&
-      queueState.current_tool_id === step.tool_id;
-    const activeByIndex =
-      isQueueRunning && queueState.current_step_index === index;
-    const isActiveStep = activeByTool || activeByIndex || liveStatus === "running";
-    const statusMeta = resolveStepStatus(liveStatus, activeByTool || activeByIndex);
+    const toolLabel = tool
+      ? tool.name || tool.id
+      : `未知脚本 (${step.tool_id})`;
+
+    // STRICT step_id status mapping (NEVER raw array index).
+    const liveStatus = isCurrentQueueRunning
+      ? queueState.stepResultsById[step.step_id]
+      : undefined;
+    const isActiveStep = liveStatus === "running";
+    const statusMeta = resolveStepStatusMeta(liveStatus);
 
     return (
-      <PipelineStepCard
-        step={step}
-        index={index}
-        controls={controls}
-        tool={tool}
-        game={game}
-        tools={tools}
-        games={games}
-        statusMeta={statusMeta}
-        isActiveStep={isActiveStep}
-        queueRunning={isQueueRunning}
-        onToggle={handleToggleStep}
-        onToolChange={handleStepToolChange}
-        onParamModeChange={handleStepParamModeChange}
-        onOverrideArgsChange={handleStepOverrideArgsChange}
-        onApplyOverrideArgs={handleStepApplyOverrideArgs}
-        onFillPresetArgs={handleStepFillPresetArgs}
-        onWaitChange={handleStepWaitChange}
-        onEdit={openEditModal}
-        onRequestRemove={handleRequestRemove}
-      />
+      <div
+        data-step-id={step.step_id}
+        data-running={isActiveStep ? "true" : undefined}
+        onContextMenu={(event) =>
+          openStepContextMenu(event, step, index, controls, toolLabel)
+        }
+        className={[
+          "gab-panel optical-prism prism-hover flex flex-wrap items-center gap-2 rounded-opt-lg px-3 py-2 sm:flex-nowrap",
+          isActiveStep ? "prism-active gab-running-prism" : "",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+      >
+        <div className="flex shrink-0 items-center gap-0.5">
+          <GabButton
+            variant="ghost"
+            size="sm"
+            iconOnly
+            {...controls.dragHandleProps}
+            disabled={isQueueRunning || controls.disabled}
+            title="拖拽排序"
+            aria-label={`拖拽排序 步骤 ${index + 1}`}
+            className="cursor-grab touch-none text-ink-muted active:cursor-grabbing"
+          >
+            <GripVertical className="h-4 w-4" aria-hidden="true" />
+          </GabButton>
+          <span className="gab-type-code optical-tabular w-5 shrink-0 text-center text-ink-muted">
+            {String(index + 1).padStart(2, "0")}
+          </span>
+        </div>
+
+        <FlowPicker
+          games={games}
+          tools={tools}
+          value={
+            step.tool_id
+              ? { targetType: "tool", targetId: step.tool_id }
+              : null
+          }
+          onChange={(selection) => {
+            if (selection.targetType === "tool") {
+              handleToolChange(step.step_id, selection.targetId);
+            }
+          }}
+          compact
+          surface="flush"
+          disabled={isQueueRunning}
+          placeholder="选择执行流程"
+          ariaLabel={`步骤 ${index + 1} 执行流程`}
+          className="min-w-[170px] flex-1"
+        />
+
+        <label className="gab-type-meta flex shrink-0 items-center gap-1.5 whitespace-nowrap text-ink-muted">
+          <span>等待</span>
+          <OpticalInput
+            type="number"
+            min={0}
+            step={1}
+            surface="z2"
+            value={step.wait_after_seconds}
+            disabled={isQueueRunning}
+            onChange={(event) =>
+              handleWaitChange(step.step_id, event.target.value)
+            }
+            aria-label={`步骤 ${index + 1} 完成后等待秒数`}
+            wrapperClassName="w-16 shrink-0 px-2"
+            className="optical-tabular text-center font-mono text-xs"
+          />
+          <span>s</span>
+        </label>
+
+        {liveStatus ? (
+          <span
+            className={`gab-type-meta inline-flex shrink-0 items-center gap-1 ${statusMeta.text}`}
+          >
+            <span
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusMeta.dot}`}
+              aria-hidden="true"
+            />
+            {statusMeta.label}
+          </span>
+        ) : null}
+
+        <GabButton
+          variant="ghost"
+          size="sm"
+          iconOnly
+          disabled={isQueueRunning}
+          onClick={() => handleRequestRemove(step, index)}
+          aria-label={`移除步骤 ${index + 1}`}
+          title="移除步骤"
+          className="text-status-danger"
+        >
+          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+        </GabButton>
+      </div>
     );
   };
 
-  const deleteStepTool = deleteTarget
-    ? toolMap.get(deleteTarget.step.tool_id)
-    : undefined;
-  const deleteStepLabel = deleteTarget
-    ? deleteStepTool
-      ? deleteStepTool.name || deleteStepTool.id
-      : deleteTarget.step.tool_id
-    : "";
+  const syncStatusLabel =
+    autoSaveStatus === "saving"
+      ? "保存中…"
+      : autoSaveStatus === "error"
+        ? "保存失败"
+        : "";
+  const syncStatusClass =
+    autoSaveStatus === "error" ? "text-status-danger" : "text-ink-muted";
 
   return (
-    <section
-      className="overflow-hidden rounded-opt-lg bg-surface-2"
-      data-testid="pipeline-section"
-      aria-label="自动化流水线"
-    >
-      <SectionHeader
-        collapsible
-        open={sectionOpen}
-        onToggle={() => setSectionOpen((prev) => !prev)}
-        icon={<Workflow className="h-4 w-4" />}
-        title="自动化流水线"
-        ariaLabel={sectionOpen ? "收起自动化流水线" : "展开自动化流水线"}
-        badge={
+    <GabCollapsible
+      title="自动化流水线"
+      icon={<Workflow className="h-4 w-4" />}
+      ariaLabel="自动化流水线"
+      meta={
+        <>
+          <span className="optical-tabular font-mono">
+            {draft.steps.length} 步
+          </span>
           <span
-            className="inline-flex flex-wrap items-center gap-2"
-            onClick={(event) => event.stopPropagation()}
-            onKeyDown={(event) => event.stopPropagation()}
+            role="status"
+            aria-live="polite"
+            data-testid="pipeline-autosave-status"
+            className={syncStatusClass}
           >
-            <label htmlFor={queueNameId} className="sr-only">
-              队列名称
-            </label>
-            <input
-              id={queueNameId}
-              type="text"
-              value={draft.name}
-              onChange={handleQueueNameChange}
-              aria-label="队列名称"
-              placeholder="未命名队列"
-              className="optical-input h-8 w-44 shrink-0 px-2.5 text-[13px] font-medium text-ink-primary placeholder:text-ink-muted sm:w-52"
-            />
-            {normalizedQueues.length > 1 ? (
-              <OpticalSelect
-                options={queueOptions}
+            {syncStatusLabel}
+          </span>
+        </>
+      }
+      actions={
+        <>
+          <GabButton
+            variant="tonal"
+            size="md"
+            onClick={handleAddStep}
+            disabled={isQueueRunning}
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            添加步骤
+          </GabButton>
+          {isQueueRunning ? (
+            <GabButton
+              variant="danger"
+              size="md"
+              onClick={() => {
+                void handleStopQueue();
+              }}
+              disabled={stopping}
+            >
+              <Square className="h-3.5 w-3.5" aria-hidden="true" />
+              {stopping ? "停止中…" : "停止队列"}
+            </GabButton>
+          ) : (
+            <GabButton
+              variant="primary"
+              size="md"
+              onClick={() => {
+                void handleStartQueue();
+              }}
+              disabled={starting}
+            >
+              <Play className="h-3.5 w-3.5" aria-hidden="true" />
+              {starting ? "启动中…" : "立即执行"}
+            </GabButton>
+          )}
+        </>
+      }
+      open={sectionOpen}
+      onOpenChange={setSectionOpen}
+      running={isCurrentQueueRunning}
+      surface="plain"
+      sectionRef={sectionRef}
+      bodyClassName="pt-2.5"
+    >
+      <div className="space-y-3 pb-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="gab-type-meta shrink-0 font-medium text-ink-muted">
+            预设
+          </span>
+          {renaming ? (
+            <div className="flex min-w-0 items-center gap-1">
+              <OpticalInput
+                type="text"
+                value={renameValue}
+                autoFocus
+                disabled={isQueueRunning}
+                onChange={(event) => setRenameValue(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    handleCommitRename();
+                  } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    handleCancelRename();
+                  }
+                }}
+                onBlur={handleCommitRename}
+                aria-label="重命名流水线预设"
+                placeholder="输入预设名称"
+                wrapperClassName="w-52 shrink-0 sm:w-64"
+                className="font-medium"
+              />
+              <GabButton
+                variant="ghost"
+                size="sm"
+                iconOnly
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={handleCommitRename}
+                aria-label="确认重命名"
+                title="确认重命名"
+              >
+                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+              </GabButton>
+              <GabButton
+                variant="ghost"
+                size="sm"
+                iconOnly
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={handleCancelRename}
+                aria-label="取消重命名"
+                title="取消重命名"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </GabButton>
+            </div>
+          ) : (
+            <>
+              <OpticalSelect<string>
+                options={queueSelectOptions}
                 value={draft.id}
                 onChange={handleSelectQueue}
-                ariaLabel="切换队列"
-                placeholder="选择队列"
+                ariaLabel="选择流水线预设"
+                size="md"
+                disabled={isQueueRunning}
+                triggerClassName="min-w-[200px] max-w-[320px] font-medium"
+                minMenuWidth={220}
+              />
+              <GabButton
+                variant="ghost"
                 size="sm"
-                triggerClassName="h-8 max-w-[180px]"
-              />
-            ) : null}
-            <span className="gab-badge gab-badge-gray optical-tabular font-mono tabular-nums">
-              {enabledCount}/{draft.steps.length} 步
-            </span>
-            {isDirty ? (
-              <span className="gab-badge gab-badge-amber gap-1">
+                iconOnly
+                disabled={isQueueRunning || creatingQueue}
+                onClick={() => {
+                  void handleCreateQueue();
+                }}
+                aria-label="新增流水线预设"
+                title="新增流水线预设"
+              >
                 <span
-                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-warning"
                   aria-hidden="true"
-                />
-                未保存
+                  className="text-base font-normal leading-none"
+                >
+                  +
+                </span>
+              </GabButton>
+              <GabButton
+                variant="ghost"
+                size="sm"
+                iconOnly
+                disabled={isQueueRunning}
+                onClick={handleStartRename}
+                aria-label="重命名当前预设"
+                title="重命名当前预设"
+              >
+                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+              </GabButton>
+              {normalizedQueues.length > 1 ? (
+                <GabButton
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
+                  disabled={isQueueRunning || deletingQueue}
+                  onClick={handleRequestDeleteQueue}
+                  aria-label="删除当前预设"
+                  title="删除当前预设"
+                  className="text-status-danger"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                </GabButton>
+              ) : null}
+            </>
+          )}
+        </div>
+
+        {isQueueRunning ? (
+          <p className="optical-tabular gab-type-meta flex max-w-full flex-wrap items-center gap-1.5 text-ink-secondary">
+            <span
+              className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-status-info"
+              aria-hidden="true"
+            />
+            <span>队列运行中</span>
+            <span className="text-ink-primary">
+              {currentStepNumber}/{totalSteps}
+            </span>
+            {queueState.current_tool_name ? (
+              <span className="truncate text-ink-primary">
+                {queueState.current_tool_name}
               </span>
             ) : null}
-          </span>
-        }
-        actions={
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={openAddModal}
-              disabled={isQueueRunning}
-              className="optical-btn-tonal inline-flex h-8 shrink-0 items-center gap-1.5 rounded-opt-md px-3 text-[13px] font-medium disabled:cursor-not-allowed"
-            >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              添加步骤
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                void handleSave();
-              }}
-              disabled={saving || isQueueRunning}
-              className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-opt-md px-3 text-[13px] font-medium disabled:cursor-not-allowed ${
-                isDirty ? "optical-btn-primary" : "optical-btn-tonal"
-              }`}
-            >
-              <Save className="h-3.5 w-3.5" aria-hidden="true" />
-              {saving ? "保存中…" : "保存编排"}
-            </button>
-            {isQueueRunning ? (
-              <button
-                type="button"
-                onClick={() => {
-                  void handleStopQueue();
-                }}
-                disabled={stopping}
-                className="gab-btn gab-btn-danger-outline h-8 rounded-opt-md"
-              >
-                <Square className="h-3.5 w-3.5" aria-hidden="true" />
-                {stopping ? "停止中…" : "停止队列"}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  void handleStartQueue();
-                }}
-                disabled={starting}
-                className="optical-btn-primary inline-flex h-8 shrink-0 items-center gap-1.5 rounded-opt-md px-3 text-[13px] font-medium disabled:cursor-not-allowed"
-              >
-                <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                {starting ? "启动中…" : "立即执行"}
-              </button>
-            )}
-          </div>
-        }
-      />
-
-      <OpticalCollapse open={sectionOpen}>
-        <div id={queueBodyId} className="px-4 pb-4 sm:px-5 sm:pb-5">
-          {isQueueRunning ? (
-            <p className="optical-tabular mb-3 inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-opt-md bg-surface-3 px-2.5 py-1.5 font-mono text-xs text-ink-secondary">
-              <span
-                className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-info"
-                aria-hidden="true"
-              />
-              <span>队列运行中</span>
-              <span className="text-ink-primary">
-                {currentStepNumber}/{totalSteps}
+            {typeof queueState.wait_remaining_seconds === "number" &&
+            queueState.wait_remaining_seconds > 0 ? (
+              <span>
+                等待 {queueState.wait_remaining_seconds}s
+                {typeof queueState.wait_total_seconds === "number" &&
+                queueState.wait_total_seconds > 0
+                  ? `/${queueState.wait_total_seconds}s`
+                  : ""}
               </span>
-              {queueState.current_tool_name ? (
-                <span className="truncate text-ink-primary">
-                  {queueState.current_tool_name}
-                </span>
-              ) : null}
-              {typeof queueState.wait_remaining_seconds === "number" &&
-              queueState.wait_remaining_seconds > 0 ? (
-                <span>
-                  等待 {queueState.wait_remaining_seconds}s
-                  {typeof queueState.wait_total_seconds === "number" &&
-                  queueState.wait_total_seconds > 0
-                    ? `/${queueState.wait_total_seconds}s`
-                    : ""}
-                </span>
-              ) : null}
-              {queueState.next_tool_name ? (
-                <span className="truncate">下一步 {queueState.next_tool_name}</span>
-              ) : null}
-            </p>
-          ) : null}
-          <div>
-            <SortableList
-              items={draft.steps}
-              getKey={(step) => step.step_id}
-              onReorder={(nextSteps) => handleReorder(nextSteps)}
-              renderItem={renderStep}
+            ) : null}
+            {queueState.next_tool_name ? (
+              <span className="truncate">
+                下一步 {queueState.next_tool_name}
+              </span>
+            ) : null}
+          </p>
+        ) : null}
+
+        <SortableList
+          items={draft.steps}
+          getKey={(step) => step.step_id}
+          onReorder={handleReorder}
+          renderItem={renderStep}
+          disabled={isQueueRunning}
+          allowCardDrag
+          ariaLabel={`${draft.name || "队列"} 步骤序列`}
+          lumaFocus={false}
+          className="flex flex-col gap-2"
+          itemClassName="rounded-opt-md"
+          emptyState={
+            <div className="gab-panel flex flex-wrap items-center gap-2.5 rounded-opt-lg px-3.5 py-3 text-left">
+              <span className="gab-type-meta text-ink-muted">
+                暂无步骤，点击「添加步骤」开始编排自动化流水线
+              </span>
+              <GabButton
+                variant="tonal"
+                size="sm"
+                onClick={handleAddStep}
+                disabled={isQueueRunning}
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                添加第一个步骤
+              </GabButton>
+            </div>
+          }
+        />
+
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="gab-type-meta shrink-0 font-medium text-ink-secondary">
+              完成后动作
+            </span>
+            <OpticalSelect<PostAction>
+              options={POST_ACTION_OPTIONS}
+              value={draft.post_action}
+              onChange={handlePostActionChange}
+              ariaLabel="队列完成后动作"
+              size="md"
               disabled={isQueueRunning}
-              allowCardDrag
-              ariaLabel={`${draft.name || "队列"} 步骤序列`}
-              lumaFocus={false}
-              className="mt-0 flex flex-col"
-              itemClassName="rounded-opt-md"
-              emptyState={
-                <div className="flex flex-wrap items-center gap-2.5 rounded-opt-md bg-surface-1 px-3.5 py-2.5 text-left">
-                  <span className="text-xs text-ink-muted">
-                    暂无步骤，点击「添加步骤」开始编排自动化流水线
-                  </span>
-                  <button
-                    type="button"
-                    onClick={openAddModal}
-                    disabled={isQueueRunning}
-                    className="optical-btn-tonal inline-flex h-8 shrink-0 items-center gap-1.5 rounded-opt-md px-3 text-[13px] font-medium disabled:cursor-not-allowed"
-                  >
-                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                    添加第一个步骤
-                  </button>
-                </div>
-              }
+              triggerClassName="min-w-[136px]"
             />
           </div>
-
-          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 px-0.5 pt-3">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="shrink-0 text-xs font-medium text-ink-secondary">
-                完成后动作
-              </span>
-              <OpticalSelect<PostAction>
-                options={POST_ACTION_OPTIONS}
-                value={draft.post_action}
-                onChange={handlePostActionChange}
-                ariaLabel="队列完成后动作"
-                size="sm"
-                triggerClassName="h-8 min-w-[136px] text-[13px]"
-              />
-            </div>
-            <div className="flex min-w-0 items-center gap-2">
-              <span
-                className={`shrink-0 text-xs font-medium ${
-                  draft.post_action === "none"
-                    ? "text-ink-muted"
-                    : "text-ink-secondary"
-                }`}
-              >
-                触发条件
-              </span>
-              <OpticalSelect<ActionCondition>
-                options={ACTION_CONDITION_OPTIONS}
-                value={draft.action_condition}
-                onChange={handleActionConditionChange}
-                ariaLabel="终局动作触发条件"
-                size="sm"
-                disabled={draft.post_action === "none"}
-                triggerClassName="h-8 min-w-[152px] text-[13px]"
-              />
-            </div>
+          <div className="flex min-w-0 items-center gap-2">
             <span
-              className={`ml-auto min-w-0 truncate text-xs ${
-                isDirty ? "text-status-warning" : "text-ink-muted"
+              className={`gab-type-meta shrink-0 font-medium ${
+                draft.post_action === "none"
+                  ? "text-ink-muted"
+                  : "text-ink-secondary"
               }`}
             >
-              {isDirty
-                ? "有未保存的编排变更"
-                : draft.post_action === "none"
-                  ? "队列完成后保持当前环境"
-                  : "队列完成后按条件执行终局动作"}
+              触发条件
             </span>
+            <OpticalSelect<ActionCondition>
+              options={ACTION_CONDITION_OPTIONS}
+              value={draft.action_condition}
+              onChange={handleActionConditionChange}
+              ariaLabel="终局动作触发条件"
+              size="md"
+              disabled={isQueueRunning || draft.post_action === "none"}
+              triggerClassName="min-w-[152px]"
+            />
           </div>
+          <span className="gab-type-meta ml-auto min-w-0 truncate text-ink-muted">
+            {draft.post_action === "none"
+              ? "队列完成后保持当前环境"
+              : "队列完成后按条件执行终局动作"}
+          </span>
         </div>
-      </OpticalCollapse>
-
-      <PipelineStepModal
-        open={modalState.open}
-        mode={modalState.mode}
-        initialStep={modalState.step}
-        tools={tools}
-        games={games}
-        onSubmit={handleStepSubmit}
-        onClose={closeModal}
-      />
-
-      <ConfirmDialog
-        open={deleteTarget !== null}
-        title="移除步骤"
-        description={`确定要从任务序列中移除步骤 #${
-          deleteTarget ? deleteTarget.index + 1 : 0
-        }${deleteStepLabel ? `（${deleteStepLabel}）` : ""}吗？`}
-        confirmLabel="移除步骤"
-        tone="danger"
-        onConfirm={() => {
-          if (!deleteTarget) return;
-          handleRemoveStepById(deleteTarget.step.step_id);
-          setDeleteTarget(null);
-        }}
-        onCancel={() => setDeleteTarget(null)}
-      />
-    </section>
+      </div>
+    </GabCollapsible>
   );
 }
 

@@ -231,11 +231,7 @@ export function createStepForTool(
   return {
     step_id: generateShortId("step"),
     tool_id: toolId,
-    enabled: true,
-    param_mode: "preset",
-    override_args: "",
-    use_gui_mode: false,
-    wait_after_seconds: 10,
+    wait_after_seconds: 0,
     ...(overrides ?? {}),
   };
 }
@@ -295,6 +291,7 @@ export function cloneScheduleItem(
     ...source,
     id: generateShortId("sched"),
     name: makeUniqueCloneName(source.name, existingNames),
+    enabled: false,
     weekdays: [...(source.weekdays ?? [])],
     month_days: [...(source.month_days ?? [])],
     last_triggered_date: null,

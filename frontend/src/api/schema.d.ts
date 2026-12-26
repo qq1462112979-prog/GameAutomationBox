@@ -351,7 +351,7 @@ export interface paths {
         };
         /**
          * Get History Task Log
-         * @description 获取指定运行记录留档的完整终端监控日志
+         * @description 获取指定运行记录留档的有界终端监控日志（默认读取尾部 256KB，按 UTF-8 字符边界安全截断）
          */
         get: operations["get_history_task_log_api_history__run_id__log_get"];
         put?: never;
@@ -777,7 +777,7 @@ export interface paths {
         };
         /**
          * Get System Game Processes
-         * @description 实时扫描检测模拟器、游戏客户端与自动化脚本进程的运行状态与内存消耗
+         * @description 非阻塞返回最新缓存的模拟器、游戏客户端与自动化脚本进程快照（后台单飞刷新）
          */
         get: operations["get_system_game_processes_api_system_game_processes_get"];
         put?: never;
@@ -1098,6 +1098,75 @@ export interface paths {
         get: operations["get_local_tools_summary_api_tools_local_discovery_summary_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tools/managed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Managed Tools */
+        get: operations["list_managed_tools_api_tools_managed_get"];
+        put?: never;
+        post?: never;
+        /** Delete Managed Tool */
+        delete: operations["delete_managed_tool_api_tools_managed_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tools/managed/check-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check Managed Tool Update */
+        post: operations["check_managed_tool_update_api_tools_managed_check_update_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tools/managed/execute-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Execute Managed Tool Update */
+        post: operations["execute_managed_tool_update_api_tools_managed_execute_update_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tools/managed/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save Managed Tool */
+        post: operations["save_managed_tool_api_tools_managed_save_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1440,6 +1509,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/legacy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Serve Legacy Index */
+        get: operations["serve_legacy_index_legacy_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/legacy/m": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Serve Legacy Mobile */
+        get: operations["serve_legacy_mobile_legacy_m_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/m": {
         parameters: {
             query?: never;
@@ -1580,6 +1683,137 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AdapterDeleteResponse */
+        AdapterDeleteResponse: {
+            /**
+             * Action
+             * @default delete
+             */
+            action: string;
+            /** Adapter */
+            adapter?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /** Success */
+            success: boolean;
+        };
+        /** AdapterDetailEnvelopeResponse */
+        AdapterDetailEnvelopeResponse: {
+            /** Adapter */
+            adapter: {
+                [key: string]: unknown;
+            };
+            /** Success */
+            success: boolean;
+        };
+        /** AdapterDraftResponse */
+        AdapterDraftResponse: {
+            /**
+             * Adapter Id
+             * @default
+             */
+            adapter_id: string;
+            /**
+             * Is Draft
+             * @default true
+             */
+            is_draft: boolean;
+            /**
+             * Raw Yaml
+             * @default
+             */
+            raw_yaml: string;
+            /** Success */
+            success: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AdapterListResponse */
+        AdapterListResponse: {
+            /** Adapters */
+            adapters: components["schemas"]["AdapterSummaryResponse"][];
+            /** Success */
+            success: boolean;
+        };
+        /** AdapterSaveResponse */
+        AdapterSaveResponse: {
+            /** Adapter */
+            adapter?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /** Success */
+            success: boolean;
+        };
+        /** AdapterSummaryResponse */
+        AdapterSummaryResponse: {
+            /** Adapter Id */
+            adapter_id: string;
+            /** Author */
+            author: string;
+            /** Delete Action */
+            delete_action: string;
+            /** Description */
+            description: string;
+            /** Execution Mode */
+            execution_mode: string;
+            /** Has Cli Flags */
+            has_cli_flags: boolean;
+            /** Has Config Files */
+            has_config_files: boolean;
+            /** Has Task Sequence */
+            has_task_sequence: boolean;
+            /** Is Builtin */
+            is_builtin: boolean;
+            /** Is Deletable */
+            is_deletable: boolean;
+            /** Is User Override */
+            is_user_override: boolean;
+            /** Name */
+            name: string;
+            /** Supports Help Probe */
+            supports_help_probe: boolean;
+            /** Supports Schema Edit */
+            supports_schema_edit: boolean;
+            /** Takeover Mode */
+            takeover_mode: string;
+            /** Version */
+            version: string;
+            /** Web Enabled */
+            web_enabled: boolean;
+            /** Web Launch Mode */
+            web_launch_mode: string;
+            /** Web Single Instance */
+            web_single_instance: boolean;
+        };
+        /** AdapterTestResponse */
+        AdapterTestResponse: {
+            /** Adapter Id */
+            adapter_id?: string | null;
+            /** Adapter Name */
+            adapter_name?: string | null;
+            /** Error */
+            error?: string | null;
+            /** Matched */
+            matched?: boolean | null;
+            /** Root Dir */
+            root_dir?: string | null;
+            /** Score */
+            score?: number | null;
+            /** Success */
+            success: boolean;
+        } & {
+            [key: string]: unknown;
+        };
         /** BlackboxProfileCaptureRequest */
         BlackboxProfileCaptureRequest: {
             /** Rel Paths */
@@ -1605,6 +1839,18 @@ export interface components {
              */
             title: string;
         };
+        /** DialogPickResponse */
+        DialogPickResponse: {
+            /** Error */
+            error?: string | null;
+            /**
+             * Path
+             * @default
+             */
+            path: string;
+            /** Success */
+            success: boolean;
+        };
         /** DraftAdapterRequest */
         DraftAdapterRequest: {
             /** Adapter Id */
@@ -1624,6 +1870,24 @@ export interface components {
              * @default
              */
             root_dir: string;
+        };
+        /** EmulatorPackagesResponse */
+        EmulatorPackagesResponse: {
+            /** Adb Address */
+            adb_address?: string | null;
+            /** Error */
+            error?: string | null;
+            /** Foreground */
+            foreground?: string | null;
+            /** Packages */
+            packages?: string[];
+            /** Success */
+            success: boolean;
+        };
+        /** GameDeleteResponse */
+        GameDeleteResponse: {
+            /** Success */
+            success: boolean;
         };
         /**
          * GameEntry
@@ -1700,6 +1964,65 @@ export interface components {
             process_policy: components["schemas"]["ProcessControlPolicy"];
             /** @description 游戏自启动参数与窗口控制预设 */
             window_control?: components["schemas"]["WindowControlConfig"];
+        };
+        /** GameProcessesDataModel */
+        GameProcessesDataModel: {
+            /** Emulators */
+            emulators?: {
+                [key: string]: unknown;
+            }[];
+            /** Games */
+            games?: {
+                [key: string]: unknown;
+            }[];
+            /** Others */
+            others?: {
+                [key: string]: unknown;
+            }[];
+            summary?: components["schemas"]["ProcessSummaryModel"];
+            /** Tool Presence */
+            tool_presence?: {
+                [key: string]: unknown;
+            };
+            /** Tools */
+            tools?: {
+                [key: string]: unknown;
+            }[];
+        };
+        /** GameProcessesResponse */
+        GameProcessesResponse: {
+            /**
+             * Cached
+             * @default false
+             */
+            cached: boolean;
+            data: components["schemas"]["GameProcessesDataModel"];
+            /**
+             * Refreshing
+             * @default false
+             */
+            refreshing: boolean;
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Updated At
+             * @default 0
+             */
+            updated_at: number;
+        };
+        /** GameSaveResponse */
+        GameSaveResponse: {
+            game: components["schemas"]["GameEntry"];
+            /** Success */
+            success: boolean;
         };
         /**
          * GlobalPresetSettings
@@ -1799,6 +2122,70 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HistoryLogResponse */
+        HistoryLogResponse: {
+            /**
+             * Command Line
+             * @default
+             */
+            command_line: string;
+            /**
+             * Content
+             * @default
+             */
+            content: string;
+            /**
+             * Duration Seconds
+             * @default 0
+             */
+            duration_seconds: number;
+            /** Error */
+            error?: string | null;
+            /**
+             * Log Path
+             * @default
+             */
+            log_path: string;
+            /**
+             * Path
+             * @default
+             */
+            path: string;
+            /**
+             * Returned Bytes
+             * @default 0
+             */
+            returned_bytes: number;
+            /** Run Id */
+            run_id: string;
+            /**
+             * Start Time
+             * @default
+             */
+            start_time: string;
+            /**
+             * Status
+             * @default
+             */
+            status: string;
+            /** Success */
+            success: boolean;
+            /**
+             * Tool Name
+             * @default
+             */
+            tool_name: string;
+            /**
+             * Total Bytes
+             * @default 0
+             */
+            total_bytes: number;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
+        };
         /** InspectCliRequest */
         InspectCliRequest: {
             /**
@@ -1839,6 +2226,23 @@ export interface components {
             /** Additional Names */
             additional_names?: string[] | null;
         };
+        /** KillAllGamesResponse */
+        KillAllGamesResponse: {
+            /**
+             * Killed Count
+             * @default 0
+             */
+            killed_count: number;
+            /** Killed Processes */
+            killed_processes?: string[];
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /** Success */
+            success: boolean;
+        };
         /** KillProcessRequest */
         KillProcessRequest: {
             /** Adb Address */
@@ -1856,6 +2260,15 @@ export interface components {
             pid?: number | null;
             /** Process Name */
             process_name?: string | null;
+        };
+        /** KillProcessResponse */
+        KillProcessResponse: {
+            /** Error */
+            error?: string | null;
+            /** Message */
+            message?: string | null;
+            /** Success */
+            success: boolean;
         };
         /** LocalDiscoveryImportItem */
         LocalDiscoveryImportItem: {
@@ -1889,6 +2302,138 @@ export interface components {
             /** Folder Name */
             folder_name: string;
         };
+        /** ManagedToolActionRequest */
+        ManagedToolActionRequest: {
+            /** Representative Tool Id */
+            representative_tool_id: string;
+        };
+        /** ManagedToolDeleteResponse */
+        ManagedToolDeleteResponse: {
+            /**
+             * Deleted Count
+             * @default 0
+             */
+            deleted_count: number;
+            /** Deleted Tool Ids */
+            deleted_tool_ids?: string[];
+            /**
+             * Removed Queue Steps
+             * @default 0
+             */
+            removed_queue_steps: number;
+            /**
+             * Removed Schedules
+             * @default 0
+             */
+            removed_schedules: number;
+            /** Success */
+            success: boolean;
+        };
+        /** ManagedToolListResponse */
+        ManagedToolListResponse: {
+            /** Count */
+            count: number;
+            /** Managed Tools */
+            managed_tools: components["schemas"]["ManagedToolUnitResponse"][];
+            /** Success */
+            success: boolean;
+            /** Tools */
+            tools: components["schemas"]["ManagedToolUnitResponse"][];
+        };
+        /** ManagedToolProcessSummary */
+        ManagedToolProcessSummary: {
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Execution Mode Override
+             * @default
+             */
+            execution_mode_override: string;
+            /**
+             * Has Policy Override
+             * @default false
+             */
+            has_policy_override: boolean;
+            /**
+             * Has Window Override
+             * @default false
+             */
+            has_window_override: boolean;
+            /** Id */
+            id: string;
+            /** Last Run Time */
+            last_run_time?: string | null;
+            /**
+             * Last Status
+             * @default idle
+             */
+            last_status: string;
+            /** Name */
+            name: string;
+        };
+        /** ManagedToolSaveRequest */
+        ManagedToolSaveRequest: {
+            /** Adapter Id */
+            adapter_id?: string | null;
+            /** Cli Exec Path */
+            cli_exec_path?: string | null;
+            /** Gui Exec Path */
+            gui_exec_path?: string | null;
+            /** Representative Tool Id */
+            representative_tool_id: string;
+            /** Require Admin */
+            require_admin?: boolean | null;
+            /** Root Dir */
+            root_dir?: string | null;
+            update?: components["schemas"]["UpdateConfig"] | null;
+            /** Web Ui Url */
+            web_ui_url?: string | null;
+        };
+        /** ManagedToolSaveResponse */
+        ManagedToolSaveResponse: {
+            /**
+             * Root Dir
+             * @default
+             */
+            root_dir: string;
+            /** Success */
+            success: boolean;
+            /** Synced Tool Ids */
+            synced_tool_ids?: string[];
+            tool_unit?: components["schemas"]["ManagedToolUnitResponse"] | null;
+        };
+        /** ManagedToolUnitResponse */
+        ManagedToolUnitResponse: {
+            /** Adapter Id */
+            adapter_id: string;
+            /** Cli Exec Path */
+            cli_exec_path: string;
+            /** Display Name */
+            display_name: string;
+            /** Game Id */
+            game_id: string;
+            /** Group Key */
+            group_key: string;
+            /** Gui Exec Path */
+            gui_exec_path: string;
+            /** Is In Tools Dir */
+            is_in_tools_dir: boolean;
+            /** Process Count */
+            process_count: number;
+            /** Process Ids */
+            process_ids: string[];
+            /** Processes */
+            processes: components["schemas"]["ManagedToolProcessSummary"][];
+            /** Representative Tool Id */
+            representative_tool_id: string;
+            /** Require Admin */
+            require_admin: boolean;
+            /** Root Dir */
+            root_dir: string;
+            update: components["schemas"]["UpdateConfig"];
+            /** Web Ui Url */
+            web_ui_url: string;
+        };
         /**
          * OnRetryGameAction
          * @description 重试期间对关联游戏/模拟器的处置方式
@@ -1908,6 +2453,22 @@ export interface components {
              */
             url: string;
         };
+        /** OpenHistoryLogResponse */
+        OpenHistoryLogResponse: {
+            /** Error */
+            error?: string | null;
+            /** Message */
+            message?: string | null;
+            /** Success */
+            success: boolean;
+        };
+        /** OpenLocalToolsDirResponse */
+        OpenLocalToolsDirResponse: {
+            /** Success */
+            success: boolean;
+            /** Tools Dir */
+            tools_dir: string;
+        };
         /** PairingQrRequest */
         PairingQrRequest: {
             /** Base Url */
@@ -1924,6 +2485,19 @@ export interface components {
          * @enum {string}
          */
         ProcessControlPolicy: "standard" | "pipeline" | "keep_alive" | "custom";
+        /** ProcessSummaryModel */
+        ProcessSummaryModel: {
+            /**
+             * Total Memory Mb
+             * @default 0
+             */
+            total_memory_mb: number;
+            /**
+             * Total Running
+             * @default 0
+             */
+            total_running: number;
+        };
         /** RemoteAuthRequest */
         RemoteAuthRequest: {
             /**
@@ -2123,26 +2697,9 @@ export interface components {
         };
         /**
          * SequenceStep
-         * @description 序列化执行的单个步骤
+         * @description 序列化执行的单个步骤 (仅引用流程卡，运行参数完全以 ToolConfig 为唯一事实源)
          */
         SequenceStep: {
-            /**
-             * Enabled
-             * @default true
-             */
-            enabled: boolean;
-            /**
-             * Override Args
-             * @description 自定义覆盖启动参数 (仅在 param_mode='custom' 时生效)
-             * @default
-             */
-            override_args: string;
-            /**
-             * Param Mode
-             * @description 启动参数来源模式: 'preset' (跟随脚本库预设) 或 'custom' (使用自定义覆盖参数)
-             * @default preset
-             */
-            param_mode: string;
             /** Step Id */
             step_id?: string;
             /**
@@ -2151,17 +2708,19 @@ export interface components {
              */
             tool_id: string;
             /**
-             * Use Gui Mode
-             * @description 是否使用 GUI 程序配合自启动参数运行
-             * @default false
-             */
-            use_gui_mode: boolean;
-            /**
              * Wait After Seconds
              * @description 该任务完成后等待多少秒再启动下一个任务
-             * @default 10
+             * @default 0
              */
             wait_after_seconds: number;
+        };
+        /** SimpleSuccessResponse */
+        SimpleSuccessResponse: {
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
         };
         /** StdinRequest */
         StdinRequest: {
@@ -2238,6 +2797,19 @@ export interface components {
              */
             name: string;
             window_control?: components["schemas"]["WindowControlConfig"];
+        };
+        /** ToolBlackboxProfileResponse */
+        ToolBlackboxProfileResponse: {
+            /** Blackbox Status */
+            blackbox_status?: {
+                [key: string]: unknown;
+            }[];
+            /** Success */
+            success: boolean;
+            /** Tool */
+            tool: {
+                [key: string]: unknown;
+            };
         };
         /**
          * ToolConfig
@@ -2383,11 +2955,20 @@ export interface components {
              */
             notes: string;
             /**
+             * Policy Custom Config Override
+             * @description 可选：流程卡级自定义进程管控细节覆盖（仅生效策略为 custom 时使用）
+             */
+            policy_custom_config_override?: {
+                [key: string]: unknown;
+            } | null;
+            /**
              * Process Policy
              * @description 进程管控策略预设 (standard/pipeline/keep_alive/night_idle/custom)
              * @default standard
              */
             process_policy: string;
+            /** @description 可选：流程卡级进程管控策略覆盖（为空则跟随所属游戏默认） */
+            process_policy_override?: components["schemas"]["ProcessControlPolicy"] | null;
             /**
              * Require Admin
              * @default false
@@ -2414,6 +2995,22 @@ export interface components {
              * @default
              */
             web_ui_url: string;
+            /** @description 可选：流程卡级窗口控制与自启动参数覆盖（为空则跟随所属游戏默认） */
+            window_control_override?: components["schemas"]["WindowControlConfig"] | null;
+        };
+        /** ToolConfigSnapshotsResponse */
+        ToolConfigSnapshotsResponse: {
+            /** Snapshots */
+            snapshots?: {
+                [key: string]: unknown;
+            }[];
+            /** Success */
+            success: boolean;
+        };
+        /** ToolDeleteResponse */
+        ToolDeleteResponse: {
+            /** Success */
+            success: boolean;
         };
         /** ToolPresetSequenceRequest */
         ToolPresetSequenceRequest: {
@@ -2440,6 +3037,15 @@ export interface components {
             tasks?: {
                 [key: string]: unknown;
             }[];
+        };
+        /** ToolSaveResponse */
+        ToolSaveResponse: {
+            /** Success */
+            success: boolean;
+            /** Tool */
+            tool: {
+                [key: string]: unknown;
+            };
         };
         /** TrayNotifyRequest */
         TrayNotifyRequest: {
@@ -2788,7 +3394,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AdapterListResponse"];
                 };
             };
         };
@@ -2812,7 +3418,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AdapterDraftResponse"];
                 };
             };
             /** @description Validation Error */
@@ -2843,7 +3449,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AdapterDetailEnvelopeResponse"];
                 };
             };
             /** @description Validation Error */
@@ -2878,7 +3484,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AdapterSaveResponse"];
                 };
             };
             /** @description Validation Error */
@@ -2909,7 +3515,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AdapterDeleteResponse"];
                 };
             };
             /** @description Validation Error */
@@ -2944,7 +3550,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AdapterTestResponse"];
                 };
             };
             /** @description Validation Error */
@@ -2973,7 +3579,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SimpleSuccessResponse"];
                 };
             };
         };
@@ -2997,7 +3603,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DialogPickResponse"];
                 };
             };
             /** @description Validation Error */
@@ -3030,7 +3636,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["EmulatorPackagesResponse"];
                 };
             };
             /** @description Validation Error */
@@ -3083,7 +3689,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["GameSaveResponse"];
                 };
             };
             /** @description Validation Error */
@@ -3315,7 +3921,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["GameDeleteResponse"];
                 };
             };
             /** @description Validation Error */
@@ -3362,7 +3968,11 @@ export interface operations {
     };
     get_history_task_log_api_history__run_id__log_get: {
         parameters: {
-            query?: never;
+            query?: {
+                tail_bytes?: number;
+                tail_lines?: number | null;
+                full?: boolean;
+            };
             header?: never;
             path: {
                 run_id: string;
@@ -3377,7 +3987,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["HistoryLogResponse"];
                 };
             };
             /** @description Validation Error */
@@ -3408,7 +4018,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["OpenHistoryLogResponse"];
                 };
             };
             /** @description Validation Error */
@@ -3437,7 +4047,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SimpleSuccessResponse"];
                 };
             };
         };
@@ -4012,7 +4622,9 @@ export interface operations {
     };
     get_system_game_processes_api_system_game_processes_get: {
         parameters: {
-            query?: never;
+            query?: {
+                refresh?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4025,7 +4637,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["GameProcessesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -4069,7 +4690,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["KillAllGamesResponse"];
                 };
             };
             /** @description Validation Error */
@@ -4102,7 +4723,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["KillProcessResponse"];
                 };
             };
             /** @description Validation Error */
@@ -4292,7 +4913,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ToolSaveResponse"];
                 };
             };
             /** @description Validation Error */
@@ -4453,7 +5074,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["OpenLocalToolsDirResponse"];
                 };
             };
         };
@@ -4498,6 +5119,167 @@ export interface operations {
             };
         };
     };
+    list_managed_tools_api_tools_managed_get: {
+        parameters: {
+            query?: {
+                game_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedToolListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_managed_tool_api_tools_managed_delete: {
+        parameters: {
+            query: {
+                representative_tool_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedToolDeleteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_managed_tool_update_api_tools_managed_check_update_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManagedToolActionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    execute_managed_tool_update_api_tools_managed_execute_update_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManagedToolActionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_managed_tool_api_tools_managed_save_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManagedToolSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedToolSaveResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     remove_tool_config_api_tools__tool_id__delete: {
         parameters: {
             query?: never;
@@ -4515,7 +5297,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ToolDeleteResponse"];
                 };
             };
             /** @description Validation Error */
@@ -4550,7 +5332,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ToolBlackboxProfileResponse"];
                 };
             };
             /** @description Validation Error */
@@ -4581,7 +5363,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ToolBlackboxProfileResponse"];
                 };
             };
             /** @description Validation Error */
@@ -4710,7 +5492,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ToolConfigSnapshotsResponse"];
                 };
             };
             /** @description Validation Error */
@@ -4875,7 +5657,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ToolSaveResponse"];
                 };
             };
             /** @description Validation Error */
@@ -5122,6 +5904,46 @@ export interface operations {
         };
     };
     list_window_monitors_api_window_monitors_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    serve_legacy_index_legacy_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    serve_legacy_mobile_legacy_m_get: {
         parameters: {
             query?: never;
             header?: never;

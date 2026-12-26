@@ -408,3 +408,55 @@ export function normalizeDirPath(path?: string): string {
   if (/^[A-Za-z]:$/.test(stripped)) return `${stripped}\\`;
   return stripped;
 }
+
+export const POLICY_SHORT_LABELS: Record<ProcessControlPolicy, string> = {
+  standard: "标准闭环",
+  pipeline: "流水线",
+  keep_alive: "保活调试",
+  custom: "自定义",
+};
+
+export const POLICY_DESCRIPTIONS: Record<ProcessControlPolicy, string> = {
+  standard: "启动模拟器/游戏并执行脚本，完成后关闭模拟器与游戏释放内存。",
+  pipeline: "启动模拟器/游戏并执行脚本，完成后仅关闭游戏并保持模拟器待命。",
+  keep_alive: "不自动拉起或关闭模拟器/游戏，保持前台运行调试。",
+  custom: "按下方自定义启动与终态清理条件执行。",
+};
+
+export function formatVersionLabel(raw?: string | null): string {
+  const text = (raw ?? "").trim();
+  if (!text || text === "未知" || text === "未检测") return "";
+  if (/^v\d/i.test(text)) return text;
+  if (text.toLowerCase().startsWith("git@")) return text;
+  return `v${text}`;
+}
+
+export function computeToolGroupKey(tool: Pick<ToolConfig, "id" | "root_dir">): string {
+  const raw = (tool.root_dir ?? "").trim();
+  if (!raw) return `standalone:${tool.id}`;
+  const normalized = normalizeDirPath(raw)
+    .replace(/\//g, "\\")
+    .replace(/\\{2,}/g, "\\")
+    .replace(/\\+$/, "")
+    .toLowerCase();
+  return normalized || `standalone:${tool.id}`;
+}
+
+export function rootDirBasename(rootDir?: string): string {
+  const normalized = normalizeDirPath(rootDir ?? "");
+  const stripped = normalized.replace(/[\\/]+$/, "");
+  if (!stripped) return "";
+  const parts = stripped.split(/[\\/]/).filter((part) => part.length > 0);
+  return parts[parts.length - 1] ?? "";
+}
+
+export function isToolsDirPath(rootDir?: string): boolean {
+  const raw = (rootDir ?? "").trim();
+  if (!raw) return false;
+  const normalized = raw.replace(/\//g, "\\").toLowerCase();
+  return (
+    normalized === "tools" ||
+    normalized.startsWith("tools\\") ||
+    normalized.includes("\\tools\\")
+  );
+}

@@ -9,7 +9,7 @@ import os
 import re
 import time
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 import threading
 
 from gab.core.io_utils import write_text_atomic
@@ -193,17 +193,34 @@ class ConfigManager:
             self.config.games.append(game)
             self.save()
 
+    def _cascade_cleanup_tool_refs_locked(self, removed_tool_ids: Set[str]) -> Tuple[int, int]:
+        """在持锁状态下级联清理队列步骤与单工具定时计划对已删除工具的引用"""
+        if not removed_tool_ids:
+            return 0, 0
+        removed_queue_steps = 0
+        for q in self.config.queues:
+            before_steps = len(q.steps)
+            q.steps = [s for s in q.steps if s.tool_id not in removed_tool_ids]
+            removed_queue_steps += before_steps - len(q.steps)
+        before_scheds = len(self.config.schedules)
+        self.config.schedules = [
+            s
+            for s in self.config.schedules
+            if not (s.target_type == "tool" and s.target_id in removed_tool_ids)
+        ]
+        removed_schedules = before_scheds - len(self.config.schedules)
+        return removed_queue_steps, removed_schedules
+
     def delete_game(self, game_id: str, delete_inner_tools: bool = True) -> bool:
         with self._lock:
             before = len(self.config.games)
             self.config.games = [g for g in self.config.games if g.id != game_id]
             if len(self.config.games) < before:
                 if delete_inner_tools:
-                    # 连同级联删除该游戏名下的所有脚本及序列步骤
+                    # 连同级联删除该游戏名下的所有脚本、序列步骤与单工具定时计划
                     removed_tool_ids = {t.id for t in self.config.tools if t.game_id == game_id}
                     self.config.tools = [t for t in self.config.tools if t.game_id != game_id]
-                    for q in self.config.queues:
-                        q.steps = [s for s in q.steps if s.tool_id not in removed_tool_ids]
+                    self._cascade_cleanup_tool_refs_locked(removed_tool_ids)
                 else:
                     # 仅解绑
                     for t in self.config.tools:
@@ -241,16 +258,43 @@ class ConfigManager:
                     return updated
             return None
 
-    def delete_tool(self, tool_id: str) -> bool:
+    def delete_tools(self, tool_ids: Iterable[str]) -> Dict[str, Any]:
+        """原子批量删除多个工具配置并级联清理队列步骤与单工具定时计划"""
+        target_ids = {tid for tid in tool_ids if tid}
+        if not target_ids:
+            return {
+                "deleted_tool_ids": [],
+                "deleted_count": 0,
+                "removed_queue_steps": 0,
+                "removed_schedules": 0,
+            }
         with self._lock:
-            before = len(self.config.tools)
-            self.config.tools = [t for t in self.config.tools if t.id != tool_id]
-            if len(self.config.tools) < before:
-                for q in self.config.queues:
-                    q.steps = [s for s in q.steps if s.tool_id != tool_id]
-                self.save()
-                return True
-            return False
+            deleted_tool_ids = [t.id for t in self.config.tools if t.id in target_ids]
+            if not deleted_tool_ids:
+                return {
+                    "deleted_tool_ids": [],
+                    "deleted_count": 0,
+                    "removed_queue_steps": 0,
+                    "removed_schedules": 0,
+                }
+            removed_set = set(deleted_tool_ids)
+            self.config.tools = [t for t in self.config.tools if t.id not in removed_set]
+            removed_queue_steps, removed_schedules = self._cascade_cleanup_tool_refs_locked(removed_set)
+            self.save()
+            return {
+                "deleted_tool_ids": deleted_tool_ids,
+                "deleted_count": len(deleted_tool_ids),
+                "removed_queue_steps": removed_queue_steps,
+                "removed_schedules": removed_schedules,
+            }
+
+    def delete_tool(self, tool_id: str) -> bool:
+        result = self.delete_tools([tool_id])
+        return result["deleted_count"] > 0
+
+    def get_queue(self, queue_id: str) -> Optional[TaskQueueConfig]:
+        with self._lock:
+            return next((q for q in self.config.queues if q.id == queue_id), None)
 
     def upsert_queue(self, queue: TaskQueueConfig):
         with self._lock:
@@ -261,6 +305,17 @@ class ConfigManager:
                     return
             self.config.queues.append(queue)
             self.save()
+
+    def delete_queue(self, queue_id: str) -> bool:
+        with self._lock:
+            if len(self.config.queues) <= 1:
+                return False
+            before = len(self.config.queues)
+            self.config.queues = [q for q in self.config.queues if q.id != queue_id]
+            if len(self.config.queues) == before:
+                return False
+            self.save()
+            return True
 
     def get_schedule(self, sched_id: str) -> Optional[ScheduleItem]:
         with self._lock:

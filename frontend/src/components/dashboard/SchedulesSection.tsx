@@ -5,16 +5,15 @@ import {
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type Ref,
 } from "react";
-import { createPortal } from "react-dom";
 import {
-  ChevronDown,
   Clock,
   Copy,
   ListChecks,
   Monitor,
+  Pencil,
   Play,
   Plus,
   Square,
@@ -22,7 +21,6 @@ import {
   Zap,
 } from "lucide-react";
 import {
-  ApiError,
   deleteSchedule,
   saveSchedule,
   stopActiveSchedule,
@@ -34,25 +32,36 @@ import type {
   PostAction,
   ScheduleItem,
   ScheduleMode,
-  ScheduleState,
   ScheduleTargetType,
   TaskQueueConfig,
   WindowsSyncResult,
 } from "../../api/types.js";
-import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
-import { OpticalCollapse } from "../../optical/react/index.js";
-import { ConfirmDialog } from "../shell/ConfirmDialog.js";
+import { ToolAvatar } from "../../lib/icons.js";
+import { useCollapseMemory } from "../../lib/uiMemory.js";
+import {
+  configStore,
+  focusRightRail,
+  removeSchedule,
+  runtimeStore,
+  upsertSchedule,
+  useAdapters,
+  useConfigSelector,
+  useGames,
+  useQueues,
+  useRuntimeSelector,
+  useSchedules,
+  useTools,
+} from "../../store/index.js";
 import {
   isEditableContextTarget,
   useContextMenu,
   type ContextMenuContextValue,
   type ContextMenuItem,
-  type ContextMenuMeta,
 } from "../common/ContextMenu.js";
 import type { FlowPickerAdapter } from "../common/FlowPicker.js";
-import { SectionHeader } from "../common/SectionHeader.js";
-import { ToolAvatar } from "../../lib/icons.js";
-import { setCollapseState, useCollapseMemory } from "../../lib/uiMemory.js";
+import { useConfirm, useToast } from "../overlay/index.js";
+import { describeError } from "../ui/FormPrimitives.js";
+import { GabBadge, GabButton, GabCollapsible, OpticalToggle } from "../ui/index.js";
 import {
   ACTION_CONDITION_OPTIONS,
   POST_ACTION_OPTIONS,
@@ -63,7 +72,7 @@ import {
   getPostActionLabel,
 } from "./dashboardConstants.js";
 import {
-  ScheduleInlineEditor,
+  ScheduleEditorModal,
   type ScheduleToolSummary,
 } from "./ScheduleEditorModal.js";
 
@@ -76,36 +85,39 @@ const SCHEDULE_MODES: readonly ScheduleMode[] = [
 ];
 
 const MENU_ICON_CLASS = "h-3.5 w-3.5 shrink-0";
-const SCHEDULE_ICON_BTN_CLASS =
-  "optical-btn-ghost inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-opt-md disabled:cursor-not-allowed disabled:bg-transparent disabled:text-ink-subtle disabled:hover:bg-transparent";
 
-interface FallbackMenuState {
-  x: number;
-  y: number;
-  title: string;
-  subtitle: string;
-  items: readonly ContextMenuItem[];
+export interface SchedulesSectionProps {
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  sectionRef?: Ref<HTMLElement>;
 }
 
 interface ScheduleTargetInfo {
   kind: "queue" | "tool";
   label: string;
-  gameName: string;
   displayName: string;
   tool: ScheduleToolSummary | null;
+}
+
+interface EditorModalState {
+  open: boolean;
+  isNew: boolean;
+  schedule: ScheduleItem | null;
 }
 
 function useOptionalContextMenu(): ContextMenuContextValue | null {
   try {
     return useContextMenu();
   } catch {
-    // ContextMenuProvider is optional for isolated renders of the section.
     return null;
   }
 }
 
 function isScheduleMode(value: unknown): value is ScheduleMode {
-  return typeof value === "string" && SCHEDULE_MODES.includes(value as ScheduleMode);
+  return (
+    typeof value === "string" &&
+    SCHEDULE_MODES.includes(value as ScheduleMode)
+  );
 }
 
 function isPostAction(value: unknown): value is PostAction {
@@ -126,18 +138,6 @@ function isDangerousPostAction(action: PostAction | undefined): boolean {
   return action === "exit_gab" || action === "system_shutdown";
 }
 
-function describeError(error: unknown, fallback: string): string {
-  if (error instanceof ApiError) {
-    return error.status > 0
-      ? `${fallback} (${error.status}): ${error.message}`
-      : `${fallback}: ${error.message}`;
-  }
-  if (error instanceof Error) {
-    return `${fallback}: ${error.message}`;
-  }
-  return fallback;
-}
-
 function syncWarning(sync: WindowsSyncResult | undefined): string | null {
   if (!sync || sync.success) return null;
   return sync.error || sync.message || "Windows 任务计划同步未成功";
@@ -146,21 +146,20 @@ function syncWarning(sync: WindowsSyncResult | undefined): string | null {
 function normalizeSchedule(raw: Partial<ScheduleItem>): ScheduleItem | null {
   if (typeof raw.id !== "string" || !raw.id.trim()) return null;
   const fallback = createEmptySchedule("", "queue");
-  const rawMode: unknown = raw.schedule_mode;
-  const rawPostAction: unknown = raw.post_action;
-  const rawActionCondition: unknown = raw.action_condition;
-  const rawWeekdays: unknown = raw.weekdays;
-  const rawMonthDays: unknown = raw.month_days;
-
   return {
     ...fallback,
     ...raw,
     id: raw.id,
-    name: typeof raw.name === "string" && raw.name.trim() ? raw.name : fallback.name,
+    name:
+      typeof raw.name === "string" && raw.name.trim()
+        ? raw.name
+        : fallback.name,
     enabled: typeof raw.enabled === "boolean" ? raw.enabled : fallback.enabled,
     target_type: raw.target_type === "tool" ? "tool" : "queue",
     target_id: typeof raw.target_id === "string" ? raw.target_id : "",
-    schedule_mode: isScheduleMode(rawMode) ? rawMode : "daily",
+    schedule_mode: isScheduleMode(raw.schedule_mode)
+      ? raw.schedule_mode
+      : "daily",
     daily_time:
       typeof raw.daily_time === "string" && raw.daily_time.trim()
         ? raw.daily_time
@@ -173,28 +172,29 @@ function normalizeSchedule(raw: Partial<ScheduleItem>): ScheduleItem | null {
         : fallback.interval_minutes,
     interval_window_enabled: raw.interval_window_enabled === true,
     interval_window_start:
-      typeof raw.interval_window_start === "string" && raw.interval_window_start.trim()
+      typeof raw.interval_window_start === "string" &&
+      raw.interval_window_start.trim()
         ? raw.interval_window_start
         : fallback.interval_window_start,
     interval_window_end:
-      typeof raw.interval_window_end === "string" && raw.interval_window_end.trim()
+      typeof raw.interval_window_end === "string" &&
+      raw.interval_window_end.trim()
         ? raw.interval_window_end
         : fallback.interval_window_end,
-    weekdays: Array.isArray(rawWeekdays)
-      ? rawWeekdays.filter(
-          (day): day is number => typeof day === "number"
-        )
+    weekdays: Array.isArray(raw.weekdays)
+      ? raw.weekdays.filter((d): d is number => typeof d === "number")
       : [...fallback.weekdays],
-    month_days: Array.isArray(rawMonthDays)
-      ? rawMonthDays.filter(
-          (day): day is number => typeof day === "number"
-        )
+    month_days: Array.isArray(raw.month_days)
+      ? raw.month_days.filter((d): d is number => typeof d === "number")
       : [...fallback.month_days],
     monthly_last_day: raw.monthly_last_day === true,
-    once_datetime: typeof raw.once_datetime === "string" ? raw.once_datetime : "",
-    post_action: isPostAction(rawPostAction) ? rawPostAction : fallback.post_action,
-    action_condition: isActionCondition(rawActionCondition)
-      ? rawActionCondition
+    once_datetime:
+      typeof raw.once_datetime === "string" ? raw.once_datetime : "",
+    post_action: isPostAction(raw.post_action)
+      ? raw.post_action
+      : fallback.post_action,
+    action_condition: isActionCondition(raw.action_condition)
+      ? raw.action_condition
       : fallback.action_condition,
     sync_to_windows: raw.sync_to_windows === true,
     wake_to_run: raw.wake_to_run !== false,
@@ -205,74 +205,33 @@ function resolveTargetInfo(
   schedule: ScheduleItem,
   queues: readonly TaskQueueConfig[],
   tools: readonly ScheduleToolSummary[],
-  games: readonly GameEntry[]
+  games: readonly GameEntry[],
 ): ScheduleTargetInfo {
   if (schedule.target_type === "queue") {
     const queue = queues.find((item) => item.id === schedule.target_id);
     const label = queue?.name || schedule.target_id || "任务序列";
-    return {
-      kind: "queue",
-      label,
-      gameName: "",
-      displayName: label,
-      tool: null,
-    };
+    return { kind: "queue", label, displayName: label, tool: null };
   }
   const tool = tools.find((item) => item.id === schedule.target_id) ?? null;
   if (!tool) {
-    const label = "单个脚本";
     return {
       kind: "tool",
-      label,
-      gameName: "",
-      displayName: label,
+      label: "单个脚本",
+      displayName: "单个脚本",
       tool: null,
     };
   }
-  const game = tool.game_id ? games.find((item) => item.id === tool.game_id) : undefined;
+  const game = tool.game_id
+    ? games.find((item) => item.id === tool.game_id)
+    : undefined;
   const gameName = (game?.name || tool.game_name || "").trim();
   const toolName = tool.name || tool.id || schedule.target_id;
   return {
     kind: "tool",
     label: toolName,
-    gameName,
     displayName: gameName ? `[${gameName}] ${toolName}` : toolName,
     tool,
   };
-}
-
-function normalizeFlowAdapters(raw: unknown): FlowPickerAdapter[] {
-  const collected: unknown[] = [];
-  if (Array.isArray(raw)) {
-    collected.push(...raw);
-  } else if (raw && typeof raw === "object") {
-    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-      if (value && typeof value === "object") {
-        collected.push({ adapter_id: key, ...(value as Record<string, unknown>) });
-      }
-    }
-  }
-  const result: FlowPickerAdapter[] = [];
-  for (const item of collected) {
-    if (!item || typeof item !== "object") continue;
-    const record = item as Record<string, unknown>;
-    const adapterId =
-      typeof record.adapter_id === "string"
-        ? record.adapter_id
-        : typeof record.id === "string"
-          ? record.id
-          : "";
-    if (!adapterId) continue;
-    result.push({
-      adapter_id: adapterId,
-      name: typeof record.name === "string" ? record.name : undefined,
-      execution_mode:
-        typeof record.execution_mode === "string" ? record.execution_mode : undefined,
-      has_cli_flags:
-        typeof record.has_cli_flags === "boolean" ? record.has_cli_flags : undefined,
-    });
-  }
-  return result;
 }
 
 function QueueGlyph() {
@@ -283,459 +242,85 @@ function QueueGlyph() {
   );
 }
 
-function FallbackContextMenu({
-  menu,
-  onClose,
-}: {
-  menu: FallbackMenuState | null;
-  onClose: () => void;
-}) {
-  useEffect(() => {
-    if (!menu) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      onClose();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [menu, onClose]);
-
-  if (!menu || typeof document === "undefined") return null;
-
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[9990]"
-      onPointerDown={onClose}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-    >
-      <div
-        role="menu"
-        aria-label={menu.title}
-        data-context-menu="true"
-        data-context-menu-key="schedule"
-        style={{ left: menu.x, top: menu.y }}
-        className="gab-popover-enter fixed min-w-[188px] max-w-[280px] overflow-y-auto rounded-opt-lg bg-surface-2 p-1 text-ink-primary shadow-[var(--gab-shadow-popover)]"
-        onPointerDown={(event) => event.stopPropagation()}
-      >
-        <div className="px-2.5 py-1.5">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-primary">
-            <ListChecks className="h-3.5 w-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
-            <span className="truncate">{menu.title}</span>
-          </div>
-          <div className="mt-0.5 truncate text-xs text-ink-muted">{menu.subtitle}</div>
-        </div>
-        {menu.items.map((item, index) => {
-          const itemType = item.type ?? "item";
-          const key = item.id ?? `${itemType}-${index}`;
-          if (itemType === "divider") {
-            return <div key={key} role="separator" className="my-1 h-px bg-surface-3" />;
-          }
-          if (itemType === "label") {
-            return (
-              <div
-                key={key}
-                role="presentation"
-                className="px-2.5 py-1 text-xs font-medium uppercase tracking-wider text-ink-muted"
-              >
-                {item.label ?? ""}
-              </div>
-            );
-          }
-          const disabled = item.disabled === true;
-          return (
-            <button
-              key={key}
-              type="button"
-              role="menuitem"
-              disabled={disabled}
-              data-context-menu-item={item.id ?? String(index)}
-              onClick={() => {
-                if (disabled) return;
-                onClose();
-                item.onSelect?.();
-              }}
-              className={`flex w-full items-center gap-2 rounded-opt-sm px-2.5 py-1.5 text-left text-xs transition-colors duration-100 select-none ${
-                disabled
-                  ? "cursor-not-allowed text-ink-muted"
-                  : item.danger
-                    ? "cursor-pointer text-status-danger hover:bg-surface-hover"
-                    : "cursor-pointer text-ink-secondary hover:bg-surface-3 hover:text-ink-primary"
-              }`}
-            >
-              {item.icon ? (
-                <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center">
-                  {item.icon}
-                </span>
-              ) : (
-                <span
-                  className="inline-block h-3.5 w-3.5 shrink-0"
-                  aria-hidden="true"
-                />
-              )}
-              <span className="min-w-0 flex-1 truncate">{item.label ?? ""}</span>
-              {item.hint ? (
-                <span className="ml-auto shrink-0 font-mono text-xs text-ink-muted">
-                  {item.hint}
-                </span>
-              ) : null}
-            </button>
-          );
-        })}
-      </div>
-    </div>,
-    document.body
-  );
-}
-
-interface ScheduleCardProps {
-  schedule: ScheduleItem;
-  runState: ScheduleState | undefined;
-  busy: boolean;
-  saving: boolean;
-  targetInfo: ScheduleTargetInfo;
-  isJustCloned: boolean;
-  toolIconRevision: number | string | undefined;
-  queues: readonly TaskQueueConfig[];
-  tools: readonly ScheduleToolSummary[];
-  games: readonly GameEntry[];
-  adapters: readonly FlowPickerAdapter[];
-  gameIconRevision?: number | string;
-  toolIconRevisions?: Readonly<Record<string, number | string>>;
-  onSaveInline: (schedule: ScheduleItem) => Promise<void> | void;
-  onDeleteInline: () => void;
-  onToggleEnabled: (schedule: ScheduleItem) => void;
-  onRunToggle: (schedule: ScheduleItem, running: boolean) => void;
-  onClone: (schedule: ScheduleItem) => void;
-  onRequestDelete: (schedule: ScheduleItem) => void;
-  onToggleWindowsSync: (schedule: ScheduleItem) => void;
-  onContextMenu: (event: ReactMouseEvent<HTMLElement>, schedule: ScheduleItem) => void;
-}
-
-function ScheduleCard({
-  schedule,
-  runState,
-  busy,
-  saving,
-  targetInfo,
-  isJustCloned,
-  toolIconRevision,
-  queues,
-  tools,
-  games,
-  adapters,
-  gameIconRevision,
-  toolIconRevisions,
-  onSaveInline,
-  onDeleteInline,
-  onToggleEnabled,
-  onRunToggle,
-  onClone,
-  onRequestDelete,
-  onToggleWindowsSync,
-  onContextMenu,
-}: ScheduleCardProps) {
-  const [isExpanded, setIsExpanded] = useCollapseMemory(
-    `sched_drawer_${schedule.id}`,
-    false
-  );
-  const bodyId = `sched_drawer_body_${schedule.id}`;
-  const running = Boolean(runState && runState.running !== false);
-  const phaseLabel = runState?.phase_label || "运行中";
-  const liveDetail = runState?.current_tool_name
-    ? `当前执行: ${runState.current_tool_name}`
-    : runState?.phase_label || "正在执行中";
-  const startedAt = runState?.started_at || "-";
-  const dangerousPost = isDangerousPostAction(schedule.post_action);
-
-  const handleHeaderKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.target !== event.currentTarget) return;
-    if (event.key !== "Enter" && event.key !== " ") return;
-    event.preventDefault();
-    setIsExpanded((prev) => !prev);
-  };
-
-  return (
-    <div
-      id={`sched_box_${schedule.id}`}
-      role="listitem"
-      data-selected="false"
-      data-schedule-id={schedule.id}
-      aria-busy={busy || undefined}
-      onContextMenu={(event) => onContextMenu(event, schedule)}
-      className={`flex flex-col rounded-opt-md transition-colors duration-150 ${
-        isJustCloned
-          ? "bg-accent-bg"
-          : schedule.enabled
-            ? "bg-surface-3"
-            : "bg-surface-1"
-      }`}
-    >
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 px-4 py-3 sm:flex-nowrap">
-        <button
-          type="button"
-          role="switch"
-          aria-checked={schedule.enabled}
-          aria-label={`${schedule.enabled ? "停用" : "启用"}定时计划 ${schedule.name}`}
-          title={schedule.enabled ? "停用定时计划" : "启用定时计划"}
-          disabled={busy}
-          onClick={(event) => {
-            event.stopPropagation();
-            onToggleEnabled(schedule);
-          }}
-          className="optical-switch relative shrink-0 before:absolute before:-inset-1.5 before:content-[''] disabled:cursor-not-allowed disabled:bg-surface-3 disabled:after:bg-ink-subtle"
-        />
-
-        <div
-          role="button"
-          tabIndex={0}
-          aria-expanded={isExpanded}
-          aria-controls={bodyId}
-          aria-label={`${isExpanded ? "收起" : "展开"}定时计划 ${schedule.name}`}
-          title={isExpanded ? "收起编辑" : "点击展开编辑"}
-          onClick={() => setIsExpanded((prev) => !prev)}
-          onKeyDown={handleHeaderKeyDown}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-opt-md text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40"
-        >
-          <ChevronDown
-            className={`h-4 w-4 shrink-0 text-ink-muted transition-transform duration-200 ${
-              isExpanded ? "" : "-rotate-90"
-            }`}
-            aria-hidden="true"
-          />
-          <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-              <span
-                className="min-w-0 truncate text-[13px] font-semibold text-ink-primary"
-                title={schedule.name}
-              >
-                {schedule.name}
-              </span>
-              {running ? (
-                <span className="gab-badge gab-badge-blue gab-badge-sm shrink-0 gap-1">
-                  <span
-                    className="h-1.5 w-1.5 rounded-full bg-status-info"
-                    aria-hidden="true"
-                  />
-                  {phaseLabel}
-                </span>
-              ) : null}
-            </div>
-
-            <div className="mt-0.5 flex min-w-0 items-center gap-x-2 overflow-hidden whitespace-nowrap text-xs text-ink-muted">
-              <span className="optical-tabular shrink-0 whitespace-nowrap font-mono text-xs tabular-nums text-ink-secondary">
-                {formatScheduleSummary(schedule)}
-              </span>
-              <span className="sr-only">目标：{targetInfo.label}</span>
-              <span
-                className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-xs text-ink-secondary"
-                aria-hidden="true"
-                title={targetInfo.displayName}
-              >
-                <span className="shrink-0 text-ink-muted" aria-hidden="true">
-                  ·
-                </span>
-                {targetInfo.kind === "queue" ? (
-                  <QueueGlyph />
-                ) : (
-                  <ToolAvatar
-                    tool={targetInfo.tool}
-                    size={16}
-                    revision={toolIconRevision}
-                  />
-                )}
-                <span className="truncate">{targetInfo.displayName}</span>
-              </span>
-              {schedule.post_action !== "none" ? (
-                dangerousPost ? (
-                  <span
-                    className="gab-badge gab-badge-red gab-badge-sm shrink-0"
-                    data-danger="true"
-                    title={`触发条件：${getActionConditionLabel(schedule.action_condition)}`}
-                  >
-                    {getPostActionLabel(schedule.post_action)} ·{" "}
-                    {getActionConditionLabel(schedule.action_condition)}
-                  </span>
-                ) : (
-                  <span
-                    className="inline-flex shrink-0 items-center rounded-opt-sm bg-surface-2 px-1.5 py-0.5 text-xs text-ink-muted"
-                    title={`触发条件：${getActionConditionLabel(schedule.action_condition)}`}
-                  >
-                    {getPostActionLabel(schedule.post_action)} ·{" "}
-                    {getActionConditionLabel(schedule.action_condition)}
-                  </span>
-                )
-              ) : null}
-            </div>
-
-            {running ? (
-              <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-muted">
-                <span>● {liveDetail}</span>
-                <span className="font-mono tabular-nums">(始于 {startedAt})</span>
-              </p>
-            ) : null}
-          </div>
-        </div>
-
-        <div className="flex shrink-0 flex-wrap items-center gap-1 sm:justify-end">
-          <button
-            type="button"
-            disabled={busy}
-            aria-pressed={schedule.sync_to_windows}
-            aria-label={`${schedule.sync_to_windows ? "取消同步" : "同步"} Windows 计划任务 ${schedule.name}`}
-            title={
-              schedule.sync_to_windows
-                ? "已托管至 Windows 任务计划（点击取消）"
-                : "同步至 Windows 任务计划"
-            }
-            onClick={(event) => {
-              event.stopPropagation();
-              onToggleWindowsSync(schedule);
-            }}
-            className={`gab-btn gab-btn-sm h-7 rounded-opt-md ${
-              schedule.sync_to_windows
-                ? "gab-btn-success-outline"
-                : "gab-btn-neutral"
-            }`}
-          >
-            <Monitor className="h-3.5 w-3.5" aria-hidden="true" />
-            Win 托管
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={(event) => {
-              event.stopPropagation();
-              onRunToggle(schedule, running);
-            }}
-            aria-label={
-              running
-                ? `停止定时计划 ${schedule.name}`
-                : `立即运行定时计划 ${schedule.name}`
-            }
-            title={running ? "中止当前执行" : "立即执行"}
-            className={SCHEDULE_ICON_BTN_CLASS}
-          >
-            {running ? (
-              <Square className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <Play className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={(event) => {
-              event.stopPropagation();
-              onClone(schedule);
-            }}
-            aria-label={`克隆定时计划 ${schedule.name}`}
-            title="克隆计划"
-            className={SCHEDULE_ICON_BTN_CLASS}
-          >
-            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={(event) => {
-              event.stopPropagation();
-              onRequestDelete(schedule);
-            }}
-            aria-label={`删除定时计划 ${schedule.name}`}
-            title="删除计划"
-            className={SCHEDULE_ICON_BTN_CLASS}
-          >
-            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-
-      <OpticalCollapse open={isExpanded}>
-        <div id={bodyId} data-collapsed={isExpanded ? "false" : "true"}>
-          <ScheduleInlineEditor
-            initialSchedule={schedule}
-            queues={queues}
-            tools={tools}
-            games={games}
-            adapters={adapters}
-            revisions={{ gameIconRevision, toolIconRevisions }}
-            saving={saving || busy}
-            onSave={onSaveInline}
-            onDelete={onDeleteInline}
-          />
-        </div>
-      </OpticalCollapse>
-    </div>
-  );
-}
-
-export function SchedulesSection() {
-  const { state, refreshState, focusRightSection, gameIconRevision, toolIconRevisions } =
-    useGabStore();
-  const toast = useGabToast();
+export function SchedulesSection({
+  open,
+  onOpenChange,
+  sectionRef,
+}: SchedulesSectionProps = {}) {
+  const toast = useToast();
+  const confirm = useConfirm();
   const contextMenu = useOptionalContextMenu();
-  const sectionBodyId = useId();
-  const [sectionOpen, setSectionOpen] = useCollapseMemory("dashboard_schedules", true);
 
-  const [newSchedule, setNewSchedule] = useState<ScheduleItem | null>(null);
+  const queues = useQueues();
+  const tools = useTools() as readonly ScheduleToolSummary[];
+  const games = useGames();
+  const rawAdapters = useAdapters();
+  const rawSchedules = useSchedules();
+  const scheduleStates = useRuntimeSelector((s) => s.scheduleStates);
+  const confirmBeforeDelete = useConfigSelector(
+    (s) => s.settings?.confirm_before_delete !== false,
+  );
+  const gameIconRevision = useConfigSelector((s) => s.gameIconRevision);
+  const toolIconRevisions = useConfigSelector((s) => s.toolIconRevisions);
+
+  const sectionBodyId = useId();
+  const [internalOpen, setInternalOpen] = useCollapseMemory(
+    "dashboard_schedules",
+    true,
+  );
+  const isControlled = open !== undefined;
+  const sectionOpen = isControlled ? open : internalOpen;
+  const setSectionOpen = useCallback(
+    (next: boolean) => {
+      if (!isControlled) setInternalOpen(next);
+      onOpenChange?.(next);
+    },
+    [isControlled, onOpenChange, setInternalOpen],
+  );
+
+  const [editorState, setEditorState] = useState<EditorModalState>({
+    open: false,
+    isNew: false,
+    schedule: null,
+  });
   const [saving, setSaving] = useState(false);
   const [pendingIds, setPendingIds] = useState<Record<string, boolean>>({});
-  const [deleteTarget, setDeleteTarget] = useState<ScheduleItem | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  const [triggerConfirmTarget, setTriggerConfirmTarget] = useState<ScheduleItem | null>(null);
-  const [fallbackMenu, setFallbackMenu] = useState<FallbackMenuState | null>(null);
-  const [justClonedId, setJustClonedId] = useState<string | null>(null);
   const timersRef = useRef<number[]>([]);
 
   useEffect(() => {
     return () => {
-      for (const timer of timersRef.current) {
-        window.clearTimeout(timer);
-      }
+      for (const timer of timersRef.current) window.clearTimeout(timer);
       timersRef.current = [];
     };
   }, []);
 
-  const queues = useMemo<TaskQueueConfig[]>(
-    () =>
-      (state.config.queues ?? []).map((queue) => ({
-        id: queue.id,
-        name: queue.name,
-        steps: queue.steps ?? [],
-        post_action: queue.post_action ?? "none",
-        action_condition: queue.action_condition ?? "on_success",
-      })),
-    [state.config.queues]
-  );
-
-  const tools: readonly ScheduleToolSummary[] = state.config.tools ?? [];
-  const games: readonly GameEntry[] = state.config.games ?? [];
   const adapters = useMemo<FlowPickerAdapter[]>(
-    () => normalizeFlowAdapters(state.adapters),
-    [state.adapters]
+    () =>
+      rawAdapters.map((a) => ({
+        adapter_id: a.adapter_id,
+        name: a.name,
+        execution_mode: a.execution_mode,
+        has_cli_flags: a.has_cli_flags,
+      })),
+    [rawAdapters],
   );
 
-  const schedules = useMemo<ScheduleItem[]>(() => {
-    const rawList = state.config.schedules ?? [];
-    return rawList
-      .map((item) => normalizeSchedule(item))
-      .filter((item): item is ScheduleItem => item !== null);
-  }, [state.config.schedules]);
+  const schedules = useMemo<ScheduleItem[]>(
+    () =>
+      rawSchedules
+        .map((item) => normalizeSchedule(item))
+        .filter((item): item is ScheduleItem => item !== null),
+    [rawSchedules],
+  );
 
-  const scheduleStates = state.schedule_states;
   const runningCount = useMemo(
     () =>
       schedules.filter((item) => {
-        const runState = scheduleStates?.[item.id];
+        const runState = scheduleStates[item.id];
         return Boolean(runState && runState.running !== false);
       }).length,
-    [scheduleStates, schedules]
+    [scheduleStates, schedules],
   );
-  const confirmBeforeDelete = state.config.settings?.confirm_before_delete !== false;
 
   const setRowPending = useCallback((id: string, pending: boolean) => {
     setPendingIds((prev) => {
@@ -747,23 +332,25 @@ export function SchedulesSection() {
     });
   }, []);
 
-  const handleStartCreate = useCallback(() => {
+  const openCreateModal = useCallback(() => {
     setSectionOpen(true);
-    setNewSchedule(() => {
-      const defaultQueue = queues.length > 0 ? queues[0] : undefined;
-      const defaultTool = tools.length > 0 ? tools[0] : undefined;
-      const targetType: ScheduleTargetType = defaultQueue ? "queue" : "tool";
-      const targetId = defaultQueue?.id ?? defaultTool?.id ?? "";
-      const existingIds = new Set(schedules.map((item) => item.id));
-      let fresh = createEmptySchedule(targetId, targetType);
-      let guard = 0;
-      while (existingIds.has(fresh.id) && guard < 5) {
-        fresh = createEmptySchedule(targetId, targetType);
-        guard += 1;
-      }
-      return fresh;
-    });
+    const defaultQueue = queues[0];
+    const defaultTool = tools[0];
+    const targetType: ScheduleTargetType = defaultQueue ? "queue" : "tool";
+    const targetId = defaultQueue?.id ?? defaultTool?.id ?? "";
+    const existingIds = new Set(schedules.map((item) => item.id));
+    let fresh = createEmptySchedule(targetId, targetType);
+    let guard = 0;
+    while (existingIds.has(fresh.id) && guard < 5) {
+      fresh = createEmptySchedule(targetId, targetType);
+      guard += 1;
+    }
+    setEditorState({ open: true, isNew: true, schedule: fresh });
   }, [queues, schedules, setSectionOpen, tools]);
+
+  const openEditModal = useCallback((schedule: ScheduleItem) => {
+    setEditorState({ open: true, isNew: false, schedule });
+  }, []);
 
   const handleSave = useCallback(
     async (schedule: ScheduleItem) => {
@@ -772,38 +359,37 @@ export function SchedulesSection() {
       try {
         const res = await saveSchedule(schedule);
         if (res.success === false) {
-          toast({
-            type: "error",
+          toast.push({
+            tone: "error",
             title: "保存定时计划失败",
             description: res.error || res.message || "操作未完成",
           });
           return;
         }
         const saved = res.schedule ?? schedule;
-        await refreshState();
-        if (isNew) {
-          setNewSchedule((prev) => (prev && prev.id === schedule.id ? null : prev));
-        }
+        upsertSchedule(saved);
+        setEditorState({ open: false, isNew: false, schedule: null });
         const warning =
           schedule.sync_to_windows && schedule.enabled
             ? syncWarning(res.windows_sync)
             : null;
         if (warning) {
-          toast({
-            type: "warning",
+          toast.push({
+            tone: "warning",
             title: "计划已保存，但 Windows 同步失败",
             description: warning,
           });
         } else {
-          toast({
-            type: "success",
+          toast.push({
+            tone: "success",
             title: isNew ? "已创建定时计划" : "已保存定时计划",
             description: saved.name || schedule.name,
           });
         }
+        void configStore.refreshConfig();
       } catch (error) {
-        toast({
-          type: "error",
+        toast.push({
+          tone: "error",
           title: "保存定时计划失败",
           description: describeError(error, "操作未完成"),
         });
@@ -811,7 +397,32 @@ export function SchedulesSection() {
         setSaving(false);
       }
     },
-    [refreshState, schedules, toast]
+    [schedules, toast],
+  );
+
+  const handleAutoSave = useCallback(
+    async (schedule: ScheduleItem): Promise<ScheduleItem> => {
+      const res = await saveSchedule(schedule);
+      if (res.success === false) {
+        throw new Error(res.error || res.message || "保存定时计划失败");
+      }
+      const saved = res.schedule ?? schedule;
+      upsertSchedule(saved);
+      const warning =
+        schedule.sync_to_windows && schedule.enabled
+          ? syncWarning(res.windows_sync)
+          : null;
+      if (warning) {
+        toast.push({
+          tone: "warning",
+          title: "计划已保存，但 Windows 同步失败",
+          description: warning,
+        });
+      }
+      void configStore.refreshConfig();
+      return saved;
+    },
+    [toast],
   );
 
   const handleToggleEnabled = useCallback(
@@ -821,42 +432,45 @@ export function SchedulesSection() {
       try {
         const res = await saveSchedule({ ...schedule, enabled: nextEnabled });
         if (res.success === false) {
-          toast({
-            type: "error",
+          toast.push({
+            tone: "error",
             title: nextEnabled ? "启用定时计划失败" : "停用定时计划失败",
             description: res.error || res.message || "操作未完成",
           });
           return;
         }
         const saved = res.schedule ?? { ...schedule, enabled: nextEnabled };
-        const warning = schedule.sync_to_windows ? syncWarning(res.windows_sync) : null;
+        upsertSchedule(saved);
+        const warning = schedule.sync_to_windows
+          ? syncWarning(res.windows_sync)
+          : null;
         if (warning) {
-          toast({
-            type: "warning",
+          toast.push({
+            tone: "warning",
             title: nextEnabled
               ? "计划已启用，但 Windows 同步失败"
               : "计划已停用，但 Windows 任务移除失败",
             description: warning,
           });
         } else {
-          toast({
-            type: "success",
+          toast.push({
+            tone: "success",
             title: nextEnabled ? "已启用定时计划" : "已停用定时计划",
             description: saved.name || schedule.name,
           });
         }
       } catch (error) {
-        toast({
-          type: "error",
+        toast.push({
+          tone: "error",
           title: nextEnabled ? "启用定时计划失败" : "停用定时计划失败",
           description: describeError(error, "操作未完成"),
         });
       } finally {
         setRowPending(schedule.id, false);
-        void refreshState();
+        void configStore.refreshConfig();
       }
     },
-    [refreshState, setRowPending, toast]
+    [setRowPending, toast],
   );
 
   const handleToggleWindowsSync = useCallback(
@@ -864,44 +478,48 @@ export function SchedulesSection() {
       const nextSync = !schedule.sync_to_windows;
       setRowPending(schedule.id, true);
       try {
-        const res = await saveSchedule({ ...schedule, sync_to_windows: nextSync });
+        const res = await saveSchedule({
+          ...schedule,
+          sync_to_windows: nextSync,
+        });
         if (res.success === false) {
-          toast({
-            type: "error",
+          toast.push({
+            tone: "error",
             title: nextSync ? "同步 Windows 计划任务失败" : "取消 Windows 托管失败",
             description: res.error || res.message || "操作未完成",
           });
           return;
         }
         const saved = res.schedule ?? { ...schedule, sync_to_windows: nextSync };
+        upsertSchedule(saved);
         const warning = syncWarning(res.windows_sync);
         if (warning) {
-          toast({
-            type: "warning",
+          toast.push({
+            tone: "warning",
             title: nextSync
               ? "计划已保存，但 Windows 同步失败"
               : "计划已保存，但 Windows 任务移除失败",
             description: warning,
           });
         } else {
-          toast({
-            type: "success",
+          toast.push({
+            tone: "success",
             title: nextSync ? "已同步至 Windows 计划任务" : "已取消 Windows 任务托管",
             description: saved.name || schedule.name,
           });
         }
       } catch (error) {
-        toast({
-          type: "error",
+        toast.push({
+          tone: "error",
           title: nextSync ? "同步 Windows 计划任务失败" : "取消 Windows 托管失败",
           description: describeError(error, "操作未完成"),
         });
       } finally {
         setRowPending(schedule.id, false);
-        void refreshState();
+        void configStore.refreshConfig();
       }
     },
-    [refreshState, setRowPending, toast]
+    [setRowPending, toast],
   );
 
   const executeRunToggle = useCallback(
@@ -912,33 +530,33 @@ export function SchedulesSection() {
           ? await stopActiveSchedule(schedule.id)
           : await triggerSchedule(schedule.id, false);
         if (res.success === false) {
-          toast({
-            type: "error",
+          toast.push({
+            tone: "error",
             title: running ? "停止定时计划失败" : "立即运行定时计划失败",
             description: res.error || res.message || "操作未完成",
           });
         } else {
-          toast({
-            type: "success",
+          toast.push({
+            tone: "success",
             title: running ? "已请求停止运行中的计划" : "已手动触发定时计划",
             description: res.message || schedule.name,
           });
-          if (!running && typeof focusRightSection === "function") {
-            focusRightSection("terminal");
+          if (!running) {
+            focusRightRail("terminal");
           }
         }
       } catch (error) {
-        toast({
-          type: "error",
+        toast.push({
+          tone: "error",
           title: running ? "停止定时计划失败" : "立即运行定时计划失败",
           description: describeError(error, "操作未完成"),
         });
       } finally {
         setRowPending(schedule.id, false);
-        void refreshState();
+        void runtimeStore.refreshRuntime();
       }
     },
-    [focusRightSection, refreshState, setRowPending, toast]
+    [setRowPending, toast],
   );
 
   const requestRunToggle = useCallback(
@@ -948,31 +566,36 @@ export function SchedulesSection() {
         return;
       }
       if (isDangerousPostAction(schedule.post_action)) {
-        setTriggerConfirmTarget(schedule);
+        void confirm({
+          title: `立即执行定时计划「${schedule.name}」？`,
+          description: `该计划带有高风险完成后动作「${getPostActionLabel(schedule.post_action)}」，手动触发后将在完成后生效，请确认当前无需保留现场。`,
+          details: [
+            `触发条件：${getActionConditionLabel(schedule.action_condition)}`,
+            `完成后动作：${getPostActionLabel(schedule.post_action)}`,
+          ],
+          confirmLabel: "立即执行",
+          tone: "danger",
+          onConfirm: () => executeRunToggle(schedule, false),
+        });
         return;
       }
       void executeRunToggle(schedule, false);
     },
-    [executeRunToggle]
+    [confirm, executeRunToggle],
   );
-
-  const handleConfirmTrigger = useCallback(async () => {
-    const target = triggerConfirmTarget;
-    if (!target) return;
-    setTriggerConfirmTarget(null);
-    await executeRunToggle(target, false);
-  }, [executeRunToggle, triggerConfirmTarget]);
 
   const handleClone = useCallback(
     async (schedule: ScheduleItem) => {
-      const existingNames = schedules.map((item) => item.name);
-      const clone = cloneScheduleItem(schedule, existingNames);
+      const clone = cloneScheduleItem(
+        schedule,
+        schedules.map((item) => item.name),
+      );
       setRowPending(schedule.id, true);
       try {
         const res = await saveSchedule(clone);
         if (res.success === false) {
-          toast({
-            type: "error",
+          toast.push({
+            tone: "error",
             title: "克隆定时计划失败",
             description: res.error || res.message || "操作未完成",
           });
@@ -980,122 +603,132 @@ export function SchedulesSection() {
         }
         const saved = res.schedule ?? clone;
         const savedId = saved.id || clone.id;
-        setCollapseState(`sched_drawer_${savedId}`, false);
-        setJustClonedId(savedId);
+        upsertSchedule(saved);
         if (typeof window !== "undefined") {
           const scrollTimer = window.setTimeout(() => {
-            const boxEl = document.getElementById(`sched_box_${savedId}`);
-            if (boxEl && typeof boxEl.scrollIntoView === "function") {
-              boxEl.scrollIntoView({ behavior: "smooth", block: "center" });
-            }
+            document
+              .getElementById(`sched_box_${savedId}`)
+              ?.scrollIntoView({ behavior: "smooth", block: "center" });
           }, 120);
-          const clearTimer = window.setTimeout(() => {
-            setJustClonedId((prev) => (prev === savedId ? null : prev));
-          }, 1760);
-          timersRef.current.push(scrollTimer, clearTimer);
+          timersRef.current.push(scrollTimer);
         }
-        toast({
-          type: "success",
+        toast.push({
+          tone: "success",
           title: "已克隆定时计划",
           description: `${saved.name || clone.name}（默认停用）`,
         });
       } catch (error) {
-        toast({
-          type: "error",
+        toast.push({
+          tone: "error",
           title: "克隆定时计划失败",
           description: describeError(error, "操作未完成"),
         });
       } finally {
         setRowPending(schedule.id, false);
-        void refreshState();
+        void configStore.refreshConfig();
       }
     },
-    [refreshState, schedules, setRowPending, toast]
+    [schedules, setRowPending, toast],
   );
 
-  const deleteScheduleItem = useCallback(
+  const executeDelete = useCallback(
     async (target: ScheduleItem) => {
-      if (deleting) return;
-      setDeleting(true);
+      setRowPending(target.id, true);
       try {
         const res = await deleteSchedule(target.id);
         if (res.success === false) {
-          toast({
-            type: "error",
+          toast.push({
+            tone: "error",
             title: "删除定时计划失败",
             description: res.error || res.message || "操作未完成",
           });
+          return;
+        }
+        removeSchedule(target.id);
+        setEditorState((prev) =>
+          prev.schedule?.id === target.id
+            ? { open: false, isNew: false, schedule: null }
+            : prev,
+        );
+        const warning = target.sync_to_windows
+          ? syncWarning(res.windows_sync)
+          : null;
+        if (warning) {
+          toast.push({
+            tone: "warning",
+            title: "计划已删除，但 Windows 任务移除失败",
+            description: warning,
+          });
         } else {
-          const warning = target.sync_to_windows ? syncWarning(res.windows_sync) : null;
-          if (warning) {
-            toast({
-              type: "warning",
-              title: "计划已删除，但 Windows 任务移除失败",
-              description: warning,
-            });
-          } else {
-            toast({
-              type: "success",
-              title: "已删除定时计划",
-              description: target.name,
-            });
-          }
+          toast.push({
+            tone: "success",
+            title: "已删除定时计划",
+            description: target.name,
+          });
         }
       } catch (error) {
-        toast({
-          type: "error",
+        toast.push({
+          tone: "error",
           title: "删除定时计划失败",
           description: describeError(error, "操作未完成"),
         });
       } finally {
-        setDeleting(false);
-        void refreshState();
+        setRowPending(target.id, false);
+        void configStore.refreshConfig();
       }
     },
-    [deleting, refreshState, toast]
+    [setRowPending, toast],
   );
 
   const requestDelete = useCallback(
     (schedule: ScheduleItem) => {
-      if (deleting) return;
       if (!confirmBeforeDelete) {
-        void deleteScheduleItem(schedule);
+        void executeDelete(schedule);
         return;
       }
-      setDeleteTarget(schedule);
+      void confirm({
+        title: `删除定时计划「${schedule.name}」？`,
+        description:
+          "删除后将停止该计划的周期调度，并移除已同步的 Windows 任务计划，此操作不可撤销。",
+        confirmLabel: "删除计划",
+        tone: "danger",
+        onConfirm: () => executeDelete(schedule),
+      });
     },
-    [confirmBeforeDelete, deleteScheduleItem, deleting]
+    [confirm, confirmBeforeDelete, executeDelete],
   );
-
-  const handleConfirmDelete = useCallback(async () => {
-    const target = deleteTarget;
-    if (!target || deleting) return;
-    await deleteScheduleItem(target);
-    setDeleteTarget(null);
-  }, [deleteScheduleItem, deleteTarget, deleting]);
 
   const openScheduleContextMenu = useCallback(
     (event: ReactMouseEvent<HTMLElement>, schedule: ScheduleItem) => {
-      if (isEditableContextTarget(event.target)) return;
+      if (!contextMenu || isEditableContextTarget(event.target)) return;
       event.preventDefault();
       event.stopPropagation();
-      const runState = scheduleStates?.[schedule.id];
+
+      const runState = scheduleStates[schedule.id];
       const running = Boolean(runState && runState.running !== false);
       const busy = Boolean(pendingIds[schedule.id]);
       const targetInfo = resolveTargetInfo(schedule, queues, tools, games);
       const danger = isDangerousPostAction(schedule.post_action);
+
       const items: ContextMenuItem[] = [
+        {
+          id: "schedule-edit",
+          label: "编辑计划",
+          icon: <Pencil className={MENU_ICON_CLASS} aria-hidden="true" />,
+          disabled: busy,
+          onSelect: () => openEditModal(schedule),
+        },
         {
           id: "schedule-clone",
           label: "复制此计划",
-          hint: "副本",
+          hint: "默认停用",
           icon: <Copy className={MENU_ICON_CLASS} aria-hidden="true" />,
           disabled: busy,
           onSelect: () => {
             void handleClone(schedule);
           },
         },
-        { id: "schedule-divider-1", type: "divider" },
+        { id: "schedule-div-1", type: "divider" },
         running
           ? {
               id: "schedule-stop",
@@ -1117,7 +750,7 @@ export function SchedulesSection() {
             },
         {
           id: "schedule-toggle-enabled",
-          label: schedule.enabled ? "暂停计划" : "启用计划",
+          label: schedule.enabled ? "停用计划" : "启用计划",
           icon: <Zap className={MENU_ICON_CLASS} aria-hidden="true" />,
           disabled: busy,
           onSelect: () => {
@@ -1126,228 +759,349 @@ export function SchedulesSection() {
         },
         {
           id: "schedule-windows",
-          label: schedule.sync_to_windows ? "取消 Windows 托管" : "同步至 Windows",
+          label: schedule.sync_to_windows
+            ? "取消 Windows 托管"
+            : "同步至 Windows",
           icon: <Monitor className={MENU_ICON_CLASS} aria-hidden="true" />,
           disabled: busy,
           onSelect: () => {
             void handleToggleWindowsSync(schedule);
           },
         },
-        { id: "schedule-divider-2", type: "divider" },
+        { id: "schedule-div-2", type: "divider" },
         {
           id: "schedule-delete",
           label: "删除此计划",
           icon: <Trash2 className={MENU_ICON_CLASS} aria-hidden="true" />,
           danger: true,
-          disabled: deleting || busy,
+          disabled: busy,
           onSelect: () => requestDelete(schedule),
         },
       ];
-      const meta: ContextMenuMeta = {
-        key: "schedule",
-        targetId: schedule.id,
-        title: schedule.name || "未命名计划",
-        subtitle: `${formatScheduleSummary(schedule)} · ${targetInfo.displayName}`,
-        icon: <ListChecks className={MENU_ICON_CLASS} aria-hidden="true" />,
-      };
-      if (contextMenu) {
-        contextMenu.openMenu({ clientX: event.clientX, clientY: event.clientY }, items, meta);
-      } else {
-        setFallbackMenu({
-          x: event.clientX,
-          y: event.clientY,
-          title: meta.title || schedule.name || "定时计划",
-          subtitle: meta.subtitle || "",
-          items,
-        });
-      }
+
+      contextMenu.openMenu(
+        { clientX: event.clientX, clientY: event.clientY },
+        items,
+        {
+          key: "schedule",
+          targetId: schedule.id,
+          title: schedule.name || "未命名计划",
+          subtitle: `${formatScheduleSummary(schedule)} · ${targetInfo.displayName}`,
+          icon: <ListChecks className={MENU_ICON_CLASS} aria-hidden="true" />,
+        },
+      );
     },
     [
       contextMenu,
-      deleting,
       executeRunToggle,
       games,
       handleClone,
       handleToggleEnabled,
       handleToggleWindowsSync,
+      openEditModal,
       pendingIds,
       queues,
       requestDelete,
       requestRunToggle,
       scheduleStates,
       tools,
-    ]
+    ],
   );
-
-  const closeFallbackMenu = useCallback(() => setFallbackMenu(null), []);
 
   return (
     <>
-      <section
-        className="overflow-hidden rounded-opt-lg bg-surface-2"
-        aria-label="多周期定时计划"
+      <GabCollapsible
+        title="多周期定时计划"
+        icon={<Clock className="h-4 w-4" />}
+        ariaLabel="多周期定时计划"
+        meta={
+          <span className="optical-tabular font-mono">
+            {schedules.length} 个计划
+            {runningCount > 0 ? ` · ${runningCount} 运行中` : ""}
+          </span>
+        }
+        actions={
+          <GabButton variant="primary" size="md" onClick={openCreateModal}>
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            新建定时计划
+          </GabButton>
+        }
+        open={sectionOpen}
+        onOpenChange={setSectionOpen}
+        running={runningCount > 0}
+        surface="plain"
+        sectionRef={sectionRef}
+        bodyClassName="pt-2.5"
       >
-        <SectionHeader
-          collapsible
-          open={sectionOpen}
-          onToggle={() => setSectionOpen(!sectionOpen)}
-          icon={<Clock className="h-4 w-4" />}
-          title="多周期定时计划"
-          ariaLabel={sectionOpen ? "收起定时计划" : "展开定时计划"}
-          badge={
-            <span className="gab-badge gab-badge-gray optical-tabular font-mono tabular-nums">
-              {schedules.length} 个计划
-              {runningCount > 0 ? ` · ${runningCount} 运行中` : ""}
-            </span>
-          }
-          actions={
-            <button
-              type="button"
-              onClick={handleStartCreate}
-              className="optical-btn-primary inline-flex h-8 shrink-0 items-center gap-1.5 rounded-opt-md px-3 text-[13px] font-medium"
+        <div id={sectionBodyId}>
+          {schedules.length > 0 ? (
+            <div
+              className="flex flex-col gap-2 pb-1"
+              role="list"
+              aria-label="定时计划列表"
             >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              新建定时计划
-            </button>
-          }
-        />
+              {schedules.map((schedule) => {
+                const runState = scheduleStates[schedule.id];
+                const running = Boolean(
+                  runState && runState.running !== false,
+                );
+                const busy = Boolean(pendingIds[schedule.id]);
+                const targetInfo = resolveTargetInfo(
+                  schedule,
+                  queues,
+                  tools,
+                  games,
+                );
+                const revisionKey = targetInfo.tool?.id ?? schedule.target_id;
+                const toolIconRevision =
+                  toolIconRevisions?.[revisionKey] ?? gameIconRevision;
+                const dangerousPost = isDangerousPostAction(
+                  schedule.post_action,
+                );
 
-        <OpticalCollapse open={sectionOpen}>
-          <div id={sectionBodyId} className="px-0 pb-0">
-            {newSchedule || schedules.length > 0 ? (
-              <div
-                className="flex flex-col gap-2 px-3 pb-3 sm:px-4 sm:pb-4"
-                role="list"
-                aria-label="定时计划列表"
-              >
-                {newSchedule ? (
+                return (
                   <div
+                    key={schedule.id}
+                    id={`sched_box_${schedule.id}`}
                     role="listitem"
-                    data-testid="schedule-inline-new"
-                    className="rounded-opt-md bg-surface-1"
+                    data-schedule-id={schedule.id}
+                    data-running={running ? "true" : undefined}
+                    aria-busy={busy || undefined}
+                    onContextMenu={(event) =>
+                      openScheduleContextMenu(event, schedule)
+                    }
+                    className={[
+                      "gab-panel optical-prism prism-hover flex flex-wrap items-center gap-x-2.5 gap-y-2 rounded-opt-lg px-4 py-3 sm:flex-nowrap",
+                      running ? "prism-active gab-running-prism" : "",
+                      schedule.enabled ? "" : "opacity-80",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
                   >
-                    <ScheduleInlineEditor
-                      key={newSchedule.id}
-                      isNew
-                      initialSchedule={newSchedule}
-                      queues={queues}
-                      tools={tools}
-                      games={games}
-                      adapters={adapters}
-                      revisions={{ gameIconRevision, toolIconRevisions }}
-                      saving={saving}
-                      onSave={handleSave}
-                      onCancel={() => setNewSchedule(null)}
+                    <OpticalToggle
+                      checked={schedule.enabled}
+                      ariaLabel={`${schedule.enabled ? "停用" : "启用"}定时计划 ${schedule.name}`}
+                      disabled={busy}
+                      className="shrink-0"
+                      onChange={() => {
+                        void handleToggleEnabled(schedule);
+                      }}
                     />
+
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(schedule)}
+                      className="min-w-0 flex-1 cursor-pointer rounded-opt-md text-left focus-visible:outline-[1.5px] focus-visible:outline-offset-2 focus-visible:outline-[var(--opt-focus-outline)]"
+                      aria-label={`编辑定时计划 ${schedule.name}`}
+                    >
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        <span
+                          className="gab-type-card min-w-0 truncate text-ink-primary"
+                          title={schedule.name}
+                        >
+                          {schedule.name}
+                        </span>
+                        {running ? (
+                          <GabBadge tone="running" size="sm" dot>
+                            {runState?.phase_label || "运行中"}
+                          </GabBadge>
+                        ) : null}
+                      </div>
+
+                      <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="gab-type-code optical-tabular shrink-0 text-ink-secondary">
+                          {formatScheduleSummary(schedule)}
+                        </span>
+                        <span
+                          className="gab-type-meta inline-flex min-w-0 max-w-full items-center gap-1.5 text-ink-secondary"
+                          title={targetInfo.displayName}
+                        >
+                          <span
+                            className="shrink-0 text-ink-muted"
+                            aria-hidden="true"
+                          >
+                            ·
+                          </span>
+                          {targetInfo.kind === "queue" ? (
+                            <QueueGlyph />
+                          ) : (
+                            <ToolAvatar
+                              tool={targetInfo.tool}
+                              size={16}
+                              revision={toolIconRevision}
+                            />
+                          )}
+                          <span className="truncate">
+                            {targetInfo.displayName}
+                          </span>
+                        </span>
+                        {schedule.post_action !== "none" ? (
+                          dangerousPost ? (
+                            <GabBadge
+                              tone="danger"
+                              size="sm"
+                              title={`触发条件：${getActionConditionLabel(schedule.action_condition)}`}
+                            >
+                              {getPostActionLabel(schedule.post_action)} ·{" "}
+                              {getActionConditionLabel(schedule.action_condition)}
+                            </GabBadge>
+                          ) : (
+                            <GabBadge
+                              size="sm"
+                              title={`触发条件：${getActionConditionLabel(schedule.action_condition)}`}
+                            >
+                              {getPostActionLabel(schedule.post_action)} ·{" "}
+                              {getActionConditionLabel(schedule.action_condition)}
+                            </GabBadge>
+                          )
+                        ) : null}
+                      </div>
+
+                      {running ? (
+                        <p className="gab-type-meta mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-ink-muted">
+                          <span>
+                            ●{" "}
+                            {runState?.current_tool_name
+                              ? `当前执行: ${runState.current_tool_name}`
+                              : runState?.phase_label || "正在执行中"}
+                          </span>
+                          <span className="font-mono tabular-nums">
+                            (始于 {runState?.started_at || "-"})
+                          </span>
+                        </p>
+                      ) : null}
+                    </button>
+
+                    <div className="flex shrink-0 flex-wrap items-center gap-1 sm:justify-end">
+                      <GabButton
+                        variant={schedule.sync_to_windows ? "tonal" : "ghost"}
+                        size="sm"
+                        disabled={busy}
+                        aria-pressed={schedule.sync_to_windows}
+                        aria-label={`${schedule.sync_to_windows ? "取消同步" : "同步"} Windows 计划任务 ${schedule.name}`}
+                        title={
+                          schedule.sync_to_windows
+                            ? "已托管至 Windows 任务计划（点击取消）"
+                            : "同步至 Windows 任务计划"
+                        }
+                        onClick={() => {
+                          void handleToggleWindowsSync(schedule);
+                        }}
+                      >
+                        <Monitor className="h-3.5 w-3.5" aria-hidden="true" />
+                        Win 托管
+                      </GabButton>
+                      <GabButton
+                        variant="ghost"
+                        size="sm"
+                        iconOnly
+                        disabled={busy}
+                        onClick={() => requestRunToggle(schedule, running)}
+                        aria-label={
+                          running
+                            ? `停止定时计划 ${schedule.name}`
+                            : `立即运行定时计划 ${schedule.name}`
+                        }
+                        title={running ? "中止当前执行" : "立即执行"}
+                      >
+                        {running ? (
+                          <Square className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
+                          <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                      </GabButton>
+                      <GabButton
+                        variant="ghost"
+                        size="sm"
+                        iconOnly
+                        disabled={busy}
+                        onClick={() => openEditModal(schedule)}
+                        aria-label={`编辑定时计划 ${schedule.name}`}
+                        title="编辑计划"
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                      </GabButton>
+                      <GabButton
+                        variant="ghost"
+                        size="sm"
+                        iconOnly
+                        disabled={busy}
+                        onClick={() => {
+                          void handleClone(schedule);
+                        }}
+                        aria-label={`克隆定时计划 ${schedule.name}`}
+                        title="克隆计划"
+                      >
+                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      </GabButton>
+                      <GabButton
+                        variant="ghost"
+                        size="sm"
+                        iconOnly
+                        disabled={busy}
+                        onClick={() => requestDelete(schedule)}
+                        aria-label={`删除定时计划 ${schedule.name}`}
+                        title="删除计划"
+                        className="text-status-danger"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </GabButton>
+                    </div>
                   </div>
-                ) : null}
-                {schedules.map((schedule) => {
-                  const runState = scheduleStates?.[schedule.id];
-                  const busy = Boolean(pendingIds[schedule.id]);
-                  const targetInfo = resolveTargetInfo(schedule, queues, tools, games);
-                  const revisionKey = targetInfo.tool?.id ?? schedule.target_id;
-                  const toolIconRevision = toolIconRevisions?.[revisionKey] ?? gameIconRevision;
-                  return (
-                    <ScheduleCard
-                      key={schedule.id}
-                      schedule={schedule}
-                      runState={runState}
-                      busy={busy}
-                      saving={saving}
-                      targetInfo={targetInfo}
-                      isJustCloned={justClonedId === schedule.id}
-                      toolIconRevision={toolIconRevision}
-                      queues={queues}
-                      tools={tools}
-                      games={games}
-                      adapters={adapters}
-                      gameIconRevision={gameIconRevision}
-                      toolIconRevisions={toolIconRevisions}
-                      onSaveInline={handleSave}
-                      onDeleteInline={() => requestDelete(schedule)}
-                      onToggleEnabled={(target) => {
-                        void handleToggleEnabled(target);
-                      }}
-                      onRunToggle={requestRunToggle}
-                      onClone={(target) => {
-                        void handleClone(target);
-                      }}
-                      onRequestDelete={requestDelete}
-                      onToggleWindowsSync={(target) => {
-                        void handleToggleWindowsSync(target);
-                      }}
-                      onContextMenu={openScheduleContextMenu}
-                    />
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="flex flex-col items-center justify-center px-4 py-8 text-center">
-                <span
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-surface-3 text-ink-muted"
-                  aria-hidden="true"
-                >
-                  <Clock className="h-4 w-4" />
-                </span>
-                <p className="mt-2.5 text-[13px] font-semibold text-ink-primary">
-                  尚未配置多周期定时计划
-                </p>
-                <p className="mt-1 max-w-[340px] text-xs leading-5 text-ink-muted">
-                  按每日、每周、间隔、每月或单次时间自动执行流水线队列与脚本，并可同步至 Windows 任务计划程序。
-                </p>
-                <button
-                  type="button"
-                  onClick={handleStartCreate}
-                  className="optical-btn-primary mt-3.5 inline-flex h-8 shrink-0 items-center gap-1.5 rounded-opt-md px-3 text-[13px] font-medium"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  创建第一个定时计划
-                </button>
-              </div>
-            )}
-          </div>
-        </OpticalCollapse>
-      </section>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="flex flex-col items-center justify-center px-4 py-8 text-center">
+              <span
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-surface-3 text-ink-muted"
+                aria-hidden="true"
+              >
+                <Clock className="h-4 w-4" />
+              </span>
+              <p className="gab-type-card mt-2.5 text-ink-primary">
+                尚未配置多周期定时计划
+              </p>
+              <p className="gab-type-meta mt-1 max-w-[340px] text-ink-muted">
+                按每日、每周、间隔、每月或单次时间自动执行流水线队列与脚本，并可同步至
+                Windows 任务计划程序。
+              </p>
+              <GabButton
+                variant="primary"
+                size="md"
+                onClick={openCreateModal}
+                className="mt-3.5"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                创建第一个定时计划
+              </GabButton>
+            </div>
+          )}
+        </div>
+      </GabCollapsible>
 
-      <ConfirmDialog
-        open={deleteTarget !== null}
-        title={`删除定时计划「${deleteTarget?.name ?? ""}」？`}
-        description="删除后将停止该计划的周期调度，并移除已同步的 Windows 任务计划，此操作不可撤销。"
-        confirmLabel="删除计划"
-        tone="danger"
-        busy={deleting}
-        onConfirm={() => {
-          void handleConfirmDelete();
-        }}
-        onCancel={() => {
-          if (!deleting) setDeleteTarget(null);
-        }}
+      <ScheduleEditorModal
+        open={editorState.open}
+        isNew={editorState.isNew}
+        initialSchedule={editorState.schedule}
+        queues={queues}
+        tools={tools}
+        games={games}
+        adapters={adapters}
+        gameIconRevision={gameIconRevision}
+        toolIconRevisions={toolIconRevisions}
+        saving={saving}
+        onSave={handleSave}
+        onAutoSave={handleAutoSave}
+        onClose={() =>
+          setEditorState({ open: false, isNew: false, schedule: null })
+        }
+        onDelete={
+          editorState.schedule && !editorState.isNew
+            ? () => requestDelete(editorState.schedule!)
+            : undefined
+        }
       />
-
-      <ConfirmDialog
-        open={triggerConfirmTarget !== null}
-        title={`立即执行定时计划「${triggerConfirmTarget?.name ?? ""}」？`}
-        description={`该计划带有高风险完成后动作「${getPostActionLabel(
-          triggerConfirmTarget?.post_action
-        )}」，手动触发后将在完成后生效，请确认当前无需保留现场。`}
-        details={[
-          `触发条件：${getActionConditionLabel(triggerConfirmTarget?.action_condition)}`,
-          `完成后动作：${getPostActionLabel(triggerConfirmTarget?.post_action)}`,
-        ]}
-        confirmLabel="立即执行"
-        tone="danger"
-        busy={Boolean(triggerConfirmTarget && pendingIds[triggerConfirmTarget.id])}
-        onConfirm={() => {
-          void handleConfirmTrigger();
-        }}
-        onCancel={() => {
-          if (!triggerConfirmTarget || !pendingIds[triggerConfirmTarget.id]) {
-            setTriggerConfirmTarget(null);
-          }
-        }}
-      />
-
-      <FallbackContextMenu menu={fallbackMenu} onClose={closeFallbackMenu} />
     </>
   );
 }

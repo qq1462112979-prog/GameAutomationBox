@@ -5,6 +5,22 @@
 
 ---
 
+## [v1.0.0] - 2026-12-27 (Optical Lens v3.0 新一代控制台、三层架构重塑与极简三角光学 Logo)
+
+### 1. 全新一代 Optical Lens v3.0 前端控制台与移动端 PWA 默认上线
+* **默认路由全面切换**：基于 Vite 6 + React 19 + TypeScript + Tailwind v4 与上游 `Vercel × Optical Lens v3.0` 构建的 `frontend/` 正式接管 `/` PC 控制台与 `/m` 移动端 PWA（支持 `?pair=` 自动配对）；`/next` 保留为别名，冻结版旧原生前端退居 `/legacy` 与 `/legacy/m` 应急回退。
+* **光学视觉体系与工程底座**：完整保留 4 套官方无描边实色层级主题（OLED / Pure White / Deep Cyan / Eclipse Red）、APO / Prism 光学调节、弹层 L2 DOF 景深与滚动边缘渐进模糊；采用拆分外部状态仓（`configStore` / `runtimeStore` / rAF 批处理 `logStore` / 单飞去重 `processMonitorStore` / `uiStore` / `wsBridge`）与统一弹层原语（`overlayLock` 引用计数、`ModalShell` / `DrawerShell` / `PopoverShell` / `ConfirmProvider` / `ToastProvider`）。
+
+### 2. Game → Tool → Process 三层管理架构与体验精修
+* **三层职责收拢与交互收敛**：清晰划分 Game（入口、进程监控与默认启停/窗口兜底）、Tool（按规范化 `root_dir` 聚合本体、适配器与统一更新）、Process（运行参数、适配器 CLI 声明、Watchdog 闭环、内部任务/黑盒 `task_overrides` 序列预设及流程级启停/窗口覆写）三层体验，流水线步骤直接以 Process 为单一事实源。
+* **界面密度与细节打磨**：重设计内部任务配置、Watchdog 看门狗与启停/窗口策略页并收敛游戏/流程两处配置面板；实现无闪烁纯静默自动保存、内部任务序列与 Pipeline 统一样式、全站精简文案、CJK 控件文字垂直居中校准、通透浮层玻璃以及收紧的文件夹式页签凹圆角。
+* **后端契约与运行时加固**：修复自定义启停策略中 `pre_wait_sec=0` 边界持久化问题，完善后端 CRUD 与运行时加固测试，接入 OpenAPI Schema 静态类型契约与端到端冒烟验证。
+
+### 3. 全新 Split Beam 极简三角光学应用 Logo
+* **全平台视觉焕新**：启用 60° 等边三角「Split Beam」单道平行光缝矢量 Logo，顶栏改用随主题自适应的纯内联 SVG，同步更新 `logo.svg`、`icon.ico`、`pwa-192.png`、`pwa-512.png`、系统托盘图标以及 Tauri 桌面壳与根启动器全套原生图标。
+
+---
+
 ## [v0.7.3] - 2026-12-22 (MIT 开源协议、后端安全并发加固与开源文档规范化)
 
 ### 1. MIT 开源协议与工程合规

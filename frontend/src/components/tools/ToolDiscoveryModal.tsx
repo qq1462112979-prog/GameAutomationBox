@@ -6,8 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
-import { FolderOpen, RefreshCw, X } from "lucide-react";
+import { FolderOpen, RefreshCw } from "lucide-react";
 import {
   getAdapters,
   importLocalDiscovery,
@@ -21,14 +20,19 @@ import type {
   LocalDiscoveryCandidate,
   LocalDiscoveryImportItem,
 } from "../../api/types.js";
-import { setViewportOverlayState } from "../../optical/core/optical-engine.js";
 import {
-  OpticalScrollArea,
   OpticalSelect,
   type OpticalSelectOption,
 } from "../../optical/react/index.js";
-import { useOpticalContext } from "../../optical/react/OpticalProvider.js";
-import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
+import { configStore, useAdapters } from "../../store/index.js";
+import { ModalShell, useToast } from "../overlay/index.js";
+import {
+  describeError,
+  Field,
+  OpticalCheckbox,
+  SwitchRow,
+} from "../ui/FormPrimitives.js";
+import { GabButton, OpticalInput } from "../ui/index.js";
 
 export interface ToolDiscoveryModalProps {
   open: boolean;
@@ -47,12 +51,6 @@ interface CandidateDraft {
 const AUTO_ADAPTER_VALUE = "__auto__";
 const AUTO_ADAPTER_LABEL = "自动识别适配器";
 
-function describeError(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message.trim()) return error.message.trim();
-  if (typeof error === "string" && error.trim()) return error.trim();
-  return fallback;
-}
-
 function formatExecutionMode(mode: string | undefined): string {
   const normalized = (mode ?? "").trim().toLowerCase();
   if (normalized === "cli") return "CLI";
@@ -64,7 +62,10 @@ function formatExecutionMode(mode: string | undefined): string {
 function summarizeDetectedEntries(candidate: LocalDiscoveryCandidate): string {
   const parts: string[] = [];
   if (candidate.cli_exec_path) parts.push(`CLI: ${candidate.cli_exec_path}`);
-  if (candidate.gui_exec_path && candidate.gui_exec_path !== candidate.cli_exec_path) {
+  if (
+    candidate.gui_exec_path &&
+    candidate.gui_exec_path !== candidate.cli_exec_path
+  ) {
     parts.push(`GUI: ${candidate.gui_exec_path}`);
   }
   if (candidate.web_ui_url) parts.push(`Web: ${candidate.web_ui_url}`);
@@ -72,9 +73,7 @@ function summarizeDetectedEntries(candidate: LocalDiscoveryCandidate): string {
 }
 
 /**
- * Local `tools/` directory discovery and batch import modal.
- * Rendered as a body portal sibling pair: frosted Z3.5 backdrop +
- * `.optical-dialog-layer` wrapping a borderless Z2 `bg-surface-2` surface.
+ * Local `tools/` directory discovery and batch import modal backed by `ModalShell`.
  */
 export function ToolDiscoveryModal({
   open,
@@ -82,17 +81,12 @@ export function ToolDiscoveryModal({
   onImported,
   onClose,
 }: ToolDiscoveryModalProps) {
-  const titleId = useId();
-  const descId = useId();
   const baseId = useId();
-  const dialogRef = useRef<HTMLDivElement | null>(null);
   const scanRequestRef = useRef(0);
   const adapterInspectSeqRef = useRef<Record<string, number>>({});
 
-  const optical = useOpticalContext();
-  const setOverlayOpen = optical?.setOverlayOpen ?? setViewportOverlayState;
-  const toast = useGabToast();
-  const { refreshState } = useGabStore();
+  const toast = useToast();
+  const storeAdapters = useAdapters();
 
   const [loading, setLoading] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -118,7 +112,10 @@ export function ToolDiscoveryModal({
       ]);
       if (scanRequestRef.current !== requestId) return;
 
-      if (adaptersResult.status === "fulfilled" && adaptersResult.value.success !== false) {
+      if (
+        adaptersResult.status === "fulfilled" &&
+        adaptersResult.value.success !== false
+      ) {
         const nextAdapters = adaptersResult.value.adapters;
         setAdapters(Array.isArray(nextAdapters) ? nextAdapters : []);
       }
@@ -151,6 +148,7 @@ export function ToolDiscoveryModal({
       if (unmanaged === 0 && managed > 0) {
         setShowManaged(true);
       }
+
       setDrafts((prev) => {
         const next: Record<string, CandidateDraft> = {};
         for (const item of items) {
@@ -173,13 +171,12 @@ export function ToolDiscoveryModal({
     }
   }, []);
 
-  // Reset session state and load scan + adapters in parallel whenever opened.
   useEffect(() => {
     if (!open) return;
     setShowManaged(false);
     setCandidates([]);
     setDrafts({});
-    setAdapters([]);
+    setAdapters(storeAdapters);
     setToolsDir("");
     setScanError(null);
     setInspecting({});
@@ -190,38 +187,7 @@ export function ToolDiscoveryModal({
       scanRequestRef.current += 1;
       adapterInspectSeqRef.current = {};
     };
-  }, [open, runScan]);
-
-  // Lock the optical viewport while the modal is visible.
-  useEffect(() => {
-    if (!open) return;
-    setOverlayOpen(true);
-    return () => {
-      setOverlayOpen(false);
-    };
-  }, [open, setOverlayOpen]);
-
-  // Escape closes the dialog unless an import is in flight.
-  useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (importing) return;
-      event.preventDefault();
-      onClose();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, importing, onClose]);
-
-  // Move initial focus into the dialog.
-  useEffect(() => {
-    if (!open) return;
-    const frame = window.requestAnimationFrame(() => {
-      dialogRef.current?.focus();
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [open]);
+  }, [open, runScan, storeAdapters]);
 
   const updateDraft = useCallback(
     (folderName: string, patch: Partial<CandidateDraft>) => {
@@ -249,8 +215,8 @@ export function ToolDiscoveryModal({
         const res = await inspectDiscoveryCandidate(folder, explicitAdapterId);
         if (adapterInspectSeqRef.current[folder] !== seq) return;
         if (!res.success || !res.item) {
-          toast({
-            type: "warning",
+          toast.push({
+            tone: "warning",
             title: "重新探测候选脚本失败",
             description: folder,
           });
@@ -263,8 +229,10 @@ export function ToolDiscoveryModal({
         setDrafts((prev) => {
           const current = prev[folder];
           if (!current) return prev;
-          const previousSuggested = candidate.suggested_name || candidate.folder_name;
-          const nextSuggested = refreshed.suggested_name || refreshed.folder_name;
+          const previousSuggested =
+            candidate.suggested_name || candidate.folder_name;
+          const nextSuggested =
+            refreshed.suggested_name || refreshed.folder_name;
           const shouldRefreshName =
             !current.name.trim() ||
             current.name === previousSuggested ||
@@ -284,8 +252,8 @@ export function ToolDiscoveryModal({
         });
       } catch (error) {
         if (adapterInspectSeqRef.current[folder] !== seq) return;
-        toast({
-          type: "error",
+        toast.push({
+          tone: "error",
           title: "重新探测候选脚本失败",
           description: describeError(error, folder),
         });
@@ -308,22 +276,22 @@ export function ToolDiscoveryModal({
     try {
       const res = await openLocalToolsDir();
       if (res.success === false) {
-        toast({
-          type: "error",
+        toast.push({
+          tone: "error",
           title: "打开 tools 目录失败",
           description: res.error || res.message || "未知错误",
         });
         return;
       }
       if (res.tools_dir) setToolsDir(res.tools_dir);
-      toast({
-        type: "success",
+      toast.push({
+        tone: "success",
         title: "已打开本地 tools/ 目录",
         description: res.tools_dir || toolsDir || "tools/",
       });
     } catch (error) {
-      toast({
-        type: "error",
+      toast.push({
+        tone: "error",
         title: "打开 tools 目录失败",
         description: describeError(error, "无法打开本地目录"),
       });
@@ -340,11 +308,13 @@ export function ToolDiscoveryModal({
     [games]
   );
 
+  const effectiveAdapters = adapters.length > 0 ? adapters : storeAdapters;
+
   const adapterBaseOptions = useMemo<readonly OpticalSelectOption[]>(() => {
     const options: OpticalSelectOption[] = [
       { value: AUTO_ADAPTER_VALUE, label: AUTO_ADAPTER_LABEL },
     ];
-    for (const adapter of adapters) {
+    for (const adapter of effectiveAdapters) {
       const id = (adapter.adapter_id || "").trim();
       if (!id) continue;
       const name = (adapter.name || "").trim();
@@ -354,12 +324,15 @@ export function ToolDiscoveryModal({
       });
     }
     return options;
-  }, [adapters]);
+  }, [effectiveAdapters]);
 
   const buildAdapterOptions = useCallback(
     (currentAdapterId: string): readonly OpticalSelectOption[] => {
       const trimmed = currentAdapterId.trim();
-      if (!trimmed || adapterBaseOptions.some((option) => option.value === trimmed)) {
+      if (
+        !trimmed ||
+        adapterBaseOptions.some((option) => option.value === trimmed)
+      ) {
         return adapterBaseOptions;
       }
       const [first, ...rest] = adapterBaseOptions;
@@ -380,7 +353,11 @@ export function ToolDiscoveryModal({
   }, [candidates, showManaged]);
 
   const unmanagedCount = useMemo(
-    () => candidates.reduce((count, item) => count + (item.already_managed ? 0 : 1), 0),
+    () =>
+      candidates.reduce(
+        (count, item) => count + (item.already_managed ? 0 : 1),
+        0
+      ),
     [candidates]
   );
   const managedCount = candidates.length - unmanagedCount;
@@ -433,11 +410,13 @@ export function ToolDiscoveryModal({
         name: trimmedName || candidate.suggested_name || candidate.folder_name,
         game_id: draft.gameId,
       };
-      if (draft.adapterId) item.adapter_id = draft.adapterId;
+      if (draft.adapterId && draft.adapterId !== AUTO_ADAPTER_VALUE) {
+        item.adapter_id = draft.adapterId;
+      }
       items.push(item);
     }
     if (items.length === 0) {
-      toast({ type: "warning", title: "请至少勾选一个脚本目录" });
+      toast.warning("请至少勾选一个脚本目录");
       return;
     }
 
@@ -451,32 +430,35 @@ export function ToolDiscoveryModal({
 
       if (importedCount <= 0) {
         const firstError = errors[0]?.error || "未知错误";
-        toast({
-          type: "error",
+        toast.push({
+          tone: "error",
           title: "批量导入失败",
           description: firstError,
         });
         return;
       }
 
-      await refreshState();
+      await configStore.refreshAll({ force: true });
       const firstImported = imported[0];
       const firstGameId = firstImported?.game_id || undefined;
 
       if (errors.length > 0) {
         const errorSummary = errors
           .slice(0, 3)
-          .map((item) => `${item.folder_name || "未知目录"}：${item.error || "导入失败"}`)
+          .map(
+            (item) =>
+              `${item.folder_name || "未知目录"}：${item.error || "导入失败"}`
+          )
           .join("；");
         const suffix = errors.length > 3 ? " 等" : "";
-        toast({
-          type: "warning",
+        toast.push({
+          tone: "warning",
           title: `已导入 ${importedCount} 个脚本，${errors.length} 项失败`,
           description: `${errorSummary}${suffix}`,
         });
       } else {
-        toast({
-          type: "success",
+        toast.push({
+          tone: "success",
           title: `已成功导入 ${importedCount} 个本地脚本`,
           description: "已保存为便携相对路径并纳入脚本库",
         });
@@ -485,422 +467,357 @@ export function ToolDiscoveryModal({
       onImported?.(firstGameId);
       onClose();
     } catch (error) {
-      toast({
-        type: "error",
+      toast.push({
+        tone: "error",
         title: "批量导入失败",
         description: describeError(error, "请求失败，请稍后重试"),
       });
     } finally {
       setImporting(false);
     }
-  }, [candidates, drafts, importing, onClose, onImported, refreshState, toast]);
+  }, [candidates, drafts, importing, onClose, onImported, toast]);
 
-  if (!open) return null;
-  if (typeof document === "undefined") return null;
-
-  const handleBackdropClick = () => {
-    if (importing) return;
-    onClose();
-  };
-
-  return createPortal(
-    <>
-      <div
-        className="optical-backdrop optical-backdrop-frosted gab-backdrop-enter"
-        data-open="true"
-        aria-hidden="true"
-        onClick={handleBackdropClick}
-      />
-      <div className="optical-dialog-layer" data-open="true">
-        <div
-          ref={dialogRef}
-          tabIndex={-1}
-          className="gab-modal-enter flex max-h-[88vh] w-full max-w-[760px] flex-col overflow-hidden rounded-opt-xl bg-surface-2 shadow-[var(--gab-shadow-modal)] outline-none"
-          data-open="true"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby={titleId}
-          aria-describedby={descId}
-          aria-busy={loading || importing || undefined}
-        >
-          <div className="flex shrink-0 items-start justify-between gap-3 bg-surface-2 px-5 py-4">
-            <div className="min-w-0">
-              <p className="gab-eyebrow">LOCAL TOOLS DISCOVERY · 本地脚本发现</p>
-              <h2 id={titleId} className="mt-1 text-base font-medium text-ink-primary">
-                发现本地 tools/ 目录脚本
-              </h2>
-              <p id={descId} className="mt-1 text-xs leading-5 text-ink-muted">
-                扫描本地 tools/ 子目录并批量纳管为脚本卡片，导入后一律以便携相对路径保存。
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={importing}
-              aria-label="关闭弹窗"
-              title="关闭"
-              className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-opt-md disabled:cursor-not-allowed"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-
-          <OpticalScrollArea
-            className="min-h-0 flex-1"
-            viewportClassName="h-full space-y-3 px-5 py-4"
-            meltSurface="surface-2"
-          >
-            <div className="rounded-opt-md bg-surface-1 p-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-medium text-ink-muted">扫描目录</p>
-                  <p
-                    className="mt-1 break-all font-mono text-xs text-ink-primary"
-                    title={toolsDir || "tools/"}
-                  >
-                    {toolsDir || "tools/"}
-                  </p>
-                </div>
-                <div className="flex shrink-0 flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleOpenDir()}
-                    disabled={openingDir || importing}
-                    className="optical-btn-tonal inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed"
-                  >
-                    <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                    打开 tools 目录
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void runScan()}
-                    disabled={loading || importing}
-                    className="optical-btn-tonal inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed"
-                  >
-                    <RefreshCw
-                      className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
-                      aria-hidden="true"
-                    />
-                    {loading ? "扫描中…" : "重新扫描"}
-                  </button>
-                </div>
-              </div>
-              <p className="mt-2 text-xs leading-4 text-ink-muted">
-                共{" "}
-                <span className="optical-tabular font-mono text-ink-secondary">
-                  {candidates.length}
-                </span>{" "}
-                个子目录 · 待纳入{" "}
-                <span className="optical-tabular font-mono text-ink-secondary">
-                  {unmanagedCount}
-                </span>{" "}
-                · 已纳管{" "}
-                <span className="optical-tabular font-mono text-ink-secondary">
-                  {managedCount}
-                </span>
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-opt-md bg-surface-1 px-3.5 py-2.5">
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-ink-primary">显示已纳管目录</p>
-                <p className="mt-0.5 text-xs leading-4 text-ink-muted">
-                  关闭时仅显示待纳入目录；开启后可为已纳管目录派生额外流程卡片
-                </p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={showManaged}
-                aria-label="显示已纳管目录"
-                onClick={() => setShowManaged((value) => !value)}
-                className="optical-switch shrink-0"
-              />
-            </div>
-
-            {scanError ? (
-              <div
-                className="rounded-opt-md bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-danger"
-                role="alert"
-              >
-                扫描失败：{scanError}
-              </div>
-            ) : null}
-
-            {loading && candidates.length === 0 ? (
-              <div className="rounded-opt-md bg-surface-1 px-4 py-10 text-center">
-                <p className="text-xs font-medium text-ink-primary">
-                  正在扫描 tools/ 目录并探测适配器…
-                </p>
-                <p className="mt-1.5 text-xs text-ink-muted">
-                  请稍候，扫描完成后将列出可纳管的脚本子目录
-                </p>
-              </div>
-            ) : scanError && candidates.length === 0 ? (
-              <div className="rounded-opt-md bg-surface-1 px-4 py-8 text-center">
-                <p className="text-xs font-medium text-status-danger">
-                  扫描 tools/ 目录失败
-                </p>
-                <p className="mt-1.5 break-all text-xs leading-4 text-ink-muted">
-                  {scanError}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => void runScan()}
-                  className="optical-btn-tonal mt-3 inline-flex h-8 items-center justify-center whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium"
-                >
-                  重试扫描
-                </button>
-              </div>
-            ) : visibleCandidates.length === 0 ? (
-              <div className="rounded-opt-md bg-surface-1 px-4 py-8 text-center">
-                <p className="text-xs font-medium text-ink-primary">
-                  {candidates.length > 0
-                    ? "所有本地脚本目录均已纳入管理"
-                    : "tools/ 目录下暂无可纳管的脚本子目录"}
-                </p>
-                <p className="mt-1.5 text-xs leading-5 text-ink-muted">
-                  {candidates.length > 0
-                    ? "如需为已纳管目录派生多张流程卡片，可开启上方「显示已纳管目录」后勾选导入。"
-                    : "请将第三方脚本项目作为独立文件夹放入 tools/ 目录（例如 tools/MaaFgo/），再点击「重新扫描」。"}
-                </p>
-                {candidates.length === 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => void handleOpenDir()}
-                    disabled={openingDir}
-                    className="optical-btn-tonal mt-3 inline-flex h-8 items-center justify-center whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed"
-                  >
-                    打开 tools 目录
-                  </button>
-                ) : null}
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {visibleCandidates.map((candidate, index) => {
-                  const draft = drafts[candidate.folder_name];
-                  const selected = draft?.selected ?? false;
-                  const inspectingFolder = Boolean(inspecting[candidate.folder_name]);
-                  const managedToolCount = candidate.managed_tools?.length ?? 0;
-                  const detectedSummary = summarizeDetectedEntries(candidate);
-                  const modeLabel = formatExecutionMode(candidate.execution_mode);
-                  const hasVersion = Boolean(
-                    candidate.current_version && candidate.current_version !== "未知"
-                  );
-                  const showFields = Boolean(draft) && (selected || !candidate.already_managed);
-                  const nameInputId = `${baseId}-name-${index}`;
-                  const gameValue = draft?.gameId ?? "";
-                  const adapterValue = draft?.adapterId ?? "";
-                  const adapterDisabled =
-                    loading || importing || inspectingFolder;
-
-                  return (
-                    <div
-                      key={candidate.folder_name}
-                      className="rounded-opt-md bg-surface-1 p-3.5"
-                    >
-                      <div className="flex items-start gap-3">
-                        <input
-                          type="checkbox"
-                          checked={selected}
-                          onChange={(event) =>
-                            updateDraft(candidate.folder_name, {
-                              selected: event.target.checked,
-                            })
-                          }
-                          disabled={!draft || loading || importing}
-                          aria-label={`选择导入目录 ${candidate.folder_name}`}
-                          className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-accent-fg disabled:cursor-not-allowed "
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="min-w-0 break-all font-mono text-xs font-medium text-ink-primary">
-                              {candidate.folder_name}
-                            </span>
-                            {candidate.already_managed ? (
-                              <span className="inline-flex items-center rounded-opt-md bg-surface-3 px-2 py-0.5 text-xs font-medium text-ink-secondary">
-                                已纳管{managedToolCount > 0 ? ` · ${managedToolCount} 卡` : ""}
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center rounded-opt-md bg-accent-bg px-2 py-0.5 text-xs font-medium text-accent-fg">
-                                待纳入
-                              </span>
-                            )}
-                            {hasVersion ? (
-                              <span className="inline-flex items-center rounded-opt-md bg-surface-3 px-2 py-0.5 font-mono text-xs text-ink-muted">
-                                {candidate.current_version}
-                              </span>
-                            ) : null}
-                            {!candidate.has_detected_entry ? (
-                              <span className="inline-flex items-center rounded-opt-md bg-surface-3 px-2 py-0.5 text-xs font-medium text-status-warning">
-                                未识别入口
-                              </span>
-                            ) : null}
-                            {inspectingFolder ? (
-                              <span className="text-xs text-status-info">
-                                正在重新探测适配器…
-                              </span>
-                            ) : null}
-                          </div>
-
-                          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-4 text-ink-muted">
-                            <span>
-                              适配器：
-                              <span className="text-ink-secondary">
-                                {candidate.adapter_name || candidate.adapter_id || "未识别"}
-                              </span>
-                            </span>
-                            {modeLabel ? <span>· {modeLabel}</span> : null}
-                            {candidate.has_detected_entry ? (
-                              <span>· 已识别可执行入口</span>
-                            ) : null}
-                          </p>
-
-                          {detectedSummary ? (
-                            <p className="mt-1 break-all font-mono text-xs leading-4 text-ink-muted">
-                              {detectedSummary}
-                            </p>
-                          ) : (
-                            <p className="mt-1 text-xs leading-4 text-ink-muted">
-                              未自动检测到可执行入口，导入后可在脚本卡片中手动指定
-                            </p>
-                          )}
-
-                          {candidate.already_managed && managedToolCount > 0 ? (
-                            <p className="mt-1 break-words text-xs leading-4 text-ink-muted">
-                              已有卡片：
-                              {candidate.managed_tools
-                                .map((tool) => tool.name || tool.id)
-                                .join("、")}
-                            </p>
-                          ) : null}
-
-                          {showFields && draft ? (
-                            <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                              <div className="min-w-0">
-                                <label
-                                  htmlFor={nameInputId}
-                                  className="block text-xs font-medium text-ink-muted"
-                                >
-                                  卡片名称
-                                </label>
-                                <div className="mt-1.5 rounded-opt-md bg-surface-3 transition-colors duration-150 hover:bg-surface-hover focus-within:bg-surface-2">
-                                  <input
-                                    id={nameInputId}
-                                    type="text"
-                                    value={draft.name}
-                                    onChange={(event) =>
-                                      updateDraft(candidate.folder_name, {
-                                        name: event.target.value,
-                                      })
-                                    }
-                                    placeholder={
-                                      candidate.suggested_name || candidate.folder_name
-                                    }
-                                    disabled={loading || importing}
-                                    className="h-7 w-full bg-transparent px-3 text-xs text-ink-primary outline-none placeholder:text-ink-muted disabled:cursor-not-allowed disabled:text-ink-muted"
-                                  />
-                                </div>
-                              </div>
-
-                              <div className="min-w-0">
-                                <span className="block text-xs font-medium text-ink-muted">
-                                  归属游戏
-                                </span>
-                                <OpticalSelect
-                                  options={gameOptions}
-                                  value={gameValue}
-                                  onChange={(value) =>
-                                    updateDraft(candidate.folder_name, { gameId: value })
-                                  }
-                                  ariaLabel={`${candidate.folder_name} 归属游戏`}
-                                  placeholder="未归类脚本"
-                                  disabled={loading || importing}
-                                  size="md"
-                                  className="mt-1.5 w-full"
-                                  triggerClassName="w-full overflow-hidden"
-                                />
-                              </div>
-
-                              <div className="min-w-0">
-                                <span className="block text-xs font-medium text-ink-muted">
-                                  适配器{inspectingFolder ? " · 探测中…" : ""}
-                                </span>
-                                <OpticalSelect
-                                  options={buildAdapterOptions(adapterValue)}
-                                  value={adapterValue}
-                                  onChange={(value) => {
-                                    if (value === adapterValue) return;
-                                    void handleAdapterChange(candidate, value);
-                                  }}
-                                  ariaLabel={`${candidate.folder_name} 适配器`}
-                                  placeholder="选择适配器"
-                                  disabled={adapterDisabled}
-                                  size="md"
-                                  className="mt-1.5 w-full"
-                                  triggerClassName="w-full overflow-hidden"
-                                />
-                              </div>
-                            </div>
-                          ) : null}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </OpticalScrollArea>
-
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 bg-surface-2 px-5 py-3.5">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1 text-xs text-ink-secondary">
-                已选
-                <span className="optical-tabular inline-block min-w-[2ch] text-center font-mono text-xs font-medium text-ink-primary">
-                  {selectedCount}
-                </span>
-                项
+  return (
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      size="lg"
+      heightMode="fixed"
+      busy={importing}
+      eyebrow="LOCAL TOOLS DISCOVERY · 本地脚本发现"
+      title="发现本地 tools/ 目录脚本"
+      bodyClassName="space-y-3"
+      footer={
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 text-xs text-ink-secondary">
+              已选
+              <span className="optical-tabular inline-block min-w-[2ch] text-center font-mono text-xs font-medium text-ink-primary">
+                {selectedCount}
               </span>
-              <button
-                type="button"
-                onClick={handleSelectAllUnmanaged}
-                disabled={loading || importing || unmanagedCount === 0}
-                className="optical-btn-ghost inline-flex h-8 items-center justify-center whitespace-nowrap rounded-opt-md px-3 text-xs font-medium disabled:cursor-not-allowed"
-              >
-                全选未纳管
-              </button>
-              <button
-                type="button"
-                onClick={handleClearSelection}
-                disabled={importing || selectedCount === 0}
-                className="optical-btn-ghost inline-flex h-8 items-center justify-center whitespace-nowrap rounded-opt-md px-3 text-xs font-medium disabled:cursor-not-allowed"
-              >
-                清空选择
-              </button>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                disabled={importing}
-                className="optical-btn-tonal inline-flex h-8 w-[72px] items-center justify-center whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed"
-              >
-                关闭
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleImport()}
-                disabled={loading || importing || selectedCount === 0}
-                className="optical-btn-primary inline-flex h-8 w-[140px] shrink-0 items-center justify-center whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed"
-              >
-                {importing ? "正在导入…" : `批量导入 (${selectedCount})`}
-              </button>
-            </div>
+              项
+            </span>
+            <GabButton
+              size="md"
+              variant="ghost"
+              onClick={handleSelectAllUnmanaged}
+              disabled={loading || importing || unmanagedCount === 0}
+            >
+              全选未纳管
+            </GabButton>
+            <GabButton
+              size="md"
+              variant="ghost"
+              onClick={handleClearSelection}
+              disabled={importing || selectedCount === 0}
+            >
+              清空选择
+            </GabButton>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <GabButton size="md" variant="secondary" onClick={onClose} disabled={importing}>
+              关闭
+            </GabButton>
+            <GabButton
+              size="md"
+              variant="primary"
+              onClick={() => void handleImport()}
+              disabled={loading || importing || selectedCount === 0}
+            >
+              {importing ? "正在导入…" : `批量导入 (${selectedCount})`}
+            </GabButton>
           </div>
         </div>
+      }
+    >
+      <div className="rounded-opt-md bg-surface-3/45 p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-medium text-ink-muted">扫描目录</p>
+            <p
+              className="mt-1 break-all font-mono text-xs text-ink-primary"
+              title={toolsDir || "tools/"}
+            >
+              {toolsDir || "tools/"}
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <GabButton
+              size="md"
+              variant="secondary"
+              onClick={() => void handleOpenDir()}
+              disabled={openingDir || importing}
+            >
+              <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+              打开 tools 目录
+            </GabButton>
+            <GabButton
+              size="md"
+              variant="secondary"
+              onClick={() => void runScan()}
+              disabled={loading || importing}
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
+                aria-hidden="true"
+              />
+              {loading ? "扫描中…" : "重新扫描"}
+            </GabButton>
+          </div>
+        </div>
+        <p className="mt-2 text-xs leading-4 text-ink-muted">
+          共{" "}
+          <span className="optical-tabular font-mono text-ink-secondary">
+            {candidates.length}
+          </span>{" "}
+          个子目录 · 待纳入{" "}
+          <span className="optical-tabular font-mono text-ink-secondary">
+            {unmanagedCount}
+          </span>{" "}
+          · 已纳管{" "}
+          <span className="optical-tabular font-mono text-ink-secondary">
+            {managedCount}
+          </span>
+        </p>
       </div>
-    </>,
-    document.body
+
+      <div className="rounded-opt-md bg-surface-3/45 px-3.5 py-1">
+        <SwitchRow
+          label="显示已纳管目录"
+          checked={showManaged}
+          onChange={setShowManaged}
+        />
+      </div>
+
+      {scanError ? (
+        <div
+          className="rounded-opt-md bg-surface-3/45 px-3.5 py-2.5 text-xs leading-5 text-status-danger"
+          role="alert"
+        >
+          扫描失败：{scanError}
+        </div>
+      ) : null}
+
+      {loading && candidates.length === 0 ? (
+        <div className="rounded-opt-md bg-surface-3/45 px-4 py-8 text-center">
+          <p className="text-xs font-medium text-ink-primary">
+            正在扫描 tools/ 目录并探测适配器…
+          </p>
+        </div>
+      ) : scanError && candidates.length === 0 ? (
+        <div className="rounded-opt-md bg-surface-3/45 px-4 py-8 text-center">
+          <p className="text-xs font-medium text-status-danger">
+            扫描 tools/ 目录失败
+          </p>
+          <p className="mt-1.5 break-all text-xs leading-4 text-ink-muted">
+            {scanError}
+          </p>
+          <GabButton
+            size="md"
+            variant="secondary"
+            className="mt-3"
+            onClick={() => void runScan()}
+          >
+            重试扫描
+          </GabButton>
+        </div>
+      ) : visibleCandidates.length === 0 ? (
+        <div className="rounded-opt-md bg-surface-3/45 px-4 py-8 text-center">
+          <p className="text-xs font-medium text-ink-primary">
+            {candidates.length > 0
+              ? "所有本地脚本目录均已纳入管理"
+              : "tools/ 目录下暂无可纳管的脚本子目录"}
+          </p>
+          <p className="mt-1.5 text-xs leading-5 text-ink-muted">
+            {candidates.length > 0
+              ? "开启上方「显示已纳管目录」可为已纳管目录派生流程卡片。"
+              : "请将脚本文件夹放入 tools/ 后重新扫描。"}
+          </p>
+          {candidates.length === 0 ? (
+            <GabButton
+              size="md"
+              variant="secondary"
+              className="mt-3"
+              onClick={() => void handleOpenDir()}
+              disabled={openingDir}
+            >
+              打开 tools 目录
+            </GabButton>
+          ) : null}
+        </div>
+      ) : (
+        <div className="divide-y divide-divider rounded-opt-lg bg-surface-1">
+          {visibleCandidates.map((candidate, index) => {
+            const draft = drafts[candidate.folder_name];
+            const selected = draft?.selected ?? false;
+            const inspectingFolder = Boolean(inspecting[candidate.folder_name]);
+            const managedToolCount = candidate.managed_tools?.length ?? 0;
+            const detectedSummary = summarizeDetectedEntries(candidate);
+            const modeLabel = formatExecutionMode(candidate.execution_mode);
+            const hasVersion = Boolean(
+              candidate.current_version && candidate.current_version !== "未知"
+            );
+            const showFields =
+              Boolean(draft) && (selected || !candidate.already_managed);
+            const nameInputId = `${baseId}-name-${index}`;
+            const gameValue = draft?.gameId ?? "";
+            const adapterValue = draft?.adapterId ?? "";
+            const adapterDisabled = loading || importing || inspectingFolder;
+
+            return (
+              <div
+                key={candidate.folder_name}
+                className="px-3.5 py-3"
+              >
+                <div className="flex items-start gap-3">
+                  <OpticalCheckbox
+                    checked={selected}
+                    onChange={(next) =>
+                      updateDraft(candidate.folder_name, {
+                        selected: next,
+                      })
+                    }
+                    disabled={!draft || loading || importing}
+                    ariaLabel={`选择导入目录 ${candidate.folder_name}`}
+                    className="mt-0.5"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="min-w-0 break-all font-mono text-xs font-medium text-ink-primary">
+                        {candidate.folder_name}
+                      </span>
+                      {candidate.already_managed ? (
+                        <span className="gab-badge gab-badge-gray gab-badge-sm">
+                          已纳管
+                          {managedToolCount > 0
+                            ? ` · ${managedToolCount} 卡`
+                            : ""}
+                        </span>
+                      ) : (
+                        <span className="gab-badge gab-badge-blue gab-badge-sm">
+                          待纳入
+                        </span>
+                      )}
+                      {hasVersion ? (
+                        <span className="gab-badge gab-badge-gray gab-badge-sm font-mono">
+                          {candidate.current_version}
+                        </span>
+                      ) : null}
+                      {!candidate.has_detected_entry ? (
+                        <span className="gab-badge gab-badge-amber gab-badge-sm">
+                          未识别入口
+                        </span>
+                      ) : null}
+                      {inspectingFolder ? (
+                        <span className="text-xs text-status-info">
+                          正在重新探测适配器…
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-4 text-ink-muted">
+                      <span>
+                        适配器：
+                        <span className="text-ink-secondary">
+                          {candidate.adapter_name ||
+                            candidate.adapter_id ||
+                            "未识别"}
+                        </span>
+                      </span>
+                      {modeLabel ? <span>· {modeLabel}</span> : null}
+                      {candidate.has_detected_entry ? (
+                        <span>· 已识别可执行入口</span>
+                      ) : null}
+                    </p>
+
+                    {detectedSummary ? (
+                      <p className="mt-1 break-all font-mono text-xs leading-4 text-ink-muted">
+                        {detectedSummary}
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-xs leading-4 text-ink-muted">
+                        未自动检测到可执行入口，导入后可在脚本卡片中手动指定
+                      </p>
+                    )}
+
+                    {candidate.already_managed && managedToolCount > 0 ? (
+                      <p className="mt-1 break-words text-xs leading-4 text-ink-muted">
+                        已有卡片：
+                        {candidate.managed_tools
+                          .map((tool) => tool.name || tool.id)
+                          .join("、")}
+                      </p>
+                    ) : null}
+
+                    {showFields && draft ? (
+                      <div className="mt-3 grid max-w-2xl grid-cols-1 gap-2.5 sm:grid-cols-3">
+                        <Field label="卡片名称" htmlFor={nameInputId}>
+                          <OpticalInput
+                            id={nameInputId}
+                            type="text"
+                            surface="z3"
+                            value={draft.name}
+                            onChange={(event) =>
+                              updateDraft(candidate.folder_name, {
+                                name: event.target.value,
+                              })
+                            }
+                            placeholder={
+                              candidate.suggested_name || candidate.folder_name
+                            }
+                            disabled={loading || importing}
+                            className="text-xs"
+                          />
+                        </Field>
+
+                        <Field label="归属游戏">
+                          <OpticalSelect
+                            options={gameOptions}
+                            value={gameValue}
+                            surface="z3"
+                            onChange={(value) =>
+                              updateDraft(candidate.folder_name, {
+                                gameId: value,
+                              })
+                            }
+                            ariaLabel={`${candidate.folder_name} 归属游戏`}
+                            placeholder="未归类脚本"
+                            disabled={loading || importing}
+                            size="md"
+                            className="w-full"
+                            triggerClassName="w-full overflow-hidden"
+                          />
+                        </Field>
+
+                        <Field
+                          label={`适配器${inspectingFolder ? " · 探测中…" : ""}`}
+                        >
+                          <OpticalSelect
+                            options={buildAdapterOptions(adapterValue)}
+                            value={adapterValue}
+                            surface="z3"
+                            onChange={(value) => {
+                              if (value === adapterValue) return;
+                              void handleAdapterChange(candidate, value);
+                            }}
+                            ariaLabel={`${candidate.folder_name} 适配器`}
+                            placeholder="选择适配器"
+                            disabled={adapterDisabled}
+                            size="md"
+                            className="w-full"
+                            triggerClassName="w-full overflow-hidden"
+                          />
+                        </Field>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </ModalShell>
   );
 }
 

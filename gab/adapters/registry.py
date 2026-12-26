@@ -18,7 +18,7 @@ import os
 import re
 import threading
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 import yaml
 
@@ -66,7 +66,21 @@ class AdapterRegistry:
     def _writable_specs_dir(self) -> Path:
         return self.user_specs_dir if self.user_specs_dir is not None else self.specs_dir
 
-    def _load_specs_from_dir(self, target_dir: Path, new_adapters: Dict[str, BaseAdapter]) -> None:
+    @property
+    def _has_separate_user_dir(self) -> bool:
+        return (
+            self.user_specs_dir is not None
+            and self.user_specs_dir.resolve() != self.specs_dir.resolve()
+        )
+
+    def _load_specs_from_dir(
+        self,
+        target_dir: Path,
+        new_adapters: Dict[str, BaseAdapter],
+        *,
+        is_builtin_source: bool,
+        builtin_ids: Set[str],
+    ) -> None:
         if not target_dir.exists():
             return
         pattern_files = sorted(
@@ -85,11 +99,24 @@ class AdapterRegistry:
                 if aid == "generic":
                     continue
                 spec = AdapterSpec(**parsed)
-                new_adapters[aid] = YamlDeclarativeAdapter(
+                adapter = YamlDeclarativeAdapter(
                     spec=spec,
                     raw_yaml=content,
                     file_path=fpath,
                 )
+                if is_builtin_source:
+                    builtin_ids.add(aid)
+                    adapter.is_builtin = True
+                    adapter.is_user_override = False
+                    adapter.is_deletable = False
+                    adapter.delete_action = "none"
+                else:
+                    is_override = aid in builtin_ids
+                    adapter.is_builtin = is_override
+                    adapter.is_user_override = is_override
+                    adapter.is_deletable = True
+                    adapter.delete_action = "reset" if is_override else "delete"
+                new_adapters[aid] = adapter
             except Exception as e:
                 print(f"[AdapterRegistry] 加载适配器失败 {fpath}: {e}")
 
@@ -97,12 +124,35 @@ class AdapterRegistry:
         """先加载内置 specs/*.yml，再加载 data/adapters/*.yml 覆盖层（原子替换）"""
         with self._lock:
             new_adapters: Dict[str, BaseAdapter] = {}
+            builtin_ids: Set[str] = {"generic"}
             generic = GenericScriptAdapter()
+            generic.is_builtin = True
+            generic.is_user_override = False
+            generic.is_deletable = False
+            generic.delete_action = "none"
             new_adapters[generic.adapter_id] = generic
 
-            self._load_specs_from_dir(self.specs_dir, new_adapters)
-            if self.user_specs_dir is not None:
-                self._load_specs_from_dir(self.user_specs_dir, new_adapters)
+            if self._has_separate_user_dir:
+                self._load_specs_from_dir(
+                    self.specs_dir,
+                    new_adapters,
+                    is_builtin_source=True,
+                    builtin_ids=builtin_ids,
+                )
+                assert self.user_specs_dir is not None
+                self._load_specs_from_dir(
+                    self.user_specs_dir,
+                    new_adapters,
+                    is_builtin_source=False,
+                    builtin_ids=builtin_ids,
+                )
+            else:
+                self._load_specs_from_dir(
+                    self.specs_dir,
+                    new_adapters,
+                    is_builtin_source=False,
+                    builtin_ids=builtin_ids,
+                )
 
             self._adapters = new_adapters
 
@@ -238,22 +288,40 @@ class AdapterRegistry:
         )
 
     def delete_adapter(self, adapter_id: str) -> Dict[str, Any]:
-        """删除自定义 YAML 适配器（内置 generic 与打包只读 specs 受保护）"""
+        """删除自定义 YAML 适配器或移除内置适配器的用户覆盖层"""
         if adapter_id == "generic":
             return {"success": False, "error": "内置通用基准适配器不可删除"}
-        ad = self.get_adapter_exact(adapter_id)
-        if not ad or not ad.file_path or not os.path.exists(ad.file_path):
-            return {"success": False, "error": f"未找到可删除的适配器: {adapter_id}"}
-        if self.user_specs_dir is not None:
-            if Path(ad.file_path).resolve().parent != self.user_specs_dir.resolve():
+        with self._lock:
+            ad = self._adapters.get(adapter_id)
+            if not ad:
+                return {"success": False, "error": f"未找到可删除的适配器: {adapter_id}"}
+            if not ad.is_deletable:
                 return {"success": False, "error": f"内置适配器 [{adapter_id}] 受保护，不可删除"}
+            if not ad.file_path or not os.path.exists(ad.file_path):
+                return {"success": False, "error": f"未找到可删除的适配器文件: {adapter_id}"}
+            if self._has_separate_user_dir:
+                assert self.user_specs_dir is not None
+                if Path(ad.file_path).resolve().parent != self.user_specs_dir.resolve():
+                    return {"success": False, "error": f"内置适配器 [{adapter_id}] 受保护，不可删除"}
 
-        try:
-            os.remove(ad.file_path)
-            self.reload()
-            return {"success": True, "message": f"已删除适配器 [{adapter_id}]"}
-        except Exception as e:
-            return {"success": False, "error": str(e)}
+            action = ad.delete_action if ad.delete_action in ("delete", "reset") else "delete"
+            try:
+                os.remove(ad.file_path)
+                self.reload()
+                restored_detail = self.get_adapter_detail(adapter_id) if action == "reset" else None
+                message = (
+                    f"已移除适配器 [{adapter_id}] 的自定义覆盖并恢复内置默认"
+                    if action == "reset"
+                    else f"已删除适配器 [{adapter_id}]"
+                )
+                return {
+                    "success": True,
+                    "action": action,
+                    "message": message,
+                    "adapter": restored_detail,
+                }
+            except Exception as e:
+                return {"success": False, "error": str(e)}
 
     def test_adapter_against_directory(
         self,

@@ -3,7 +3,7 @@
 
 import os
 
-from typing import List
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
@@ -37,14 +37,41 @@ class TestEmulatorWindowRequest(BaseModel):
     window_control: WindowControlConfig = Field(default_factory=WindowControlConfig)
 
 
-@router.post("/api/games")
+class GameSaveResponse(BaseModel):
+    success: bool
+    game: GameEntry
+
+
+class GameDeleteResponse(BaseModel):
+    success: bool
+
+
+class EmulatorPackagesResponse(BaseModel):
+    success: bool
+    adb_address: Optional[str] = None
+    foreground: Optional[str] = None
+    packages: List[str] = Field(default_factory=list)
+    error: Optional[str] = None
+
+
+@router.post("/api/games", response_model=GameSaveResponse)
 def save_game_entry(game: GameEntry):
     config_manager.upsert_game(game)
     return {"success": True, "game": game.model_dump()}
 
 
-@router.delete("/api/games/{game_id}")
+@router.delete("/api/games/{game_id}", response_model=GameDeleteResponse)
 def remove_game_entry(game_id: str, delete_tools: bool = False):
+    if delete_tools:
+        with config_manager._lock:
+            game_tools = [t for t in config_manager.config.tools if t.game_id == game_id]
+        running_tools = [t for t in game_tools if runner_service.is_tool_running(t.id)]
+        if running_tools:
+            names = "、".join(t.name or t.id for t in running_tools)
+            raise HTTPException(
+                status_code=409,
+                detail=f"无法删除游戏：关联流程 [{names}] 正在运行中，请先停止后再删除",
+            )
     ok = config_manager.delete_game(game_id, delete_inner_tools=delete_tools)
     return {"success": ok}
 
@@ -73,7 +100,7 @@ def get_game_executable_icon(path: str = "", package: str = "", emu_dir: str = "
     )
 
 
-@router.get("/api/emulators/packages")
+@router.get("/api/emulators/packages", response_model=EmulatorPackagesResponse)
 def list_emulator_packages(emu_dir: str = "", index: int = 0, adb_address: str = ""):
     """扫描指定模拟器实例内已安装的第三方 Android 应用包名，辅助快速关联游戏"""
     from gab.services.emulator_driver import AdbHelper, emulator_driver_manager
@@ -160,7 +187,7 @@ def probe_emulator_window(emu_dir: str = "", index: int = 0, process_names: str 
     return probe_emulator_window_profile(emu_dir=emu_dir, index=index, process_names=procs)
 
 
-@router.post("/api/games/test-emulator-window")
+@router.post("/api/games/test-emulator-window", dependencies=[Depends(require_local_request)])
 def test_emulator_window(req: TestEmulatorWindowRequest):
     """使用当前模拟器参数与窗口预设测试启动并校准宿主 HWND 定位"""
     from gab.services.emulator_window_inspector import test_emulator_window_launch

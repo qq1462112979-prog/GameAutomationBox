@@ -1,12 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   Boxes,
   CheckCircle2,
@@ -19,62 +11,54 @@ import {
   Save,
   Search,
   Trash2,
+  X,
   XCircle,
 } from "lucide-react";
 import {
   createAdapterDraft,
   deleteAdapter,
   getAdapterDetail,
-  getAdapters,
   pickDialogPath,
   saveAdapterYaml,
   testAdapter,
 } from "../../api/client.js";
 import type {
   AdapterDetailPayload,
-  AdapterDraftResponse,
   AdapterSummaryItem,
   AdapterTestResponse,
 } from "../../api/types.js";
+import { OpticalScrollArea } from "../../optical/react/index.js";
+import { configStore, useAdapters } from "../../store/index.js";
+import { useConfirm, useToast } from "../overlay/index.js";
+import { Field, SectionGroup, describeError } from "../ui/FormPrimitives.js";
+import { GabBadge, GabButton, GabTabs, OpticalInput, OpticalTextarea, type GabTabItem } from "../ui/index.js";
 import {
-  OpticalScrollArea,
-  OpticalSegmentedControl,
-  type OpticalSegmentedOption,
-} from "../../optical/react/index.js";
-import { SectionHeader } from "../common/SectionHeader.js";
-import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
-import { ConfirmDialog } from "../shell/ConfirmDialog.js";
+  AdapterContractPreview,
+  formatModeLabel,
+  formatTakeoverMode,
+  resolveAdapterOrigin,
+  type DraftProbeSummary,
+} from "./AdapterContractPreview.js";
 
 type AdapterFilter = "all" | "builtin" | "custom";
 type PaneMode = "detail" | "builder";
 type PickTarget = "draft" | "test";
-type DraftProbeSummary = NonNullable<AdapterDraftResponse["probe_summary"]>;
+
+function originBadgeTone(meta: {
+  isBuiltin: boolean;
+  isUserOverride: boolean;
+}): "warning" | "running" | "neutral" {
+  if (meta.isBuiltin) return meta.isUserOverride ? "warning" : "neutral";
+  return "running";
+}
 
 const ADAPTER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
-const FILTER_OPTIONS: readonly OpticalSegmentedOption<AdapterFilter>[] = [
-  { value: "all", label: "全部" },
-  { value: "builtin", label: "内置" },
-  { value: "custom", label: "用户覆盖" },
+const FILTER_TAB_ITEMS: readonly GabTabItem[] = [
+  { id: "all", label: "全部" },
+  { id: "builtin", label: "内置" },
+  { id: "custom", label: "自定义/覆写" },
 ];
-
-const INPUT_CLASS =
-  "h-8 w-full rounded-opt-md bg-surface-3 px-2.5 text-xs text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-muted focus:bg-surface-2 disabled:cursor-not-allowed disabled:text-ink-muted";
-const INPUT_MONO_CLASS = `${INPUT_CLASS} font-mono`;
-const PRIMARY_BTN_CLASS =
-  "optical-btn-primary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed";
-const TONAL_BTN_CLASS =
-  "optical-btn-tonal inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed";
-const GHOST_BTN_CLASS =
-  "optical-btn-ghost inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3 text-xs font-medium disabled:cursor-not-allowed";
-const DANGER_BTN_CLASS =
-  "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md bg-status-danger px-3.5 text-xs font-medium text-canvas transition-colors duration-150 hover:brightness-110 disabled:cursor-not-allowed";
-
-function describeError(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message.trim()) return error.message.trim();
-  if (typeof error === "string" && error.trim()) return error.trim();
-  return fallback;
-}
 
 function toStringList(value: unknown): string[] {
   if (Array.isArray(value)) {
@@ -86,132 +70,18 @@ function toStringList(value: unknown): string[] {
   return [];
 }
 
-function formatModeLabel(mode: string | undefined): string {
-  const normalized = (mode ?? "").trim().toLowerCase();
-  if (normalized === "cli") return "CLI";
-  if (normalized === "config_driven") return "配置驱动";
-  if (normalized === "gui_observe") return "GUI 观测";
-  if (normalized === "auto") return "自动识别";
-  return mode?.trim() || "—";
-}
-
-function formatTakeoverMode(mode: string | undefined): string {
-  const normalized = (mode ?? "").trim().toLowerCase();
-  if (!normalized) return "—";
-  if (normalized === "none") return "无接管";
-  if (normalized === "window") return "窗口接管";
-  if (normalized === "web") return "Web 接管";
-  if (normalized === "web_ui") return "Web UI 接管";
-  if (normalized === "webui") return "WebUI 接管";
-  if (normalized === "native_window") return "原生窗口接管";
-  if (normalized === "auto") return "自动识别";
-  return mode?.trim() || "—";
-}
-
-function formatStuckPolicy(policy: string): string {
-  if (policy === "terminate_and_next") return "终止并继续下一项";
-  if (policy === "ignore") return "忽略不强杀";
-  if (policy === "abort_queue") return "终止并中止队列";
-  return policy || "terminate_and_next";
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
-function asText(value: unknown): string {
-  if (typeof value === "string") return value.trim();
-  if (typeof value === "number" || typeof value === "boolean") {
-    return String(value);
-  }
-  return "";
-}
-
-function asStringList(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value
-    .map((item) => asText(item))
-    .filter((item) => item.length > 0);
-}
-
-function asNumber(value: unknown, fallback: number): number {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string" && value.trim()) {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return fallback;
-}
-
-function ContractRow({
-  label,
-  children,
-}: {
-  label: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
-      <span className="shrink-0 text-[10px] text-ink-muted">{label}：</span>
-      <span className="min-w-0 flex-1 text-[11px] leading-5 text-ink-secondary">
-        {children}
-      </span>
-    </div>
-  );
-}
-
-function ContractChipList({
-  items,
-  empty = "无",
-}: {
-  items: readonly string[];
-  empty?: string;
-}) {
-  if (items.length === 0) {
-    return <span className="text-[11px] text-ink-muted">{empty}</span>;
-  }
-  return (
-    <span className="inline-flex flex-wrap gap-1">
-      {items.map((item, index) => (
-        <code
-          key={`${index}-${item}`}
-          className="rounded bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-ink-secondary"
-        >
-          {item}
-        </code>
-      ))}
-    </span>
-  );
-}
-
-function ContractCard({
-  title,
-  children,
-}: {
-  title: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="min-w-0 rounded-opt-md bg-surface-3 p-3">
-      <p className="text-[11px] font-medium text-ink-primary">{title}</p>
-      <div className="mt-2 space-y-1.5">{children}</div>
-    </div>
-  );
-}
-
 /**
- * Phase 2C Adapter Center: built-in & user-override spec viewer, raw YAML editor,
- * local-directory draft builder, and directory match tester.
+ * Adapter Center: built-in / overridden / custom spec viewer, raw YAML editor,
+ * local-directory draft builder with explicit Cancel, dirty-state guard via `useConfirm()`,
+ * and shared `<AdapterContractPreview>`.
  */
 export function AdapterCenterTab() {
-  const toast = useGabToast();
-  const { refreshState } = useGabStore();
+  const storeAdapters = useAdapters();
+  const confirm = useConfirm();
+  const toast = useToast();
   const baseId = useId();
   const detailSeqRef = useRef(0);
 
-  const [adapters, setAdapters] = useState<AdapterSummaryItem[]>([]);
   const [listLoading, setListLoading] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
   const [filter, setFilter] = useState<AdapterFilter>("all");
@@ -225,19 +95,27 @@ export function AdapterCenterTab() {
   const [rawYaml, setRawYaml] = useState("");
   const [originalYaml, setOriginalYaml] = useState("");
   const [isDraft, setIsDraft] = useState(false);
-  const [probeSummary, setProbeSummary] = useState<DraftProbeSummary | null>(null);
+  const [probeSummary, setProbeSummary] = useState<DraftProbeSummary | null>(
+    null
+  );
 
   const [saving, setSaving] = useState(false);
-  const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [discardOpen, setDiscardOpen] = useState(false);
 
+  // Builder form state
   const [draftAdapterId, setDraftAdapterId] = useState("");
   const [draftName, setDraftName] = useState("");
   const [draftDescription, setDraftDescription] = useState("");
   const [draftRootDir, setDraftRootDir] = useState("");
   const [draftBusy, setDraftBusy] = useState(false);
+  const [builderPreview, setBuilderPreview] = useState<{
+    adapterId: string;
+    detail: AdapterDetailPayload | null;
+    rawYaml: string;
+    probeSummary: DraftProbeSummary | null;
+  } | null>(null);
 
+  // Directory match tester state
   const [pickingDir, setPickingDir] = useState<PickTarget | null>(null);
   const [testRootDir, setTestRootDir] = useState("");
   const [testing, setTesting] = useState(false);
@@ -259,7 +137,8 @@ export function AdapterCenterTab() {
         return;
       }
       const nextDetail = res.adapter;
-      const nextYaml = typeof nextDetail._raw_yaml === "string" ? nextDetail._raw_yaml : "";
+      const nextYaml =
+        typeof nextDetail._raw_yaml === "string" ? nextDetail._raw_yaml : "";
       setDetail(nextDetail);
       setRawYaml(nextYaml);
       setOriginalYaml(nextYaml);
@@ -277,27 +156,25 @@ export function AdapterCenterTab() {
   }, []);
 
   const refreshList = useCallback(async (): Promise<AdapterSummaryItem[]> => {
-    const res = await getAdapters();
-    const items = Array.isArray(res.adapters) ? res.adapters : [];
-    setAdapters(items);
-    return items;
+    return configStore.refreshAdapters();
   }, []);
 
-  // Initial list fetch + auto-select the first registered adapter.
+  // Bootstrap adapters from store/backend and auto-select the first adapter.
   useEffect(() => {
     let cancelled = false;
     const bootstrap = async () => {
       setListLoading(true);
       setListError(null);
       try {
-        const res = await getAdapters();
+        const items = await configStore.refreshAdapters();
         if (cancelled) return;
-        const items = Array.isArray(res.adapters) ? res.adapters : [];
-        setAdapters(items);
         const first = items[0];
         if (first) {
-          setActiveId(first.adapter_id);
-          void loadDetail(first.adapter_id);
+          setActiveId((prev) => {
+            if (prev) return prev;
+            void loadDetail(first.adapter_id);
+            return first.adapter_id;
+          });
         }
       } catch (err) {
         if (!cancelled) {
@@ -316,9 +193,11 @@ export function AdapterCenterTab() {
 
   const filteredAdapters = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return adapters.filter((item) => {
+    return storeAdapters.filter((item) => {
       if (filter === "builtin" && !item.is_builtin) return false;
-      if (filter === "custom" && item.is_builtin) return false;
+      if (filter === "custom" && item.is_builtin && !item.is_user_override) {
+        return false;
+      }
       if (!needle) return true;
       return (
         item.name.toLowerCase().includes(needle) ||
@@ -326,25 +205,69 @@ export function AdapterCenterTab() {
         (item.description ?? "").toLowerCase().includes(needle)
       );
     });
-  }, [adapters, filter, query]);
+  }, [filter, query, storeAdapters]);
+
+  const activeSummary = useMemo(
+    () => storeAdapters.find((item) => item.adapter_id === activeId) ?? null,
+    [activeId, storeAdapters]
+  );
+
+  // Combine detail + list summary so hardened origin fields are always authoritative.
+  const effectiveOrigin = useMemo(
+    () =>
+      isDraft
+        ? resolveAdapterOrigin({
+            is_builtin: false,
+            is_user_override: false,
+            is_deletable: false,
+            delete_action: "none",
+          })
+        : resolveAdapterOrigin(detail ?? activeSummary),
+    [activeSummary, detail, isDraft]
+  );
 
   const isDirty = rawYaml !== originalYaml;
-  const isProtected =
-    activeId === "generic" ||
-    detail?.is_builtin === true ||
-    detail?._file_path === "(builtin)";
+  const hasUnsavedWork = mode === "detail" && (isDirty || isDraft);
+  const isReadOnlyGeneric = activeId === "generic";
+
   const canSave =
     mode === "detail" &&
     Boolean(activeId) &&
-    !isProtected &&
+    !isReadOnlyGeneric &&
     !saving &&
     rawYaml.trim().length > 0 &&
     (isDirty || isDraft);
-  const canDelete =
-    mode === "detail" && Boolean(activeId) && !isProtected && !isDraft;
+
+  // Warn before closing browser/tab if YAML edits are unsaved.
+  useEffect(() => {
+    if (!hasUnsavedWork) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [hasUnsavedWork]);
+
+  const guardUnsavedEdits = useCallback(
+    async (actionLabel: string): Promise<boolean> => {
+      if (!hasUnsavedWork) return true;
+      return confirm({
+        title: "放弃未保存的 YAML 修改？",
+        description: `当前适配器「${activeId || "草稿"}」存在未保存的修改，${actionLabel}将丢失这些更改。`,
+        confirmLabel: "放弃并继续",
+        cancelLabel: "留在当前页",
+        tone: "danger",
+      });
+    },
+    [activeId, confirm, hasUnsavedWork]
+  );
 
   const handleSelect = useCallback(
-    (adapterId: string) => {
+    async (adapterId: string) => {
+      if (mode === "detail" && adapterId === activeId && !isDraft) return;
+      const ok = await guardUnsavedEdits("切换适配器");
+      if (!ok) return;
       setMode("detail");
       setActiveId(adapterId);
       setDetail(null);
@@ -357,95 +280,200 @@ export function AdapterCenterTab() {
       setDetailError(null);
       void loadDetail(adapterId);
     },
-    [loadDetail]
+    [activeId, guardUnsavedEdits, isDraft, loadDetail, mode]
   );
 
-  const openBuilder = useCallback(() => {
+  const handleOpenBuilder = useCallback(async () => {
+    const ok = await guardUnsavedEdits("新建适配器草稿");
+    if (!ok) return;
     setMode("builder");
-    setProbeSummary(null);
     setTestResult(null);
     setTestError(null);
-  }, []);
+  }, [guardUnsavedEdits]);
+
+  const handleCancelBuilder = useCallback(async () => {
+    const hasBuilderInput = Boolean(
+      draftAdapterId.trim() ||
+        draftName.trim() ||
+        draftDescription.trim() ||
+        draftRootDir.trim() ||
+        builderPreview
+    );
+    if (hasBuilderInput) {
+      const ok = await confirm({
+        title: "取消新建适配器草稿？",
+        confirmLabel: "确认取消",
+        cancelLabel: "继续编辑",
+        tone: "primary",
+      });
+      if (!ok) return;
+    }
+    setDraftAdapterId("");
+    setDraftName("");
+    setDraftDescription("");
+    setDraftRootDir("");
+    setBuilderPreview(null);
+    setMode("detail");
+    if (!activeId && storeAdapters[0]) {
+      const firstId = storeAdapters[0].adapter_id;
+      setActiveId(firstId);
+      void loadDetail(firstId);
+    }
+  }, [
+    activeId,
+    builderPreview,
+    confirm,
+    draftAdapterId,
+    draftDescription,
+    draftName,
+    draftRootDir,
+    loadDetail,
+    storeAdapters,
+  ]);
+
+  const handleEnterDraftEditor = useCallback(() => {
+    if (!builderPreview) return;
+    setActiveId(builderPreview.adapterId);
+    setDetail(builderPreview.detail);
+    setRawYaml(builderPreview.rawYaml);
+    setOriginalYaml(builderPreview.rawYaml);
+    setIsDraft(true);
+    setProbeSummary(builderPreview.probeSummary);
+    setDetailError(null);
+    setTestResult(null);
+    setTestError(null);
+    if (draftRootDir.trim() && !testRootDir.trim()) {
+      setTestRootDir(draftRootDir.trim());
+    }
+    setBuilderPreview(null);
+    setMode("detail");
+  }, [builderPreview, draftRootDir, testRootDir]);
 
   const handleSave = useCallback(async () => {
-    if (!activeId || saving) return;
+    if (!activeId || saving || isReadOnlyGeneric) return;
     setSaving(true);
     try {
       const res = await saveAdapterYaml(activeId, rawYaml);
       if (res.success === false) {
-        toast({
-          type: "error",
+        toast.push({
+          tone: "error",
           title: "保存适配器失败",
           description: res.error || res.message || activeId,
         });
         return;
       }
-      toast({
-        type: "success",
+      toast.push({
+        tone: "success",
         title: res.message || "适配器 YAML 已保存",
         description: `adapter_id: ${activeId}`,
       });
       setIsDraft(false);
       setProbeSummary(null);
-      await refreshList();
-      try {
-        const detailRes = await getAdapterDetail(activeId);
-        if (detailRes.success !== false && detailRes.adapter) {
-          const nextDetail = detailRes.adapter;
-          const nextYaml =
-            typeof nextDetail._raw_yaml === "string" ? nextDetail._raw_yaml : rawYaml;
-          setDetail(nextDetail);
-          setRawYaml(nextYaml);
-          setOriginalYaml(nextYaml);
-        }
-      } catch {
-        // Saved successfully; keep the current editor content if detail refresh fails.
-      }
-      if (typeof refreshState === "function") {
-        await refreshState();
+      await Promise.all([
+        refreshList(),
+        configStore.refreshConfig().catch(() => null),
+      ]);
+      const nextDetail =
+        res.adapter ??
+        (await getAdapterDetail(activeId)
+          .then((r) => (r.success !== false ? r.adapter ?? null : null))
+          .catch(() => null));
+      if (nextDetail) {
+        const nextYaml =
+          typeof nextDetail._raw_yaml === "string"
+            ? nextDetail._raw_yaml
+            : rawYaml;
+        setDetail(nextDetail);
+        setRawYaml(nextYaml);
+        setOriginalYaml(nextYaml);
+      } else {
+        setOriginalYaml(rawYaml);
       }
     } catch (err) {
-      toast({
-        type: "error",
+      toast.push({
+        tone: "error",
         title: "保存适配器失败",
         description: describeError(err, activeId),
       });
     } finally {
       setSaving(false);
     }
-  }, [activeId, rawYaml, refreshList, refreshState, saving, toast]);
+  }, [activeId, isReadOnlyGeneric, rawYaml, refreshList, saving, toast]);
 
-  const handleConfirmDelete = useCallback(async () => {
-    if (!activeId || deleting || !canDelete) return;
+  const handleDeleteOrReset = useCallback(async () => {
+    if (!activeId || deleting || isDraft || !effectiveOrigin.isDeletable) return;
+    const isReset = effectiveOrigin.deleteAction === "reset";
+    const displayLabel = detail?.name?.trim() || activeId;
+
+    const confirmed = await confirm(
+      isReset
+        ? {
+            title: `恢复内置默认「${displayLabel}」？`,
+            description: "将移除自定义覆写并恢复内置默认规范。",
+            details: [`adapter_id: ${activeId}`],
+            confirmLabel: "恢复默认",
+            cancelLabel: "取消",
+            tone: "primary",
+          }
+        : {
+            title: `删除自定义适配器「${displayLabel}」？`,
+            description: "将永久删除该自定义适配器，不可撤销。",
+            details: [`adapter_id: ${activeId}`],
+            confirmLabel: "删除",
+            cancelLabel: "取消",
+            tone: "danger",
+          }
+    );
+    if (!confirmed) return;
+
     setDeleting(true);
     try {
       const res = await deleteAdapter(activeId);
       if (res.success === false) {
-        toast({
-          type: "error",
-          title: "删除适配器失败",
+        toast.push({
+          tone: "error",
+          title: isReset ? "恢复默认失败" : "删除适配器失败",
           description: res.error || res.message || activeId,
         });
-        setDeleteOpen(false);
         return;
       }
-      toast({
-        type: "success",
-        title: res.message || "已删除自定义适配器覆盖",
+
+      const actualAction = res.action ?? effectiveOrigin.deleteAction;
+      toast.push({
+        tone: "success",
+        title:
+          res.message ||
+          (actualAction === "reset"
+            ? "已恢复内置默认适配器"
+            : "已删除自定义适配器"),
         description: `adapter_id: ${activeId}`,
       });
-      setDeleteOpen(false);
-      const deletedId = activeId;
+
       const items = await refreshList();
-      if (typeof refreshState === "function") {
-        await refreshState();
-      }
-      const fallback =
-        items.find((item) => item.adapter_id !== deletedId) ?? items[0];
+      await configStore.refreshConfig().catch(() => null);
       setIsDraft(false);
       setProbeSummary(null);
       setTestResult(null);
       setTestError(null);
+
+      if (actualAction === "reset") {
+        // Show the restored built-in adapter immediately!
+        if (res.adapter) {
+          const restoredYaml =
+            typeof res.adapter._raw_yaml === "string"
+              ? res.adapter._raw_yaml
+              : "";
+          setDetail(res.adapter);
+          setRawYaml(restoredYaml);
+          setOriginalYaml(restoredYaml);
+        } else {
+          await loadDetail(activeId);
+        }
+        return;
+      }
+
+      const fallback =
+        items.find((item) => item.adapter_id !== activeId) ?? items[0];
       if (fallback) {
         setActiveId(fallback.adapter_id);
         setDetail(null);
@@ -459,28 +487,46 @@ export function AdapterCenterTab() {
         setOriginalYaml("");
       }
     } catch (err) {
-      toast({
-        type: "error",
-        title: "删除适配器失败",
+      toast.push({
+        tone: "error",
+        title: isReset ? "恢复默认失败" : "删除适配器失败",
         description: describeError(err, activeId),
       });
-      setDeleteOpen(false);
     } finally {
       setDeleting(false);
     }
-  }, [activeId, canDelete, deleting, loadDetail, refreshList, refreshState, toast]);
+  }, [
+    activeId,
+    confirm,
+    deleting,
+    detail?.name,
+    effectiveOrigin.deleteAction,
+    effectiveOrigin.isDeletable,
+    isDraft,
+    loadDetail,
+    refreshList,
+    toast,
+  ]);
 
   const handleDiscardDraft = useCallback(async () => {
+    const ok = await confirm({
+      title: "丢弃未保存的适配器草稿？",
+      details: [`adapter_id: ${activeId}`],
+      confirmLabel: "丢弃草稿",
+      cancelLabel: "取消",
+      tone: "danger",
+    });
+    if (!ok) return;
+
     setIsDraft(false);
     setProbeSummary(null);
     setTestResult(null);
     setTestError(null);
-    setDiscardOpen(false);
     setDraftAdapterId("");
     setDraftName("");
     setDraftDescription("");
     setDraftRootDir("");
-    const fallback = adapters[0] ?? null;
+    const fallback = storeAdapters[0] ?? null;
     if (fallback) {
       setMode("detail");
       setActiveId(fallback.adapter_id);
@@ -494,19 +540,11 @@ export function AdapterCenterTab() {
       setRawYaml("");
       setOriginalYaml("");
     }
-    toast({
-      type: "info",
+    toast.push({
+      tone: "info",
       title: "已丢弃未保存的适配器草稿",
     });
-  }, [adapters, loadDetail, toast]);
-
-  const handleRequestDiscardDraft = useCallback(() => {
-    if (isDirty) {
-      setDiscardOpen(true);
-      return;
-    }
-    void handleDiscardDraft();
-  }, [handleDiscardDraft, isDirty]);
+  }, [activeId, confirm, loadDetail, storeAdapters, toast]);
 
   const handlePickDir = useCallback(
     async (target: PickTarget) => {
@@ -517,7 +555,10 @@ export function AdapterCenterTab() {
         const res = await pickDialogPath({
           mode: "folder",
           initial_dir: current.trim() || undefined,
-          title: target === "draft" ? "选择脚本工具目录" : "选择用于匹配测试的本地目录",
+          title:
+            target === "draft"
+              ? "选择脚本工具目录"
+              : "选择用于匹配测试的本地目录",
         });
         if (res.success && res.path) {
           if (target === "draft") {
@@ -526,15 +567,15 @@ export function AdapterCenterTab() {
             setTestRootDir(res.path);
           }
         } else if (res.error) {
-          toast({
-            type: "error",
+          toast.push({
+            tone: "error",
             title: "选择目录失败",
             description: res.error,
           });
         }
       } catch (err) {
-        toast({
-          type: "error",
+        toast.push({
+          tone: "error",
           title: "选择目录失败",
           description: describeError(err, "无法打开目录选择对话框"),
         });
@@ -549,18 +590,19 @@ export function AdapterCenterTab() {
     if (draftBusy) return;
     const cleanId = draftAdapterId.trim();
     if (!cleanId) {
-      toast({
-        type: "error",
+      toast.push({
+        tone: "error",
         title: "请填写 adapter_id",
         description: "例如 my_script，仅允许字母、数字、下划线与连字符。",
       });
       return;
     }
     if (!ADAPTER_ID_PATTERN.test(cleanId)) {
-      toast({
-        type: "error",
+      toast.push({
+        tone: "error",
         title: "adapter_id 格式非法",
-        description: "仅允许字母、数字、下划线与连字符，且须以字母或数字开头（最多 64 位）。",
+        description:
+          "仅允许字母、数字、下划线与连字符，且须以字母或数字开头（最多 64 位）。",
       });
       return;
     }
@@ -573,62 +615,42 @@ export function AdapterCenterTab() {
         root_dir: draftRootDir.trim() || undefined,
       });
       if (res.success === false) {
-        toast({
-          type: "error",
+        toast.push({
+          tone: "error",
           title: "生成 YAML 草稿失败",
           description: res.error || cleanId,
         });
         return;
       }
       const nextId = res.adapter_id || res.adapter?.adapter_id || cleanId;
-      let nextYaml = "";
-      if (typeof res.raw_yaml === "string") {
-        nextYaml = res.raw_yaml;
-      } else if (res.adapter && typeof res.adapter._raw_yaml === "string") {
-        nextYaml = res.adapter._raw_yaml;
-      }
-      setActiveId(nextId);
-      setDetail(res.adapter ?? null);
-      setRawYaml(nextYaml);
-      setOriginalYaml(nextYaml);
-      setIsDraft(true);
-      setProbeSummary(res.probe_summary ?? null);
-      setDetailError(null);
-      setTestResult(null);
-      setTestError(null);
-      if (draftRootDir.trim() && !testRootDir.trim()) {
-        setTestRootDir(draftRootDir.trim());
-      }
-      setMode("detail");
-      toast({
-        type: "success",
-        title: "已生成 YAML 草稿",
-        description: `adapter_id: ${nextId} · 请检查后保存`,
+      const nextYaml =
+        typeof res.raw_yaml === "string"
+          ? res.raw_yaml
+          : res.adapter && typeof res.adapter._raw_yaml === "string"
+            ? res.adapter._raw_yaml
+            : "";
+
+      setBuilderPreview({
+        adapterId: nextId,
+        detail: res.adapter ?? null,
+        rawYaml: nextYaml,
+        probeSummary: res.probe_summary ?? null,
       });
-      try {
-        await refreshList();
-      } catch {
-        // Draft is not persisted yet; list refresh is best-effort.
-      }
+      toast.push({
+        tone: "success",
+        title: "已生成 YAML 草稿预览",
+        description: `adapter_id: ${nextId} · 请确认契约摘要后进入 YAML 编辑并保存`,
+      });
     } catch (err) {
-      toast({
-        type: "error",
+      toast.push({
+        tone: "error",
         title: "生成 YAML 草稿失败",
         description: describeError(err, cleanId),
       });
     } finally {
       setDraftBusy(false);
     }
-  }, [
-    draftAdapterId,
-    draftBusy,
-    draftDescription,
-    draftName,
-    draftRootDir,
-    refreshList,
-    testRootDir,
-    toast,
-  ]);
+  }, [draftAdapterId, draftBusy, draftDescription, draftName, draftRootDir, toast]);
 
   const handleTest = useCallback(async () => {
     if (!activeId || testing) return;
@@ -660,133 +682,9 @@ export function AdapterCenterTab() {
     detail?.name?.trim() || draftName.trim() || activeId || "未命名适配器";
   const displayVersion = detail?.version?.trim();
   const displayExecutionMode =
-    detail?.execution_mode || (isDraft ? probeSummary?.execution_mode : undefined);
+    detail?.execution_mode ||
+    (isDraft ? probeSummary?.execution_mode : undefined);
   const displayTakeoverMode = detail?.takeover_mode;
-  const isBuiltin = detail ? detail.is_builtin === true : false;
-
-  const contract = useMemo(() => {
-    const det = asRecord(detail?.detection);
-    const cli = asRecord(detail?.cli_parameters);
-    const ws = asRecord(detail?.web_service);
-    const obs = asRecord(detail?.observation);
-    const wd = asRecord(obs.default_watchdog);
-    const cfg = asRecord(detail?.config_schema);
-    const ver = asRecord(detail?.versioning);
-    const rt = asRecord(detail?.runtime);
-
-    const flags = Array.isArray(cli.flags) ? cli.flags.map(asRecord) : [];
-    const presets = Array.isArray(cli.presets)
-      ? cli.presets.map(asRecord)
-      : [];
-    const configFiles = Array.isArray(cfg.config_files)
-      ? cfg.config_files.map(asRecord)
-      : [];
-    const taskSequences = Array.isArray(cfg.task_sequences)
-      ? cfg.task_sequences.map(asRecord)
-      : [];
-    const envEntries = Object.entries(asRecord(rt.env)).map(
-      ([key, value]) => `${key}=${asText(value)}`
-    );
-    const successExitCodes = Array.isArray(obs.success_exit_codes)
-      ? obs.success_exit_codes.map(asText).filter(Boolean)
-      : [];
-    const helpFlags = asStringList(cli.help_flags);
-    const runtimeTakeover = asText(rt.takeover_mode);
-    const runtimeExecution = asText(rt.execution_mode);
-
-    return {
-      detection: {
-        signatureFiles: asStringList(det.signature_files),
-        cliCandidates: asStringList(det.cli_candidates),
-        guiCandidates: asStringList(det.gui_candidates),
-        scriptExtensions: asStringList(det.script_extensions),
-        requireAdminHint: det.require_admin_hint === true,
-      },
-      cli: {
-        defaultArgs: asText(cli.default_args),
-        guiDefaultArgs: asText(cli.gui_default_args),
-        supportsHelpProbe: cli.supports_help_probe !== false,
-        helpFlags: helpFlags.length > 0 ? helpFlags : ["--help", "-h"],
-        presets: presets.map((preset) => ({
-          name: asText(preset.name),
-          args: asText(preset.args),
-          desc: asText(preset.desc),
-        })),
-        flags: flags.map((flag) => ({
-          flag: asText(flag.flag),
-          alias: asText(flag.alias),
-          label: asText(flag.label),
-          description: asText(flag.description),
-          takesValue: flag.takes_value === true,
-          valueHint: asText(flag.value_hint),
-          recommended: flag.recommended === true,
-          defaultValue: flag.default,
-        })),
-      },
-      config: {
-        supportsSchemaEdit: cfg.supports_schema_edit === true,
-        files: configFiles.map((file) => ({
-          format: asText(file.format) || "json",
-          label: asText(file.label) || asText(file.key),
-          path: asText(file.path),
-        })),
-        taskSequences: taskSequences.map((seq) => ({
-          label: asText(seq.label) || asText(seq.key),
-          instanceMode: asText(seq.instance_mode) || "single",
-          storageMode: asText(seq.storage_mode) || "object_list",
-          pathTemplate: asText(seq.path_template),
-        })),
-      },
-      observation: {
-        externalLogPath: asText(obs.default_external_log_path),
-        candidateLogPaths: asStringList(obs.candidate_log_paths),
-        logEncoding: asText(obs.log_encoding) || "auto",
-        completeKeywords: asStringList(obs.complete_keywords),
-        blockedKeywords: asStringList(obs.blocked_keywords),
-        noiseKeywords: asStringList(obs.noise_keywords),
-        successExitCodes:
-          successExitCodes.length > 0 ? successExitCodes : ["0"],
-        watchdog: {
-          maxDurationMinutes: asNumber(wd.max_duration_minutes, 45),
-          logIdleMinutes: asNumber(wd.log_idle_minutes, 10),
-          minRuntimeSeconds: asNumber(wd.min_runtime_seconds, 5),
-          maxRetries: asNumber(wd.max_retries, 1),
-          onStuckPolicy: formatStuckPolicy(asText(wd.on_stuck_policy)),
-        },
-      },
-      process: {
-        executionMode: runtimeExecution || displayExecutionMode || "cli",
-        associatedProcesses: asStringList(rt.associated_processes),
-        processHints: asStringList(rt.process_hints),
-        envEntries,
-        requiresGameEnv: rt.requires_game_env !== false,
-        windowTitleHints: asStringList(rt.window_title_hints),
-      },
-      takeover: {
-        takeoverMode: runtimeTakeover || displayTakeoverMode || "auto",
-        webEnabled: ws.enabled === true,
-        launchMode: asText(ws.launch_mode) || "gui",
-        singleInstance: ws.single_instance !== false,
-        autoSyncUrl: ws.auto_sync_url !== false,
-        defaultPort: asNumber(ws.default_port, 0),
-        defaultWebUrlTemplate: asText(ws.default_web_url_template),
-        portConfigPath: asText(ws.port_config_path),
-        portConfigField: asText(ws.port_config_field),
-        enabledConfigField: asText(ws.enabled_config_field),
-        reclaimPorts: asStringList(ws.reclaim_ports),
-        detectPorts: asStringList(ws.detect_ports),
-      },
-      versioning: {
-        probeOrder: asStringList(ver.probe_order),
-        versionFiles: asStringList(ver.version_files),
-        versionField: asText(ver.version_field),
-        cliVersionFlag: asText(ver.cli_version_flag),
-        updateMethod: asText(ver.update_method) || "github_release",
-        githubRepo: asText(ver.github_repo),
-        branch: asText(ver.branch) || "main",
-      },
-    };
-  }, [detail, displayExecutionMode, displayTakeoverMode]);
 
   const matchedSignatures = testResult
     ? toStringList(testResult.matched_signatures)
@@ -810,53 +708,52 @@ export function AdapterCenterTab() {
   const testRootInputId = `${baseId}-test-root`;
 
   return (
-    <>
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[280px_1fr]">
-        {/* Left Pane: adapter list */}
-        <aside className="flex min-w-0 flex-col gap-3 overflow-hidden rounded-opt-lg bg-surface-1">
-          <SectionHeader
-            icon={<Boxes className="h-4 w-4" />}
-            title="适配器"
-            badge={
-              <span className="optical-tabular font-mono text-[11px] text-ink-muted">
-                {filteredAdapters.length} / {adapters.length}
-              </span>
-            }
-          />
-
-          <div className="flex min-w-0 flex-col gap-3 px-3.5 pb-3.5">
+    <div
+      className="grid grid-cols-1 gap-4 lg:grid-cols-[280px_1fr]"
+      data-testid="adapter-center-tab"
+    >
+      {/* Left Pane: adapter list */}
+      <aside className="gab-panel flex min-w-0 flex-col gap-3 overflow-hidden">
+        <SectionGroup
+          title="适配器"
+          actions={
+            <GabBadge size="sm" mono>
+              {filteredAdapters.length} / {storeAdapters.length}
+            </GabBadge>
+          }
+          className="px-3.5 pt-3"
+          bodyClassName="space-y-3"
+        >
           <div className="space-y-2.5 rounded-opt-md bg-surface-2 p-3">
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="搜索适配器名称或 ID"
-                aria-label="搜索适配器"
-                className={`${INPUT_CLASS} pl-8`}
-              />
-            </div>
+            <OpticalInput
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="搜索适配器名称或 ID"
+              aria-label="搜索适配器"
+              prefix={<Search className="h-3.5 w-3.5" aria-hidden="true" />}
+              className="text-xs"
+            />
 
-            <OpticalSegmentedControl<AdapterFilter>
-              options={FILTER_OPTIONS}
+            <GabTabs
+              items={FILTER_TAB_ITEMS}
               value={filter}
-              onChange={setFilter}
+              onChange={(id) => setFilter(id as AdapterFilter)}
+              variant="segmented"
+              size="sm"
               ariaLabel="适配器来源筛选"
               className="w-full"
             />
 
-            <button
-              type="button"
-              onClick={openBuilder}
-              className={`${TONAL_BTN_CLASS} w-full`}
+            <GabButton
+              size="md"
+              variant="secondary"
+              onClick={() => void handleOpenBuilder()}
+              className="w-full"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              + 生成新草稿
-            </button>
+              生成新草稿
+            </GabButton>
           </div>
 
           {listError ? (
@@ -865,14 +762,14 @@ export function AdapterCenterTab() {
             </p>
           ) : null}
 
-          {listLoading ? (
+          {listLoading && storeAdapters.length === 0 ? (
             <div className="flex items-center gap-2 rounded-opt-md bg-surface-2 px-3 py-3 text-xs text-ink-muted">
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
               正在加载适配器…
             </div>
           ) : filteredAdapters.length === 0 ? (
             <p className="rounded-opt-md bg-surface-2 px-3 py-4 text-[11px] leading-5 text-ink-muted">
-              {adapters.length === 0
+              {storeAdapters.length === 0
                 ? "尚未发现任何适配器。"
                 : "没有符合当前筛选条件的适配器。"}
             </p>
@@ -890,6 +787,7 @@ export function AdapterCenterTab() {
                 {filteredAdapters.map((item) => {
                   const selected =
                     mode === "detail" && item.adapter_id === activeId;
+                  const origin = resolveAdapterOrigin(item);
                   return (
                     <button
                       key={item.adapter_id}
@@ -897,7 +795,7 @@ export function AdapterCenterTab() {
                       role="option"
                       aria-selected={selected}
                       data-selected={selected ? "true" : "false"}
-                      onClick={() => handleSelect(item.adapter_id)}
+                      onClick={() => void handleSelect(item.adapter_id)}
                       className="optical-luma-item flex w-full cursor-pointer items-center gap-2.5 rounded-opt-md px-2.5 py-2 text-left transition-colors duration-150"
                     >
                       <Boxes
@@ -912,595 +810,254 @@ export function AdapterCenterTab() {
                           {item.adapter_id}
                         </span>
                       </span>
-                      <span className="shrink-0 whitespace-nowrap rounded-full bg-surface-2 px-2 py-0.5 text-[10px] text-ink-muted">
-                        {item.is_builtin ? "内置" : "自定义"}
-                      </span>
+                      <GabBadge size="sm" tone={originBadgeTone(origin)}>
+                        {origin.badgeLabel}
+                      </GabBadge>
                     </button>
                   );
                 })}
               </div>
             </OpticalScrollArea>
           )}
-          </div>
-        </aside>
+        </SectionGroup>
+      </aside>
 
-        {/* Right Pane: builder or detail/editor */}
-        <section className="min-w-0 overflow-hidden rounded-opt-lg bg-surface-1">
-          {mode === "builder" ? (
-            <>
-              <SectionHeader
-                icon={<FlaskConical className="h-4 w-4" />}
-                title="生成新适配器草稿"
-              />
-              <div className="px-4 pb-4">
-                <div className="space-y-4 rounded-opt-md bg-surface-2 p-4">
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <label htmlFor={draftIdInputId} className="block">
-                  <span className="mb-1 block text-[11px] font-medium text-ink-secondary">
-                    adapter_id <span className="text-status-danger">*</span>
-                  </span>
-                  <input
-                    id={draftIdInputId}
-                    type="text"
-                    value={draftAdapterId}
-                    onChange={(event) => setDraftAdapterId(event.target.value)}
-                    placeholder="my_script"
-                    spellCheck={false}
-                    autoComplete="off"
-                    className={INPUT_MONO_CLASS}
-                  />
-                  <span className="mt-1 block text-[10px] text-ink-muted">
-                    仅允许字母、数字、下划线与连字符，例如 my_script
-                  </span>
-                </label>
-
-                <label htmlFor={draftNameInputId} className="block">
-                  <span className="mb-1 block text-[11px] font-medium text-ink-secondary">
-                    显示名称
-                  </span>
-                  <input
-                    id={draftNameInputId}
-                    type="text"
-                    value={draftName}
-                    onChange={(event) => setDraftName(event.target.value)}
-                    placeholder="例如：我的自动化脚本"
-                    className={INPUT_CLASS}
-                  />
-                </label>
-              </div>
-
-              <label htmlFor={draftDescInputId} className="block">
-                <span className="mb-1 block text-[11px] font-medium text-ink-secondary">
-                  描述
-                </span>
-                <textarea
-                  id={draftDescInputId}
-                  value={draftDescription}
-                  onChange={(event) => setDraftDescription(event.target.value)}
-                  rows={2}
-                  placeholder="简要说明该适配器面向的脚本工具与识别特征"
-                  className="w-full resize-y rounded-opt-md bg-surface-3 px-2.5 py-2 text-xs leading-relaxed text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-muted focus:bg-surface-2"
-                />
-              </label>
-
-              <div>
-                <label
-                  htmlFor={draftRootInputId}
-                  className="mb-1 block text-[11px] font-medium text-ink-secondary"
+      {/* Right Pane: Draft Builder or Adapter Detail & YAML Editor */}
+      <section className="gab-panel min-w-0 overflow-hidden">
+        {mode === "builder" ? (
+          <>
+            <SectionGroup
+              title="生成新适配器草稿"
+              className="px-4 pt-3"
+              actions={
+                <GabButton
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => void handleCancelBuilder()}
                 >
-                  本地工具目录（可选）
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    id={draftRootInputId}
-                    type="text"
-                    value={draftRootDir}
-                    onChange={(event) => setDraftRootDir(event.target.value)}
-                    placeholder="例如 F:\\Tools\\my_script"
-                    spellCheck={false}
-                    autoComplete="off"
-                    className={INPUT_MONO_CLASS}
-                  />
-                  <button
-                    type="button"
-                    disabled={pickingDir === "draft"}
-                    onClick={() => {
-                      void handlePickDir("draft");
-                    }}
-                    className={TONAL_BTN_CLASS}
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  取消
+                </GabButton>
+              }
+              bodyClassName="space-y-4 pb-4"
+            >
+              <div className="space-y-4 rounded-opt-md bg-surface-2 p-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Field
+                    label={
+                      <span>
+                        适配器 ID{" "}
+                        <code className="font-mono text-[10px] text-ink-muted">
+                          adapter_id
+                        </code>
+                      </span>
+                    }
+                    htmlFor={draftIdInputId}
+                    required
                   >
-                    {pickingDir === "draft" ? (
+                    <OpticalInput
+                      id={draftIdInputId}
+                      type="text"
+                      surface="z3"
+                      value={draftAdapterId}
+                      onChange={(event) => setDraftAdapterId(event.target.value)}
+                      placeholder="my_script"
+                      spellCheck={false}
+                      autoComplete="off"
+                      className="font-mono text-xs"
+                    />
+                  </Field>
+
+                  <Field label="显示名称" htmlFor={draftNameInputId}>
+                    <OpticalInput
+                      id={draftNameInputId}
+                      type="text"
+                      surface="z3"
+                      value={draftName}
+                      onChange={(event) => setDraftName(event.target.value)}
+                      placeholder="例如：我的自动化脚本"
+                      className="text-xs"
+                    />
+                  </Field>
+                </div>
+
+                <Field label="描述" htmlFor={draftDescInputId}>
+                  <OpticalTextarea
+                    id={draftDescInputId}
+                    surface="z3"
+                    value={draftDescription}
+                    onChange={(event) => setDraftDescription(event.target.value)}
+                    rows={2}
+                    placeholder="简要说明该适配器面向的脚本工具与识别特征"
+                    className="min-h-[56px] text-xs"
+                  />
+                </Field>
+
+                <Field label="本地工具目录（可选）" htmlFor={draftRootInputId}>
+                  <div className="flex items-center gap-2">
+                    <OpticalInput
+                      id={draftRootInputId}
+                      type="text"
+                      surface="z3"
+                      value={draftRootDir}
+                      onChange={(event) => setDraftRootDir(event.target.value)}
+                      placeholder="例如 F:\Tools\my_script"
+                      spellCheck={false}
+                      autoComplete="off"
+                      wrapperClassName="min-w-0 max-w-lg flex-1"
+                      className="font-mono text-xs"
+                    />
+                    <GabButton
+                      size="md"
+                      variant="secondary"
+                      disabled={pickingDir === "draft"}
+                      onClick={() => void handlePickDir("draft")}
+                    >
+                      {pickingDir === "draft" ? (
+                        <Loader2
+                          className="h-3.5 w-3.5 animate-spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      浏览目录
+                    </GabButton>
+                  </div>
+                </Field>
+
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                  <GabButton
+                    size="md"
+                    variant="ghost"
+                    disabled={draftBusy}
+                    onClick={() => void handleCancelBuilder()}
+                  >
+                    取消
+                  </GabButton>
+                  <GabButton
+                    size="md"
+                    variant="primary"
+                    disabled={draftBusy}
+                    onClick={() => void handleGenerateDraft()}
+                  >
+                    {draftBusy ? (
                       <Loader2
                         className="h-3.5 w-3.5 animate-spin"
                         aria-hidden="true"
                       />
                     ) : (
-                      <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                      <FlaskConical className="h-3.5 w-3.5" aria-hidden="true" />
                     )}
-                    浏览目录
-                  </button>
-                </div>
-                <span className="mt-1 block text-[10px] leading-4 text-ink-muted">
-                  留空则生成纯骨架草稿；指定目录后会自动探测入口与参数并预填。
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  disabled={draftBusy}
-                  onClick={() => {
-                    void handleGenerateDraft();
-                  }}
-                  className={PRIMARY_BTN_CLASS}
-                >
-                  {draftBusy ? (
-                    <Loader2
-                      className="h-3.5 w-3.5 animate-spin"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <FlaskConical className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  {draftBusy ? "正在扫描生成…" : "扫描目录并生成 YAML 草稿"}
-                </button>
-              </div>
+                    {draftBusy ? "正在扫描生成…" : "扫描目录并生成 YAML 草稿"}
+                  </GabButton>
                 </div>
               </div>
-            </>
-          ) : detailLoading && !detail && !isDraft ? (
-            <div className="m-4 flex items-center gap-2 rounded-opt-md bg-surface-2 px-4 py-6 text-xs text-ink-muted">
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              正在加载适配器详情…
-            </div>
-          ) : detailError && !detail && !isDraft ? (
-            <div className="m-4 rounded-opt-md bg-surface-2 px-4 py-5">
-              <p className="text-xs font-medium text-status-danger">
-                加载适配器详情失败
-              </p>
-              <p className="mt-1 text-[11px] leading-5 text-ink-secondary">
-                {detailError}
-              </p>
-            </div>
-          ) : !activeId && !isDraft ? (
-            <div className="m-4 rounded-opt-md bg-surface-2 px-4 py-6 text-xs leading-5 text-ink-muted">
-              请从左侧选择一个适配器查看 YAML 规范，或点击「+ 生成新草稿」创建自定义适配器。
-            </div>
-          ) : (
-            <>
-              <SectionHeader
-                icon={<Boxes className="h-4 w-4" />}
-                title={displayName}
-                badge={
-                  <>
-                    <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[10px] text-ink-muted">
-                      {isBuiltin ? "内置" : "自定义"}
-                    </span>
-                    {isDraft ? (
-                      <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-medium text-status-warning">
-                        草稿未保存
-                      </span>
-                    ) : null}
-                  </>
-                }
-                actions={
-                  <>
-                    <span className="rounded-full bg-surface-2 px-2.5 py-1 text-[10px] text-ink-secondary">
-                      执行模式 · {formatModeLabel(displayExecutionMode)}
-                    </span>
-                    <span className="rounded-full bg-surface-2 px-2.5 py-1 text-[10px] text-ink-secondary">
-                      接管模式 · {formatTakeoverMode(displayTakeoverMode)}
-                    </span>
-                  </>
-                }
-              />
-              <div className="space-y-4 px-4 pb-4">
-                <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-ink-muted">
-                  <span>{activeId}</span>
-                  {displayVersion ? (
-                    <span className="optical-tabular">
-                      v{displayVersion.replace(/^v/i, "")}
-                    </span>
-                  ) : null}
-                  {detail &&
-                  typeof detail._file_path === "string" &&
-                  detail._file_path ? (
-                    <span className="truncate">{detail._file_path}</span>
-                  ) : null}
-                </div>
 
-              {isProtected ? (
-                <div className="rounded-opt-md bg-surface-2 px-3.5 py-2.5 text-[11px] leading-5 text-ink-secondary">
-                  <span className="font-mono text-ink-primary">generic</span>{" "}
-                  是内置受保护基准适配器，只读且不可删除。如需定制，请点击左侧「+ 生成新草稿」创建自定义适配器。
-                </div>
-              ) : null}
-
-              {/* Draft probe summary */}
-              {isDraft && probeSummary ? (
-                <div className="rounded-opt-md bg-surface-2 p-3.5">
-                  <p className="text-xs font-medium text-ink-primary">目录探测摘要</p>
-                  <div className="mt-2.5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    <div className="min-w-0">
-                      <p className="text-[10px] text-ink-muted">执行模式</p>
-                      <p className="mt-0.5 truncate font-mono text-[11px] text-ink-primary">
-                        {formatModeLabel(probeSummary.execution_mode)}
-                      </p>
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[10px] text-ink-muted">CLI 参数数量</p>
-                      <p className="optical-tabular mt-0.5 font-mono text-[11px] text-ink-primary">
-                        {typeof probeSummary.flags_count === "number"
-                          ? probeSummary.flags_count
-                          : 0}
-                      </p>
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[10px] text-ink-muted">GitHub 仓库</p>
-                      <p className="mt-0.5 truncate font-mono text-[11px] text-ink-primary">
-                        {probeSummary.github_repo?.trim() || "—"}
-                      </p>
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[10px] text-ink-muted">版本</p>
-                      <p className="optical-tabular mt-0.5 truncate font-mono text-[11px] text-ink-primary">
-                        {probeSummary.current_version?.trim() || "—"}
-                      </p>
-                    </div>
-                  </div>
-                  {probeSummary.root_dir ? (
-                    <p className="mt-2 truncate font-mono text-[10px] text-ink-muted">
-                      扫描目录: {probeSummary.root_dir}
-                    </p>
-                  ) : null}
-                  {Array.isArray(probeSummary.manual_todo) &&
-                  probeSummary.manual_todo.length > 0 ? (
-                    <div className="mt-3">
-                      <p className="text-[10px] font-medium text-ink-secondary">
-                        待人工确认清单
-                      </p>
-                      <ul className="mt-1.5 space-y-1">
-                        {probeSummary.manual_todo.map((todo, index) => (
-                          <li
-                            key={`${index}-${todo}`}
-                            className="flex items-start gap-2 text-[11px] leading-5 text-ink-secondary"
-                          >
-                            <span
-                              className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-[3px] bg-surface-3"
-                              aria-hidden="true"
-                            />
-                            <span className="min-w-0 break-words">{todo}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-
-              {/* 7-dimension adapter contract preview (renderAdapterContractHtml parity) */}
-              {detail ? (
-                <div className="rounded-opt-md bg-surface-2 p-3.5">
-                  <SectionHeader
-                    icon={<FileCode2 className="h-3.5 w-3.5" />}
-                    title="7 维适配器契约预览"
-                    density="compact"
-                    className="-mx-1.5 -mt-1.5"
+              {builderPreview ? (
+                <div className="space-y-3">
+                  <AdapterContractPreview
+                    detail={builderPreview.detail}
+                    activeId={builderPreview.adapterId}
+                    probeSummary={builderPreview.probeSummary}
                   />
-                  <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
-                    <ContractCard title="[1] 基本信息">
-                      <ContractRow label="adapter_id">
-                        <code className="font-mono text-[10px] text-ink-primary">
-                          {asText(detail.adapter_id) || activeId || "—"}
-                        </code>
-                      </ContractRow>
-                      <ContractRow label="名称 / 版本">
-                        {asText(detail.name) || "—"} · v
-                        {asText(detail.version).replace(/^v/i, "") || "1.0.0"}
-                      </ContractRow>
-                      <ContractRow label="作者">
-                        {asText(detail.author) || "GAB"}
-                      </ContractRow>
-                      <ContractRow label="来源">
-                        {isBuiltin ? "内置基准适配器" : "用户 YAML 扩展"}
-                        {asText(detail._file_path)
-                          ? ` · ${asText(detail._file_path)}`
-                          : ""}
-                      </ContractRow>
-                      <ContractRow label="描述">
-                        {asText(detail.description) ||
-                          "通用标准脚本适配器：按统一契约调度进程、探测参数与采集日志。"}
-                      </ContractRow>
-                    </ContractCard>
-
-                    <ContractCard title="[2] 执行模式与入口">
-                      <ContractRow label="执行模式">
-                        {formatModeLabel(contract.process.executionMode)}
-                      </ContractRow>
-                      <ContractRow label="特征文件">
-                        <ContractChipList
-                          items={contract.detection.signatureFiles}
-                          empty="通用全目录扫描"
-                        />
-                      </ContractRow>
-                      <ContractRow label="CLI 入口候选">
-                        <ContractChipList
-                          items={contract.detection.cliCandidates}
-                          empty="自动扫描"
-                        />
-                      </ContractRow>
-                      <ContractRow label="GUI 入口候选">
-                        <ContractChipList items={contract.detection.guiCandidates} />
-                      </ContractRow>
-                      <ContractRow label="支持后缀 / 权限">
-                        <ContractChipList
-                          items={contract.detection.scriptExtensions}
-                          empty=".exe/.py/.bat/.cmd"
-                        />
-                        <span className="ml-1 text-[10px] text-ink-muted">
-                          {contract.detection.requireAdminHint
-                            ? "建议管理员权限"
-                            : "普通权限即可"}
-                        </span>
-                      </ContractRow>
-                      <ContractRow label="默认 CLI / GUI 参数">
-                        <ContractChipList
-                          items={[
-                            contract.cli.defaultArgs || "(无)",
-                            `GUI: ${contract.cli.guiDefaultArgs || "(无)"}`,
-                          ]}
-                        />
-                      </ContractRow>
-                      <ContractRow label="帮助探测">
-                        {contract.cli.supportsHelpProbe
-                          ? `启用 ${contract.cli.helpFlags.join("/")} 探测`
-                          : "禁用后台 --help 探测"}
-                        {contract.cli.flags.length > 0
-                          ? ` · 声明 ${contract.cli.flags.length} 个参数`
-                          : ""}
-                        {contract.cli.presets.length > 0
-                          ? ` · ${contract.cli.presets.length} 组预设`
-                          : ""}
-                      </ContractRow>
-                    </ContractCard>
-
-                    <ContractCard title="[3] 配置模式">
-                      <ContractRow label="结构化编辑">
-                        {contract.config.supportsSchemaEdit
-                          ? "已启用"
-                          : "只读槽位声明"}
-                      </ContractRow>
-                      <ContractRow label="配置文件槽位">
-                        {contract.config.files.length > 0 ? (
-                          <span className="flex flex-col gap-1">
-                            {contract.config.files.map((file, index) => (
-                              <span
-                                key={`${index}-${file.path}`}
-                                className="flex flex-wrap items-center gap-1"
-                              >
-                                <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px]">
-                                  {file.format.toUpperCase()}
-                                </span>
-                                <span className="text-[11px]">
-                                  {file.label || file.path}
-                                </span>
-                                <code className="font-mono text-[10px] text-ink-muted">
-                                  {file.path}
-                                </code>
-                              </span>
-                            ))}
-                          </span>
-                        ) : (
-                          "未声明外部配置文件槽位；直接通过工具卡片启动参数与看门狗运行"
-                        )}
-                      </ContractRow>
-                      <ContractRow label="任务序列映射">
-                        {contract.config.taskSequences.length > 0 ? (
-                          <span className="flex flex-col gap-1">
-                            {contract.config.taskSequences.map((seq, index) => (
-                              <span
-                                key={`${index}-${seq.label}`}
-                                className="flex flex-wrap items-center gap-1"
-                              >
-                                <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px]">
-                                  {seq.instanceMode}
-                                </span>
-                                <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px]">
-                                  {seq.storageMode}
-                                </span>
-                                <span className="text-[11px]">
-                                  {seq.label || "任务序列"}
-                                </span>
-                                {seq.pathTemplate ? (
-                                  <code className="font-mono text-[10px] text-ink-muted">
-                                    {seq.pathTemplate}
-                                  </code>
-                                ) : null}
-                              </span>
-                            ))}
-                          </span>
-                        ) : (
-                          "未声明任务序列映射"
-                        )}
-                      </ContractRow>
-                    </ContractCard>
-
-                    <ContractCard title="[4] 日志与看门狗">
-                      <ContractRow label="外部日志路径">
-                        <ContractChipList
-                          items={
-                            contract.observation.externalLogPath
-                              ? [
-                                  contract.observation.externalLogPath,
-                                  ...contract.observation.candidateLogPaths,
-                                ]
-                              : contract.observation.candidateLogPaths
-                          }
-                          empty="仅控制台 stdout/stderr 管道"
-                        />
-                        <span className="ml-1 text-[10px] text-ink-muted">
-                          编码: {contract.observation.logEncoding}
-                        </span>
-                      </ContractRow>
-                      <ContractRow label="完成关键词">
-                        <ContractChipList items={contract.observation.completeKeywords} />
-                      </ContractRow>
-                      <ContractRow label="阻塞关键词">
-                        <ContractChipList items={contract.observation.blockedKeywords} />
-                      </ContractRow>
-                      {contract.observation.noiseKeywords.length > 0 ? (
-                        <ContractRow label="降噪过滤词">
-                          <ContractChipList items={contract.observation.noiseKeywords} />
-                        </ContractRow>
-                      ) : null}
-                      <ContractRow label="看门狗默认">
-                        总超时 {contract.observation.watchdog.maxDurationMinutes}m ·
-                        静默 {contract.observation.watchdog.logIdleMinutes}m · 最短运行{" "}
-                        {contract.observation.watchdog.minRuntimeSeconds}s · 重试{" "}
-                        {contract.observation.watchdog.maxRetries} · 策略{" "}
-                        {contract.observation.watchdog.onStuckPolicy} · 正常退出码{" "}
-                        {contract.observation.successExitCodes.join(",")}
-                      </ContractRow>
-                    </ContractCard>
-
-                    <ContractCard title="[5] 进程特征">
-                      <ContractRow label="关联原生进程">
-                        <ContractChipList items={contract.process.associatedProcesses} />
-                      </ContractRow>
-                      <ContractRow label="解释器特征词">
-                        <ContractChipList items={contract.process.processHints} />
-                      </ContractRow>
-                      <ContractRow label="游戏/模拟器联动">
-                        {contract.process.requiresGameEnv
-                          ? "联动所属游戏生命周期"
-                          : "独立服务 (不启停游戏)"}
-                      </ContractRow>
-                      {contract.process.envEntries.length > 0 ? (
-                        <ContractRow label="附加环境变量">
-                          <ContractChipList items={contract.process.envEntries} />
-                        </ContractRow>
-                      ) : null}
-                      {contract.process.windowTitleHints.length > 0 ? (
-                        <ContractRow label="窗口标题提示">
-                          <ContractChipList items={contract.process.windowTitleHints} />
-                        </ContractRow>
-                      ) : null}
-                    </ContractCard>
-
-                    <ContractCard title="[6] 接管能力">
-                      <ContractRow label="前端接管模式">
-                        {formatTakeoverMode(contract.takeover.takeoverMode)}
-                        {contract.process.windowTitleHints.length > 0
-                          ? ` · 标题提示 ${contract.process.windowTitleHints.join(", ")}`
-                          : ""}
-                      </ContractRow>
-                      <ContractRow label="Web 服务">
-                        {contract.takeover.webEnabled ? (
-                          <>
-                            <span className="text-status-success">已启用</span>
-                            {" · "}拉起模式{" "}
-                            {contract.takeover.launchMode === "cli"
-                              ? "cli (独立服务)"
-                              : "gui (宿主附带)"}
-                            {" · "}
-                            {contract.takeover.singleInstance
-                              ? "单实例防冲突"
-                              : "允许多开 (PID 绑定)"}
-                            {contract.takeover.autoSyncUrl
-                              ? " · 自动同步地址"
-                              : ""}
-                          </>
-                        ) : (
-                          "未声明内置 Web 服务 (web_service.enabled: false)"
-                        )}
-                      </ContractRow>
-                      {contract.takeover.webEnabled ? (
-                        <>
-                          <ContractRow label="默认端口 / 模板">
-                            <ContractChipList
-                              items={[
-                                contract.takeover.defaultPort > 0
-                                  ? String(contract.takeover.defaultPort)
-                                  : "未指定",
-                                ...(contract.takeover.defaultWebUrlTemplate
-                                  ? [contract.takeover.defaultWebUrlTemplate]
-                                  : []),
-                              ]}
-                            />
-                          </ContractRow>
-                          {contract.takeover.portConfigPath ||
-                          contract.takeover.portConfigField ||
-                          contract.takeover.enabledConfigField ? (
-                            <ContractRow label="配置读端口">
-                              <ContractChipList
-                                items={[
-                                  contract.takeover.portConfigPath || "-",
-                                  ...(contract.takeover.portConfigField
-                                    ? [contract.takeover.portConfigField]
-                                    : []),
-                                  ...(contract.takeover.enabledConfigField
-                                    ? [
-                                        `开关: ${contract.takeover.enabledConfigField}`,
-                                      ]
-                                    : []),
-                                ]}
-                              />
-                            </ContractRow>
-                          ) : null}
-                          <ContractRow label="防漂移回收端口">
-                            <ContractChipList
-                              items={contract.takeover.reclaimPorts}
-                            />
-                          </ContractRow>
-                          <ContractRow label="嗅探候选端口">
-                            <ContractChipList
-                              items={contract.takeover.detectPorts}
-                            />
-                          </ContractRow>
-                        </>
-                      ) : null}
-                    </ContractCard>
-
-                    <ContractCard title="[7] 更新来源">
-                      <ContractRow label="版本探测顺序">
-                        <ContractChipList
-                          items={
-                            contract.versioning.probeOrder.length > 0
-                              ? contract.versioning.probeOrder
-                              : ["git_head"]
-                          }
-                        />
-                      </ContractRow>
-                      <ContractRow label="版本文件 / 字段">
-                        <ContractChipList
-                          items={[
-                            ...contract.versioning.versionFiles,
-                            ...(contract.versioning.versionField
-                              ? [`字段: ${contract.versioning.versionField}`]
-                              : []),
-                            ...(contract.versioning.cliVersionFlag
-                              ? [`CLI: ${contract.versioning.cliVersionFlag}`]
-                              : []),
-                          ]}
-                        />
-                      </ContractRow>
-                      <ContractRow label="更新通道">
-                        {contract.versioning.updateMethod}
-                        {contract.versioning.githubRepo ? (
-                          <code className="ml-1 font-mono text-[10px] text-status-success">
-                            {contract.versioning.githubRepo}@
-                            {contract.versioning.branch}
-                          </code>
-                        ) : (
-                          <span className="ml-1 text-[10px] text-ink-muted">
-                            未绑定远程仓库
-                          </span>
-                        )}
-                      </ContractRow>
-                    </ContractCard>
+                  <div className="flex flex-wrap items-center justify-end gap-2 rounded-opt-md bg-surface-2 p-3">
+                    <GabButton
+                      size="md"
+                      variant="ghost"
+                      onClick={() => setBuilderPreview(null)}
+                    >
+                      清空预览
+                    </GabButton>
+                    <GabButton
+                      size="md"
+                      variant="primary"
+                      onClick={handleEnterDraftEditor}
+                    >
+                      <FileCode2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      进入 YAML 编辑器
+                    </GabButton>
                   </div>
                 </div>
               ) : null}
+            </SectionGroup>
+          </>
+        ) : detailLoading && !detail && !isDraft ? (
+          <div className="m-4 flex items-center gap-2 rounded-opt-md bg-surface-2 px-4 py-6 text-xs text-ink-muted">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            正在加载适配器详情…
+          </div>
+        ) : detailError && !detail && !isDraft ? (
+          <div className="m-4 rounded-opt-md bg-surface-2 px-4 py-5">
+            <p className="text-xs font-medium text-status-danger">
+              加载适配器详情失败
+            </p>
+            <p className="mt-1 text-[11px] leading-5 text-ink-secondary">
+              {detailError}
+            </p>
+          </div>
+        ) : !activeId && !isDraft ? (
+          <div className="m-4 rounded-opt-md bg-surface-2 px-4 py-6 text-xs leading-5 text-ink-muted">
+            请从左侧选择一个适配器查看 YAML 规范，或点击「生成新草稿」创建自定义适配器。
+          </div>
+        ) : (
+          <>
+            <SectionGroup
+              title={displayName}
+              className="px-4 pt-3"
+              actions={
+                <>
+                  <GabBadge size="sm">
+                    执行模式 · {formatModeLabel(displayExecutionMode)}
+                  </GabBadge>
+                  <GabBadge size="sm">
+                    接管模式 · {formatTakeoverMode(displayTakeoverMode)}
+                  </GabBadge>
+                </>
+              }
+              bodyClassName="space-y-4 pb-4"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <GabBadge size="sm" tone={originBadgeTone(effectiveOrigin)}>
+                  {effectiveOrigin.badgeLabel}
+                </GabBadge>
+                {isDraft ? (
+                  <GabBadge size="sm" tone="warning">
+                    草稿未保存
+                  </GabBadge>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-ink-muted">
+                <span>{activeId}</span>
+                {displayVersion ? (
+                  <span className="optical-tabular">
+                    v{displayVersion.replace(/^v/i, "")}
+                  </span>
+                ) : null}
+                {detail &&
+                typeof detail._file_path === "string" &&
+                detail._file_path ? (
+                  <span className="truncate">{detail._file_path}</span>
+                ) : null}
+              </div>
+
+              {isReadOnlyGeneric ? (
+                <p className="text-xs text-ink-muted">
+                  <span className="font-mono text-ink-primary">generic</span>{" "}
+                  为受保护的只读基准适配器。
+                </p>
+              ) : effectiveOrigin.isBuiltin && !effectiveOrigin.isUserOverride ? (
+                <p className="text-xs text-ink-muted">
+                  内置适配器：保存后生成用户覆写，可随时恢复默认。
+                </p>
+              ) : null}
+
+              {/* Shared 7-dimension contract preview & optional probe summary */}
+              <AdapterContractPreview
+                detail={detail}
+                activeId={activeId}
+                probeSummary={isDraft ? probeSummary : null}
+              />
 
               {/* Raw YAML editor */}
               <div className="rounded-opt-md bg-surface-2 p-3.5">
@@ -1513,33 +1070,31 @@ export function AdapterCenterTab() {
                     YAML 源码
                   </label>
                   {isDirty ? (
-                    <span className="text-[10px] font-medium text-status-warning">
+                    <GabBadge size="sm" tone="warning">
                       未保存修改
-                    </span>
+                    </GabBadge>
                   ) : null}
                 </div>
-                <textarea
+                <OpticalTextarea
                   id={yamlEditorId}
                   value={rawYaml}
                   onChange={(event) => setRawYaml(event.target.value)}
-                  readOnly={isProtected}
+                  readOnly={isReadOnlyGeneric}
                   spellCheck={false}
                   rows={18}
                   placeholder="在此编辑适配器 YAML 规范…"
                   aria-label="适配器 YAML 源码"
-                  className="min-h-[320px] w-full resize-y rounded-opt-md bg-canvas p-3 font-mono text-xs leading-relaxed text-ink-primary outline-none transition-colors duration-150 placeholder:text-ink-muted focus:bg-surface-1 disabled:cursor-not-allowed disabled:text-ink-muted"
+                  className="min-h-[320px] font-mono text-xs leading-relaxed"
                 />
               </div>
 
               {/* Action bar */}
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
+                <GabButton
+                  size="md"
+                  variant="primary"
                   disabled={!canSave}
-                  onClick={() => {
-                    void handleSave();
-                  }}
-                  className={PRIMARY_BTN_CLASS}
+                  onClick={() => void handleSave()}
                 >
                   {saving ? (
                     <Loader2
@@ -1549,75 +1104,104 @@ export function AdapterCenterTab() {
                   ) : (
                     <Save className="h-3.5 w-3.5" aria-hidden="true" />
                   )}
-                  {saving ? "保存中…" : "保存适配器 YAML"}
-                </button>
+                  {saving
+                    ? "保存中…"
+                    : effectiveOrigin.isBuiltin && !isReadOnlyGeneric
+                      ? "保存为自定义覆写"
+                      : "保存适配器 YAML"}
+                </GabButton>
 
                 {isDraft ? (
-                  <button
-                    type="button"
+                  <GabButton
+                    size="md"
+                    variant="ghost"
                     disabled={saving}
-                    onClick={handleRequestDiscardDraft}
-                    className={GHOST_BTN_CLASS}
+                    onClick={() => void handleDiscardDraft()}
                   >
                     <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                     丢弃草稿
-                  </button>
+                  </GabButton>
                 ) : null}
 
                 {isDirty ? (
-                  <button
-                    type="button"
-                    disabled={saving || isProtected}
+                  <GabButton
+                    size="md"
+                    variant="ghost"
+                    disabled={saving || isReadOnlyGeneric}
                     onClick={() => setRawYaml(originalYaml)}
-                    className={GHOST_BTN_CLASS}
                   >
                     <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                     恢复原始 YAML
-                  </button>
+                  </GabButton>
                 ) : null}
 
-                {canDelete ? (
-                  <button
-                    type="button"
+                {!isDraft &&
+                effectiveOrigin.isDeletable &&
+                effectiveOrigin.deleteAction === "reset" ? (
+                  <GabButton
+                    size="md"
+                    variant="secondary"
                     disabled={saving || deleting}
-                    onClick={() => setDeleteOpen(true)}
-                    className={DANGER_BTN_CLASS}
+                    onClick={() => void handleDeleteOrReset()}
                   >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    删除自定义覆盖
-                  </button>
+                    {deleting ? (
+                      <Loader2
+                        className="h-3.5 w-3.5 animate-spin"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    恢复默认
+                  </GabButton>
+                ) : null}
+
+                {!isDraft &&
+                effectiveOrigin.isDeletable &&
+                effectiveOrigin.deleteAction === "delete" ? (
+                  <GabButton
+                    size="md"
+                    variant="danger"
+                    disabled={saving || deleting}
+                    onClick={() => void handleDeleteOrReset()}
+                  >
+                    {deleting ? (
+                      <Loader2
+                        className="h-3.5 w-3.5 animate-spin"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    删除
+                  </GabButton>
                 ) : null}
               </div>
 
-              {/* Directory Match Tester strip */}
+              {/* Directory Match Tester */}
               <div className="rounded-opt-md bg-surface-2 p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-[11px] font-medium text-ink-secondary">
-                    目录匹配测试
-                  </p>
-                  <span className="text-[10px] text-ink-muted">
-                    使用当前编辑器内 YAML（含未保存修改）即时测试
-                  </span>
-                </div>
+                <p className="text-xs font-medium text-ink-secondary">
+                  目录匹配测试
+                </p>
                 <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                  <input
+                  <OpticalInput
                     id={testRootInputId}
                     type="text"
+                    surface="z3"
                     value={testRootDir}
                     onChange={(event) => setTestRootDir(event.target.value)}
-                    placeholder="例如 F:\\Tools\\my_script"
+                    placeholder="例如 F:\Tools\my_script"
                     spellCheck={false}
                     autoComplete="off"
                     aria-label="用于匹配测试的本地目录"
-                    className={`${INPUT_MONO_CLASS} min-w-[200px] flex-1`}
+                    wrapperClassName="min-w-[200px] max-w-lg flex-1"
+                    className="font-mono text-xs"
                   />
-                  <button
-                    type="button"
+                  <GabButton
+                    size="md"
+                    variant="secondary"
                     disabled={pickingDir === "test"}
-                    onClick={() => {
-                      void handlePickDir("test");
-                    }}
-                    className={TONAL_BTN_CLASS}
+                    onClick={() => void handlePickDir("test")}
                   >
                     {pickingDir === "test" ? (
                       <Loader2
@@ -1628,14 +1212,12 @@ export function AdapterCenterTab() {
                       <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
                     )}
                     浏览目录
-                  </button>
-                  <button
-                    type="button"
+                  </GabButton>
+                  <GabButton
+                    size="md"
+                    variant="secondary"
                     disabled={testing || !activeId}
-                    onClick={() => {
-                      void handleTest();
-                    }}
-                    className={TONAL_BTN_CLASS}
+                    onClick={() => void handleTest()}
                   >
                     {testing ? (
                       <Loader2
@@ -1649,7 +1231,7 @@ export function AdapterCenterTab() {
                       />
                     )}
                     {testing ? "测试中…" : "用当前 YAML 测试匹配"}
-                  </button>
+                  </GabButton>
                 </div>
 
                 {testError ? (
@@ -1664,12 +1246,11 @@ export function AdapterCenterTab() {
                 {testResult ? (
                   <div className="mt-3 rounded-opt-sm bg-surface-3 p-3">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`inline-flex items-center gap-1.5 rounded-full bg-surface-2 px-2.5 py-0.5 text-[11px] font-medium ${
-                          testResult.matched === true
-                            ? "text-status-success"
-                            : "text-status-warning"
-                        }`}
+                      <GabBadge
+                        size="sm"
+                        tone={
+                          testResult.matched === true ? "success" : "warning"
+                        }
                       >
                         {testResult.matched === true ? (
                           <CheckCircle2
@@ -1683,7 +1264,7 @@ export function AdapterCenterTab() {
                           />
                         )}
                         {testResult.matched === true ? "匹配成功" : "未匹配"}
-                      </span>
+                      </GabBadge>
                       <span className="text-[11px] text-ink-secondary">
                         已匹配签名{" "}
                         <span className="optical-tabular font-mono text-ink-primary">
@@ -1699,17 +1280,12 @@ export function AdapterCenterTab() {
 
                     {matchedSignatures.length > 0 ? (
                       <div className="mt-2.5">
-                        <p className="text-[10px] text-ink-muted">
-                          命中签名
-                        </p>
+                        <p className="text-[10px] text-ink-muted">命中签名</p>
                         <div className="mt-1 flex flex-wrap gap-1.5">
                           {matchedSignatures.map((sig, index) => (
-                            <span
-                              key={`${index}-${sig}`}
-                              className="rounded-full bg-surface-2 px-2 py-0.5 font-mono text-[10px] text-ink-secondary"
-                            >
+                            <GabBadge key={`${index}-${sig}`} size="sm" mono>
                               {sig}
-                            </span>
+                            </GabBadge>
                           ))}
                         </div>
                       </div>
@@ -1780,43 +1356,11 @@ export function AdapterCenterTab() {
                   </div>
                 ) : null}
               </div>
-              </div>
-            </>
-          )}
-        </section>
-      </div>
-
-      <ConfirmDialog
-        open={deleteOpen}
-        title={`删除自定义覆盖「${displayName}」？`}
-        description="将删除该用户覆盖的 YAML 适配器文件，使用此适配器的脚本卡片可能回退到通用适配器。此操作不可撤销。"
-        details={[`adapter_id: ${activeId}`]}
-        confirmLabel="删除覆盖"
-        tone="danger"
-        busy={deleting}
-        onConfirm={() => {
-          void handleConfirmDelete();
-        }}
-        onCancel={() => {
-          if (!deleting) setDeleteOpen(false);
-        }}
-      />
-
-      <ConfirmDialog
-        open={discardOpen}
-        title="丢弃未保存的适配器草稿？"
-        description="将放弃当前尚未保存的适配器 YAML 草稿，并返回已注册的适配器列表。此操作不可撤销。"
-        details={[`adapter_id: ${activeId}`, "未保存的 YAML 修改将一并丢失"]}
-        confirmLabel="丢弃草稿"
-        tone="warning"
-        onConfirm={() => {
-          void handleDiscardDraft();
-        }}
-        onCancel={() => {
-          setDiscardOpen(false);
-        }}
-      />
-    </>
+            </SectionGroup>
+          </>
+        )}
+      </section>
+    </div>
   );
 }
 

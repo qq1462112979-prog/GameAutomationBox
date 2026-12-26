@@ -3,12 +3,20 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App.js";
 import type { AppStatePayload, GameProcessesPayload } from "../api/types.js";
+import { ConfirmProvider, ToastProvider } from "../components/overlay/index.js";
 import { OpticalProvider, type OpticalConfig } from "../optical/react/index.js";
-import { GabRealtimeProvider } from "../store/realtimeStore.js";
+import {
+  resetConfigStore,
+  resetLogStore,
+  resetProcessMonitorStore,
+  resetRuntimeStore,
+  resetUiStore,
+  wsBridge,
+} from "../store/index.js";
 
 const GAB_DEFAULTS: OpticalConfig = {
   theme: "oled",
-  prism: "on",
+  prism: "apo",
   ambient: "off",
   font: "geist",
 };
@@ -140,13 +148,24 @@ function ensureInertSupport(): void {
   });
 }
 
+function resetAllStores(): void {
+  wsBridge.stop();
+  resetConfigStore();
+  resetRuntimeStore();
+  resetLogStore();
+  resetProcessMonitorStore();
+  resetUiStore();
+}
+
 function renderShell() {
   return render(
     <OpticalProvider defaults={GAB_DEFAULTS} storageKey="optical-lens-config-v3">
-      <GabRealtimeProvider>
-        <App />
-      </GabRealtimeProvider>
-    </OpticalProvider>
+      <ToastProvider>
+        <ConfirmProvider>
+          <App />
+        </ConfirmProvider>
+      </ToastProvider>
+    </OpticalProvider>,
   );
 }
 
@@ -190,6 +209,22 @@ function installFetchMock() {
     if (url.includes("/api/system/game-processes")) {
       return okJson({ success: true, data: GAME_PROCESSES });
     }
+    if (url.includes("/api/adapters")) {
+      return okJson({ success: true, adapters: [] });
+    }
+    if (url.includes("/api/tools/managed")) {
+      return okJson({ success: true, tools: [] });
+    }
+    if (url.includes("/api/tools/local-discovery/summary")) {
+      return okJson({
+        success: true,
+        tools_dir: "tools",
+        total_count: 0,
+        managed_count: 0,
+        unmanaged_count: 0,
+        unmanaged_folders: [],
+      });
+    }
     if (url.includes("/api/state")) {
       return okJson(APP_STATE);
     }
@@ -215,10 +250,11 @@ function installFetchMock() {
   return fetchMock;
 }
 
-describe("GAB Phase 1 Optical Console Shell", () => {
+describe("GAB Optical Console Shell", () => {
   beforeEach(() => {
     ensureInertSupport();
     window.localStorage.clear();
+    resetAllStores();
     for (const attr of [
       "data-theme",
       "data-prism",
@@ -233,6 +269,7 @@ describe("GAB Phase 1 Optical Console Shell", () => {
 
   afterEach(() => {
     cleanup();
+    resetAllStores();
     vi.unstubAllGlobals();
     window.localStorage.clear();
     delete window.__TAURI_INTERNALS__;
@@ -246,90 +283,114 @@ describe("GAB Phase 1 Optical Console Shell", () => {
     const topbar = screen.getByTestId("gab-topbar");
     const viewport = document.getElementById("optical-viewport");
     expect(viewport).not.toBeNull();
-    expect(topbar).toHaveClass("optical-flat-nav");
+    expect(topbar).toHaveClass("optical-flat-nav", "fixed", "inset-x-0", "top-0");
     expect(topbar.parentElement).not.toBe(viewport);
     expect(viewport?.contains(topbar)).toBe(false);
 
-    const nav = screen.getByTestId("gab-left-nav");
+    const nav = within(screen.getByTestId("gab-topbar")).getByRole("navigation", {
+      name: "主导航",
+    });
     expect(await screen.findByTestId("view-dashboard")).toBeInTheDocument();
 
-    await waitFor(() => {
-      expect(within(nav).getByRole("button", { name: /脚本库/ })).toHaveTextContent("2");
-    });
+    expect(within(nav).getByRole("button", { name: /脚本库/ })).toHaveClass("gab-type-card");
     expect(within(nav).getByRole("button", { name: /任务序列/ })).toHaveAttribute(
       "aria-current",
-      "page"
+      "page",
     );
+    expect(within(nav).queryByRole("button", { name: /安卓入口/ })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("gab-left-nav")).not.toBeInTheDocument();
 
-    expect(await screen.findByRole("heading", { name: "运行驾驶舱" })).toBeInTheDocument();
     const terminal = await screen.findByRole("region", { name: "终端日志" });
-    expect(terminal).toHaveTextContent(/GAB系统.*启动完成/);
+    await waitFor(() => {
+      expect(terminal).toHaveTextContent(/GAB系统.*启动完成/);
+    });
+    // Terminal log viewport must not trap rail wheel scrolling with overscroll-contain.
+    expect(terminal.querySelector(".overscroll-contain")).toBeNull();
     await waitFor(() => {
       expect(screen.getByText(/2 运行\s*·\s*512\s*MB/)).toBeInTheDocument();
     });
 
     expect(within(topbar).queryByRole("button", { name: "切换诊断侧栏" })).not.toBeInTheDocument();
-    expect(within(topbar).queryByRole("radiogroup", { name: "主题模式" })).not.toBeInTheDocument();
     expect(within(topbar).queryAllByRole("radio")).toHaveLength(0);
-    expect(within(topbar).queryByRole("button", { name: "APO" })).not.toBeInTheDocument();
-    expect(within(topbar).queryByRole("button", { name: "Ambient" })).not.toBeInTheDocument();
 
-    const rail = await screen.findByTestId("gab-diagnostics-rail");
+    const rail = await screen.findByRole("complementary", { name: "右侧诊断与监控" });
+    // TopBar toggle remains visible while expanded
+    expect(within(topbar).getByRole("button", { name: "收起右侧诊断栏" })).toBeInTheDocument();
     fireEvent.click(within(rail).getByRole("button", { name: "收起诊断侧栏" }));
     await waitFor(() => {
-      expect(screen.queryByTestId("gab-diagnostics-rail")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("complementary", { name: "右侧诊断与监控" }),
+      ).not.toBeInTheDocument();
     });
-    expect(
-      screen.getByRole("complementary", { name: "折叠的右侧诊断栏" })
-    ).toBeInTheDocument();
+    const collapsedRail = screen.getByRole("complementary", { name: "实时诊断边栏" });
+    expect(collapsedRail).toBeInTheDocument();
+    // Collapsed rail must keep width transition intact (never overridden by transition-colors).
+    expect(collapsedRail).toHaveClass("optical-rail-dock", "gab-rail-dock");
+    expect(collapsedRail).not.toHaveClass("transition-colors");
+    expect(within(collapsedRail).queryByRole("button", { name: "展开诊断侧栏" })).not.toBeInTheDocument();
+    expect(within(collapsedRail).queryByText("监控诊断")).not.toBeInTheDocument();
+    expect(within(topbar).getByRole("button", { name: "展开右侧诊断栏" })).toBeInTheDocument();
     expect(window.localStorage.getItem("gab_next_rail_open")).toBe("false");
 
-    fireEvent.click(screen.getByRole("button", { name: "展开右侧诊断栏" }));
-    expect(await screen.findByTestId("gab-diagnostics-rail")).toBeInTheDocument();
+    // Clicking anywhere on the collapsed rail strip expands it
+    fireEvent.click(collapsedRail);
+    expect(
+      await screen.findByRole("complementary", { name: "右侧诊断与监控" }),
+    ).toBeInTheDocument();
+    expect(within(topbar).getByRole("button", { name: "收起右侧诊断栏" })).toBeInTheDocument();
     expect(window.localStorage.getItem("gab_next_rail_open")).toBe("true");
   });
 
-  it("switches active views from LeftNav and persists selection", async () => {
+  it("switches active views from TopBar navigation and persists selection", async () => {
     installFetchMock();
     renderShell();
 
-    const nav = screen.getByTestId("gab-left-nav");
+    const nav = within(screen.getByTestId("gab-topbar")).getByRole("navigation", {
+      name: "主导航",
+    });
     fireEvent.click(within(nav).getByRole("button", { name: /全局设置/ }));
 
     expect(await screen.findByTestId("view-settings")).toBeInTheDocument();
     expect(
-      await screen.findByRole("heading", { name: "系统设置与扩展中心" })
+      await screen.findByRole("heading", { name: "系统设置" }),
     ).toBeInTheDocument();
     expect(await screen.findByTestId("general-settings-tab")).toBeInTheDocument();
     expect(
-      await screen.findByRole("heading", { name: "外观与 4D 光学主题" })
+      await screen.findByRole("heading", { name: "外观与 4D 光学主题" }),
     ).toBeInTheDocument();
     expect(window.localStorage.getItem("gab_next_active_view")).toBe("settings");
     expect(within(nav).getByRole("button", { name: /全局设置/ })).toHaveAttribute(
       "aria-current",
-      "page"
+      "page",
     );
   });
 
-  it("updates data-theme when switching unified theme presets in GeneralSettingsTab", async () => {
+  it("updates data-theme across upstream Optical Lens presets in AppearanceSection", async () => {
     installFetchMock();
     renderShell();
 
     expect(document.documentElement.dataset.theme).toBe("oled");
     expect(within(screen.getByTestId("gab-topbar")).queryAllByRole("radio")).toHaveLength(0);
 
-    const nav = screen.getByTestId("gab-left-nav");
+    const nav = within(screen.getByTestId("gab-topbar")).getByRole("navigation", {
+      name: "主导航",
+    });
     fireEvent.click(within(nav).getByRole("button", { name: /全局设置/ }));
     expect(await screen.findByTestId("general-settings-tab")).toBeInTheDocument();
 
-    const themeGroup = await screen.findByRole("radiogroup", { name: "表面阶梯" });
-    fireEvent.click(within(themeGroup).getByRole("radio", { name: "Alabaster 亮色" }));
+    const themeGroup = await screen.findByRole("radiogroup", { name: "表面阶梯主题" });
+    fireEvent.click(within(themeGroup).getByRole("radio", { name: "Optical White" }));
     await waitFor(() => {
       expect(document.documentElement.dataset.theme).toBe("white");
     });
     expect(
-      within(themeGroup).getByRole("radio", { name: "Alabaster 亮色" })
+      within(themeGroup).getByRole("radio", { name: "Optical White" }),
     ).toHaveAttribute("aria-checked", "true");
+
+    fireEvent.click(within(themeGroup).getByRole("radio", { name: "Deep Cyan" }));
+    await waitFor(() => {
+      expect(document.documentElement.dataset.theme).toBe("deep-cyan");
+    });
 
     fireEvent.click(within(themeGroup).getByRole("radio", { name: "Eclipse Red" }));
     await waitFor(() => {
@@ -337,16 +398,16 @@ describe("GAB Phase 1 Optical Console Shell", () => {
     });
   });
 
-  it("opens the frosted ConfirmDialog for destructive rail actions, applies inert, and executes on confirm", async () => {
+  it("opens ConfirmProvider for destructive rail actions, applies inert, executes on confirm, and unmounts layer when closed", async () => {
     const fetchMock = installFetchMock();
     renderShell();
 
-    await screen.findByRole("heading", { name: "运行驾驶舱" });
+    await screen.findByRole("region", { name: "游戏与进程监控" });
     fireEvent.click(screen.getByRole("button", { name: "清理残留" }));
 
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(
-      within(dialog).getByRole("heading", { name: "清理全部残留进程？" })
+      within(dialog).getByRole("heading", { name: "清理全部残留进程？" }),
     ).toBeInTheDocument();
 
     const viewport = document.getElementById("optical-viewport") as (HTMLElement & {
@@ -366,13 +427,13 @@ describe("GAB Phase 1 Optical Console Shell", () => {
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
         "/api/system/kill-all-games",
-        expect.objectContaining({ method: "POST" })
+        expect.objectContaining({ method: "POST" }),
       );
     });
+    // ModalShell unmounts cleanly when closed: no zombie .optical-dialog-layer remains.
     await waitFor(() => {
-      expect(document.querySelector(".optical-dialog-layer")?.getAttribute("data-open")).toBe(
-        "false"
-      );
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(document.querySelector(".optical-dialog-layer")).toBeNull();
     });
     await waitFor(() => {
       expect(viewport?.inert).toBe(false);
@@ -380,7 +441,7 @@ describe("GAB Phase 1 Optical Console Shell", () => {
     expect(document.documentElement).not.toHaveAttribute("data-overlay-open");
   });
 
-  it("routes the Tauri close request through ConfirmDialog with exit and window-only actions", async () => {
+  it("routes the Tauri close request through ModalShell with exit and window-only actions and unmounts when closed", async () => {
     const fetchMock = installFetchMock();
     const invokeMock = vi.fn(async () => undefined);
     window.__TAURI_INTERNALS__ = { invoke: invokeMock };
@@ -390,9 +451,9 @@ describe("GAB Phase 1 Optical Console Shell", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "关闭窗口" }));
 
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(
-      within(dialog).getByRole("heading", { name: "退出 GAB 控制台？" })
+      within(dialog).getByRole("heading", { name: "关闭 GameAutomationBox" }),
     ).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "仅关闭窗口" })).toBeInTheDocument();
 
@@ -401,16 +462,15 @@ describe("GAB Phase 1 Optical Console Shell", () => {
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
         "/api/system/exit?stop_running_tools=true",
-        expect.objectContaining({ method: "POST" })
+        expect.objectContaining({ method: "POST" }),
       );
     });
     await waitFor(() => {
       expect(invokeMock).toHaveBeenCalledWith("plugin:window|close", { label: "main" });
     });
     await waitFor(() => {
-      expect(document.querySelector(".optical-dialog-layer")?.getAttribute("data-open")).toBe(
-        "false"
-      );
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(document.querySelector(".optical-dialog-layer")).toBeNull();
     });
   });
 });

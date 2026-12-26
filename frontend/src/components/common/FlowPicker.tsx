@@ -2,14 +2,11 @@ import {
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { createPortal } from "react-dom";
 import { Check, ChevronDown, Folder, ListChecks, Zap } from "lucide-react";
 import {
   GameIcon,
@@ -17,18 +14,14 @@ import {
   type GameIconGame,
   type ToolAvatarTool,
 } from "../../lib/icons.js";
+import { PopoverShell } from "../overlay/PopoverShell.js";
 
 const QUEUE_GROUP_KEY = "__queue__";
 const UNCAT_GROUP_KEY = "__uncat__";
 
-const VIEWPORT_MARGIN = 8;
 const TRIGGER_GAP = 4;
 const MIN_MENU_WIDTH = 360;
 const COMPACT_MENU_WIDTH = 320;
-const MAX_MENU_WIDTH = 520;
-const MAX_MENU_HEIGHT = 320;
-const FALLBACK_VIEWPORT_WIDTH = 1024;
-const FALLBACK_VIEWPORT_HEIGHT = 768;
 
 export type FlowPickerTargetType = "tool" | "queue";
 
@@ -64,7 +57,7 @@ export interface FlowPickerTool extends ToolAvatarTool {
 export interface FlowPickerQueue {
   id: string;
   name?: string;
-  steps?: readonly { enabled?: boolean }[];
+  steps?: readonly unknown[];
 }
 
 export interface FlowPickerAdapter {
@@ -87,6 +80,8 @@ export interface FlowPickerProps {
   adapters?: readonly FlowPickerAdapter[];
   disabled?: boolean;
   compact?: boolean;
+  /** Surface elevation: `z2` (default) on Z1 panels; `z3` on Z2 modals/subpanels; `flush` sits directly on a parent card with no nested input box. */
+  surface?: "z2" | "z3" | "flush";
   placeholder?: string;
   ariaLabel?: string;
   className?: string;
@@ -116,14 +111,6 @@ interface FlowItem {
 interface ExecutionModeMeta {
   shortLabel: string;
   emptyArgsLabel: string;
-}
-
-interface MenuPosition {
-  top: number;
-  left: number;
-  width: number;
-  maxHeight: number;
-  placement: "top" | "bottom";
 }
 
 const EMPTY_QUEUES: readonly FlowPickerQueue[] = [];
@@ -184,11 +171,6 @@ function getExecutionModeMeta(mode: string): ExecutionModeMeta {
     return { shortLabel: "自动识别", emptyArgsLabel: "(未配置参数)" };
   }
   return { shortLabel: "CLI", emptyArgsLabel: "(未配置参数)" };
-}
-
-function isEnabledOverride(item: unknown): boolean {
-  if (!item || typeof item !== "object") return false;
-  return (item as { enabled?: unknown }).enabled !== false;
 }
 
 function buildFlowGroups(
@@ -252,7 +234,6 @@ function buildFlowItems(
   if (includeQueues && groupKey === QUEUE_GROUP_KEY) {
     return queues.map((queue) => {
       const steps = queue.steps ?? [];
-      const enabledCount = steps.filter((step) => step && step.enabled).length;
       const label = (queue.name ?? "").trim() || "日常集中执行序列";
       return {
         targetType: "queue",
@@ -260,8 +241,8 @@ function buildFlowItems(
         key: `queue:${queue.id}`,
         label,
         kind: "queue",
-        badgeText: `${enabledCount}/${steps.length} 步`,
-        tooltip: `流水线队列: ${label} (已启用 ${enabledCount}/${steps.length} 步)`,
+        badgeText: `${steps.length} 步`,
+        tooltip: `流水线队列: ${label} (${steps.length} 步)`,
         tool: null,
       };
     });
@@ -287,30 +268,6 @@ function buildFlowItems(
     ) || "";
     const argsDesc = rawArgs.trim() || execMeta.emptyArgsLabel;
 
-    const overrideMode = (tool.config_override_mode || "sequence").toLowerCase();
-    const blackboxFiles = tool.blackbox_profile_files ?? [];
-    const overrides = tool.task_overrides ?? [];
-    const hasBlackbox = Boolean(
-      tool.config_override_enabled &&
-        overrideMode === "blackbox" &&
-        Array.isArray(blackboxFiles) &&
-        blackboxFiles.length > 0
-    );
-    const hasSequence = Boolean(
-      tool.config_override_enabled &&
-        overrideMode !== "blackbox" &&
-        Array.isArray(overrides) &&
-        overrides.length > 0
-    );
-
-    let badgeText = "";
-    if (hasBlackbox) {
-      badgeText = "黑盒";
-    } else if (hasSequence) {
-      const enabledCount = overrides.filter(isEnabledOverride).length;
-      badgeText = `预设 ${enabledCount}/${overrides.length}`;
-    }
-
     const label = (tool.name ?? "").trim() || tool.id;
     return {
       targetType: "tool",
@@ -318,7 +275,7 @@ function buildFlowItems(
       key: `tool:${tool.id}`,
       label,
       kind: "tool",
-      badgeText,
+      badgeText: "",
       tooltip: `${label}\n适配器: ${adapterName} (${execMeta.shortLabel})\n参数: ${argsDesc}`,
       tool,
     };
@@ -376,12 +333,12 @@ function renderItemIcon(item: FlowItem, revision?: number | string) {
 }
 
 /**
- * Unified legacy flow-picker port with two modes:
+ * Unified two-pane flow picker backed by `PopoverShell` (`.optical-popover`, `z:85`):
  * - Tool Flow Mode (`includeQueues` false): pick a script grouped by Game / Uncategorized.
  * - Schedule Target Mode (`includeQueues` true): pick a Pipeline Queue or Script in one picker.
  *
- * The popover is rendered in a `document.body` portal, clamped to the viewport, and
- * dismisses on outside pointerdown, Escape, resize, or outside scroll.
+ * Clamped to the viewport and dismisses on outside pointerdown, Escape, or window resize.
+ * Never closes on unrelated window scroll or internal column scroll.
  */
 export function FlowPicker({
   games,
@@ -395,6 +352,7 @@ export function FlowPicker({
   adapters = EMPTY_ADAPTERS,
   disabled = false,
   compact = false,
+  surface,
   placeholder = "请选择流程...",
   ariaLabel,
   className = "",
@@ -404,7 +362,6 @@ export function FlowPicker({
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   const [open, setOpen] = useState(false);
-  const [menuPos, setMenuPos] = useState<MenuPosition | null>(null);
   const [activeGroupKey, setActiveGroupKey] = useState("");
 
   const groups = useMemo(
@@ -463,15 +420,16 @@ export function FlowPicker({
     [adapters, effectiveGroupKey, games, includeQueues, queues, tools]
   );
 
-  const isMenuVisible = open && menuPos !== null;
   const hasValue = Boolean(value && value.targetId);
-  const displayLabel = selectedItem
-    ? selectedItem.kind === "tool" &&
+  const showSplitToolLabel = Boolean(
+    selectedItem &&
+      selectedItem.kind === "tool" &&
       selectedGroup &&
       selectedGroup.kind !== "queue" &&
       selectedGroup.label
-      ? `[${selectedGroup.label}] ${selectedItem.label}`
-      : selectedItem.label
+  );
+  const displayLabel = selectedItem
+    ? selectedItem.label
     : hasValue
       ? value?.targetId ?? ""
       : placeholder;
@@ -480,7 +438,6 @@ export function FlowPicker({
     : hasValue
       ? value?.targetId ?? ""
       : "点击选择流程";
-  const displayBadge = selectedItem?.badgeText ?? "";
   const isPlaceholder = !selectedItem && !hasValue;
 
   const selectedToolRevision =
@@ -491,6 +448,10 @@ export function FlowPicker({
   const closeMenu = useCallback((restoreFocus = false) => {
     setOpen(false);
     if (restoreFocus) triggerRef.current?.focus();
+  }, []);
+
+  const handlePopoverClose = useCallback(() => {
+    setOpen(false);
   }, []);
 
   const openMenu = useCallback(() => {
@@ -533,139 +494,6 @@ export function FlowPicker({
   useEffect(() => {
     if (disabled && open) setOpen(false);
   }, [disabled, open]);
-
-  const updatePosition = useCallback(() => {
-    const trigger = triggerRef.current;
-    if (!trigger) return;
-    const rect = trigger.getBoundingClientRect();
-    const vw =
-      window.innerWidth ||
-      document.documentElement.clientWidth ||
-      FALLBACK_VIEWPORT_WIDTH;
-    const vh =
-      window.innerHeight ||
-      document.documentElement.clientHeight ||
-      FALLBACK_VIEWPORT_HEIGHT;
-    const menu = menuRef.current;
-
-    const fallbackHeight = 220;
-    const measuredHeight = menu
-      ? Math.max(menu.scrollHeight, menu.offsetHeight) || fallbackHeight
-      : fallbackHeight;
-    const naturalHeight = Math.min(measuredHeight, MAX_MENU_HEIGHT);
-
-    const minWidth = compact ? COMPACT_MENU_WIDTH : MIN_MENU_WIDTH;
-    const desiredWidth = Math.max(rect.width, minWidth);
-    const width = Math.min(
-      desiredWidth,
-      MAX_MENU_WIDTH,
-      Math.max(160, vw - VIEWPORT_MARGIN * 2)
-    );
-
-    let left = rect.left;
-    left = Math.min(
-      Math.max(left, VIEWPORT_MARGIN),
-      Math.max(VIEWPORT_MARGIN, vw - width - VIEWPORT_MARGIN)
-    );
-
-    const spaceBelow = vh - rect.bottom - TRIGGER_GAP - VIEWPORT_MARGIN;
-    const spaceAbove = rect.top - TRIGGER_GAP - VIEWPORT_MARGIN;
-    const placement: "top" | "bottom" =
-      naturalHeight <= spaceBelow || spaceBelow >= spaceAbove ? "bottom" : "top";
-    const available = placement === "bottom" ? spaceBelow : spaceAbove;
-    const maxHeight = Math.max(120, Math.min(naturalHeight, Math.floor(available)));
-    const visibleHeight = Math.min(naturalHeight, maxHeight);
-
-    let top =
-      placement === "bottom"
-        ? rect.bottom + TRIGGER_GAP
-        : rect.top - TRIGGER_GAP - visibleHeight;
-    top = Math.min(
-      Math.max(top, VIEWPORT_MARGIN),
-      Math.max(VIEWPORT_MARGIN, vh - visibleHeight - VIEWPORT_MARGIN)
-    );
-
-    const next: MenuPosition = {
-      top: Math.round(top),
-      left: Math.round(left),
-      width: Math.round(width),
-      maxHeight: Math.round(maxHeight),
-      placement,
-    };
-    setMenuPos((prev) => {
-      if (
-        prev &&
-        prev.top === next.top &&
-        prev.left === next.left &&
-        prev.width === next.width &&
-        prev.maxHeight === next.maxHeight &&
-        prev.placement === next.placement
-      ) {
-        return prev;
-      }
-      return next;
-    });
-  }, [compact]);
-
-  useLayoutEffect(() => {
-    if (!open || disabled) return;
-    updatePosition();
-  }, [
-    activeItems.length,
-    disabled,
-    effectiveGroupKey,
-    groups.length,
-    open,
-    updatePosition,
-  ]);
-
-  // Outside pointerdown / Escape / resize / outside scroll dismissal.
-  useEffect(() => {
-    if (!open) return;
-
-    const isInside = (target: EventTarget | null): boolean => {
-      if (!(target instanceof Node)) return false;
-      return Boolean(
-        triggerRef.current?.contains(target) || menuRef.current?.contains(target)
-      );
-    };
-
-    const handlePointerDown = (event: Event): void => {
-      if (isInside(event.target)) return;
-      setOpen(false);
-    };
-
-    const handleScroll = (event: Event): void => {
-      if (isInside(event.target)) return;
-      setOpen(false);
-    };
-
-    const handleResize = (): void => {
-      setOpen(false);
-    };
-
-    const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      setOpen(false);
-      triggerRef.current?.focus();
-    };
-
-    document.addEventListener("pointerdown", handlePointerDown, true);
-    document.addEventListener("mousedown", handlePointerDown, true);
-    document.addEventListener("scroll", handleScroll, true);
-    window.addEventListener("resize", handleResize);
-    document.addEventListener("keydown", handleKeyDown, true);
-
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown, true);
-      document.removeEventListener("mousedown", handlePointerDown, true);
-      document.removeEventListener("scroll", handleScroll, true);
-      window.removeEventListener("resize", handleResize);
-      document.removeEventListener("keydown", handleKeyDown, true);
-    };
-  }, [open]);
 
   const handleTriggerKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>): void => {
     if (disabled) return;
@@ -735,35 +563,21 @@ export function FlowPicker({
     buttons[nextIndex]?.focus();
   };
 
-  const canPortal = typeof document !== "undefined";
-
+  const resolvedSurface = surface ?? (compact ? "z3" : "z2");
+  const isFlush = resolvedSurface === "flush";
   const triggerClasses = [
-    "inline-flex w-full max-w-full items-center gap-2 rounded-opt-md bg-surface-2 font-medium text-ink-primary transition-colors duration-150 hover:bg-surface-hover focus-visible:outline-none focus-visible:shadow-[var(--gab-focus-ring)] disabled:cursor-not-allowed disabled:text-ink-muted",
-    compact
-      ? "h-7 min-w-[180px] px-2 text-xs"
-      : "h-8 min-w-[220px] px-2.5 text-xs",
-    open ? "bg-surface-3 text-ink-primary" : "",
+    "inline-flex w-full max-w-full cursor-pointer items-center gap-2 rounded-opt-md font-medium leading-none transition-colors duration-150 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50",
+    isFlush
+      ? "h-8 min-w-[160px] bg-transparent px-1.5 text-xs hover:text-ink-primary"
+      : [
+          "optical-prism prism-hover",
+          open ? "prism-active" : "",
+          compact ? "h-8 min-w-[180px] px-2.5 text-xs" : "h-8 min-w-[220px] px-2.5 text-xs",
+          resolvedSurface === "z3" ? "bg-surface-3" : "bg-surface-2",
+        ].join(" "),
   ]
     .filter(Boolean)
     .join(" ");
-
-  const menuStyle: CSSProperties = menuPos
-    ? {
-        top: `${menuPos.top}px`,
-        left: `${menuPos.left}px`,
-        width: `${menuPos.width}px`,
-        maxHeight: `${menuPos.maxHeight}px`,
-      }
-    : {
-        top: "0px",
-        left: "0px",
-        width: `${compact ? COMPACT_MENU_WIDTH : MIN_MENU_WIDTH}px`,
-        maxHeight: `${MAX_MENU_HEIGHT}px`,
-      };
-
-  const columnMaxHeight = menuPos
-    ? `${Math.max(96, menuPos.maxHeight - 12)}px`
-    : `${MAX_MENU_HEIGHT - 12}px`;
 
   return (
     <div
@@ -779,6 +593,8 @@ export function FlowPicker({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={popoverId}
+        data-open={open ? "true" : undefined}
+        data-surface={resolvedSurface}
         disabled={disabled}
         title={displayTooltip}
         onClick={() => {
@@ -788,33 +604,53 @@ export function FlowPicker({
         onKeyDown={handleTriggerKeyDown}
         className={triggerClasses}
       >
-        {selectedItem ? (
-          selectedItem.kind === "queue" ? (
-            <QueueGlyph />
-          ) : (
-            <ToolAvatar
-              tool={selectedItem.tool}
-              size={compact ? 18 : 20}
-              revision={selectedToolRevision}
+        {showSplitToolLabel && selectedItem && selectedGroup ? (
+          <>
+            <span className="inline-flex max-w-[140px] shrink-0 items-center gap-1.5 text-ink-secondary">
+              {renderGroupIcon(selectedGroup, gameIconRevision)}
+              <span className="truncate">{selectedGroup.label}</span>
+            </span>
+            <span
+              className="h-3.5 w-px shrink-0 bg-divider"
+              aria-hidden="true"
             />
-          )
+            <span className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-ink-primary">
+              <ToolAvatar
+                tool={selectedItem.tool}
+                size={compact ? 18 : 20}
+                revision={selectedToolRevision}
+              />
+              <span className="min-w-0 flex-1 truncate text-left">
+                {selectedItem.label}
+              </span>
+            </span>
+          </>
         ) : (
-          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center text-ink-muted">
-            <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-          </span>
+          <>
+            {selectedItem ? (
+              selectedItem.kind === "queue" ? (
+                <QueueGlyph />
+              ) : (
+                <ToolAvatar
+                  tool={selectedItem.tool}
+                  size={compact ? 18 : 20}
+                  revision={selectedToolRevision}
+                />
+              )
+            ) : (
+              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center text-ink-muted">
+                <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+              </span>
+            )}
+            <span
+              className={`min-w-0 flex-1 truncate text-left ${
+                isPlaceholder ? "text-ink-muted" : "text-ink-primary"
+              }`}
+            >
+              {displayLabel}
+            </span>
+          </>
         )}
-        <span
-          className={`min-w-0 flex-1 truncate text-left ${
-            isPlaceholder ? "text-ink-muted" : "text-ink-primary"
-          }`}
-        >
-          {displayLabel}
-        </span>
-        {displayBadge ? (
-          <span className="shrink-0 rounded-opt-md bg-accent-bg px-1.5 py-0.5 text-xs font-medium leading-4 text-accent-fg">
-            {displayBadge}
-          </span>
-        ) : null}
         <ChevronDown
           className={`h-3 w-3 shrink-0 text-ink-muted transition-transform duration-150 ${
             open ? "rotate-180" : ""
@@ -823,144 +659,141 @@ export function FlowPicker({
         />
       </button>
 
-      {canPortal && open
-        ? createPortal(
-            <div
-              ref={menuRef}
-              id={popoverId}
-              role="dialog"
-              aria-label={ariaLabel ?? "选择流程"}
-              aria-hidden={!isMenuVisible}
-              data-open={isMenuVisible ? "true" : "false"}
-              data-placement={menuPos?.placement ?? "bottom"}
-              className="optical-popover flex flex-col rounded-opt-lg bg-surface-2 p-1.5 shadow-[var(--gab-shadow-modal)]"
-              style={menuStyle}
-              onKeyDown={handleMenuKeyDown}
-            >
-              {groups.length === 0 ? (
-                <div
-                  className="px-3 py-4 text-center text-xs text-ink-muted"
-                  style={{ maxHeight: columnMaxHeight }}
-                >
-                  请先在脚本库中添加脚本
-                </div>
-              ) : (
-                <div
-                  className="flex min-h-0 flex-1 overflow-hidden"
-                  style={{ maxHeight: columnMaxHeight }}
-                >
-                  <div
-                    role="group"
-                    aria-label="游戏与分类"
-                    className="optical-thin-scroll flex w-[152px] shrink-0 flex-col gap-0.5 overflow-y-auto py-0.5 pr-1.5"
-                  >
-                    {groups.map((group, index) => {
-                      const isActive = group.key === effectiveGroupKey;
-                      const needDivider =
-                        includeQueues &&
-                        index === 1 &&
-                        groups[0]?.kind === "queue";
-                      return (
-                        <div key={group.key} className="contents">
-                          {needDivider ? (
-                            <div
-                              className="my-1 h-px shrink-0 bg-divider"
-                              aria-hidden="true"
-                            />
-                          ) : null}
-                          <button
-                            type="button"
-                            data-flow-option="true"
-                            data-flow-group={group.key}
-                            aria-pressed={isActive}
-                            title={`所属分类: ${group.label} (${group.count} 项)`}
-                            onClick={() => handleGroupClick(group.key)}
-                            className={[
-                              "flex w-full shrink-0 cursor-pointer items-center gap-2 rounded-opt-sm px-2 py-1.5 text-left text-xs transition-colors duration-100",
-                              isActive
-                                ? "bg-accent-bg text-accent-fg"
-                                : "text-ink-secondary hover:bg-surface-hover hover:text-ink-primary",
-                            ].join(" ")}
-                          >
-                            {renderGroupIcon(group, gameIconRevision)}
-                            <span className="min-w-0 flex-1 truncate">
-                              {group.label}
-                            </span>
-                            <span className="optical-tabular shrink-0 rounded-opt-md bg-surface-3 px-1.5 py-0.5 font-mono text-xs leading-4 text-ink-muted">
-                              {group.count}
-                            </span>
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
+      <PopoverShell
+        open={open && !disabled}
+        onClose={handlePopoverClose}
+        anchorRef={triggerRef}
+        align="left"
+        placement="auto"
+        offset={TRIGGER_GAP}
+        minWidth={compact ? COMPACT_MENU_WIDTH : MIN_MENU_WIDTH}
+        matchAnchorWidth
+        role="dialog"
+        ariaLabel={ariaLabel ?? "选择流程"}
+        className="flex max-h-[min(320px,calc(100dvh-16px))] max-w-[min(520px,calc(100vw-16px))] flex-col overflow-hidden p-1.5"
+      >
+        <div
+          ref={menuRef}
+          id={popoverId}
+          onKeyDown={handleMenuKeyDown}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
+          {groups.length === 0 ? (
+            <div className="px-3 py-4 text-center text-xs text-ink-muted">
+              请先在脚本库中添加脚本
+            </div>
+          ) : (
+            <div className="flex min-h-0 max-h-[304px] flex-1 overflow-hidden">
+              <div
+                role="group"
+                aria-label="游戏与分类"
+                className="gab-scroll-thin flex w-[152px] shrink-0 flex-col gap-0.5 overflow-y-auto overscroll-contain py-0.5 pr-1.5"
+              >
+                {groups.map((group, index) => {
+                  const isActive = group.key === effectiveGroupKey;
+                  const needDivider =
+                    includeQueues &&
+                    index === 1 &&
+                    groups[0]?.kind === "queue";
+                  return (
+                    <div key={group.key} className="contents">
+                      {needDivider ? (
+                        <div
+                          className="my-1 h-px shrink-0 bg-divider"
+                          aria-hidden="true"
+                        />
+                      ) : null}
+                      <button
+                        type="button"
+                        data-flow-option="true"
+                        data-flow-group={group.key}
+                        aria-pressed={isActive}
+                        title={`所属分类: ${group.label} (${group.count} 项)`}
+                        onClick={() => handleGroupClick(group.key)}
+                        className={[
+                          "flex w-full shrink-0 cursor-pointer items-center gap-2 rounded-opt-sm px-2 py-1.5 text-left text-xs transition-colors duration-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ink-subtle",
+                          isActive
+                            ? "bg-accent-bg text-accent-fg"
+                            : "text-ink-secondary hover:bg-surface-hover hover:text-ink-primary",
+                        ].join(" ")}
+                      >
+                        {renderGroupIcon(group, gameIconRevision)}
+                        <span className="min-w-0 flex-1 truncate">
+                          {group.label}
+                        </span>
+                        <span className="optical-tabular shrink-0 rounded-opt-md bg-surface-3 px-1.5 py-0.5 font-mono text-xs leading-4 text-ink-muted">
+                          {group.count}
+                        </span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
 
-                  <div className="mx-0.5 w-px shrink-0 self-stretch bg-divider" aria-hidden="true" />
+              <div className="mx-0.5 w-px shrink-0 self-stretch bg-divider" aria-hidden="true" />
 
-                  <div
-                    role="group"
-                    aria-label="可选流程"
-                    className="optical-thin-scroll flex min-w-0 flex-1 flex-col gap-0.5 overflow-y-auto py-0.5 pl-1.5"
-                  >
-                    {activeItems.length === 0 ? (
-                      <div className="px-2 py-4 text-center text-xs text-ink-muted">
-                        {activeGroup ? "当前分类下暂无脚本流程" : "请先在脚本库中添加脚本"}
-                      </div>
-                    ) : (
-                      activeItems.map((item) => {
-                        const isSelected = Boolean(
-                          value &&
-                            value.targetType === item.targetType &&
-                            value.targetId === item.targetId
-                        );
-                        const itemRevision =
-                          item.tool?.id !== undefined
-                            ? toolIconRevisions[item.tool.id]
-                            : undefined;
-                        return (
-                          <button
-                            key={item.key}
-                            type="button"
-                            data-flow-option="true"
-                            data-flow-item="true"
-                            data-flow-type={item.targetType}
-                            data-flow-id={item.targetId}
-                            aria-current={isSelected ? "true" : undefined}
-                            title={item.tooltip}
-                            onClick={() => selectItem(item)}
-                            className={[
-                              "flex w-full shrink-0 cursor-pointer items-center gap-2 rounded-opt-sm px-2 py-1.5 text-left text-xs transition-colors duration-100",
-                              isSelected
-                                ? "bg-accent-bg text-accent-fg"
-                                : "text-ink-secondary hover:bg-surface-hover hover:text-ink-primary",
-                            ].join(" ")}
-                          >
-                            {renderItemIcon(item, itemRevision)}
-                            <span className="min-w-0 flex-1 truncate">
-                              {item.label}
-                            </span>
-                            {item.badgeText ? (
-                              <span className="shrink-0 rounded-opt-md bg-accent-bg px-1.5 py-0.5 text-xs font-medium leading-4 text-accent-fg">
-                                {item.badgeText}
-                              </span>
-                            ) : null}
-                            {isSelected ? (
-                              <Check
-                                className="h-3.5 w-3.5 shrink-0 text-accent-fg"
-                                aria-hidden="true"
-                              />
-                            ) : null}
-                          </button>
-                        );
-                      })
-                    )}
+              <div
+                role="group"
+                aria-label="可选流程"
+                className="gab-scroll-thin flex min-w-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain py-0.5 pl-1.5"
+              >
+                {activeItems.length === 0 ? (
+                  <div className="px-2 py-4 text-center text-xs text-ink-muted">
+                    {activeGroup ? "当前分类下暂无脚本流程" : "请先在脚本库中添加脚本"}
                   </div>
-                </div>
-              )}
-            </div>,
-            document.body
-          )
-        : null}
+                ) : (
+                  activeItems.map((item) => {
+                    const isSelected = Boolean(
+                      value &&
+                        value.targetType === item.targetType &&
+                        value.targetId === item.targetId
+                    );
+                    const itemRevision =
+                      item.tool?.id !== undefined
+                        ? toolIconRevisions[item.tool.id]
+                        : undefined;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        data-flow-option="true"
+                        data-flow-item="true"
+                        data-flow-type={item.targetType}
+                        data-flow-id={item.targetId}
+                        aria-current={isSelected ? "true" : undefined}
+                        title={item.tooltip}
+                        onClick={() => selectItem(item)}
+                        className={[
+                          "flex w-full shrink-0 cursor-pointer items-center gap-2 rounded-opt-sm px-2 py-1.5 text-left text-xs transition-colors duration-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ink-subtle",
+                          isSelected
+                            ? "bg-accent-bg text-accent-fg"
+                            : "text-ink-secondary hover:bg-surface-hover hover:text-ink-primary",
+                        ].join(" ")}
+                      >
+                        {renderItemIcon(item, itemRevision)}
+                        <span className="min-w-0 flex-1 truncate">
+                          {item.label}
+                        </span>
+                        {item.badgeText ? (
+                          <span className="shrink-0 rounded-opt-md bg-accent-bg px-1.5 py-0.5 text-xs font-medium leading-4 text-accent-fg">
+                            {item.badgeText}
+                          </span>
+                        ) : null}
+                        {isSelected ? (
+                          <Check
+                            className="h-3.5 w-3.5 shrink-0 text-accent-fg"
+                            aria-hidden="true"
+                          />
+                        ) : null}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </PopoverShell>
     </div>
   );
 }

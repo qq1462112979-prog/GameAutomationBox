@@ -4,30 +4,58 @@ import {
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
 } from "react";
 import {
-  ChevronDown,
   Copy,
+  Download,
   Globe,
   Monitor,
+  Pencil,
   Play,
+  Plus,
   RefreshCw,
+  Settings2,
   Square,
   Trash2,
 } from "lucide-react";
-import { launchToolGui, runTool, stopToolTask } from "../../api/client.js";
+import {
+  launchToolGui,
+  runTool,
+  stopToolTask,
+  stopToolWebService,
+} from "../../api/client.js";
 import type {
   AdapterSummaryItem,
   GameEntry,
   RunningToolSnapshot,
   ToolConfig,
 } from "../../api/types.js";
+import type { ToolUpdateProgressState } from "../../hooks/useToolUpdateRunner.js";
 import { ToolAvatar } from "../../lib/icons.js";
-import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
-import { normalizeDirPath } from "./toolsConstants.js";
+import {
+  configStore,
+  openWebuiForTool,
+  useConfigSelector,
+} from "../../store/index.js";
+import {
+  useContextMenu,
+  type ContextMenuContextValue,
+  type ContextMenuItem,
+} from "../common/ContextMenu.js";
+import { useToast } from "../overlay/index.js";
+import { describeError } from "../ui/FormPrimitives.js";
+import { GabBadge, GabButton, GabCollapsible } from "../ui/index.js";
+import { formatVersionLabel, normalizeDirPath } from "./toolsConstants.js";
 
 export type AdapterSummary = AdapterSummaryItem;
+
+export interface ProcessHeroOriginRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
 
 export interface ToolGroupCardProps {
   groupKey: string;
@@ -41,7 +69,10 @@ export interface ToolGroupCardProps {
   isInToolsDir: boolean;
   defaultExpanded?: boolean;
   collapseAllSignal?: { expanded: boolean; seq: number } | null;
-  onSelectProcess: (toolId: string) => void;
+  onSelectProcess: (
+    toolId: string,
+    originRect?: ProcessHeroOriginRect | null
+  ) => void;
   onOpenToolSettings: (
     representativeTool: ToolConfig,
     siblingCount: number
@@ -49,11 +80,18 @@ export interface ToolGroupCardProps {
   onCreateProcess: (representativeTool: ToolConfig) => void;
   onCloneProcess: (tool: ToolConfig) => void;
   onDeleteProcess: (tool: ToolConfig) => void;
+  onDeleteToolGroup: (
+    representativeTool: ToolConfig,
+    displayName: string,
+    processCount: number
+  ) => void;
+  onOpenWebui?: (toolId: string) => void;
   onOpenAdapterEditor?: (adapterId: string) => void;
   onCheckToolUpdate: (representativeTool: ToolConfig) => Promise<void>;
   onExecuteToolUpdate: (representativeTool: ToolConfig) => Promise<void>;
   checkingUpdate?: boolean;
-  updateProgress?: Record<string, unknown> | null;
+  updatingTool?: boolean;
+  updateProgress?: ToolUpdateProgressState | null;
 }
 
 interface RunningEntry {
@@ -62,39 +100,14 @@ interface RunningEntry {
   snapshot: RunningToolSnapshot;
 }
 
-interface ParsedUpdateProgress {
-  active: boolean;
-  percent: number;
-  status: string;
-  message: string;
-  error: boolean;
-}
+const MENU_ICON_CLASS = "h-3.5 w-3.5 shrink-0";
 
-const UPDATE_TERMINAL_STATUSES = new Set([
-  "completed",
-  "done",
-  "success",
-  "failed",
-  "error",
-  "idle",
-  "unknown",
-]);
-const UPDATE_FAILURE_STATUSES = new Set(["failed", "error"]);
-
-function errorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message.trim()) {
-    return error.message.trim();
+function useOptionalContextMenu(): ContextMenuContextValue | null {
+  try {
+    return useContextMenu();
+  } catch {
+    return null;
   }
-  if (typeof error === "string" && error.trim()) return error.trim();
-  return fallback;
-}
-
-function formatVersionLabel(raw?: string | null): string {
-  const text = (raw ?? "").trim();
-  if (!text || text === "未知" || text === "未检测") return "";
-  if (/^v\d/i.test(text)) return text;
-  if (text.toLowerCase().startsWith("git@")) return text;
-  return `v${text}`;
 }
 
 function resolveExecutionMode(
@@ -118,31 +131,6 @@ function formatExecutionMode(mode: string): string {
   if (mode === "gui_observe") return "GUI 观察";
   if (mode === "auto") return "自动";
   return mode;
-}
-
-function parseUpdateProgress(
-  raw: Record<string, unknown> | null | undefined
-): ParsedUpdateProgress | null {
-  if (!raw) return null;
-  const status = String(raw.status ?? "").trim().toLowerCase();
-  const rawPercent =
-    typeof raw.percent === "number" ? raw.percent : Number(raw.percent);
-  const percent = Number.isFinite(rawPercent)
-    ? Math.max(0, Math.min(100, rawPercent))
-    : 0;
-  const rawMessage =
-    typeof raw.error === "string" && raw.error.trim()
-      ? raw.error
-      : typeof raw.message === "string"
-        ? raw.message
-        : "";
-  const message = rawMessage.trim();
-  const error = UPDATE_FAILURE_STATUSES.has(status) || Boolean(raw.error);
-  const active = status
-    ? !UPDATE_TERMINAL_STATUSES.has(status)
-    : percent > 0 && percent < 100;
-  if (!active && !percent && !message && !error) return null;
-  return { active, percent, status, message, error };
 }
 
 function findRunningEntry(
@@ -176,17 +164,13 @@ function findSiblingRunningName(
   return null;
 }
 
-function badgeClass(tone: "blue" | "green" | "gray" | "amber" | "red"): string {
-  return `gab-badge gab-badge-${tone} gab-badge-sm shrink-0 rounded-opt-sm`;
-}
-
-const HEADER_BTN_CLASS =
-  "inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-2.5 text-xs font-medium disabled:cursor-not-allowed";
-
 /**
- * Tool layer card (Wave 3B): unified tool header with adapter/location/version
- * metadata plus an expandable process list. Tool body fields live in
- * `ToolSettingsModal`; per-process config opens the process detail view.
+ * Tool-tier card (Games -> Tools -> Processes):
+ * - Header displays tool metadata (adapter, location, version, process count)
+ *   plus update, +New Process, Tool Settings, native GUI launch (`args=""`),
+ *   and Delete Tool Group action (button + right-click `ContextMenu`).
+ * - Expandable process rows with Run/Stop, WebUI Open + Stop Web Service
+ *   (`stopToolWebService` when `run_kind === "service"`), Configure, Clone, Delete.
  */
 export function ToolGroupCard({
   groupKey,
@@ -197,7 +181,6 @@ export function ToolGroupCard({
   adapter,
   runningTools,
   allTools,
-  isInToolsDir,
   defaultExpanded = true,
   collapseAllSignal,
   onSelectProcess,
@@ -205,22 +188,21 @@ export function ToolGroupCard({
   onCreateProcess,
   onCloneProcess,
   onDeleteProcess,
+  onDeleteToolGroup,
+  onOpenWebui,
   onOpenAdapterEditor,
   onCheckToolUpdate,
   onExecuteToolUpdate,
   checkingUpdate = false,
+  updatingTool = false,
   updateProgress,
 }: ToolGroupCardProps) {
-  const store = useGabStore();
-  const toast = useGabToast();
-
-  const refreshState = store.refreshState;
-  const openWebuiForTool =
-    typeof store.openWebuiForTool === "function"
-      ? store.openWebuiForTool
-      : undefined;
-  const toolIconRevisions = store.toolIconRevisions ?? {};
-  const iconRevision = toolIconRevisions[representativeTool.id];
+  const toast = useToast();
+  const contextMenu = useOptionalContextMenu();
+  const iconRevision = useConfigSelector(
+    (s) =>
+      s.toolIconRevisions[representativeTool.id] ?? s.globalToolIconRevision
+  );
 
   const [expanded, setExpanded] = useState(defaultExpanded);
   const lastCollapseSeqRef = useRef(collapseAllSignal?.seq ?? 0);
@@ -241,25 +223,6 @@ export function ToolGroupCard({
     setExpanded(collapseAllSignal.expanded);
   }, [collapseAllSignal]);
 
-  const toggleExpanded = useCallback(() => {
-    setExpanded((prev) => !prev);
-  }, []);
-
-  const handleGroupKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLElement>) => {
-      if (event.key !== "Enter" && event.key !== " ") return;
-      if (
-        event.target instanceof HTMLElement &&
-        event.target.closest("button")
-      ) {
-        return;
-      }
-      event.preventDefault();
-      toggleExpanded();
-    },
-    [toggleExpanded]
-  );
-
   const toolName = (
     displayName ||
     representativeTool.name ||
@@ -267,35 +230,21 @@ export function ToolGroupCard({
     "未命名工具"
   ).trim();
 
-  const adapterId = (
-    adapter?.adapter_id ||
-    representativeTool.adapter_id ||
-    "generic"
-  ).trim() || "generic";
+  const adapterId =
+    (adapter?.adapter_id || representativeTool.adapter_id || "generic").trim() ||
+    "generic";
   const adapterName = (adapter?.name || "").trim() || adapterId;
 
   const rootDirBound = Boolean((representativeTool.root_dir ?? "").trim());
-  const locationLabel = isInToolsDir
-    ? "tools/ 托管"
-    : rootDirBound
-      ? "已绑定"
-      : "未绑定";
-  const locationTone = isInToolsDir ? "green" : "gray";
 
   const updateInfo = representativeTool.update ?? {};
   const localVersion = formatVersionLabel(updateInfo.current_version);
   const latestVersion = formatVersionLabel(updateInfo.latest_version);
-  const hasUpdate = Boolean(
-    latestVersion && localVersion !== latestVersion
-  );
-  const localVersionText = localVersion || "v未知";
+  const hasUpdate = Boolean(latestVersion && localVersion !== latestVersion);
+  const localVersionText = localVersion || "未检测";
 
-  const parsedProgress = useMemo(
-    () => parseUpdateProgress(updateProgress),
-    [updateProgress]
-  );
-  const updateActive = parsedProgress?.active === true;
-  const updatePercent = parsedProgress ? Math.round(parsedProgress.percent) : 0;
+  const updateActive = updatingTool || updateProgress?.active === true;
+  const updatePercent = updateProgress ? Math.round(updateProgress.percent) : 0;
 
   const runningEntries = useMemo<RunningEntry[]>(() => {
     const entries: RunningEntry[] = [];
@@ -330,512 +279,786 @@ export function ToolGroupCard({
     });
   }, []);
 
-  const handleLaunchGui = async () => {
+  const openWebui = useCallback(
+    (toolId: string) => {
+      if (onOpenWebui) {
+        onOpenWebui(toolId);
+      } else {
+        openWebuiForTool(toolId);
+      }
+    },
+    [onOpenWebui]
+  );
+
+  const handleLaunchGui = useCallback(async () => {
     if (launchingGui) return;
     setLaunchingGui(true);
     try {
-      // AGENTS.md §2: client launch must invoke the native entry with NO extra args.
+      // AGENTS.md §2: client launch must invoke the native entry with NO extra args (args="").
       const response = await launchToolGui(representativeTool.id);
       if (response.success === false || response.error) {
-        toast({
-          type: "error",
+        toast.push({
+          tone: "error",
           title: "启动客户端失败",
           description:
             response.error || response.message || "无法启动原版客户端",
         });
         return;
       }
-      toast({
-        type: "success",
+      toast.push({
+        tone: "success",
         title: "已启动原版客户端",
         description: response.message || `已无参启动「${toolName}」客户端`,
       });
-      if (typeof refreshState === "function") await refreshState();
+      await configStore.refreshConfig({ force: true });
     } catch (err: unknown) {
-      toast({
-        type: "error",
+      toast.push({
+        tone: "error",
         title: "启动客户端失败",
-        description: errorMessage(err, "无法启动原版客户端"),
+        description: describeError(err, "无法启动原版客户端"),
       });
     } finally {
       setLaunchingGui(false);
     }
-  };
+  }, [launchingGui, representativeTool.id, toast, toolName]);
 
-  const handleRunProcess = async (proc: ToolConfig) => {
-    const procName = (proc.name || proc.id || "未命名流程").trim();
-    if (busyIds[proc.id]) return;
-    setToolBusy(proc.id, true);
-    try {
-      const response = await runTool(proc.id, {
-        override_args: "",
-        use_gui: false,
-        force_override_args: false,
-      });
-      if (response.success === false || response.error) {
-        toast({
-          type: "error",
+  const handleRunProcess = useCallback(
+    async (proc: ToolConfig) => {
+      const procName = (proc.name || proc.id || "未命名流程").trim();
+      if (busyIds[proc.id]) return;
+      setToolBusy(proc.id, true);
+      try {
+        const response = await runTool(proc.id, {
+          override_args: "",
+          use_gui: false,
+          force_override_args: false,
+        });
+        if (response.success === false || response.error) {
+          toast.push({
+            tone: "error",
+            title: "启动流程失败",
+            description: response.error || response.message || "无法启动流程",
+          });
+          return;
+        }
+        toast.push({
+          tone: "success",
+          title: "已启动流程",
+          description: response.message || `已启动「${procName}」`,
+        });
+        await configStore.refreshConfig({ force: true });
+      } catch (err: unknown) {
+        toast.push({
+          tone: "error",
           title: "启动流程失败",
-          description: response.error || response.message || "无法启动流程",
+          description: describeError(err, "无法启动流程"),
         });
-        return;
+      } finally {
+        setToolBusy(proc.id, false);
       }
-      toast({
-        type: "success",
-        title: "已启动流程",
-        description: response.message || `已启动「${procName}」`,
-      });
-      if (typeof refreshState === "function") await refreshState();
-    } catch (err: unknown) {
-      toast({
-        type: "error",
-        title: "启动流程失败",
-        description: errorMessage(err, "无法启动流程"),
-      });
-    } finally {
-      setToolBusy(proc.id, false);
-    }
-  };
+    },
+    [busyIds, setToolBusy, toast]
+  );
 
-  const handleStopProcess = async (proc: ToolConfig) => {
-    const procName = (proc.name || proc.id || "未命名流程").trim();
-    if (busyIds[proc.id]) return;
-    setToolBusy(proc.id, true);
-    try {
-      const response = await stopToolTask(proc.id);
-      if (response.success === false || response.error) {
-        toast({
-          type: "error",
+  const handleStopProcess = useCallback(
+    async (proc: ToolConfig) => {
+      const procName = (proc.name || proc.id || "未命名流程").trim();
+      if (busyIds[proc.id]) return;
+      setToolBusy(proc.id, true);
+      try {
+        const response = await stopToolTask(proc.id);
+        if (response.success === false || response.error) {
+          toast.push({
+            tone: "error",
+            title: "停止流程失败",
+            description: response.error || response.message || "无法停止流程",
+          });
+          return;
+        }
+        toast.push({
+          tone: "success",
+          title: "已请求停止流程",
+          description: response.message || `正在停止「${procName}」`,
+        });
+        await configStore.refreshConfig({ force: true });
+      } catch (err: unknown) {
+        toast.push({
+          tone: "error",
           title: "停止流程失败",
-          description: response.error || response.message || "无法停止流程",
+          description: describeError(err, "无法停止流程"),
         });
-        return;
+      } finally {
+        setToolBusy(proc.id, false);
       }
-      toast({
-        type: "success",
-        title: "已请求停止流程",
-        description: response.message || `正在停止「${procName}」`,
-      });
-      if (typeof refreshState === "function") await refreshState();
-    } catch (err: unknown) {
-      toast({
-        type: "error",
-        title: "停止流程失败",
-        description: errorMessage(err, "无法停止流程"),
-      });
-    } finally {
-      setToolBusy(proc.id, false);
-    }
-  };
+    },
+    [busyIds, setToolBusy, toast]
+  );
 
-  const handleCheckUpdate = () => {
+  const handleStopWebService = useCallback(
+    async (proc: ToolConfig) => {
+      const procName = (proc.name || proc.id || "未命名流程").trim();
+      if (busyIds[proc.id]) return;
+      setToolBusy(proc.id, true);
+      try {
+        const response = await stopToolWebService(proc.id);
+        if (response.success === false || response.error) {
+          toast.push({
+            tone: "error",
+            title: "停止 Web 服务失败",
+            description:
+              response.error || response.message || "无法停止 Web 服务",
+          });
+          return;
+        }
+        toast.push({
+          tone: "success",
+          title: "已停止 Web 服务",
+          description: response.message || `已停止「${procName}」Web 服务`,
+        });
+        await configStore.refreshConfig({ force: true });
+      } catch (err: unknown) {
+        toast.push({
+          tone: "error",
+          title: "停止 Web 服务失败",
+          description: describeError(err, "无法停止 Web 服务"),
+        });
+      } finally {
+        setToolBusy(proc.id, false);
+      }
+    },
+    [busyIds, setToolBusy, toast]
+  );
+
+  const handleCheckUpdate = useCallback(() => {
     if (checkingUpdate || updateActive) return;
     void Promise.resolve(onCheckToolUpdate(representativeTool)).catch(
       () => undefined
     );
-  };
+  }, [checkingUpdate, onCheckToolUpdate, representativeTool, updateActive]);
 
-  const handleExecuteUpdate = () => {
+  const handleExecuteUpdate = useCallback(() => {
     if (checkingUpdate || updateActive) return;
     void Promise.resolve(onExecuteToolUpdate(representativeTool)).catch(
       () => undefined
     );
-  };
+  }, [checkingUpdate, onExecuteToolUpdate, representativeTool, updateActive]);
+
+  const handleGroupContextMenu = useCallback(
+    (event: ReactMouseEvent<HTMLElement>) => {
+      if (!contextMenu) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const items: ContextMenuItem[] = [
+        {
+          id: "tool-group-new-process",
+          label: "新建流程",
+          icon: <Plus className={MENU_ICON_CLASS} aria-hidden="true" />,
+          onSelect: () => onCreateProcess(representativeTool),
+        },
+        {
+          id: "tool-group-settings",
+          label: "工具设置",
+          icon: <Settings2 className={MENU_ICON_CLASS} aria-hidden="true" />,
+          onSelect: () =>
+            onOpenToolSettings(representativeTool, processes.length),
+        },
+        {
+          id: "tool-group-launch-gui",
+          label: "无参启动原版 GUI",
+          icon: <Monitor className={MENU_ICON_CLASS} aria-hidden="true" />,
+          disabled: launchingGui,
+          onSelect: () => void handleLaunchGui(),
+        },
+        {
+          id: "tool-group-update",
+          label: hasUpdate ? `更新本体 (${latestVersion})` : "检测更新",
+          icon: <RefreshCw className={MENU_ICON_CLASS} aria-hidden="true" />,
+          disabled: checkingUpdate || updateActive,
+          onSelect: () =>
+            hasUpdate ? handleExecuteUpdate() : handleCheckUpdate(),
+        },
+        { id: "tool-group-divider", type: "divider" },
+        {
+          id: "tool-group-delete",
+          label: "删除工具组",
+          icon: <Trash2 className={MENU_ICON_CLASS} aria-hidden="true" />,
+          danger: true,
+          disabled: updateActive,
+          onSelect: () =>
+            onDeleteToolGroup(representativeTool, toolName, processes.length),
+        },
+      ];
+      contextMenu.openMenu(event, items, {
+        key: "tool-group",
+        targetId: representativeTool.id,
+        title: toolName,
+        subtitle: `${adapterId} · ${processes.length} 个流程`,
+      });
+    },
+    [
+      adapterId,
+      checkingUpdate,
+      contextMenu,
+      handleCheckUpdate,
+      handleExecuteUpdate,
+      handleLaunchGui,
+      hasUpdate,
+      latestVersion,
+      launchingGui,
+      onCreateProcess,
+      onDeleteToolGroup,
+      onOpenToolSettings,
+      processes.length,
+      representativeTool,
+      toolName,
+      updateActive,
+    ]
+  );
+
+  const handleProcessContextMenu = useCallback(
+    (
+      event: ReactMouseEvent<HTMLElement>,
+      proc: ToolConfig,
+      isRunning: boolean,
+      isService: boolean,
+      siblingMutexActive: boolean
+    ) => {
+      if (!contextMenu) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const procName = (proc.name || proc.id || "未命名流程").trim();
+      const busy = Boolean(busyIds[proc.id]);
+      const items: ContextMenuItem[] = [
+        isRunning
+          ? isService
+            ? {
+                id: "proc-stop-web",
+                label: "停止 Web 服务",
+                icon: <Square className={MENU_ICON_CLASS} aria-hidden="true" />,
+                danger: true,
+                disabled: busy,
+                onSelect: () => void handleStopWebService(proc),
+              }
+            : {
+                id: "proc-stop",
+                label: "停止运行",
+                icon: <Square className={MENU_ICON_CLASS} aria-hidden="true" />,
+                danger: true,
+                disabled: busy,
+                onSelect: () => void handleStopProcess(proc),
+              }
+          : {
+              id: "proc-run",
+              label: "运行此流程",
+              icon: <Play className={MENU_ICON_CLASS} aria-hidden="true" />,
+              disabled: busy || siblingMutexActive,
+              onSelect: () => void handleRunProcess(proc),
+            },
+        ...(isService
+          ? [
+              {
+                id: "proc-open-webui",
+                label: "打开 WebUI",
+                icon: <Globe className={MENU_ICON_CLASS} aria-hidden="true" />,
+                onSelect: () => openWebui(proc.id),
+              },
+            ]
+          : []),
+        {
+          id: "proc-configure",
+          label: "配置流程详情",
+          icon: <Settings2 className={MENU_ICON_CLASS} aria-hidden="true" />,
+          onSelect: () => onSelectProcess(proc.id),
+        },
+        {
+          id: "proc-clone",
+          label: "克隆流程",
+          icon: <Copy className={MENU_ICON_CLASS} aria-hidden="true" />,
+          onSelect: () => onCloneProcess(proc),
+        },
+        { id: "proc-divider", type: "divider" },
+        {
+          id: "proc-delete",
+          label: "删除流程",
+          icon: <Trash2 className={MENU_ICON_CLASS} aria-hidden="true" />,
+          danger: true,
+          disabled: isRunning,
+          onSelect: () => onDeleteProcess(proc),
+        },
+      ];
+      contextMenu.openMenu(event, items, {
+        key: "process",
+        targetId: proc.id,
+        title: procName,
+        subtitle: isRunning
+          ? isService
+            ? "Web 服务运行中"
+            : "运行中"
+          : formatExecutionMode(resolveExecutionMode(proc, adapter)),
+      });
+    },
+    [
+      adapter,
+      busyIds,
+      contextMenu,
+      handleRunProcess,
+      handleStopProcess,
+      handleStopWebService,
+      onCloneProcess,
+      onDeleteProcess,
+      onSelectProcess,
+      openWebui,
+    ]
+  );
+
+  const headerMeta = (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-ink-muted">
+      {onOpenAdapterEditor ? (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpenAdapterEditor(adapterId);
+          }}
+          title={`适配器：${adapterName}`}
+          className="gab-focus-text cursor-pointer rounded-opt-sm font-mono text-[11px] focus-visible:outline-[1.5px] focus-visible:outline-offset-2 focus-visible:outline-[var(--opt-focus-outline)]"
+        >
+          {adapterId}
+        </button>
+      ) : (
+        <span className="font-mono text-[11px]" title={`适配器：${adapterName}`}>
+          {adapterId}
+        </span>
+      )}
+      <span aria-hidden="true">·</span>
+      <span
+        className="optical-tabular font-mono text-[11px]"
+        title="本地版本"
+      >
+        {localVersionText}
+      </span>
+      {!rootDirBound ? (
+        <>
+          <span aria-hidden="true">·</span>
+          <span title="未绑定根目录">未绑定</span>
+        </>
+      ) : null}
+      <span aria-hidden="true">·</span>
+      <span className="optical-tabular">{`${processes.length} 个流程`}</span>
+      {hasUpdate ? (
+        <GabBadge
+          tone="warning"
+          size="sm"
+          mono
+          title={`发现新版本 ${latestVersion}`}
+        >
+          {`有新版 ${latestVersion}`}
+        </GabBadge>
+      ) : null}
+    </span>
+  );
+
+  const headerActions = (
+    <>
+      {updateActive ? (
+        <GabButton
+          size="sm"
+          variant="tonal"
+          iconOnly
+          disabled
+          aria-busy="true"
+          title={updateProgress?.message || `正在更新工具本体 (${updatePercent}%)`}
+          aria-label={`更新中 ${updatePercent}%`}
+        >
+          <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+        </GabButton>
+      ) : hasUpdate ? (
+        <GabButton
+          size="sm"
+          variant="tonal"
+          iconOnly
+          onClick={handleExecuteUpdate}
+          disabled={checkingUpdate}
+          title="更新工具本体"
+          aria-label="更新本体"
+        >
+          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+        </GabButton>
+      ) : (
+        <GabButton
+          size="sm"
+          variant="ghost"
+          iconOnly
+          onClick={handleCheckUpdate}
+          disabled={checkingUpdate}
+          aria-busy={checkingUpdate || undefined}
+          title="检测工具更新"
+          aria-label="检测更新"
+        >
+          <RefreshCw
+            className={`h-3.5 w-3.5 ${checkingUpdate ? "animate-spin" : ""}`.trim()}
+            aria-hidden="true"
+          />
+        </GabButton>
+      )}
+
+      <GabButton
+        size="sm"
+        variant="ghost"
+        iconOnly
+        onClick={() => onCreateProcess(representativeTool)}
+        title="新建流程"
+        aria-label="新建流程"
+      >
+        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+      </GabButton>
+
+      <GabButton
+        size="sm"
+        variant="ghost"
+        iconOnly
+        onClick={() => onOpenToolSettings(representativeTool, processes.length)}
+        title="工具设置"
+        aria-label="工具设置"
+      >
+        <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
+      </GabButton>
+
+      <GabButton
+        size="sm"
+        variant="ghost"
+        iconOnly
+        onClick={() => void handleLaunchGui()}
+        disabled={launchingGui}
+        aria-busy={launchingGui || undefined}
+        title="无参启动原版 GUI 客户端"
+        aria-label="原版 GUI"
+      >
+        {launchingGui ? (
+          <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+        ) : (
+          <Monitor className="h-3.5 w-3.5" aria-hidden="true" />
+        )}
+      </GabButton>
+
+      <GabButton
+        size="sm"
+        variant="ghost"
+        iconOnly
+        onClick={() =>
+          onDeleteToolGroup(representativeTool, toolName, processes.length)
+        }
+        disabled={updateActive}
+        title="删除工具组"
+        aria-label={`删除工具组 ${toolName}`}
+        className="hover:text-status-danger"
+      >
+        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+      </GabButton>
+    </>
+  );
+
+  const hasRunningProcess = useMemo(
+    () => processes.some((proc) => Boolean(findRunningEntry(runningEntries, proc.id))),
+    [processes, runningEntries]
+  );
+
+  const heroAnchorRef = useRef<HTMLSpanElement | null>(null);
+  const selectProcessWithAnchor = useCallback(
+    (toolId: string) => {
+      const rect = heroAnchorRef.current?.getBoundingClientRect();
+      const origin: ProcessHeroOriginRect | null =
+        rect && rect.width > 0 && rect.height > 0
+          ? {
+              left: rect.left,
+              top: rect.top,
+              width: rect.width,
+              height: rect.height,
+            }
+          : null;
+      onSelectProcess(toolId, origin);
+    },
+    [onSelectProcess]
+  );
 
   return (
     <article
-      className="overflow-hidden rounded-opt-lg bg-surface-2"
+      className="relative min-w-0"
       data-tool-group={groupKey}
       aria-label={`工具 ${toolName}${game?.name ? ` · ${game.name}` : ""}`}
+      onContextMenu={handleGroupContextMenu}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-        <div
-          role="button"
-          tabIndex={0}
-          aria-expanded={expanded}
-          aria-label={expanded ? "收起流程列表" : "展开流程列表"}
-          onClick={toggleExpanded}
-          onKeyDown={handleGroupKeyDown}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-opt-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-fg/40"
-        >
-          <ChevronDown
-            className={`h-4 w-4 shrink-0 text-ink-muted transition-transform duration-200 ${
-              expanded ? "" : "-rotate-90"
-            }`.trim()}
-            aria-hidden="true"
-          />
-
-          <ToolAvatar
-            tool={representativeTool}
-            size={32}
-            revision={iconRevision}
-          />
-
-          <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-              <h3 className="min-w-0 max-w-full truncate text-sm font-semibold tracking-tight text-ink-primary">
-                {toolName}
-              </h3>
-              {onOpenAdapterEditor ? (
-                <button
-                  type="button"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onOpenAdapterEditor(adapterId);
-                  }}
-                  title={`适配器：${adapterName}`}
-                  className={`${badgeClass("blue")} cursor-pointer font-mono`}
-                >
-                  {adapterId}
-                </button>
-              ) : (
-                <span
-                  title={`适配器：${adapterName}`}
-                  className={`${badgeClass("blue")} font-mono`}
-                >
-                  {adapterId}
-                </span>
-              )}
-            </div>
-
-            <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1.5">
-              <span
-                title={representativeTool.root_dir || "未绑定根目录"}
-                className={`${badgeClass(locationTone)}`}
-              >
-                {locationLabel}
-              </span>
-              <span
-                title="本地版本"
-                className={`${badgeClass("gray")} optical-tabular font-mono tabular-nums`}
-              >
-                {localVersionText}
-              </span>
-              {hasUpdate ? (
-                <span
-                  title={`发现新版本 ${latestVersion}`}
-                  className={`${badgeClass("amber")} optical-tabular font-mono tabular-nums`}
-                >
-                  {`有新版 ${latestVersion}`}
-                </span>
-              ) : null}
-              <span className="optical-tabular shrink-0 font-mono text-xs tabular-nums text-ink-secondary">
-                {`${processes.length} 个流程`}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div
-          className="flex shrink-0 flex-wrap items-center justify-end gap-1.5"
-          onClick={(event) => event.stopPropagation()}
-          onKeyDown={(event) => event.stopPropagation()}
-        >
-          {updateActive ? (
-            <button
-              type="button"
-              disabled
-              aria-busy="true"
-              title={parsedProgress?.message || "正在更新工具本体"}
-              className={`${HEADER_BTN_CLASS} optical-btn-tonal`}
-            >
-              <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              {`更新中 ${updatePercent}%`}
-            </button>
-          ) : hasUpdate ? (
-            <button
-              type="button"
-              onClick={handleExecuteUpdate}
-              disabled={checkingUpdate}
-              className={`${HEADER_BTN_CLASS} optical-btn-primary`}
-            >
-              更新本体
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={handleCheckUpdate}
-              disabled={checkingUpdate}
-              aria-busy={checkingUpdate || undefined}
-              className={`${HEADER_BTN_CLASS} optical-btn-tonal`}
-            >
-              {checkingUpdate ? (
-                <RefreshCw
-                  className="h-3.5 w-3.5 animate-spin"
-                  aria-hidden="true"
-                />
-              ) : null}
-              检测更新
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => onCreateProcess(representativeTool)}
-            className={`${HEADER_BTN_CLASS} optical-btn-primary`}
+      <GabCollapsible
+        surface="plain"
+        open={expanded}
+        onOpenChange={setExpanded}
+        running={hasRunningProcess}
+        title={
+          <span
+            ref={heroAnchorRef}
+            className="flex min-w-0 items-center gap-2"
           >
-            + 新建流程
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              onOpenToolSettings(representativeTool, processes.length)
-            }
-            className={`${HEADER_BTN_CLASS} optical-btn-tonal`}
-          >
-            工具设置
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void handleLaunchGui()}
-            disabled={launchingGui}
-            aria-busy={launchingGui || undefined}
-            title="无参启动原版 GUI 客户端"
-            className={`${HEADER_BTN_CLASS} optical-btn-tonal`}
-          >
-            {launchingGui ? (
-              <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-            ) : (
-              <Monitor className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
-            原版 GUI
-          </button>
-
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              toggleExpanded();
-            }}
-            aria-expanded={expanded}
-            aria-label={expanded ? "收起流程列表" : "展开流程列表"}
-            title={expanded ? "收起流程列表" : "展开流程列表"}
-            className="optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-opt-md"
-          >
-            <ChevronDown
-              className={`h-4 w-4 transition-transform duration-200 ${
-                expanded ? "" : "-rotate-90"
-              }`.trim()}
-              aria-hidden="true"
+            <ToolAvatar
+              tool={representativeTool}
+              size={28}
+              revision={iconRevision}
             />
-          </button>
-        </div>
-      </div>
-
-      {expanded ? (
-        <div className="px-3 pb-3">
+            <span className="truncate">{toolName}</span>
+          </span>
+        }
+        meta={headerMeta}
+        actions={headerActions}
+        bodyClassName="pt-2.5"
+        className="min-w-0"
+      >
+        <div className="pb-1">
           {processes.length === 0 ? (
-            <p className="rounded-opt-md bg-surface-1 px-3.5 py-4 text-xs text-ink-muted">
+            <p className="gab-panel gab-type-meta px-3.5 py-4 text-ink-muted">
               暂无流程，点击「+ 新建流程」创建第一个流程。
             </p>
           ) : (
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col gap-2">
               {processes.map((proc) => {
-              const procName = (proc.name || proc.id || "未命名流程").trim();
-              const runningEntry = findRunningEntry(runningEntries, proc.id);
-              const isRunning = Boolean(runningEntry);
-              const snapshot = runningEntry?.snapshot ?? null;
-              const isService =
-                String(snapshot?.run_kind ?? "").toLowerCase() === "service";
-              const lastStatus = String(proc.last_status ?? "").toLowerCase();
-              const isError =
-                lastStatus === "error" || lastStatus === "failed";
-              const statusDotClass = isRunning
-                ? "bg-status-success animate-pulse"
-                : isError
-                  ? "bg-status-danger"
-                  : "bg-ink-subtle";
-              const statusLabel = isRunning
-                ? "运行中"
-                : isError
-                  ? lastStatus === "failed"
-                    ? "上次运行失败"
-                    : "上次运行异常"
-                  : "空闲";
-              const siblingRunningName = findSiblingRunningName(
-                proc,
-                runningEntries,
-                toolById
-              );
-              const siblingMutexActive = Boolean(siblingRunningName);
-              const busy = Boolean(busyIds[proc.id]);
-              const executionModeLabel = formatExecutionMode(
-                resolveExecutionMode(proc, adapter)
-              );
-              const presetActive = Boolean(proc.config_override_enabled);
-              const presetMode = String(
-                proc.config_override_mode ?? "sequence"
-              ).toLowerCase();
-              const presetLabel =
-                presetMode === "blackbox"
-                  ? `黑盒预设${
-                      (proc.blackbox_profile_files ?? []).length > 0
-                        ? ` ${(proc.blackbox_profile_files ?? []).length}`
-                        : ""
-                    }`
-                  : `序列预设${
-                      (proc.task_overrides ?? []).length > 0
-                        ? ` ${(proc.task_overrides ?? []).length}`
-                        : ""
-                    }`;
-              const watchdogEnabled = Boolean(proc.watchdog?.enabled);
-              const policyOverride = String(
-                proc.process_policy_override ?? ""
-              ).trim();
-              const windowOverride = proc.window_control_override != null;
-              const hasWebUrl =
-                Boolean((proc.web_ui_url ?? "").trim()) ||
-                Boolean((representativeTool.web_ui_url ?? "").trim());
-              const showWebButton =
-                isRunning &&
-                (hasWebUrl || adapter?.web_enabled === true || isService);
+                const procName = (proc.name || proc.id || "未命名流程").trim();
+                const runningEntry = findRunningEntry(runningEntries, proc.id);
+                const isRunning = Boolean(runningEntry);
+                const snapshot = runningEntry?.snapshot ?? null;
+                const isService =
+                  String(snapshot?.run_kind ?? "").toLowerCase() === "service";
+                const lastStatus = String(proc.last_status ?? "").toLowerCase();
+                const isError =
+                  lastStatus === "error" || lastStatus === "failed";
+                const statusDotClass = isRunning
+                  ? "bg-status-success animate-pulse"
+                  : isError
+                    ? "bg-status-danger"
+                    : "bg-ink-subtle";
+                const statusLabel = isRunning
+                  ? isService
+                    ? "Web 服务运行中"
+                    : "运行中"
+                  : isError
+                    ? lastStatus === "failed"
+                      ? "上次运行失败"
+                      : "上次运行异常"
+                    : "空闲";
+                const siblingRunningName = findSiblingRunningName(
+                  proc,
+                  runningEntries,
+                  toolById
+                );
+                const siblingMutexActive = Boolean(siblingRunningName);
+                const busy = Boolean(busyIds[proc.id]);
+                const executionModeLabel = formatExecutionMode(
+                  resolveExecutionMode(proc, adapter)
+                );
+                const presetActive = Boolean(proc.config_override_enabled);
+                const presetMode = String(
+                  proc.config_override_mode ?? "sequence"
+                ).toLowerCase();
+                const presetLabel =
+                  presetMode === "blackbox"
+                    ? `黑盒预设${
+                        (proc.blackbox_profile_files ?? []).length > 0
+                          ? ` ${(proc.blackbox_profile_files ?? []).length}`
+                          : ""
+                      }`
+                    : `序列预设${
+                        (proc.task_overrides ?? []).length > 0
+                          ? ` ${(proc.task_overrides ?? []).length}`
+                          : ""
+                      }`;
+                const watchdogEnabled = Boolean(proc.watchdog?.enabled);
+                const policyOverride = String(
+                  proc.process_policy_override ?? ""
+                ).trim();
+                const windowOverride = proc.window_control_override != null;
+                const hasWebUrl =
+                  Boolean((proc.web_ui_url ?? "").trim()) ||
+                  Boolean((representativeTool.web_ui_url ?? "").trim());
+                const showWebButton =
+                  isRunning &&
+                  (hasWebUrl || adapter?.web_enabled === true || isService);
 
-              return (
-                <div
-                  key={proc.id}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => onSelectProcess(proc.id)}
-                  onKeyDown={(event) => {
-                    if (event.key !== "Enter" && event.key !== " ") return;
-                    if (
-                      event.target instanceof HTMLElement &&
-                      event.target.closest("button")
-                    ) {
-                      return;
-                    }
-                    event.preventDefault();
-                    onSelectProcess(proc.id);
-                  }}
-                  className="flex cursor-pointer flex-wrap items-center justify-between gap-2.5 rounded-opt-md bg-surface-1 px-3.5 py-2.5 transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-fg/40"
-                >
-                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-                    <span
-                      className={`h-2 w-2 shrink-0 rounded-full ${statusDotClass}`}
-                      title={statusLabel}
-                      aria-hidden="true"
-                    />
-                    <span className="sr-only">{statusLabel}</span>
-                    <span className="min-w-0 max-w-full truncate text-[13px] font-semibold tracking-tight text-ink-primary">
-                      {procName}
-                    </span>
+                const metaParts: string[] = [executionModeLabel];
+                if (isService) metaParts.push("Web 服务");
+                if (presetActive) metaParts.push(presetLabel);
+                if (watchdogEnabled) metaParts.push("看门狗");
+                if (policyOverride) metaParts.push("独立启停");
+                if (windowOverride) metaParts.push("独立窗口");
 
-                    <span className={badgeClass("blue")}>
-                      {executionModeLabel}
-                    </span>
-
-                    {presetActive ? (
-                      <span className={badgeClass("green")}>{presetLabel}</span>
-                    ) : null}
-
-                    {watchdogEnabled ? (
-                      <span
-                        title="Watchdog 看门狗已启用"
-                        className={badgeClass("green")}
-                      >
-                        看门狗
-                      </span>
-                    ) : null}
-
-                    {policyOverride ? (
-                      <span className={badgeClass("blue")}>独立启停</span>
-                    ) : null}
-
-                    {windowOverride ? (
-                      <span className={badgeClass("green")}>独立窗口</span>
-                    ) : null}
-
-                    {siblingRunningName ? (
-                      <span
-                        title={`同目录互斥：${siblingRunningName} 正在运行`}
-                        className={badgeClass("amber")}
-                      >
-                        {`同目录互斥: ${siblingRunningName} 运行中`}
-                      </span>
-                    ) : null}
-                  </div>
-
+                return (
                   <div
-                    className="flex shrink-0 flex-wrap items-center justify-end gap-1.5"
-                    onClick={(event) => event.stopPropagation()}
-                    onKeyDown={(event) => event.stopPropagation()}
+                    key={proc.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => selectProcessWithAnchor(proc.id)}
+                    onContextMenu={(event) =>
+                      handleProcessContextMenu(
+                        event,
+                        proc,
+                        isRunning,
+                        isService,
+                        siblingMutexActive
+                      )
+                    }
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter" && event.key !== " ") return;
+                      if (
+                        event.target instanceof HTMLElement &&
+                        event.target.closest("button")
+                      ) {
+                        return;
+                      }
+                      event.preventDefault();
+                      selectProcessWithAnchor(proc.id);
+                    }}
+                    className={[
+                      "gab-panel optical-prism prism-hover flex cursor-pointer flex-wrap items-center justify-between gap-2.5 rounded-opt-lg px-3.5 py-2.5 focus-visible:outline-[1.5px] focus-visible:outline-offset-2 focus-visible:outline-[var(--opt-focus-outline)]",
+                      isRunning ? "prism-active gab-running-prism" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
                   >
-                    {isRunning ? (
-                      <button
-                        type="button"
-                        onClick={() => void handleStopProcess(proc)}
-                        disabled={busy}
-                        className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-opt-md px-2.5 text-xs font-medium text-status-danger disabled:cursor-not-allowed"
-                      >
-                        <Square className="h-3.5 w-3.5" aria-hidden="true" />
-                        停止
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => void handleRunProcess(proc)}
-                        disabled={siblingMutexActive || busy}
-                        title={
-                          siblingMutexActive
-                            ? `同目录流程「${siblingRunningName}」运行中，暂不可并发`
-                            : "运行该流程"
-                        }
-                        className="optical-btn-primary inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-opt-md px-2.5 text-xs font-medium disabled:cursor-not-allowed"
-                      >
-                        <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                        运行
-                      </button>
-                    )}
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                      <span
+                        className={`h-2 w-2 shrink-0 rounded-full ${statusDotClass}`}
+                        title={statusLabel}
+                        aria-hidden="true"
+                      />
+                      <span className="sr-only">{statusLabel}</span>
+                      <span className="gab-type-card min-w-0 max-w-full truncate text-ink-primary">
+                        {procName}
+                      </span>
 
-                    {showWebButton ? (
-                      <button
-                        type="button"
-                        onClick={() => openWebuiForTool?.(proc.id)}
-                        title="打开 WebUI 接管面板"
-                        className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-opt-md px-2.5 text-xs font-medium disabled:cursor-not-allowed"
-                      >
-                        <Globe className="h-3.5 w-3.5" aria-hidden="true" />
-                        WebUI
-                      </button>
-                    ) : null}
+                      <span className="gab-type-meta min-w-0 truncate text-ink-muted">
+                        {metaParts.join(" · ")}
+                      </span>
 
-                    <button
-                      type="button"
-                      onClick={() => onSelectProcess(proc.id)}
-                      className="optical-btn-tonal inline-flex h-7 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-opt-md px-2.5 text-xs font-medium disabled:cursor-not-allowed"
+                      {isRunning ? (
+                        <GabBadge tone="running" size="sm" dot>
+                          {isService ? "Web 服务运行中" : "运行中"}
+                        </GabBadge>
+                      ) : isError ? (
+                        <GabBadge tone="danger" size="sm">
+                          {lastStatus === "failed" ? "失败" : "异常"}
+                        </GabBadge>
+                      ) : null}
+
+                      {siblingRunningName ? (
+                        <GabBadge
+                          tone="warning"
+                          size="sm"
+                          title={`同目录互斥：${siblingRunningName} 正在运行`}
+                        >
+                          {`同目录互斥: ${siblingRunningName} 运行中`}
+                        </GabBadge>
+                      ) : null}
+                    </div>
+
+                    <div
+                      className="flex shrink-0 flex-wrap items-center justify-end gap-1"
+                      onClick={(event) => event.stopPropagation()}
+                      onKeyDown={(event) => event.stopPropagation()}
                     >
-                      配置
-                    </button>
+                      {isRunning ? (
+                        isService ? (
+                          <GabButton
+                            size="sm"
+                            variant="danger"
+                            iconOnly
+                            onClick={() => void handleStopWebService(proc)}
+                            disabled={busy}
+                            title="停止 WebUI 服务进程"
+                            aria-label="停止服务"
+                          >
+                            <Square className="h-3.5 w-3.5" aria-hidden="true" />
+                          </GabButton>
+                        ) : (
+                          <GabButton
+                            size="sm"
+                            variant="danger"
+                            iconOnly
+                            onClick={() => void handleStopProcess(proc)}
+                            disabled={busy}
+                            title="停止运行"
+                            aria-label="停止"
+                          >
+                            <Square className="h-3.5 w-3.5" aria-hidden="true" />
+                          </GabButton>
+                        )
+                      ) : (
+                        <GabButton
+                          size="sm"
+                          variant="ghost"
+                          iconOnly
+                          onClick={() => void handleRunProcess(proc)}
+                          disabled={siblingMutexActive || busy}
+                          title={
+                            siblingMutexActive
+                              ? `同目录流程「${siblingRunningName}」运行中，暂不可并发`
+                              : "运行该流程"
+                          }
+                          aria-label="运行"
+                        >
+                          <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                        </GabButton>
+                      )}
 
-                    <button
-                      type="button"
-                      onClick={() => onCloneProcess(proc)}
-                      title="克隆流程"
-                      aria-label={`克隆流程 ${procName}`}
-                      className="optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-opt-md text-ink-secondary"
-                    >
-                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
+                      {showWebButton ? (
+                        <GabButton
+                          size="sm"
+                          variant="ghost"
+                          iconOnly
+                          onClick={() => openWebui(proc.id)}
+                          title="打开 WebUI 接管面板"
+                          aria-label="WebUI"
+                        >
+                          <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                        </GabButton>
+                      ) : null}
 
-                    <button
-                      type="button"
-                      onClick={() => onDeleteProcess(proc)}
-                      title="删除流程"
-                      aria-label={`删除流程 ${procName}`}
-                      className="optical-btn-ghost inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-opt-md text-ink-secondary hover:bg-status-danger/10 hover:text-status-danger"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
+                      <GabButton
+                        size="sm"
+                        variant="ghost"
+                        iconOnly
+                        onClick={() => selectProcessWithAnchor(proc.id)}
+                        title="配置流程"
+                        aria-label="配置"
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                      </GabButton>
+
+                      <GabButton
+                        size="sm"
+                        variant="ghost"
+                        iconOnly
+                        onClick={() => onCloneProcess(proc)}
+                        title="克隆流程"
+                        aria-label={`克隆流程 ${procName}`}
+                      >
+                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      </GabButton>
+
+                      <GabButton
+                        size="sm"
+                        variant="ghost"
+                        iconOnly
+                        onClick={() => onDeleteProcess(proc)}
+                        title="删除流程"
+                        aria-label={`删除流程 ${procName}`}
+                        className="hover:text-status-danger"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </GabButton>
+                    </div>
                   </div>
-                </div>
-              );
+                );
               })}
             </div>
           )}
         </div>
-      ) : null}
+      </GabCollapsible>
     </article>
   );
 }

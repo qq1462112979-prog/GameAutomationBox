@@ -15,6 +15,26 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from gab.core.models import AnomalyReport, GameEntry, TaskRunRecord, ToolConfig
 from gab.core.win_utils import decode_console_bytes
 
+MAX_STDOUT_LINE_CHARS = 4096
+MAX_EXTERNAL_LOG_READ_BYTES = 256 * 1024
+
+
+def build_log_batch_message(
+    items: List[Dict[str, Any]],
+    timestamp: str = "",
+) -> Dict[str, Any]:
+    """构建 WebSocket 批量日志合并帧，统一后端 WS 日志批处理契约"""
+    ts = (
+        timestamp
+        or (str(items[-1].get("timestamp") or "") if items else "")
+        or datetime.now().strftime("%H:%M:%S")
+    )
+    return {
+        "type": "log_batch",
+        "timestamp": ts,
+        "items": items,
+    }
+
 
 class ActiveProcessContext:
     """单个正在运行的第三方工具进程上下文（含线程安全缓冲日志句柄）"""
@@ -271,6 +291,8 @@ def stdout_reader_loop(ctx: ActiveProcessContext, broadcast_fn: Callable[[str, A
                 break
             decoded = decode_console_bytes(raw_line).strip()
             if decoded:
+                if len(decoded) > MAX_STDOUT_LINE_CHARS:
+                    decoded = decoded[: MAX_STDOUT_LINE_CHARS - 16] + "... [truncated]"
                 inspect_log_event(ctx, decoded)
                 line = ctx.append_log(decoded)
                 broadcast_fn("log", {"tool_id": ctx.tool.id, "line": line})
@@ -327,10 +349,11 @@ def external_log_tail_loop(
                     last_pos = 0
                     partial_buffers.pop(fpath, None)
                 if curr_size > last_pos:
+                    read_size = min(curr_size - last_pos, MAX_EXTERNAL_LOG_READ_BYTES)
                     with open(fpath, "rb") as f:
                         f.seek(last_pos)
-                        new_bytes = f.read(curr_size - last_pos)
-                    file_positions[fpath] = curr_size
+                        new_bytes = f.read(read_size)
+                    file_positions[fpath] = last_pos + len(new_bytes)
                     buf = partial_buffers.pop(fpath, b"") + new_bytes
                     last_nl = buf.rfind(b"\n")
                     if last_nl != -1:

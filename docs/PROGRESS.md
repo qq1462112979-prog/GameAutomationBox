@@ -27,8 +27,9 @@
 | Phase 2B | 已完成 | Games & Tools 工作区（Watchdog、非破坏性沙盒配置、本地 `tools/` 发现与批量纳管；整合 `#45` / `#46` / `#47`） |
 | Phase 2C | 已完成 | WebUI 接管（Tauri 原生子 WebView + iframe 回退）、设置 / 4D Theme Lab / 远程配对 / 适配器中心、`MobileApp.tsx` 移动端与 `?pair=` 自动配对 |
 | Phase 3 | 已完成 | 默认切换：`/` 与 `/m` 由 `frontend/` 构建产物（`gab/web/dist/`，`base: "/static/dist/"`）承载；`/next` 保留别名，`/legacy` 与 `/legacy/m` 保留应急回退；接入 `build_desktop.py`、`build_release.py` 与 CI |
+| Phase 4（Optical SSOT 收敛与实时保存） | 已完成 | 5 层 Surface 阶梯（4 主题零撞色）、6+1 语义字体、4 模正交焦点光效与 `.gab-running-beam` 常驻流光、统一原语（`GabButton`/`GabTabs`/`GabCollapsible`/`GabBadge`/`useAutoSave`）、毛玻璃单 Logo 顶栏转置、根滚槽与黑条修复、右侧栏单流与日志防抖、Pipeline 前后端 Process SSOT 清理、全站非高危配置实时保存与 4 KPI 全跳转 |
 
-* **验证覆盖**：Vitest 85/85、Python unittest 172/172、Playwright E2E 4/4、Pyrefly 0 告警、全局架构审计 0 error / 0 warning。
+* **验证覆盖**：Vitest 136/136、Python unittest 198/198、Pyrefly 0 告警、上游 Optical Lens 模板单测 20/20（`OPTICAL_SYNC_DIFFS=0`）、`audit_repo.py` 本地审计通过。
 * **下一候选**：v0.8 发版；推送后关闭 `#45` / `#46` / `#47`；P0 Notification Hook 与适配器生态扩展。
 
 ## 3. 活跃优先级（下一迭代候选）

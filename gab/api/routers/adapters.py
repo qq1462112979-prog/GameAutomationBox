@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """统一脚本适配器中心路由"""
 
-from typing import Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from gab.adapters.registry import adapter_registry
 from gab.services.remote_access import require_local_request
@@ -28,12 +28,82 @@ class TestAdapterRequest(BaseModel):
     raw_yaml: Optional[str] = None
 
 
-@router.get("/api/adapters")
+class AdapterSummaryResponse(BaseModel):
+    adapter_id: str
+    name: str
+    version: str
+    author: str
+    description: str
+    has_cli_flags: bool
+    supports_help_probe: bool
+    supports_schema_edit: bool
+    has_config_files: bool
+    has_task_sequence: bool
+    execution_mode: str
+    takeover_mode: str
+    web_enabled: bool
+    web_launch_mode: str
+    web_single_instance: bool
+    is_builtin: bool
+    is_user_override: bool
+    is_deletable: bool
+    delete_action: str
+
+
+class AdapterListResponse(BaseModel):
+    success: bool
+    adapters: List[AdapterSummaryResponse]
+
+
+class AdapterDetailEnvelopeResponse(BaseModel):
+    success: bool
+    adapter: Dict[str, Any]
+
+
+class AdapterSaveResponse(BaseModel):
+    success: bool
+    message: str = ""
+    adapter: Optional[Dict[str, Any]] = None
+
+
+class AdapterDeleteResponse(BaseModel):
+    success: bool
+    action: str = "delete"
+    message: str = ""
+    adapter: Optional[Dict[str, Any]] = None
+
+
+class AdapterDraftResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    success: bool
+    is_draft: bool = True
+    adapter_id: str = ""
+    raw_yaml: str = ""
+
+
+class AdapterTestResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    success: bool
+    adapter_id: Optional[str] = None
+    adapter_name: Optional[str] = None
+    root_dir: Optional[str] = None
+    matched: Optional[bool] = None
+    score: Optional[int] = None
+    error: Optional[str] = None
+
+
+@router.get("/api/adapters", response_model=AdapterListResponse)
 def list_registered_adapters():
     return {"success": True, "adapters": adapter_registry.list_adapters()}
 
 
-@router.post("/api/adapters/draft", dependencies=[Depends(require_local_request)])
+@router.post(
+    "/api/adapters/draft",
+    dependencies=[Depends(require_local_request)],
+    response_model=AdapterDraftResponse,
+)
 def generate_adapter_draft(req: DraftAdapterRequest):
     res = adapter_registry.build_adapter_draft(
         adapter_id=req.adapter_id,
@@ -46,7 +116,7 @@ def generate_adapter_draft(req: DraftAdapterRequest):
     return res
 
 
-@router.get("/api/adapters/{adapter_id}")
+@router.get("/api/adapters/{adapter_id}", response_model=AdapterDetailEnvelopeResponse)
 def get_adapter_detail(adapter_id: str):
     item = adapter_registry.get_adapter_detail(adapter_id)
     if not item:
@@ -54,7 +124,11 @@ def get_adapter_detail(adapter_id: str):
     return {"success": True, "adapter": item}
 
 
-@router.post("/api/adapters/{adapter_id}", dependencies=[Depends(require_local_request)])
+@router.post(
+    "/api/adapters/{adapter_id}",
+    dependencies=[Depends(require_local_request)],
+    response_model=AdapterSaveResponse,
+)
 def save_adapter_definition(adapter_id: str, req: SaveAdapterYamlRequest):
     res = adapter_registry.save_adapter_yaml(adapter_id, req.raw_yaml)
     if not res.get("success"):
@@ -62,7 +136,11 @@ def save_adapter_definition(adapter_id: str, req: SaveAdapterYamlRequest):
     return res
 
 
-@router.delete("/api/adapters/{adapter_id}", dependencies=[Depends(require_local_request)])
+@router.delete(
+    "/api/adapters/{adapter_id}",
+    dependencies=[Depends(require_local_request)],
+    response_model=AdapterDeleteResponse,
+)
 def delete_adapter_spec(adapter_id: str):
     res = adapter_registry.delete_adapter(adapter_id)
     if not res.get("success"):
@@ -70,7 +148,11 @@ def delete_adapter_spec(adapter_id: str):
     return res
 
 
-@router.post("/api/adapters/{adapter_id}/test", dependencies=[Depends(require_local_request)])
+@router.post(
+    "/api/adapters/{adapter_id}/test",
+    dependencies=[Depends(require_local_request)],
+    response_model=AdapterTestResponse,
+)
 def test_adapter_against_local_dir(adapter_id: str, req: TestAdapterRequest):
     return adapter_registry.test_adapter_against_directory(
         adapter_id,

@@ -3,14 +3,10 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useLayoutEffect,
   useMemo,
-  useRef,
   useState,
-  type CSSProperties,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
 import {
   Check,
   ClipboardPaste,
@@ -19,6 +15,7 @@ import {
   Scissors,
   Trash2,
 } from "lucide-react";
+import { PopoverShell } from "../overlay/PopoverShell.js";
 
 const NON_TEXT_CONTEXT_INPUT_TYPES = new Set([
   "checkbox",
@@ -32,8 +29,6 @@ const NON_TEXT_CONTEXT_INPUT_TYPES = new Set([
   "range",
   "color",
 ]);
-
-const VIEWPORT_MARGIN = 8;
 
 export interface ContextMenuItem {
   type?: "item" | "divider" | "label";
@@ -75,11 +70,6 @@ interface ActiveMenu {
   y: number;
   items: readonly ContextMenuItem[];
   meta?: ContextMenuMeta;
-}
-
-interface MenuCoordinates {
-  left: number;
-  top: number;
 }
 
 type EditableElement = HTMLInputElement | HTMLTextAreaElement | HTMLElement;
@@ -424,13 +414,10 @@ const ContextMenuContext = createContext<ContextMenuContextValue | null>(null);
 
 export function ContextMenuProvider({ children }: { children: ReactNode }) {
   const [menu, setMenu] = useState<ActiveMenu | null>(null);
-  const [coordinates, setCoordinates] = useState<MenuCoordinates | null>(null);
   const [activeIndex, setActiveIndex] = useState(-1);
-  const menuRef = useRef<HTMLDivElement | null>(null);
 
   const closeMenu = useCallback(() => {
     setMenu(null);
-    setCoordinates(null);
     setActiveIndex(-1);
   }, []);
 
@@ -441,7 +428,6 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
       meta?: ContextMenuMeta,
     ) => {
       const { x, y } = resolveMenuPosition(eventOrPos);
-      setCoordinates(null);
       setActiveIndex(-1);
       setMenu({ x, y, items: items.slice(), meta });
     },
@@ -460,49 +446,12 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
     return indices;
   }, [menu]);
 
-  useLayoutEffect(() => {
-    if (!menu) return;
-    const el = menuRef.current;
-    const vw = typeof window !== "undefined" ? window.innerWidth : 0;
-    const vh = typeof window !== "undefined" ? window.innerHeight : 0;
-    if (!el) {
-      const left = Math.max(
-        VIEWPORT_MARGIN,
-        Math.min(menu.x, vw - VIEWPORT_MARGIN),
-      );
-      const top = Math.max(
-        VIEWPORT_MARGIN,
-        Math.min(menu.y, vh - VIEWPORT_MARGIN),
-      );
-      setCoordinates({ left, top });
-      return;
-    }
-    const rect = el.getBoundingClientRect();
-    const maxLeft = vw - rect.width - VIEWPORT_MARGIN;
-    const maxTop = vh - rect.height - VIEWPORT_MARGIN;
-    const left = Math.max(
-      VIEWPORT_MARGIN,
-      Math.min(menu.x, Math.max(VIEWPORT_MARGIN, maxLeft)),
-    );
-    const top = Math.max(
-      VIEWPORT_MARGIN,
-      Math.min(menu.y, Math.max(VIEWPORT_MARGIN, maxTop)),
-    );
-    setCoordinates({ left, top });
-  }, [menu]);
-
+  // Keyboard navigation + window blur dismissal.
+  // Deliberately does NOT listen to scroll events so unrelated scrolling
+  // (like TerminalPanel auto-scroll) or scrolling inside the menu never dismisses it.
   useEffect(() => {
     if (!menu) return;
 
-    const handlePointerDown = (event: PointerEvent): void => {
-      const target = event.target;
-      if (target instanceof Node && menuRef.current?.contains(target)) {
-        return;
-      }
-      closeMenu();
-    };
-    const handleScroll = (): void => closeMenu();
-    const handleResize = (): void => closeMenu();
     const handleBlur = (): void => closeMenu();
     const handleKeyDown = (event: KeyboardEvent): void => {
       switch (event.key) {
@@ -566,15 +515,9 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
       }
     };
 
-    document.addEventListener("pointerdown", handlePointerDown, true);
-    window.addEventListener("scroll", handleScroll, true);
-    window.addEventListener("resize", handleResize);
     window.addEventListener("blur", handleBlur);
     window.addEventListener("keydown", handleKeyDown);
     return () => {
-      document.removeEventListener("pointerdown", handlePointerDown, true);
-      window.removeEventListener("scroll", handleScroll, true);
-      window.removeEventListener("resize", handleResize);
       window.removeEventListener("blur", handleBlur);
       window.removeEventListener("keydown", handleKeyDown);
     };
@@ -589,146 +532,146 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
     [openMenu, closeMenu, menu],
   );
 
-  let portal: ReactNode = null;
-  if (typeof document !== "undefined" && menu) {
-    const style: CSSProperties = {
-      left: `${coordinates ? coordinates.left : menu.x}px`,
-      top: `${coordinates ? coordinates.top : menu.y}px`,
-    };
-    const hasHeader = Boolean(menu.meta?.title || menu.meta?.subtitle);
+  const menuPoint = useMemo(
+    () => (menu ? { x: menu.x, y: menu.y } : null),
+    [menu],
+  );
 
-    portal = createPortal(
-      <div
-        ref={menuRef}
-        role="menu"
-        aria-orientation="vertical"
-        aria-label={
-          typeof menu.meta?.title === "string" && menu.meta.title
-            ? menu.meta.title
-            : "Context menu"
-        }
-        data-context-menu="true"
-        data-context-menu-key={menu.meta?.key}
-        style={style}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-        }}
-        className="fixed z-[9990] max-h-[min(420px,calc(100vh-16px))] min-w-[188px] max-w-[280px] overflow-y-auto rounded-opt-lg bg-surface-2 p-1 text-ink-primary shadow-[var(--gab-shadow-modal)]"
-      >
-        {hasHeader ? (
-          <div className="px-2.5 py-1.5">
-            {menu.meta?.title ? (
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-primary">
-                {menu.meta.icon ? (
-                  <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center text-ink-muted">
-                    {menu.meta.icon}
-                  </span>
-                ) : null}
-                <span className="truncate">{menu.meta.title}</span>
-              </div>
-            ) : null}
-            {menu.meta?.subtitle ? (
-              <div className="mt-0.5 truncate text-xs text-ink-muted">
-                {menu.meta.subtitle}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-        {menu.items.map((item, index) => {
-          const itemType = item.type ?? "item";
-          const key = item.id ?? `${itemType}-${index}`;
-          if (itemType === "divider") {
-            return (
-              <div
-                key={key}
-                role="separator"
-                className="my-1 h-px bg-divider"
-              />
-            );
-          }
-          if (itemType === "label") {
-            return (
-              <div
-                key={key}
-                role="presentation"
-                className="px-2.5 py-1 text-xs font-medium uppercase tracking-wider text-ink-muted"
-              >
-                {item.label ?? ""}
-              </div>
-            );
-          }
-          const isDisabled = item.disabled === true;
-          const isActive = activeIndex === index && !isDisabled;
-          const baseClass =
-            "flex w-full items-center gap-2 rounded-opt-sm px-2.5 py-1.5 text-left text-xs transition-colors duration-100 select-none";
-          const stateClass = isDisabled
-            ? "cursor-not-allowed text-ink-muted"
-            : isActive
-              ? item.danger
-                ? "cursor-pointer bg-status-danger/15 text-status-danger"
-                : "cursor-pointer bg-accent-bg text-accent-fg"
-              : item.danger
-                ? "cursor-pointer text-status-danger hover:bg-status-danger/10"
-                : "cursor-pointer text-ink-secondary hover:bg-surface-hover hover:text-ink-primary";
-          return (
-            <button
-              key={key}
-              type="button"
-              role="menuitem"
-              disabled={isDisabled}
-              aria-disabled={isDisabled ? true : undefined}
-              data-active={isActive ? "true" : undefined}
-              data-context-menu-item={item.id ?? String(index)}
-              onMouseEnter={() => {
-                if (!isDisabled) setActiveIndex(index);
-              }}
-              onClick={(event) => {
-                event.stopPropagation();
-                if (isDisabled) return;
-                closeMenu();
-                item.onSelect?.();
-              }}
-              className={[baseClass, stateClass].filter(Boolean).join(" ")}
-            >
-              {item.icon ? (
-                <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center">
-                  {item.icon}
-                </span>
-              ) : item.checked ? (
-                <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              ) : (
-                <span
-                  className="inline-block h-3.5 w-3.5 shrink-0"
-                  aria-hidden="true"
-                />
-              )}
-              <span className="min-w-0 flex-1 truncate">
-                {item.label ?? ""}
-              </span>
-              {item.hint ? (
-                <span className="ml-auto shrink-0 font-mono text-xs text-ink-muted">
-                  {item.hint}
-                </span>
-              ) : null}
-              {item.checked && item.icon ? (
-                <Check
-                  className="h-3.5 w-3.5 shrink-0 text-accent-fg"
-                  aria-hidden="true"
-                />
-              ) : null}
-            </button>
-          );
-        })}
-      </div>,
-      document.body,
-    );
-  }
+  const hasHeader = Boolean(menu?.meta?.title || menu?.meta?.subtitle);
+  const ariaLabel =
+    typeof menu?.meta?.title === "string" && menu.meta.title
+      ? menu.meta.title
+      : "Context menu";
 
   return (
     <ContextMenuContext.Provider value={contextValue}>
       {children}
-      {portal}
+      <PopoverShell
+        open={menu !== null}
+        onClose={closeMenu}
+        point={menuPoint}
+        role="menu"
+        ariaLabel={ariaLabel}
+        minWidth={188}
+        className="max-h-[min(420px,calc(100dvh-16px))] max-w-[280px] p-1"
+      >
+        {menu ? (
+          <div
+            aria-orientation="vertical"
+            data-context-menu="true"
+            data-context-menu-key={menu.meta?.key}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+            }}
+          >
+            {hasHeader ? (
+              <div className="px-2.5 py-1.5">
+                {menu.meta?.title ? (
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-primary">
+                    {menu.meta.icon ? (
+                      <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center text-ink-muted">
+                        {menu.meta.icon}
+                      </span>
+                    ) : null}
+                    <span className="truncate">{menu.meta.title}</span>
+                  </div>
+                ) : null}
+                {menu.meta?.subtitle ? (
+                  <div className="mt-0.5 truncate text-xs text-ink-muted">
+                    {menu.meta.subtitle}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+            {menu.items.map((item, index) => {
+              const itemType = item.type ?? "item";
+              const key = item.id ?? `${itemType}-${index}`;
+              if (itemType === "divider") {
+                return (
+                  <div
+                    key={key}
+                    role="separator"
+                    className="my-1 h-px bg-divider"
+                  />
+                );
+              }
+              if (itemType === "label") {
+                return (
+                  <div
+                    key={key}
+                    role="presentation"
+                    className="px-2.5 py-1 text-xs font-medium uppercase tracking-wider text-ink-muted"
+                  >
+                    {item.label ?? ""}
+                  </div>
+                );
+              }
+              const isDisabled = item.disabled === true;
+              const isActive = activeIndex === index && !isDisabled;
+              const baseClass =
+                "flex w-full items-center gap-2 rounded-opt-sm px-2.5 py-1.5 text-left text-xs transition-colors duration-100 select-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ink-subtle";
+              const stateClass = isDisabled
+                ? "cursor-not-allowed text-ink-muted opacity-60"
+                : isActive
+                  ? item.danger
+                    ? "cursor-pointer bg-[var(--gab-status-danger-bg)] text-[var(--gab-status-danger-fg)]"
+                    : "cursor-pointer bg-accent-bg text-accent-fg"
+                  : item.danger
+                    ? "cursor-pointer text-[var(--gab-status-danger-fg)] hover:bg-[var(--gab-status-danger-bg)]"
+                    : "cursor-pointer text-ink-secondary hover:bg-surface-hover hover:text-ink-primary";
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="menuitem"
+                  disabled={isDisabled}
+                  aria-disabled={isDisabled ? true : undefined}
+                  data-active={isActive ? "true" : undefined}
+                  data-context-menu-item={item.id ?? String(index)}
+                  onMouseEnter={() => {
+                    if (!isDisabled) setActiveIndex(index);
+                  }}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (isDisabled) return;
+                    closeMenu();
+                    item.onSelect?.();
+                  }}
+                  className={[baseClass, stateClass].filter(Boolean).join(" ")}
+                >
+                  {item.icon ? (
+                    <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                      {item.icon}
+                    </span>
+                  ) : item.checked ? (
+                    <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <span
+                      className="inline-block h-3.5 w-3.5 shrink-0"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="min-w-0 flex-1 truncate">
+                    {item.label ?? ""}
+                  </span>
+                  {item.hint ? (
+                    <span className="ml-auto shrink-0 font-mono text-xs text-ink-muted">
+                      {item.hint}
+                    </span>
+                  ) : null}
+                  {item.checked && item.icon ? (
+                    <Check
+                      className="h-3.5 w-3.5 shrink-0 text-accent-fg"
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+      </PopoverShell>
     </ContextMenuContext.Provider>
   );
 }

@@ -75,7 +75,7 @@ class TestTrayAndSilentBackend(unittest.TestCase):
         queue = TaskQueueConfig(
             id="queue_daily_main",
             name="主序列",
-            steps=[SequenceStep(step_id="s1", tool_id="t1", enabled=True)],
+            steps=[SequenceStep(step_id="s1", tool_id="t1")],
         )
         sched = ScheduleItem(id="sc1", name="凌晨四点半", enabled=True, target_type="queue", target_id="queue_daily_main")
         config_manager.config.tools = [tool]

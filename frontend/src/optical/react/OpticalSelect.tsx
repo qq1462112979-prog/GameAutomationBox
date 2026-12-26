@@ -29,6 +29,8 @@ export interface OpticalSelectProps<T extends string = string> {
   mono?: boolean;
   /** `field` uses rounded-opt-md + optical prism hover; `pill` uses a compact rounded-full button without prism. */
   variant?: 'field' | 'pill';
+  /** Surface elevation of the trigger: `z2` (default) sits on Z1 panels; `z3` sits on Z2 modals/subpanels. */
+  surface?: 'z2' | 'z3';
   size?: 'xs' | 'sm' | 'md';
   /** `right` aligns the menu to the trigger's right edge while clamping inside the viewport. */
   align?: 'left' | 'right';
@@ -47,6 +49,8 @@ interface MenuPosition {
 
 const VIEWPORT_MARGIN = 8;
 const TRIGGER_GAP = 6;
+const MENU_PADDING_Y = 12;
+const MAX_MENU_HEIGHT = 256;
 
 /**
  * Anchored floating combobox / listbox select backed by `.optical-popover`.
@@ -68,6 +72,7 @@ export function OpticalSelect<T extends string = string>({
   disabled = false,
   mono = false,
   variant = 'field',
+  surface = 'z2',
   size = 'sm',
   align = 'left',
   minMenuWidth,
@@ -77,6 +82,7 @@ export function OpticalSelect<T extends string = string>({
   const listboxId = `optical-select-${useId().replace(/:/g, '')}`;
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
   const optionRefs = useRef<Array<HTMLDivElement | null>>([]);
 
   const [open, setOpen] = useState(false);
@@ -109,12 +115,12 @@ export function OpticalSelect<T extends string = string>({
     const rect = trigger.getBoundingClientRect();
     const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
     const vh = window.innerHeight || document.documentElement.clientHeight || 768;
-    const menu = menuRef.current;
+    const list = listRef.current;
 
-    const fallbackHeight = Math.min(Math.max(options.length, 1), 8) * 30 + 12;
-    const naturalHeight = menu
-      ? Math.max(menu.scrollHeight, menu.offsetHeight) || fallbackHeight
-      : fallbackHeight;
+    const fallbackHeight = Math.min(Math.max(options.length, 1), 8) * 30 + MENU_PADDING_Y;
+    const listScrollHeight = list ? list.scrollHeight : 0;
+    const naturalHeight =
+      listScrollHeight > 0 ? listScrollHeight + MENU_PADDING_Y : fallbackHeight;
     const desiredWidth = Math.max(rect.width, minMenuWidth ?? 0);
     const width = Math.min(desiredWidth, Math.max(120, vw - VIEWPORT_MARGIN * 2));
 
@@ -132,7 +138,7 @@ export function OpticalSelect<T extends string = string>({
       fitsBelow || (!fitsAbove && spaceBelow >= spaceAbove) ? 'bottom' : 'top';
 
     const available = placement === 'bottom' ? spaceBelow : spaceAbove;
-    const maxHeight = Math.max(48, Math.min(naturalHeight, Math.floor(available)));
+    const maxHeight = Math.max(48, Math.min(MAX_MENU_HEIGHT, Math.floor(available)));
     const visibleHeight = Math.min(naturalHeight, maxHeight);
 
     let top =
@@ -221,6 +227,7 @@ export function OpticalSelect<T extends string = string>({
       ro = new ResizeObserver(schedule);
       if (trigger) ro.observe(trigger);
       if (menu) ro.observe(menu);
+      if (listRef.current) ro.observe(listRef.current);
     }
 
     return () => {
@@ -326,18 +333,20 @@ export function OpticalSelect<T extends string = string>({
 
   const sizeClass =
     size === 'xs'
-      ? 'px-2 py-0.5 text-[10px]'
+      ? 'h-6 px-2 text-[10px]'
       : size === 'md'
-        ? 'px-3 py-1.5 text-xs'
-        : 'px-2.5 py-1 text-xs';
+        ? 'h-8 px-3 text-[13px]'
+        : 'h-7 px-2.5 text-xs';
+
+  const surfaceBg = surface === 'z3' ? 'bg-surface-3' : 'bg-surface-2';
 
   const variantClass =
     variant === 'pill'
-      ? 'rounded-full bg-surface-2 text-ink-primary hover:bg-surface-3'
-      : 'optical-prism prism-hover rounded-opt-md bg-surface-2 text-ink-primary hover:bg-surface-3';
+      ? `rounded-full ${surfaceBg} text-ink-primary hover:bg-surface-3`
+      : `optical-prism prism-hover ${open ? 'prism-active' : ''} rounded-opt-md ${surfaceBg} text-ink-primary`;
 
   const triggerClasses = [
-    'inline-flex items-center justify-between gap-2 whitespace-nowrap font-medium cursor-pointer transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50',
+    'inline-flex items-center justify-between gap-2 whitespace-nowrap font-medium leading-none cursor-pointer transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50',
     mono ? 'font-mono' : '',
     sizeClass,
     variantClass,
@@ -411,11 +420,12 @@ export function OpticalSelect<T extends string = string>({
               style={menuStyle}
             >
               <div
+                ref={listRef}
                 className="overflow-y-auto optical-thin-scroll space-y-0.5"
                 style={{
                   maxHeight: menuPos
-                    ? `${Math.max(48, Math.min(240, menuPos.maxHeight - 12))}px`
-                    : '240px',
+                    ? `${Math.max(36, menuPos.maxHeight - MENU_PADDING_Y)}px`
+                    : `${MAX_MENU_HEIGHT - MENU_PADDING_Y}px`,
                 }}
               >
               {options.map((option, index) => {

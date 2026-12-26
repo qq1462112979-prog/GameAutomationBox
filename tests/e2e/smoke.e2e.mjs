@@ -108,17 +108,22 @@ suite("GAB Frontend E2E Smoke", () => {
 
         await page.goto(`${baseUrl}/`, { waitUntil: "domcontentloaded" });
         await page.waitForSelector("#optical-viewport", { state: "visible" });
-        await page.waitForSelector('[data-testid="gab-diagnostics-rail"]', { state: "visible" });
+        await page.waitForSelector('aside[aria-label="右侧诊断与监控"]', { state: "visible" });
         await page.waitForFunction(() => {
-            const status = document.querySelector('[data-testid="gab-topbar"] [role="status"]');
-            return Boolean(status && (status.textContent || "").includes("服务在线"));
+            const topbar = document.querySelector('[data-testid="gab-topbar"]');
+            return topbar?.getAttribute("data-connection-state") === "connected";
         }, { timeout: 15000 });
+        const onlineStatusVisible = await page.evaluate(() => {
+            const topbar = document.querySelector('[data-testid="gab-topbar"]');
+            return Boolean(topbar?.querySelector('[role="status"]'));
+        });
+        assert.equal(onlineStatusVisible, false, "Online TopBar intentionally hides [role=status]");
 
-        const nav = page.locator('[data-testid="gab-left-nav"]');
+        const nav = page.locator('[data-testid="gab-topbar"] nav[aria-label="主导航"]');
         const views = [
             { label: "任务序列", testId: "view-dashboard" },
             { label: "脚本库", testId: "view-tools" },
-            { label: "WebUI 接管", testId: "view-webui" },
+            { label: "WebUI", testId: "view-webui" },
             { label: "全局设置", testId: "view-settings" },
         ];
         for (const view of views) {
@@ -144,9 +149,16 @@ suite("GAB Frontend E2E Smoke", () => {
             return txt.includes("实时已连接") || txt.includes("轮询");
         }, { timeout: 15000 });
 
-        for (const tab of ["processes", "terminal", "schedules", "overview"]) {
-            await page.click(`[data-mpage="${tab}"]`);
-            await page.waitForSelector(`[data-testid="mobile-page-${tab}"]`, { state: "visible" });
+        const mobileNav = page.locator('[data-testid="mobile-bottom-nav"]');
+        const mobileTabs = [
+            { tab: "processes", label: "进程" },
+            { tab: "terminal", label: "终端" },
+            { tab: "schedules", label: "定时" },
+            { tab: "overview", label: "总览" },
+        ];
+        for (const item of mobileTabs) {
+            await mobileNav.locator("button", { hasText: item.label }).click();
+            await page.waitForSelector(`[data-testid="mobile-page-${item.tab}"]`, { state: "visible" });
         }
 
         assert.deepEqual(pageErrors, [], `移动端 /m 出现未捕获页面错误:\n${pageErrors.join("\n")}`);
@@ -172,12 +184,16 @@ suite("GAB Frontend E2E Smoke", () => {
 
         await page.goto(`${baseUrl}/`, { waitUntil: "domcontentloaded" });
         await page.waitForFunction(() => {
-            const status = document.querySelector('[data-testid="gab-topbar"] [role="status"]');
-            return (status?.textContent || "").includes("轮询");
+            const topbar = document.querySelector('[data-testid="gab-topbar"]');
+            const status = topbar?.querySelector('[role="status"]');
+            return (
+                topbar?.getAttribute("data-connection-state") === "polling" &&
+                (status?.textContent || "").includes("轮询")
+            );
         }, { timeout: 15000 });
         assert.ok(pollHits >= 1, `期望触发至少 1 次 /api/events/poll 降级轮询，实际为 ${pollHits}`);
 
-        await page.click('[data-testid="gab-left-nav"] button:has-text("脚本库")');
+        await page.click('[data-testid="gab-topbar"] nav[aria-label="主导航"] button:has-text("脚本库")');
         await page.waitForSelector('[data-testid="view-tools"]', { state: "visible" });
         assert.deepEqual(pageErrors, [], `WS 降级轮询期间出现未捕获页面错误:\n${pageErrors.join("\n")}`);
         await context.close();

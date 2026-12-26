@@ -10,11 +10,22 @@ import type {
   SelfUpdateStatus,
   ToolConfig,
 } from "../api/types.js";
+import { ConfirmProvider, ToastProvider } from "../components/overlay/index.js";
 import { AdapterCenterTab } from "../components/settings/AdapterCenterTab.js";
 import { GeneralSettingsTab } from "../components/settings/GeneralSettingsTab.js";
 import { RemotePortalTab } from "../components/settings/RemotePortalTab.js";
 import { WebuiView } from "../components/webui/WebuiView.js";
 import { OpticalProvider, type OpticalConfig } from "../optical/react/index.js";
+import {
+  applyAppStateConfig,
+  applyRuntimeSnapshot,
+  resetConfigStore,
+  resetLogStore,
+  resetProcessMonitorStore,
+  resetRuntimeStore,
+  resetUiStore,
+  wsBridge,
+} from "../store/index.js";
 
 const apiMock = vi.hoisted(() => {
   class ApiError extends Error {
@@ -28,9 +39,10 @@ const apiMock = vi.hoisted(() => {
   }
 
   const fns = {
+    apiGet: vi.fn(),
+    apiFetch: vi.fn(),
     takeoverToolWeb: vi.fn(),
     stopToolWebService: vi.fn(),
-    apiGet: vi.fn(),
     applySelfUpdate: vi.fn(),
     checkSelfUpdate: vi.fn(),
     exitApp: vi.fn(),
@@ -79,48 +91,46 @@ const tauriMock = vi.hoisted(() => ({
   closeChildWebview: vi.fn(),
 }));
 
-const storeMock = vi.hoisted(() => ({
-  state: undefined as unknown as AppStatePayload,
-  selfUpdate: null as SelfUpdateStatus | null,
-  toast: vi.fn(),
-  refreshState: vi.fn(async () => undefined),
-}));
-
-vi.mock("../api/client.js", () => ({
-  ApiError: apiMock.ApiError,
-  takeoverToolWeb: apiMock.takeoverToolWeb,
-  stopToolWebService: apiMock.stopToolWebService,
-  apiGet: apiMock.apiGet,
-  applySelfUpdate: apiMock.applySelfUpdate,
-  checkSelfUpdate: apiMock.checkSelfUpdate,
-  exitApp: apiMock.exitApp,
-  exitGab: apiMock.exitGab,
-  fetchGameProcesses: apiMock.fetchGameProcesses,
-  fetchSelfUpdateStatus: apiMock.fetchSelfUpdateStatus,
-  openExternalUrl: apiMock.openExternalUrl,
-  pickDialogPath: apiMock.pickDialogPath,
-  saveGlobalSettings: apiMock.saveGlobalSettings,
-  getTrayStatus: apiMock.getTrayStatus,
-  notifyTray: apiMock.notifyTray,
-  restartGabBackend: apiMock.restartGabBackend,
-  getWindowMonitors: apiMock.getWindowMonitors,
-  getGameIconUrl: apiMock.getGameIconUrl,
-  getToolIconUrl: apiMock.getToolIconUrl,
-  openLocalToolsFolder: apiMock.openLocalToolsFolder,
-  allowRemoteFirewall: apiMock.allowRemoteFirewall,
-  createRemotePairingQr: apiMock.createRemotePairingQr,
-  generateRemotePin: apiMock.generateRemotePin,
-  getRemoteInfo: apiMock.getRemoteInfo,
-  logoutRemote: apiMock.logoutRemote,
-  restartRemoteServer: apiMock.restartRemoteServer,
-  saveRemoteConfig: apiMock.saveRemoteConfig,
-  createAdapterDraft: apiMock.createAdapterDraft,
-  deleteAdapter: apiMock.deleteAdapter,
-  getAdapterDetail: apiMock.getAdapterDetail,
-  getAdapters: apiMock.getAdapters,
-  saveAdapterYaml: apiMock.saveAdapterYaml,
-  testAdapter: apiMock.testAdapter,
-}));
+vi.mock("../api/client.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../api/client.js")>();
+  return {
+    ...actual,
+    ApiError: apiMock.ApiError,
+    apiGet: apiMock.apiGet,
+    apiFetch: apiMock.apiFetch,
+    takeoverToolWeb: apiMock.takeoverToolWeb,
+    stopToolWebService: apiMock.stopToolWebService,
+    applySelfUpdate: apiMock.applySelfUpdate,
+    checkSelfUpdate: apiMock.checkSelfUpdate,
+    exitApp: apiMock.exitApp,
+    exitGab: apiMock.exitGab,
+    fetchGameProcesses: apiMock.fetchGameProcesses,
+    fetchSelfUpdateStatus: apiMock.fetchSelfUpdateStatus,
+    openExternalUrl: apiMock.openExternalUrl,
+    pickDialogPath: apiMock.pickDialogPath,
+    saveGlobalSettings: apiMock.saveGlobalSettings,
+    getTrayStatus: apiMock.getTrayStatus,
+    notifyTray: apiMock.notifyTray,
+    restartGabBackend: apiMock.restartGabBackend,
+    getWindowMonitors: apiMock.getWindowMonitors,
+    getGameIconUrl: apiMock.getGameIconUrl,
+    getToolIconUrl: apiMock.getToolIconUrl,
+    openLocalToolsFolder: apiMock.openLocalToolsFolder,
+    allowRemoteFirewall: apiMock.allowRemoteFirewall,
+    createRemotePairingQr: apiMock.createRemotePairingQr,
+    generateRemotePin: apiMock.generateRemotePin,
+    getRemoteInfo: apiMock.getRemoteInfo,
+    logoutRemote: apiMock.logoutRemote,
+    restartRemoteServer: apiMock.restartRemoteServer,
+    saveRemoteConfig: apiMock.saveRemoteConfig,
+    createAdapterDraft: apiMock.createAdapterDraft,
+    deleteAdapter: apiMock.deleteAdapter,
+    getAdapterDetail: apiMock.getAdapterDetail,
+    getAdapters: apiMock.getAdapters,
+    saveAdapterYaml: apiMock.saveAdapterYaml,
+    testAdapter: apiMock.testAdapter,
+  };
+});
 
 vi.mock("../lib/tauri.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/tauri.js")>();
@@ -133,15 +143,6 @@ vi.mock("../lib/tauri.js", async (importOriginal) => {
     closeChildWebview: tauriMock.closeChildWebview,
   };
 });
-
-vi.mock("../store/realtimeStore.js", () => ({
-  useGabStore: () => ({
-    state: storeMock.state,
-    selfUpdate: storeMock.selfUpdate,
-    refreshState: storeMock.refreshState,
-  }),
-  useGabToast: () => storeMock.toast,
-}));
 
 const OPTICAL_DEFAULTS: OpticalConfig = {
   theme: "oled",
@@ -160,6 +161,7 @@ const OPTICAL_ATTRS = [
 ];
 
 const GENERIC_YAML = "adapter_id: generic\nname: 通用适配器\n";
+const BUILTIN_OVERRIDE_YAML = "adapter_id: maa\nname: MAA 内置覆写\n";
 const CUSTOM_YAML = "adapter_id: my_script\nname: 我的脚本\n";
 
 function clearOpticalAttrs(): void {
@@ -168,12 +170,27 @@ function clearOpticalAttrs(): void {
   }
 }
 
-function renderWithOptical(ui: ReactNode) {
+function resetAllStores(): void {
+  wsBridge.stop();
+  resetConfigStore();
+  resetRuntimeStore();
+  resetLogStore();
+  resetProcessMonitorStore();
+  resetUiStore();
+}
+
+function renderWithProviders(ui: ReactNode) {
   return render(
     <OpticalProvider defaults={OPTICAL_DEFAULTS} storageKey="gab-phase2c-test-optical">
-      {ui}
+      <ToastProvider>
+        <ConfirmProvider>{ui}</ConfirmProvider>
+      </ToastProvider>
     </OpticalProvider>,
   );
+}
+
+function getToastRegion(): HTMLElement {
+  return screen.getByRole("region", { name: "系统通知" });
 }
 
 function makeTool(overrides: Partial<ToolConfig> = {}): ToolConfig {
@@ -215,6 +232,16 @@ function makeState(options: StateOptions = {}): AppStatePayload {
     logs: [],
     tray_status: { supported: false, active: false },
   };
+}
+
+let seededPayload: AppStatePayload = makeState();
+let mockAdaptersList: AdapterSummaryItem[] = [];
+
+function seedStores(options: StateOptions = {}): AppStatePayload {
+  seededPayload = makeState(options);
+  applyAppStateConfig(seededPayload);
+  applyRuntimeSnapshot(seededPayload);
+  return seededPayload;
 }
 
 function makeRemoteInfo(overrides: Partial<RemoteInfoResponse> = {}): RemoteInfoResponse {
@@ -265,6 +292,9 @@ function makeAdapterSummary(
     web_launch_mode: "",
     web_single_instance: false,
     is_builtin: true,
+    is_user_override: false,
+    is_deletable: false,
+    delete_action: "none",
     ...overrides,
   };
 }
@@ -294,11 +324,35 @@ beforeEach(() => {
   document.getElementById("optical-viewport")?.remove();
 
   apiMock.resetAll();
-  storeMock.state = makeState();
-  storeMock.selfUpdate = null;
-  storeMock.toast.mockReset();
-  storeMock.refreshState.mockReset();
-  storeMock.refreshState.mockResolvedValue(undefined);
+  resetAllStores();
+  seedStores();
+
+  mockAdaptersList = [makeAdapterSummary()];
+
+  apiMock.apiGet.mockImplementation(async (path: unknown) => {
+    const url = String(path);
+    if (url.startsWith("/api/adapters")) {
+      return { success: true, adapters: mockAdaptersList };
+    }
+    if (url.startsWith("/api/state")) {
+      return seededPayload;
+    }
+    if (url.startsWith("/api/system/self-update/status")) {
+      return makeSelfUpdateStatus();
+    }
+    if (url.startsWith("/api/system/instance-info")) {
+      return {
+        pid: 4242,
+        base_dir: "/srv/gab",
+        is_admin: true,
+        web_exists: true,
+        running_tools_count: 0,
+        queue_running: false,
+      };
+    }
+    return { success: true };
+  });
+  apiMock.apiFetch.mockResolvedValue({ success: true });
 
   tauriMock.canUseNativeChildWebview.mockReset();
   tauriMock.canUseNativeChildWebview.mockReturnValue(false);
@@ -356,12 +410,13 @@ beforeEach(() => {
   apiMock.allowRemoteFirewall.mockResolvedValue({ success: true, message: "已放行" });
   apiMock.restartRemoteServer.mockResolvedValue({ success: true, message: "已重启" });
 
-  apiMock.getAdapters.mockResolvedValue({
+  apiMock.getAdapters.mockImplementation(async () => ({
     success: true,
-    adapters: [makeAdapterSummary()],
-  });
+    adapters: mockAdaptersList,
+  }));
   apiMock.getAdapterDetail.mockImplementation(async (adapterId: unknown) => {
-    if (String(adapterId) === "my_script") {
+    const id = String(adapterId);
+    if (id === "my_script") {
       return {
         success: true,
         adapter: {
@@ -369,10 +424,31 @@ beforeEach(() => {
           name: "我的脚本",
           version: "1.0.0",
           is_builtin: false,
+          is_user_override: false,
+          is_deletable: true,
+          delete_action: "delete",
           execution_mode: "cli",
           takeover_mode: "none",
           _file_path: "data/adapters/my_script.yml",
           _raw_yaml: CUSTOM_YAML,
+        },
+      };
+    }
+    if (id === "maa") {
+      return {
+        success: true,
+        adapter: {
+          adapter_id: "maa",
+          name: "MAA 助手",
+          version: "2.0.0",
+          is_builtin: true,
+          is_user_override: true,
+          is_deletable: true,
+          delete_action: "reset",
+          execution_mode: "cli",
+          takeover_mode: "none",
+          _file_path: "data/adapters/maa.yml",
+          _raw_yaml: BUILTIN_OVERRIDE_YAML,
         },
       };
     }
@@ -383,6 +459,9 @@ beforeEach(() => {
         name: "通用适配器",
         version: "1.0.0",
         is_builtin: true,
+        is_user_override: false,
+        is_deletable: false,
+        delete_action: "none",
         execution_mode: "cli",
         takeover_mode: "none",
         _file_path: "(builtin)",
@@ -401,6 +480,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  resetAllStores();
   vi.clearAllMocks();
   vi.restoreAllMocks();
   window.localStorage.clear();
@@ -410,7 +490,7 @@ afterEach(() => {
 
 describe("WebuiView", () => {
   it("starts on the blank launcher tab with only WebUI-capable tool cards and no 显示全部脚本 button", () => {
-    storeMock.state = makeState({
+    seedStores({
       tools: [
         makeTool({
           id: "t-web",
@@ -421,7 +501,7 @@ describe("WebuiView", () => {
       ],
     });
 
-    render(<WebuiView />);
+    renderWithProviders(<WebuiView />);
 
     expect(screen.getByRole("tab", { name: "空白标签页" })).toHaveAttribute(
       "aria-selected",
@@ -439,7 +519,7 @@ describe("WebuiView", () => {
   });
 
   it("takes over a WebUI-capable tool and renders an iframe in browser mode", async () => {
-    storeMock.state = makeState({
+    seedStores({
       tools: [
         makeTool({
           id: "t-web",
@@ -459,20 +539,19 @@ describe("WebuiView", () => {
       message: "WebUI 已接管",
     });
 
-    render(<WebuiView />);
-
-    expect(screen.getByRole("tab", { name: "空白标签页" })).toBeInTheDocument();
-    expect(screen.getByText("WebUI 脚本")).toBeInTheDocument();
-    expect(screen.queryByText("普通脚本")).not.toBeInTheDocument();
-    expect(screen.queryByText("显示全部脚本")).not.toBeInTheDocument();
+    renderWithProviders(<WebuiView />);
 
     fireEvent.click(screen.getByRole("button", { name: "打开页签" }));
 
+    const webuiTablist = screen.getByRole("tablist", { name: "WebUI 标签页" });
+    expect(webuiTablist).toHaveAttribute("data-variant", "browser");
     const toolTab = await screen.findByRole("tab", { name: /WebUI 脚本/ });
     expect(toolTab).toHaveAttribute("aria-selected", "true");
-    expect(
-      screen.getByRole("button", { name: "关闭 WebUI 脚本" }),
-    ).toBeInTheDocument();
+    const closeTabBtn = screen.getByRole("button", { name: "关闭 WebUI 脚本" });
+    expect(closeTabBtn).toBeInTheDocument();
+    expect(closeTabBtn.closest(".gab-browser-tab")).toBe(
+      toolTab.closest(".gab-browser-tab"),
+    );
 
     const takeoverButton = await screen.findByRole("button", {
       name: "接管 / 启动 WebUI",
@@ -494,13 +573,9 @@ describe("WebuiView", () => {
     expect(iframe).toHaveAttribute("src", "http://127.0.0.1:8080");
     expect(screen.getByText("服务在线")).toBeInTheDocument();
     expect(screen.getByText("GAB 托管")).toBeInTheDocument();
-    expect(storeMock.refreshState).toHaveBeenCalledTimes(1);
-    expect(storeMock.toast).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: "success",
-        title: "WebUI 已就绪",
-      }),
-    );
+    await waitFor(() => {
+      expect(getToastRegion()).toHaveTextContent("WebUI 已就绪");
+    });
   });
 
   it("stops the Web service for the active tool", async () => {
@@ -509,7 +584,7 @@ describe("WebuiView", () => {
       name: "WebUI 脚本",
       web_ui_url: "http://127.0.0.1:8080",
     });
-    storeMock.state = makeState({
+    seedStores({
       tools: [tool],
       runningTools: {
         "t-web": {
@@ -521,7 +596,7 @@ describe("WebuiView", () => {
       },
     });
 
-    render(<WebuiView />);
+    renderWithProviders(<WebuiView />);
     fireEvent.click(screen.getByRole("button", { name: "打开页签" }));
 
     expect(await screen.findByText("服务在线")).toBeInTheDocument();
@@ -532,19 +607,13 @@ describe("WebuiView", () => {
     await waitFor(() => {
       expect(apiMock.stopToolWebService).toHaveBeenCalledWith("t-web");
     });
-    expect(tauriMock.closeChildWebview).toHaveBeenCalled();
     await waitFor(() => {
-      expect(storeMock.toast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: "success",
-          title: "已停止 Web 服务",
-        }),
-      );
+      expect(getToastRegion()).toHaveTextContent("已停止 Web 服务");
     });
   });
 
   it("renders the embed-blocked notice with block_reason instead of an iframe", async () => {
-    storeMock.state = makeState({
+    seedStores({
       tools: [
         makeTool({
           id: "t-web",
@@ -563,7 +632,7 @@ describe("WebuiView", () => {
       message: "服务禁止内嵌",
     });
 
-    render(<WebuiView />);
+    renderWithProviders(<WebuiView />);
     fireEvent.click(screen.getByRole("button", { name: "拉起并接管" }));
 
     expect(await screen.findByText("目标服务禁止内嵌")).toBeInTheDocument();
@@ -597,7 +666,7 @@ describe("WebuiView", () => {
     document.body.appendChild(viewport);
 
     tauriMock.canUseNativeChildWebview.mockReturnValue(true);
-    storeMock.state = makeState({
+    seedStores({
       tools: [
         makeTool({
           id: "t-web",
@@ -614,7 +683,7 @@ describe("WebuiView", () => {
       embeddable: true,
     });
 
-    const { unmount } = render(<WebuiView />);
+    const { unmount } = renderWithProviders(<WebuiView />);
     fireEvent.click(screen.getByRole("button", { name: "拉起并接管" }));
 
     await waitFor(() => {
@@ -633,10 +702,8 @@ describe("WebuiView", () => {
       await screen.findByText("原生 Tauri WebView 已挂载 (http://127.0.0.1:8080)"),
     ).toBeInTheDocument();
     expect(document.querySelector("iframe")).toBeNull();
-    await waitFor(() => {
-      expect(tauriMock.setChildWebviewVisible).toHaveBeenCalledWith(true);
-    });
 
+    tauriMock.setChildWebviewVisible.mockClear();
     viewport.setAttribute("inert", "");
     await waitFor(() => {
       expect(tauriMock.setChildWebviewVisible).toHaveBeenCalledWith(false);
@@ -656,20 +723,20 @@ describe("WebuiView", () => {
 });
 
 describe("GeneralSettingsTab", () => {
-  it("updates document optical attributes when switching 4D controls", async () => {
-    renderWithOptical(<GeneralSettingsTab />);
+  it("updates document optical attributes across all 4 upstream Optical Lens 4D controls", async () => {
+    renderWithProviders(<GeneralSettingsTab />);
 
     await waitFor(() => {
       expect(document.documentElement.getAttribute("data-theme")).toBe("oled");
     });
     expect(document.documentElement.getAttribute("data-prism")).toBe("apo");
 
-    const themeGroup = screen.getByRole("radiogroup", { name: "表面阶梯" });
+    const themeGroup = screen.getByRole("radiogroup", { name: "表面阶梯主题" });
     expect(within(themeGroup).getAllByRole("radio")).toHaveLength(4);
     const themePresets = [
-      { label: "Obsidian 暗色", theme: "deep-cyan" },
+      { label: "Deep Cyan", theme: "deep-cyan" },
       { label: "Eclipse Red", theme: "eclipse-red" },
-      { label: "Alabaster 亮色", theme: "white" },
+      { label: "Optical White", theme: "white" },
       { label: "OLED 纯黑", theme: "oled" },
     ] as const;
     for (const preset of themePresets) {
@@ -682,35 +749,39 @@ describe("GeneralSettingsTab", () => {
       ).toHaveAttribute("aria-checked", "true");
     }
 
-    const fontGroup = screen.getByRole("radiogroup", { name: "字体体系" });
-    fireEvent.click(within(fontGroup).getByRole("radio", { name: "Inter" }));
+    const prismGroup = screen.getByRole("tablist", { name: "棱镜色散模式" });
+    fireEvent.click(within(prismGroup).getByRole("tab", { name: "全光谱棱镜" }));
+    await waitFor(() => {
+      expect(document.documentElement.getAttribute("data-prism")).toBe("on");
+    });
+
+    const ambientGroup = screen.getByRole("tablist", { name: "环境光晕渲染" });
+    fireEvent.click(within(ambientGroup).getByRole("tab", { name: "常驻流光" }));
+    await waitFor(() => {
+      expect(document.documentElement.getAttribute("data-ambient")).toBe("on");
+    });
+
+    const fontGroup = screen.getByRole("tablist", { name: "字体体系" });
+    fireEvent.click(within(fontGroup).getByRole("tab", { name: "Inter" }));
     await waitFor(() => {
       expect(document.documentElement.getAttribute("data-font")).toBe("inter");
     });
 
+    const motionGroup = screen.getByRole("tablist", { name: "动效与减弱视觉" });
     expect(
-      screen.queryByRole("radiogroup", { name: "APO 色散" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("radiogroup", { name: "环境光晕" }),
-    ).not.toBeInTheDocument();
-
-    const motionGroup = screen.getByRole("radiogroup", { name: "界面动效" });
-    expect(
-      within(motionGroup).getByRole("radio", { name: "标准" }),
-    ).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(within(motionGroup).getByRole("radio", { name: "减弱" }));
+      within(motionGroup).getByRole("tab", { name: "标准" }),
+    ).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(within(motionGroup).getByRole("tab", { name: "减弱" }));
     await waitFor(() => {
       expect(document.documentElement.getAttribute("data-optical-reduced")).toBe("true");
     });
     expect(
-      within(motionGroup).getByRole("radio", { name: "减弱" }),
-    ).toHaveAttribute("aria-checked", "true");
-    expect(document.documentElement.getAttribute("data-prism")).toBe("apo");
+      within(motionGroup).getByRole("tab", { name: "减弱" }),
+    ).toHaveAttribute("aria-selected", "true");
   });
 
   it("saves toggled general settings and surfaces the autostart_sync warning", async () => {
-    storeMock.state = makeState({
+    seedStores({
       settings: {
         close_to_tray_behavior: "ask",
         start_minimized_to_tray: false,
@@ -726,7 +797,7 @@ describe("GeneralSettingsTab", () => {
       };
     });
 
-    renderWithOptical(<GeneralSettingsTab />);
+    renderWithProviders(<GeneralSettingsTab />);
 
     const startMinimized = screen.getByRole("switch", {
       name: "启动时自动隐藏至托盘",
@@ -742,37 +813,36 @@ describe("GeneralSettingsTab", () => {
     fireEvent.click(autoStart);
     expect(autoStart).toHaveAttribute("aria-checked", "true");
 
-    fireEvent.click(screen.getByRole("button", { name: "保存通用设置" }));
+    expect(
+      screen.queryByRole("button", { name: "保存通用设置" }),
+    ).not.toBeInTheDocument();
 
-    await waitFor(() => {
-      expect(apiMock.saveGlobalSettings).toHaveBeenCalledTimes(1);
-    });
-    const saved = apiMock.saveGlobalSettings.mock.calls[0]?.[0] as GlobalPresetSettings;
-    expect(saved).toMatchObject({
-      start_minimized_to_tray: true,
-      auto_start_on_boot: true,
-      close_to_tray_behavior: "ask",
-    });
+    await waitFor(
+      () => {
+        const calls = apiMock.saveGlobalSettings.mock.calls;
+        expect(calls.length).toBeGreaterThan(0);
+        const saved = calls[calls.length - 1]?.[0] as GlobalPresetSettings;
+        expect(saved).toMatchObject({
+          start_minimized_to_tray: true,
+          auto_start_on_boot: true,
+          close_to_tray_behavior: "ask",
+        });
+      },
+      { timeout: 2000 },
+    );
 
     expect(
       await screen.findByText("开机自启动同步失败：schtasks 拒绝访问"),
     ).toBeInTheDocument();
     await waitFor(() => {
-      expect(storeMock.toast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: "warning",
-          title: "设置已保存，但开机自启动同步失败",
-          description: "schtasks 拒绝访问",
-        }),
-      );
+      expect(getToastRegion()).toHaveTextContent("设置已保存，但开机自启动同步失败");
+      expect(getToastRegion()).toHaveTextContent("schtasks 拒绝访问");
     });
-    expect(storeMock.refreshState).toHaveBeenCalled();
     expect(apiMock.getTrayStatus).toHaveBeenCalled();
   });
 
-  it("checks for self-updates and confirms before exiting the app", async () => {
-    const closeSpy = vi.spyOn(window, "close").mockImplementation(() => undefined);
-    storeMock.state = makeState({
+  it("checks for self-updates and confirms via ConfirmProvider before exiting the app", async () => {
+    seedStores({
       settings: { close_to_tray_behavior: "ask" },
     });
     apiMock.checkSelfUpdate.mockResolvedValue({
@@ -786,7 +856,7 @@ describe("GeneralSettingsTab", () => {
       release_notes: "修复若干问题",
     });
 
-    renderWithOptical(<GeneralSettingsTab />);
+    renderWithProviders(<GeneralSettingsTab />);
 
     fireEvent.click(screen.getByRole("button", { name: "检查更新" }));
 
@@ -794,35 +864,31 @@ describe("GeneralSettingsTab", () => {
       expect(apiMock.checkSelfUpdate).toHaveBeenCalledWith(true);
     });
     expect(await screen.findByText("v0.8.0")).toBeInTheDocument();
-    expect(screen.getByText("发现新版本")).toBeInTheDocument();
     expect(screen.getByText("修复若干问题")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "立即更新" })).toBeEnabled();
     await waitFor(() => {
-      expect(storeMock.toast).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "success", title: "发现新版本" }),
-      );
+      expect(getToastRegion()).toHaveTextContent("发现新版本");
     });
 
     fireEvent.click(screen.getByRole("button", { name: "彻底退出 GAB" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(
       within(dialog).getByRole("heading", { name: "彻底退出 GAB？" }),
     ).toBeInTheDocument();
     expect(apiMock.exitApp).not.toHaveBeenCalled();
-    expect(apiMock.exitGab).not.toHaveBeenCalled();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "彻底退出" }));
 
     await waitFor(() => {
-      expect(apiMock.exitGab).toHaveBeenCalledTimes(1);
-      expect(apiMock.exitGab).toHaveBeenCalledWith(false);
+      expect(apiMock.exitApp).toHaveBeenCalledTimes(1);
+      expect(apiMock.exitApp).toHaveBeenCalledWith(true);
     });
-    expect(apiMock.exitApp).not.toHaveBeenCalled();
-    expect(closeSpy).toHaveBeenCalled();
     await waitFor(() => {
-      expect(storeMock.toast).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "info", title: "正在彻底退出 GAB" }),
-      );
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(document.querySelector(".optical-dialog-layer")).toBeNull();
+    });
+    await waitFor(() => {
+      expect(getToastRegion()).toHaveTextContent("正在彻底退出 GAB");
     });
   });
 });
@@ -846,7 +912,7 @@ describe("RemotePortalTab", () => {
       pin_code: "987654",
     });
 
-    render(<RemotePortalTab />);
+    renderWithProviders(<RemotePortalTab />);
 
     expect(await screen.findByText("127.0.0.1:8765")).toBeInTheDocument();
     expect(apiMock.getRemoteInfo).toHaveBeenCalledTimes(1);
@@ -868,25 +934,24 @@ describe("RemotePortalTab", () => {
       target: { value: "https://gab.example.com" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "保存远程配置" }));
+    expect(
+      screen.queryByRole("button", { name: "保存远程配置" }),
+    ).not.toBeInTheDocument();
 
-    await waitFor(() => {
-      expect(apiMock.saveRemoteConfig).toHaveBeenCalledWith({
-        enabled: true,
-        require_pin: true,
-        pin_code: "654321",
-        custom_remote_url: "https://gab.example.com",
-        token_ttl_hours: 24,
-      });
-    });
-    await waitFor(() => {
-      expect(storeMock.toast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: "success",
-          title: "远程访问配置已保存",
-        }),
-      );
-    });
+    await waitFor(
+      () => {
+        const calls = apiMock.saveRemoteConfig.mock.calls;
+        expect(calls.length).toBeGreaterThan(0);
+        expect(calls[calls.length - 1]?.[0]).toEqual({
+          enabled: true,
+          require_pin: true,
+          pin_code: "654321",
+          custom_remote_url: "https://gab.example.com",
+          token_ttl_hours: 24,
+        });
+      },
+      { timeout: 2000 },
+    );
     expect(
       await screen.findByText("监听配置已变更，当前后端仍在旧地址监听"),
     ).toBeInTheDocument();
@@ -899,12 +964,9 @@ describe("RemotePortalTab", () => {
     await waitFor(() => {
       expect(screen.getByLabelText("访问 PIN 码")).toHaveValue("987654");
     });
-    expect(storeMock.toast).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: "success",
-        title: "已生成新的 6 位 PIN 码",
-      }),
-    );
+    await waitFor(() => {
+      expect(getToastRegion()).toHaveTextContent("已生成新的 6 位 PIN 码");
+    });
   });
 
   it("generates a pairing QR image with an encoded SVG data URL", async () => {
@@ -918,7 +980,7 @@ describe("RemotePortalTab", () => {
       ttl_seconds: 300,
     });
 
-    render(<RemotePortalTab />);
+    renderWithProviders(<RemotePortalTab />);
 
     const qrButton = screen.getByRole("button", { name: "生成配对二维码" });
     await waitFor(() => {
@@ -951,7 +1013,7 @@ describe("RemotePortalTab", () => {
       makeRemoteInfo({ is_local: false, is_admin: false }),
     );
 
-    render(<RemotePortalTab />);
+    renderWithProviders(<RemotePortalTab />);
 
     expect(
       await screen.findByText(
@@ -960,7 +1022,9 @@ describe("RemotePortalTab", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("远程已鉴权会话")).toBeInTheDocument();
     expect(screen.getByText("仅本机可编辑")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "保存远程配置" })).toBeDisabled();
+    expect(
+      screen.queryByRole("button", { name: "保存远程配置" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.getByRole("switch", { name: "启用局域网 / 远程控制台监听" }),
     ).toBeDisabled();
@@ -975,32 +1039,29 @@ describe("RemotePortalTab", () => {
       expect(apiMock.logoutRemote).toHaveBeenCalledTimes(1);
     });
     await waitFor(() => {
-      expect(storeMock.toast).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "success", title: "已退出远程登录" }),
-      );
+      expect(getToastRegion()).toHaveTextContent("已退出远程登录");
     });
   });
 });
 
 describe("AdapterCenterTab", () => {
   it("loads adapters, selects one for detail, edits YAML, and saves", async () => {
-    apiMock.getAdapters.mockResolvedValue({
-      success: true,
-      adapters: [
-        makeAdapterSummary(),
-        makeAdapterSummary({
-          adapter_id: "my_script",
-          name: "我的脚本",
-          is_builtin: false,
-          description: "自定义脚本适配器",
-        }),
-      ],
-    });
+    mockAdaptersList = [
+      makeAdapterSummary(),
+      makeAdapterSummary({
+        adapter_id: "my_script",
+        name: "我的脚本",
+        is_builtin: false,
+        is_user_override: false,
+        is_deletable: true,
+        delete_action: "delete",
+        description: "自定义脚本适配器",
+      }),
+    ];
 
-    render(<AdapterCenterTab />);
+    renderWithProviders(<AdapterCenterTab />);
 
     await waitFor(() => {
-      expect(apiMock.getAdapters).toHaveBeenCalledTimes(1);
       expect(apiMock.getAdapterDetail).toHaveBeenCalledWith("generic");
     });
     await waitFor(() => {
@@ -1032,13 +1093,94 @@ describe("AdapterCenterTab", () => {
       expect(apiMock.saveAdapterYaml).toHaveBeenCalledWith("my_script", editedYaml);
     });
     await waitFor(() => {
-      expect(storeMock.toast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: "success",
-          title: "适配器 YAML 已保存",
-          description: "adapter_id: my_script",
-        }),
-      );
+      expect(getToastRegion()).toHaveTextContent("适配器 YAML 已保存");
+      expect(getToastRegion()).toHaveTextContent("adapter_id: my_script");
+    });
+  });
+
+  it("enforces is_builtin / is_user_override / is_deletable / delete_action buttons across none, reset, and delete", async () => {
+    mockAdaptersList = [
+      makeAdapterSummary({
+        adapter_id: "generic",
+        name: "通用适配器",
+        is_builtin: true,
+        is_user_override: false,
+        is_deletable: false,
+        delete_action: "none",
+      }),
+      makeAdapterSummary({
+        adapter_id: "maa",
+        name: "MAA 助手",
+        is_builtin: true,
+        is_user_override: true,
+        is_deletable: true,
+        delete_action: "reset",
+      }),
+      makeAdapterSummary({
+        adapter_id: "my_script",
+        name: "我的脚本",
+        is_builtin: false,
+        is_user_override: false,
+        is_deletable: true,
+        delete_action: "delete",
+      }),
+    ];
+
+    renderWithProviders(<AdapterCenterTab />);
+
+    // 1. Built-in non-overridden adapter (delete_action: "none") -> neither 恢复默认 nor 删除
+    await waitFor(() => {
+      expect(screen.getByLabelText("适配器 YAML 源码")).toHaveValue(GENERIC_YAML);
+    });
+    expect(screen.queryByRole("button", { name: "恢复默认" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "删除" })).not.toBeInTheDocument();
+
+    // 2. Built-in overridden adapter (delete_action: "reset") -> shows 恢复默认, NOT 删除
+    fireEvent.click(screen.getByRole("option", { name: /MAA 助手/ }));
+    await waitFor(() => {
+      expect(screen.getByLabelText("适配器 YAML 源码")).toHaveValue(BUILTIN_OVERRIDE_YAML);
+    });
+    const resetBtn = screen.getByRole("button", { name: "恢复默认" });
+    expect(resetBtn).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "删除" })).not.toBeInTheDocument();
+
+    apiMock.deleteAdapter.mockResolvedValueOnce({
+      success: true,
+      action: "reset",
+      message: "已恢复内置默认适配器",
+    });
+    fireEvent.click(resetBtn);
+    const resetDialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(resetDialog).getByRole("button", { name: "恢复默认" }));
+    await waitFor(() => {
+      expect(apiMock.deleteAdapter).toHaveBeenCalledWith("maa");
+    });
+    await waitFor(() => {
+      expect(document.querySelector(".optical-dialog-layer")).toBeNull();
+    });
+
+    // 3. Custom adapter (delete_action: "delete") -> shows 删除, NOT 恢复默认
+    fireEvent.click(screen.getByRole("option", { name: /我的脚本/ }));
+    await waitFor(() => {
+      expect(screen.getByLabelText("适配器 YAML 源码")).toHaveValue(CUSTOM_YAML);
+    });
+    const deleteBtn = screen.getByRole("button", { name: "删除" });
+    expect(deleteBtn).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "恢复默认" })).not.toBeInTheDocument();
+
+    apiMock.deleteAdapter.mockResolvedValueOnce({
+      success: true,
+      action: "delete",
+      message: "已删除自定义适配器",
+    });
+    fireEvent.click(deleteBtn);
+    const deleteDialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(deleteDialog).getByRole("button", { name: "删除" }));
+    await waitFor(() => {
+      expect(apiMock.deleteAdapter).toHaveBeenCalledWith("my_script");
+    });
+    await waitFor(() => {
+      expect(document.querySelector(".optical-dialog-layer")).toBeNull();
     });
   });
 
@@ -1067,14 +1209,14 @@ describe("AdapterCenterTab", () => {
       },
     });
 
-    render(<AdapterCenterTab />);
+    renderWithProviders(<AdapterCenterTab />);
     await waitFor(() => {
       expect(apiMock.getAdapterDetail).toHaveBeenCalledWith("generic");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "+ 生成新草稿" }));
+    fireEvent.click(screen.getByRole("button", { name: /生成新草稿/ }));
     expect(
-      screen.getByRole("heading", { name: "生成新适配器草稿" }),
+      await screen.findByRole("heading", { name: "生成新适配器草稿" }),
     ).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/adapter_id/), {
@@ -1098,7 +1240,6 @@ describe("AdapterCenterTab", () => {
     });
 
     expect(await screen.findByText("目录探测摘要")).toBeInTheDocument();
-    expect(screen.getByText("草稿未保存")).toBeInTheDocument();
     expect(
       screen.getByText("https://github.com/demo/my_script"),
     ).toBeInTheDocument();
@@ -1108,15 +1249,16 @@ describe("AdapterCenterTab", () => {
     expect(
       screen.getByText("扫描目录: F:\\Tools\\my_script"),
     ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(getToastRegion()).toHaveTextContent("已生成 YAML 草稿");
+    });
+
+    // Enter the YAML editor from the draft preview
+    fireEvent.click(screen.getByRole("button", { name: "进入 YAML 编辑器" }));
+    expect(await screen.findByText("草稿未保存")).toBeInTheDocument();
     expect(screen.getByLabelText("适配器 YAML 源码")).toHaveValue(draftYaml);
     expect(screen.getByLabelText("用于匹配测试的本地目录")).toHaveValue(
       "F:\\Tools\\my_script",
-    );
-    expect(storeMock.toast).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: "success",
-        title: "已生成 YAML 草稿",
-      }),
     );
   });
 
@@ -1132,7 +1274,7 @@ describe("AdapterCenterTab", () => {
       diagnostics: ["已检测到帮助参数", "版本探测超时"],
     });
 
-    render(<AdapterCenterTab />);
+    renderWithProviders(<AdapterCenterTab />);
     await waitFor(() => {
       expect(apiMock.getAdapterDetail).toHaveBeenCalledWith("generic");
     });

@@ -35,11 +35,18 @@ class BaseAdapter(ABC):
     """所有脚本适配器必须实现的统一运行时接口"""
 
     is_builtin: bool = False
+    is_user_override: bool = False
+    is_deletable: bool = False
+    delete_action: str = "none"
 
     def __init__(self, spec: AdapterSpec, raw_yaml: str = "", file_path: str = ""):
         self.spec = spec
         self.raw_yaml = raw_yaml
         self.file_path = file_path
+        self.is_builtin: bool = type(self).is_builtin
+        self.is_user_override: bool = False
+        self.is_deletable: bool = False
+        self.delete_action: str = "none"
 
     @property
     def adapter_id(self) -> str:
@@ -79,11 +86,19 @@ class BaseAdapter(ABC):
             "web_launch_mode": self.get_web_launch_mode(),
             "web_single_instance": self.is_web_single_instance(),
             "is_builtin": self.is_builtin,
+            "is_user_override": self.is_user_override,
+            "is_deletable": self.is_deletable,
+            "delete_action": self.delete_action,
+            "cli_presets": [p.model_dump() for p in self.spec.cli_parameters.presets],
+            "cli_options": self._serialize_declared_cli_options(),
         }
 
     def get_detail(self) -> Dict[str, Any]:
         data = self.spec.model_dump()
         data["is_builtin"] = self.is_builtin
+        data["is_user_override"] = self.is_user_override
+        data["is_deletable"] = self.is_deletable
+        data["delete_action"] = self.delete_action
         data["_raw_yaml"] = self.raw_yaml
         data["_file_path"] = self.file_path
         return data
@@ -429,6 +444,43 @@ class BaseAdapter(ABC):
                 return cand
         return obs.default_external_log_path or ""
 
+    def _serialize_declared_cli_options(self) -> List[Dict[str, Any]]:
+        """序列化适配器静态声明的 CLI 参数（自动去重相同短/长标志并保留完整中文标签与默认值元数据）"""
+        declared_options: List[Dict[str, Any]] = []
+        for fl in self.spec.cli_parameters.flags:
+            flag = (fl.flag or "").strip()
+            alias = (fl.alias or "").strip()
+            if alias == flag:
+                alias = ""
+            disp = f"{flag}, {alias}" if (flag and alias) else (flag or alias)
+            if fl.takes_value and fl.value_hint:
+                disp = f"{disp} {fl.value_hint}".strip()
+            short_flag = (
+                flag
+                if flag.startswith("-") and not flag.startswith("--")
+                else (alias if alias.startswith("-") and not alias.startswith("--") else "")
+            )
+            long_flag = (
+                alias
+                if alias.startswith("--")
+                else (flag if flag.startswith("--") else "")
+            )
+            declared_options.append({
+                "kind": "option",
+                "flag": flag or alias,
+                "short": short_flag,
+                "long": long_flag,
+                "takes_value": fl.takes_value,
+                "value_hint": fl.value_hint or "",
+                "display": disp,
+                "label": fl.label or "",
+                "desc": fl.description or fl.label or "适配器声明参数",
+                "recommended": fl.recommended,
+                "default": fl.default,
+                "source": "adapter",
+            })
+        return declared_options
+
     # --- 目标 2：启动契约与 CLI 参数白盒化 ---
     def inspect_cli_options(
         self,
@@ -481,23 +533,7 @@ class BaseAdapter(ABC):
                     probe_status = "empty"
                     probe_message = "程序未返回 --help 输出或探测超时"
 
-        declared_options: List[Dict[str, Any]] = []
-        for fl in self.spec.cli_parameters.flags:
-            disp = f"{fl.flag}, {fl.alias}".strip(", ") if fl.alias else fl.flag
-            if fl.takes_value and fl.value_hint:
-                disp = f"{disp} {fl.value_hint}"
-            declared_options.append({
-                "kind": "option",
-                "flag": fl.flag,
-                "short": fl.flag if fl.flag.startswith("-") and not fl.flag.startswith("--") else "",
-                "long": fl.alias or (fl.flag if fl.flag.startswith("--") else ""),
-                "takes_value": fl.takes_value,
-                "value_hint": fl.value_hint or "",
-                "display": disp,
-                "desc": fl.description or fl.label or "适配器声明参数",
-                "recommended": fl.recommended,
-                "source": "adapter",
-            })
+        declared_options = self._serialize_declared_cli_options()
 
         merged: List[Dict[str, Any]] = []
         seen_keys = set()

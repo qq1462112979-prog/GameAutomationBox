@@ -223,17 +223,14 @@
     --opt-slider-track: rgba(255, 255, 255, 0.16);
     --opt-slider-ring: rgba(255, 255, 255, 0.24);
 
-    /* Navigation, Liquid Glass & Depth Shadows */
+    /* Navigation, Unified Borderless Frosted Glass & Depth Shadows */
     --opt-nav-bg: linear-gradient(180deg, rgba(16, 16, 20, 0.46) 0%, rgba(0, 0, 0, 0.14) 72%, rgba(0, 0, 0, 0) 100%);
-    --opt-glass-bg: linear-gradient(155deg, rgba(38, 40, 50, 0.56) 0%, rgba(16, 17, 22, 0.46) 56%, rgba(10, 11, 15, 0.60) 100%);
-    --opt-glass-rim: linear-gradient(155deg, rgba(255, 255, 255, 0.19) 0%, rgba(255, 255, 255, 0.065) 36%, rgba(255, 255, 255, 0.018) 72%, rgba(255, 255, 255, 0.01) 100%);
-    --opt-glass-shadow: 0 22px 50px -14px rgba(0, 0, 0, 0.86), 0 6px 18px -4px rgba(0, 0, 0, 0.56);
-    --opt-glass-filter: blur(22px) saturate(185%) brightness(1.06);
-    --opt-glass-filter-refract: url(#optical-refract) blur(10px) saturate(185%) brightness(1.06);
-    /* Borderless Edge-Tint Frosted Toast Tokens (Decoupled from Dialog Glass) */
     --opt-toast-bg: rgba(34, 36, 44, 0.36);
     --opt-toast-filter: blur(22px) saturate(210%) brightness(1.12);
     --opt-toast-shadow: 0 10px 28px -10px rgba(0, 0, 0, 0.56);
+    --opt-glass-bg: var(--opt-toast-bg);
+    --opt-glass-filter: var(--opt-toast-filter);
+    --opt-glass-shadow: var(--opt-toast-shadow);
     --opt-card-shadow: 0 28px 72px rgba(0, 0, 0, 0.92);
 
     /* Shallow Depth of Field Filters (keep 3-function signature on viewport/backdrop DOF for smooth interpolation) */
@@ -323,15 +320,13 @@
     --opt-slider-ring: rgba(15, 23, 42, 0.18);
 
     --opt-nav-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.66) 0%, rgba(247, 248, 250, 0.24) 72%, rgba(247, 248, 250, 0) 100%);
-    --opt-glass-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.72) 0%, rgba(246, 248, 252, 0.58) 58%, rgba(238, 242, 248, 0.68) 100%);
-    --opt-glass-rim: linear-gradient(155deg, rgba(255, 255, 255, 0.96) 0%, rgba(15, 23, 42, 0.085) 44%, rgba(15, 23, 42, 0.03) 100%);
-    --opt-glass-shadow: 0 18px 42px -12px rgba(15, 23, 42, 0.15), 0 4px 12px -4px rgba(15, 23, 42, 0.07);
     /* Keep exact 3-function signature (blur/saturate/brightness) so Chromium smoothly interpolates backdrop-filter */
-    --opt-glass-filter: blur(22px) saturate(175%) brightness(1);
-    --opt-glass-filter-refract: url(#optical-refract) blur(10px) saturate(175%) brightness(1);
     --opt-toast-bg: rgba(255, 255, 255, 0.48);
     --opt-toast-filter: blur(22px) saturate(205%) brightness(1);
     --opt-toast-shadow: 0 8px 24px -8px rgba(15, 23, 42, 0.13), 0 1px 4px rgba(15, 23, 42, 0.06);
+    --opt-glass-bg: var(--opt-toast-bg);
+    --opt-glass-filter: var(--opt-toast-filter);
+    --opt-glass-shadow: var(--opt-toast-shadow);
     --opt-card-shadow: 0 24px 56px -16px rgba(15, 23, 42, 0.12);
 
     /* Prevents light cards from turning muddy gray when defocused */
@@ -415,14 +410,12 @@
     --opt-slider-ring: rgba(34, 211, 238, 0.26);
 
     --opt-nav-bg: linear-gradient(180deg, rgba(12, 16, 21, 0.50) 0%, rgba(2, 3, 5, 0.16) 72%, rgba(2, 3, 5, 0) 100%);
-    --opt-glass-bg: linear-gradient(155deg, rgba(22, 30, 38, 0.54) 0%, rgba(11, 15, 20, 0.46) 56%, rgba(6, 9, 13, 0.62) 100%);
-    --opt-glass-rim: linear-gradient(155deg, rgba(210, 236, 250, 0.18) 0%, rgba(165, 224, 248, 0.06) 38%, rgba(165, 224, 248, 0.015) 74%, rgba(165, 224, 248, 0.01) 100%);
-    --opt-glass-shadow: 0 22px 50px -14px rgba(0, 4, 8, 0.88), 0 6px 18px -4px rgba(0, 4, 8, 0.58);
-    --opt-glass-filter: blur(22px) saturate(185%) brightness(1.06);
-    --opt-glass-filter-refract: url(#optical-refract) blur(10px) saturate(185%) brightness(1.06);
     --opt-toast-bg: rgba(16, 22, 29, 0.38);
     --opt-toast-filter: blur(22px) saturate(210%) brightness(1.12);
     --opt-toast-shadow: 0 10px 28px -10px rgba(0, 4, 8, 0.60);
+    --opt-glass-bg: var(--opt-toast-bg);
+    --opt-glass-filter: var(--opt-toast-filter);
+    --opt-glass-shadow: var(--opt-toast-shadow);
     --opt-card-shadow: 0 28px 68px rgba(0, 4, 8, 0.90);
 
     --opt-dof-card-filter: blur(3px) brightness(0.46);
@@ -505,14 +498,12 @@
     --opt-slider-ring: rgba(244, 63, 94, 0.28);
 
     --opt-nav-bg: linear-gradient(180deg, rgba(16, 12, 13, 0.50) 0%, rgba(3, 2, 2, 0.16) 72%, rgba(3, 2, 2, 0) 100%);
-    --opt-glass-bg: linear-gradient(155deg, rgba(28, 21, 23, 0.54) 0%, rgba(14, 11, 12, 0.46) 56%, rgba(8, 6, 7, 0.62) 100%);
-    --opt-glass-rim: linear-gradient(155deg, rgba(254, 226, 228, 0.18) 0%, rgba(251, 182, 190, 0.06) 38%, rgba(251, 182, 190, 0.015) 74%, rgba(251, 182, 190, 0.01) 100%);
-    --opt-glass-shadow: 0 22px 50px -14px rgba(5, 0, 1, 0.88), 0 6px 18px -4px rgba(5, 0, 1, 0.58);
-    --opt-glass-filter: blur(22px) saturate(185%) brightness(1.06);
-    --opt-glass-filter-refract: url(#optical-refract) blur(10px) saturate(185%) brightness(1.06);
     --opt-toast-bg: rgba(22, 17, 19, 0.38);
     --opt-toast-filter: blur(22px) saturate(210%) brightness(1.12);
     --opt-toast-shadow: 0 10px 28px -10px rgba(5, 0, 1, 0.62);
+    --opt-glass-bg: var(--opt-toast-bg);
+    --opt-glass-filter: var(--opt-toast-filter);
+    --opt-glass-shadow: var(--opt-toast-shadow);
     --opt-card-shadow: 0 28px 68px rgba(5, 0, 1, 0.90);
 
     --opt-dof-card-filter: blur(3px) brightness(0.46);
@@ -716,6 +707,7 @@
   .optical-btn-primary {
     background-color: var(--opt-btn-primary-bg);
     color: var(--opt-btn-primary-fg);
+    line-height: 1;
     transition: background-color 0.2s ease, transform 0.15s ease;
   }
   .optical-btn-primary:hover  { background-color: var(--opt-btn-primary-hover); }
@@ -724,6 +716,7 @@
   .optical-btn-tonal {
     background-color: var(--opt-btn-tonal-bg);
     color: var(--opt-text-secondary);
+    line-height: 1;
     transition: background-color 0.2s ease, color var(--opt-duration-fast) ease, transform 0.15s ease;
   }
   .optical-btn-tonal:hover,
@@ -735,6 +728,7 @@
 
   .optical-btn-ghost {
     color: var(--opt-text-muted);
+    line-height: 1;
     transition: background-color var(--opt-duration-fast) ease, color var(--opt-duration-fast) ease;
   }
   .optical-btn-ghost:hover,
@@ -954,14 +948,10 @@
 
   .optical-liquid-glass {
     position: relative;
-    background: var(--opt-glass-bg);
-    -webkit-backdrop-filter: var(--opt-glass-filter);
-    backdrop-filter: var(--opt-glass-filter);
-    box-shadow: var(--opt-glass-shadow);
-  }
-  html.supports-svg-refract .optical-liquid-glass {
-    -webkit-backdrop-filter: var(--opt-glass-filter-refract);
-    backdrop-filter: var(--opt-glass-filter-refract);
+    background: var(--opt-toast-bg);
+    -webkit-backdrop-filter: var(--opt-toast-filter);
+    backdrop-filter: var(--opt-toast-filter);
+    box-shadow: var(--opt-toast-shadow);
   }
 
   /* --- Z3: Zero-Bleed 1px Flush Cursor Spotlight (::before) + Ambient/APO/Invalid (::after) --- */
@@ -1044,7 +1034,7 @@
     transition: opacity 0.28s ease, visibility 0s linear 0.28s;
   }
 
-  .optical-prism.prism-focus-within:has(textarea:focus, input:focus) {
+  .optical-prism.prism-focus-within:not(.bg-surface-3):has(textarea:focus, input:focus) {
     background-color: var(--opt-surface-2);
   }
 
@@ -1053,9 +1043,10 @@
     outline: none;
   }
 
-  /* Fine-Pointer Hover Spotlight Isolation (Zero pigment outside cursor spotlight radius) */
+  /* Fine-Pointer Hover Spotlight Isolation (Zero pigment outside cursor spotlight radius;
+     inner hovered prism suppresses ancestor hover spotlights to prevent dual rims) */
   @media (hover: hover) and (pointer: fine) {
-    html:not([data-prism="apo"]) .optical-prism.prism-hover:hover::before {
+    html:not([data-prism="apo"]) .optical-prism.prism-hover:hover:not(:has(.optical-prism.prism-hover:hover))::before {
       visibility: visible;
       opacity: clamp(0, calc(var(--opt-ca-intensity) * var(--prism-breath)), 1);
       animation:
@@ -1065,7 +1056,7 @@
       transition: opacity 0.22s ease, visibility 0s linear 0s;
     }
 
-    html[data-prism="apo"] .optical-prism.prism-hover:hover::before {
+    html[data-prism="apo"] .optical-prism.prism-hover:hover:not(:has(.optical-prism.prism-hover:hover))::before {
       visibility: visible;
       opacity: 1;
       transition: opacity 0.22s ease, visibility 0s linear 0s;
@@ -1119,36 +1110,8 @@
       optical-prism-breathe 5.6s ease-in-out infinite;
     transition: opacity 0.28s ease, visibility 0s linear 0s;
   }
-  html[data-prism="apo"][data-ambient="off"] .optical-prism:not([data-invalid="true"]):not(.optical-liquid-glass)::after {
+  html[data-prism="apo"][data-ambient="off"] .optical-prism:not([data-invalid="true"])::after {
     display: none;
-  }
-
-  /* Directional 155deg Glass Refraction Rim for Dialogs (Toasts stay 100% borderless) */
-  .optical-liquid-glass:not(.optical-toast-item):not(.optical-dialog-frosted):not([data-invalid="true"]):not(.prism-active):not(.prism-focus-within)::after,
-  html[data-ambient="off"] .optical-liquid-glass:not(.optical-toast-item):not(.optical-dialog-frosted):not([data-invalid="true"])::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    box-sizing: border-box;
-    border: 1px solid transparent;
-    border-radius: inherit;
-    pointer-events: none;
-    z-index: 3;
-    display: block;
-    visibility: visible;
-    opacity: 1;
-    animation: none;
-    background-color: transparent;
-    background-image: var(--opt-glass-rim);
-    background-origin: border-box;
-    background-clip: border-box;
-    background-repeat: no-repeat;
-    -webkit-mask: linear-gradient(#fff 0 0) padding-box, linear-gradient(#fff 0 0) border-box;
-    -webkit-mask-clip: padding-box, no-clip;
-    -webkit-mask-composite: xor;
-    mask: linear-gradient(#fff 0 0) padding-box, linear-gradient(#fff 0 0) border-box;
-    mask-clip: padding-box, no-clip;
-    mask-composite: exclude;
   }
 
   /* Form Validation Error State: 1px Semantic Danger Rim (Cleanly overrides Ambient & APO) */
@@ -1304,6 +1267,48 @@
   }
   .optical-spatial-dock[data-animate="false"] {
     transition: none;
+  }
+
+  /* Docked Side Rail Smooth Width Transition (Collapsed Strip <-> Expanded Panel) */
+  .optical-rail-dock {
+    overflow: hidden;
+    transition: width 0.32s var(--opt-ease);
+  }
+
+  /* Directional Horizontal Slide Transition (Tab Panels & Whole-Page View Switches) */
+  @keyframes optical-slide-in-right {
+    from {
+      opacity: 0;
+      transform: translate3d(28px, 0, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+  @keyframes optical-slide-in-left {
+    from {
+      opacity: 0;
+      transform: translate3d(-28px, 0, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+  .optical-slide-stage {
+    position: relative;
+  }
+  .optical-slide-stage[data-sliding="true"] {
+    overflow-x: clip;
+  }
+  .optical-slide-pane[data-slide-dir="forward"] {
+    animation: optical-slide-in-right 0.28s var(--opt-ease) both;
+    will-change: transform, opacity;
+  }
+  .optical-slide-pane[data-slide-dir="backward"] {
+    animation: optical-slide-in-left 0.28s var(--opt-ease) both;
+    will-change: transform, opacity;
   }
 
   /* --- Zero-Gap Anti-Flicker Stacked Toasts (Topmost Layer Above Drawers/Dialogs, Dynamic Height) --- */
@@ -1582,7 +1587,13 @@
     transform: translate3d(0, 0, 0) scale(1);
   }
 
-  /* Bypass discrete url(#optical-refract) on animated dialogs so blur/saturate/brightness interpolate cleanly */
+  /* Two-Tier Dialog Height Contract: lock height for multi-mode / tabbed editor dialogs so switching
+     modes never causes vertical window jumps; compact confirmations remain content-fit (height: auto). */
+  .optical-dialog-fixed {
+    height: min(640px, calc(100dvh - 3rem));
+  }
+
+  /* Unified Borderless Translucent Frosted Dialog (converged onto toast/frosted glass clarity, 0px static rim) */
   .optical-dialog.optical-liquid-glass,
   html.supports-svg-refract:not([data-optical-reduced="true"]) .optical-dialog.optical-liquid-glass {
     background: transparent;
@@ -1591,14 +1602,7 @@
     box-shadow: none;
   }
   .optical-dialog.optical-liquid-glass[data-open="true"],
-  html.supports-svg-refract:not([data-optical-reduced="true"]) .optical-dialog.optical-liquid-glass[data-open="true"] {
-    background: transparent;
-    -webkit-backdrop-filter: var(--opt-glass-filter);
-    backdrop-filter: var(--opt-glass-filter);
-    box-shadow: var(--opt-glass-shadow);
-  }
-
-  /* Borderless Translucent Frosted Confirmation Dialog (matches frosted toast clarity, 0px rim) */
+  html.supports-svg-refract:not([data-optical-reduced="true"]) .optical-dialog.optical-liquid-glass[data-open="true"],
   .optical-dialog.optical-dialog-frosted.optical-liquid-glass[data-open="true"],
   html.supports-svg-refract:not([data-optical-reduced="true"]) .optical-dialog.optical-dialog-frosted.optical-liquid-glass[data-open="true"] {
     background: transparent;
@@ -1614,7 +1618,7 @@
     width: 100%;
     border-radius: inherit;
     overflow: hidden;
-    background: var(--opt-glass-bg);
+    background: var(--opt-toast-bg);
     opacity: 0;
     transition: opacity 0.22s var(--opt-ease);
   }
@@ -1753,6 +1757,102 @@
     pointer-events: none;
     transition: opacity 0.2s ease;
   }
+
+  /* --- Standardized Borderless Collapsible Card (Outer-Frame Prism + Left Chevron) --- */
+  .optical-collapsible-card {
+    position: relative;
+    border-radius: var(--opt-radius-lg);
+    background-color: var(--opt-surface-1);
+  }
+  .optical-collapsible-card[data-surface="surface-2"] {
+    border-radius: var(--opt-radius-md);
+    background-color: var(--opt-surface-2);
+  }
+  .optical-collapsible-card[data-surface="plain"] {
+    border-radius: 0;
+    background-color: transparent;
+  }
+
+  .optical-collapsible-header {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 14px;
+    border-radius: inherit;
+    cursor: pointer;
+    user-select: none;
+  }
+  .optical-collapsible-card[data-surface="plain"] > .optical-collapsible-header {
+    padding: 6px 0;
+    border-radius: 0;
+  }
+  .optical-collapsible-header:focus-visible {
+    outline: 2px solid var(--opt-focus-outline);
+    outline-offset: -2px;
+  }
+  .optical-collapsible-card[data-surface="plain"] > .optical-collapsible-header:focus-visible {
+    outline: none;
+  }
+
+  .optical-collapsible-chevron-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
+    border-radius: 9999px;
+    color: var(--opt-text-secondary);
+    transition:
+      background-color var(--opt-duration-fast) ease,
+      color var(--opt-duration-fast) ease,
+      transform 0.15s ease;
+  }
+  .optical-collapsible-card[data-surface="plain"] .optical-collapsible-chevron-btn {
+    width: 26px;
+    height: 26px;
+  }
+  .optical-collapsible-card[data-surface="plain"] > .optical-collapsible-header:hover .optical-collapsible-chevron-btn {
+    background-color: var(--opt-surface-hover);
+    color: var(--opt-text-primary);
+  }
+  .optical-collapsible-card[data-surface="plain"] > .optical-collapsible-header:active .optical-collapsible-chevron-btn {
+    transform: scale(0.92);
+  }
+  .optical-collapsible-card[data-surface="plain"] > .optical-collapsible-header:focus-visible .optical-collapsible-chevron-btn {
+    background-color: var(--opt-surface-hover);
+    color: var(--opt-text-primary);
+    outline: 2px solid var(--opt-focus-outline);
+    outline-offset: 1px;
+  }
+
+  .optical-collapsible-chevron {
+    flex-shrink: 0;
+    color: currentColor;
+    transition: transform 0.22s var(--opt-ease);
+  }
+  .optical-collapsible-chevron[data-open="false"] {
+    transform: rotate(-90deg);
+  }
+
+  .optical-collapsible-grid {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition:
+      grid-template-rows 0.28s var(--opt-ease),
+      opacity 0.22s var(--opt-ease);
+  }
+  .optical-collapsible-grid[data-open="true"] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+  .optical-collapsible-grid > .optical-collapsible-inner {
+    overflow: hidden;
+    min-height: 0;
+  }
 }
 
 /* ============================================================================
@@ -1814,9 +1914,15 @@ html[data-optical-reduced="true"] .optical-collapse,
 html[data-optical-reduced="true"] .optical-collapse-content,
 html[data-optical-reduced="true"] .optical-collapse-x,
 html[data-optical-reduced="true"] .optical-collapse-x-inner,
+html[data-optical-reduced="true"] .optical-collapsible-grid,
+html[data-optical-reduced="true"] .optical-collapsible-chevron,
 html[data-optical-reduced="true"] .optical-popover,
-html[data-optical-reduced="true"] .optical-spatial-dock {
+html[data-optical-reduced="true"] .optical-spatial-dock,
+html[data-optical-reduced="true"] .optical-rail-dock {
   transition: none !important;
+}
+html[data-optical-reduced="true"] .optical-slide-pane {
+  animation: none !important;
 }
 
 html[data-optical-reduced="true"] *,

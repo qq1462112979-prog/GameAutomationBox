@@ -7,12 +7,28 @@ import type {
   GameProcessesPayload,
   RemoteAuthStatus,
   ScheduleItem,
-  SystemInstanceInfo,
 } from "../api/types.js";
 import { MobileApp } from "../components/mobile/MobileApp.js";
+import { ConfirmProvider, ToastProvider } from "../components/overlay/index.js";
 import { OpticalProvider, type OpticalConfig } from "../optical/react/index.js";
+import {
+  applyAppStateConfig,
+  applyRuntimeSnapshot,
+  resetConfigStore,
+  resetLogStore,
+  resetProcessMonitorStore,
+  resetRuntimeStore,
+  resetUiStore,
+  setAuthStatus,
+  setShutdownRemainingSeconds,
+  setWsStatus,
+  wsBridge,
+} from "../store/index.js";
 
 const apiMock = vi.hoisted(() => ({
+  apiGet: vi.fn(),
+  apiFetch: vi.fn(),
+  fetchRemoteAuthStatus: vi.fn(),
   pairRemoteWithCode: vi.fn(),
   startQueue: vi.fn(),
   stopActiveQueue: vi.fn(),
@@ -20,28 +36,21 @@ const apiMock = vi.hoisted(() => ({
   saveSchedule: vi.fn(),
   stopActiveSchedule: vi.fn(),
   stopToolTask: vi.fn(),
+  stopToolWebService: vi.fn(),
   runTool: vi.fn(),
   logoutRemote: vi.fn(),
   cancelShutdown: vi.fn(),
   fetchGameProcesses: vi.fn(),
-}));
-
-const storeMock = vi.hoisted(() => ({
-  state: undefined as unknown as AppStatePayload,
-  authStatus: null as RemoteAuthStatus | null,
-  instanceInfo: null as SystemInstanceInfo | null,
-  connectionState: "connected",
-  shutdownRemaining: 0,
-  authLocked: false,
-  toast: vi.fn(),
-  refreshState: vi.fn(async () => undefined),
-  unlockWithPin: vi.fn(async () => ({ success: true })),
+  killAllGameProcesses: vi.fn(),
 }));
 
 vi.mock("../api/client.js", async () => {
   const actual = await vi.importActual<typeof import("../api/client.js")>("../api/client.js");
   return {
     ...actual,
+    apiGet: apiMock.apiGet,
+    apiFetch: apiMock.apiFetch,
+    fetchRemoteAuthStatus: apiMock.fetchRemoteAuthStatus,
     pairRemoteWithCode: apiMock.pairRemoteWithCode,
     startQueue: apiMock.startQueue,
     stopActiveQueue: apiMock.stopActiveQueue,
@@ -49,33 +58,34 @@ vi.mock("../api/client.js", async () => {
     saveSchedule: apiMock.saveSchedule,
     stopActiveSchedule: apiMock.stopActiveSchedule,
     stopToolTask: apiMock.stopToolTask,
+    stopToolWebService: apiMock.stopToolWebService,
     runTool: apiMock.runTool,
     logoutRemote: apiMock.logoutRemote,
     cancelShutdown: apiMock.cancelShutdown,
     fetchGameProcesses: apiMock.fetchGameProcesses,
+    killAllGameProcesses: apiMock.killAllGameProcesses,
   };
 });
 
-vi.mock("../store/realtimeStore.js", () => ({
-  useGabStore: () => ({
-    authStatus: storeMock.authStatus,
-    authLocked: storeMock.authLocked,
-    unlockWithPin: storeMock.unlockWithPin,
-    state: storeMock.state,
-    stateLoaded: true,
-    instanceInfo: storeMock.instanceInfo,
-    selfUpdate: null,
-    connectionState: storeMock.connectionState,
-    processRefreshSeq: 0,
-    shutdownRemaining: storeMock.shutdownRemaining,
-    refreshState: storeMock.refreshState,
-  }),
-  useGabToast: () => storeMock.toast,
-}));
+class MockWebSocket {
+  onopen: ((event: Event) => void) | null = null;
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
+  onclose: ((event: CloseEvent) => void) | null = null;
+  readonly url: string;
+
+  constructor(url: string) {
+    this.url = url;
+  }
+
+  close(): void {}
+
+  send(_data: string): void {}
+}
 
 const OPTICAL_DEFAULTS: OpticalConfig = {
   theme: "oled",
-  prism: "on",
+  prism: "apo",
   ambient: "off",
   font: "geist",
 };
@@ -85,15 +95,6 @@ const AUTH_STATUS: RemoteAuthStatus = {
   auth_required: false,
   authenticated: true,
   remote_enabled: true,
-};
-
-const INSTANCE_INFO: SystemInstanceInfo = {
-  pid: 4242,
-  base_dir: "/srv/gab",
-  is_admin: true,
-  web_exists: true,
-  running_tools_count: 0,
-  queue_running: false,
 };
 
 const EMPTY_GAME_PROCESSES: GameProcessesPayload = {
@@ -132,6 +133,7 @@ function makeSchedule(overrides: Partial<ScheduleItem> = {}): ScheduleItem {
 interface StateOptions {
   schedules?: ScheduleItem[];
   queue_state?: AppStatePayload["queue_state"];
+  shutdown_remaining_seconds?: number;
 }
 
 function makeState(options: StateOptions = {}): AppStatePayload {
@@ -152,7 +154,7 @@ function makeState(options: StateOptions = {}): AppStatePayload {
       queue_name: "默认队列",
     },
     schedule_states: {},
-    shutdown_remaining_seconds: 0,
+    shutdown_remaining_seconds: options.shutdown_remaining_seconds ?? 0,
     history: [],
     anomalies: [],
     logs: [],
@@ -160,36 +162,99 @@ function makeState(options: StateOptions = {}): AppStatePayload {
   };
 }
 
+let seededPayload: AppStatePayload = makeState();
+
+function resetAllStores(): void {
+  wsBridge.stop();
+  resetConfigStore();
+  resetRuntimeStore();
+  resetLogStore();
+  resetProcessMonitorStore();
+  resetUiStore();
+}
+
+function seedStores(options: StateOptions = {}): AppStatePayload {
+  seededPayload = makeState(options);
+  applyAppStateConfig(seededPayload);
+  applyRuntimeSnapshot(seededPayload);
+  setAuthStatus(AUTH_STATUS);
+  setWsStatus("connected");
+  if (typeof options.shutdown_remaining_seconds === "number") {
+    setShutdownRemainingSeconds(options.shutdown_remaining_seconds);
+  }
+  return seededPayload;
+}
+
 function renderMobile() {
   return render(
     <OpticalProvider defaults={OPTICAL_DEFAULTS} storageKey="gab-mobile-test-optical">
-      <MobileApp />
+      <ToastProvider>
+        <ConfirmProvider>
+          <MobileApp />
+        </ConfirmProvider>
+      </ToastProvider>
     </OpticalProvider>,
   );
 }
 
-function getTab(container: HTMLElement, value: string): HTMLButtonElement {
-  const node = container.querySelector<HTMLButtonElement>(`[data-mpage="${value}"]`);
-  if (!node) throw new Error(`missing mobile tab ${value}`);
-  return node;
+function getToastRegion(): HTMLElement {
+  return screen.getByRole("region", { name: "系统通知" });
+}
+
+function getNavTab(label: string): HTMLButtonElement {
+  const nav = screen.getByTestId("mobile-bottom-nav");
+  return within(nav).getByRole("button", { name: label }) as HTMLButtonElement;
 }
 
 beforeEach(() => {
+  vi.stubGlobal("WebSocket", MockWebSocket);
   window.localStorage.clear();
   setRemoteAuthToken(null);
-  window.history.replaceState({}, "", "/next/");
+  window.history.replaceState({}, "", "/m");
+  resetAllStores();
+  seedStores();
 
-  storeMock.state = makeState();
-  storeMock.authStatus = AUTH_STATUS;
-  storeMock.instanceInfo = INSTANCE_INFO;
-  storeMock.connectionState = "connected";
-  storeMock.shutdownRemaining = 0;
-  storeMock.authLocked = false;
-  storeMock.toast.mockReset();
-  storeMock.refreshState.mockReset();
-  storeMock.refreshState.mockResolvedValue(undefined);
-  storeMock.unlockWithPin.mockReset();
-  storeMock.unlockWithPin.mockResolvedValue({ success: true });
+  apiMock.apiGet.mockReset();
+  apiMock.apiGet.mockImplementation(async (path: unknown) => {
+    const url = String(path);
+    if (url.startsWith("/api/state")) return seededPayload;
+    if (url.startsWith("/api/adapters")) return { success: true, adapters: [] };
+    if (url.startsWith("/api/system/game-processes")) {
+      return { success: true, data: EMPTY_GAME_PROCESSES };
+    }
+    if (url.startsWith("/api/system/instance-info")) {
+      return {
+        pid: 4242,
+        base_dir: "/srv/gab",
+        is_admin: true,
+        web_exists: true,
+        running_tools_count: 0,
+        queue_running: false,
+      };
+    }
+    if (url.startsWith("/api/system/self-update/status")) {
+      return {
+        current_version: "v0.7.3",
+        is_portable: true,
+        is_git_source: false,
+      };
+    }
+    if (url.startsWith("/api/tools/local-discovery/summary")) {
+      return {
+        success: true,
+        tools_dir: "tools",
+        total_count: 0,
+        managed_count: 0,
+        unmanaged_count: 0,
+        unmanaged_folders: [],
+      };
+    }
+    return { success: true };
+  });
+  apiMock.apiFetch.mockReset();
+  apiMock.apiFetch.mockResolvedValue({ success: true, tools: [] });
+  apiMock.fetchRemoteAuthStatus.mockReset();
+  apiMock.fetchRemoteAuthStatus.mockResolvedValue(AUTH_STATUS);
 
   apiMock.pairRemoteWithCode.mockReset();
   apiMock.pairRemoteWithCode.mockResolvedValue({
@@ -209,6 +274,8 @@ beforeEach(() => {
   apiMock.stopActiveSchedule.mockResolvedValue({ success: true, message: "已停止计划" });
   apiMock.stopToolTask.mockReset();
   apiMock.stopToolTask.mockResolvedValue({ success: true, message: "已停止任务" });
+  apiMock.stopToolWebService.mockReset();
+  apiMock.stopToolWebService.mockResolvedValue({ success: true, message: "已停止 Web 服务" });
   apiMock.runTool.mockReset();
   apiMock.runTool.mockResolvedValue({ success: true, message: "已启动任务" });
   apiMock.logoutRemote.mockReset();
@@ -217,15 +284,19 @@ beforeEach(() => {
   apiMock.cancelShutdown.mockResolvedValue({ success: true, message: "已取消自动关机" });
   apiMock.fetchGameProcesses.mockReset();
   apiMock.fetchGameProcesses.mockResolvedValue(EMPTY_GAME_PROCESSES);
+  apiMock.killAllGameProcesses.mockReset();
+  apiMock.killAllGameProcesses.mockResolvedValue({ success: true, message: "已清理所有相关进程" });
 });
 
 afterEach(() => {
   cleanup();
+  resetAllStores();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.clearAllMocks();
   window.localStorage.clear();
   setRemoteAuthToken(null);
-  window.history.replaceState({}, "", "/next/");
+  window.history.replaceState({}, "", "/m");
   document.getElementById("optical-viewport")?.remove();
   for (const attr of [
     "data-theme",
@@ -240,6 +311,27 @@ afterEach(() => {
 });
 
 describe("MobileApp", () => {
+  it("renders fixed bottom nav OUTSIDE #optical-viewport so DOF overlay scaling never detaches it", async () => {
+    renderMobile();
+
+    const viewport = document.getElementById("optical-viewport");
+    const bottomNav = screen.getByTestId("mobile-bottom-nav");
+    expect(viewport).not.toBeNull();
+    expect(bottomNav).toHaveClass("fixed");
+    expect(viewport?.contains(bottomNav)).toBe(false);
+    expect(bottomNav.parentElement).not.toBe(viewport);
+
+    // Open a ConfirmProvider overlay via emergency kill and verify bottom nav stays outside #optical-viewport
+    fireEvent.click(screen.getByRole("button", { name: "一键清理" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "一键清理全部进程" });
+    expect(viewport?.contains(bottomNav)).toBe(false);
+    fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(document.querySelector(".optical-dialog-layer")).toBeNull();
+    });
+  });
+
   it("auto-pairs with ?pair= code, strips the query, and stores the remote token", async () => {
     window.history.replaceState({}, "", "/m?pair=ABCD12");
     expect(window.location.search).toBe("?pair=ABCD12");
@@ -256,61 +348,60 @@ describe("MobileApp", () => {
     expect(window.location.pathname).toBe("/m");
     expect(window.location.search).toBe("");
     expect(replaceStateSpy).toHaveBeenCalledWith({}, "", "/m");
-    expect(storeMock.toast).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "success", title: "扫码配对成功" }),
-    );
-    expect(storeMock.refreshState).toHaveBeenCalled();
+    await waitFor(() => {
+      expect(getToastRegion()).toHaveTextContent("扫码配对成功");
+    });
   });
 
   it("switches between the four bottom navigation tabs", async () => {
-    const { container } = renderMobile();
+    renderMobile();
 
-    expect(getTab(container, "overview")).toHaveAttribute("aria-current", "page");
+    expect(getNavTab("总览")).toHaveAttribute("aria-current", "page");
     expect(screen.getByTestId("mobile-page-overview")).toBeInTheDocument();
 
-    fireEvent.click(getTab(container, "processes"));
+    fireEvent.click(getNavTab("进程"));
     expect(screen.getByTestId("mobile-page-processes")).toBeInTheDocument();
-    expect(getTab(container, "processes")).toHaveAttribute("aria-current", "page");
-    expect(getTab(container, "overview")).not.toHaveAttribute("aria-current");
+    expect(getNavTab("进程")).toHaveAttribute("aria-current", "page");
+    expect(getNavTab("总览")).not.toHaveAttribute("aria-current");
     await waitFor(() => {
-      expect(apiMock.fetchGameProcesses).toHaveBeenCalled();
+      expect(apiMock.apiGet).toHaveBeenCalledWith(
+        "/api/system/game-processes",
+        expect.anything(),
+      );
     });
 
-    fireEvent.click(getTab(container, "terminal"));
+    fireEvent.click(getNavTab("终端"));
     expect(screen.getByTestId("mobile-page-terminal")).toBeInTheDocument();
-    expect(getTab(container, "terminal")).toHaveAttribute("aria-current", "page");
+    expect(getNavTab("终端")).toHaveAttribute("aria-current", "page");
 
-    fireEvent.click(getTab(container, "schedules"));
+    fireEvent.click(getNavTab("定时"));
     expect(screen.getByTestId("mobile-page-schedules")).toBeInTheDocument();
-    expect(getTab(container, "schedules")).toHaveAttribute("aria-current", "page");
+    expect(getNavTab("定时")).toHaveAttribute("aria-current", "page");
 
-    fireEvent.click(getTab(container, "overview"));
+    fireEvent.click(getNavTab("总览"));
     expect(screen.getByTestId("mobile-page-overview")).toBeInTheDocument();
-    expect(getTab(container, "overview")).toHaveAttribute("aria-current", "page");
-    expect(getTab(container, "schedules")).not.toHaveAttribute("aria-current");
+    expect(getNavTab("总览")).toHaveAttribute("aria-current", "page");
+    expect(getNavTab("定时")).not.toHaveAttribute("aria-current");
   });
 
   it("starts the idle queue from overview", async () => {
-    storeMock.state = makeState({
+    seedStores({
       queue_state: { running: false, queue_id: "q1", queue_name: "默认队列" },
     });
     renderMobile();
 
-    fireEvent.click(screen.getByRole("button", { name: "启动队列" }));
+    fireEvent.click(screen.getByRole("button", { name: /执行 默认队列/ }));
 
     await waitFor(() => {
       expect(apiMock.startQueue).toHaveBeenCalledWith("q1");
     });
     await waitFor(() => {
-      expect(storeMock.toast).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "success", title: "已启动队列" }),
-      );
+      expect(getToastRegion()).toHaveTextContent("已启动队列");
     });
-    expect(storeMock.refreshState).toHaveBeenCalled();
   });
 
   it("stops the running queue from overview", async () => {
-    storeMock.state = makeState({
+    seedStores({
       queue_state: {
         running: true,
         queue_id: "q1",
@@ -321,23 +412,21 @@ describe("MobileApp", () => {
     });
     renderMobile();
 
-    fireEvent.click(screen.getByRole("button", { name: "停止队列" }));
+    fireEvent.click(screen.getByRole("button", { name: "中止序列" }));
 
     await waitFor(() => {
       expect(apiMock.stopActiveQueue).toHaveBeenCalledTimes(1);
     });
     await waitFor(() => {
-      expect(storeMock.toast).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "success", title: "已请求停止队列" }),
-      );
+      expect(getToastRegion()).toHaveTextContent("已请求停止队列");
     });
   });
 
   it("triggers a schedule and toggles its enabled switch in schedules tab", async () => {
-    storeMock.state = makeState({ schedules: [makeSchedule()] });
-    const { container } = renderMobile();
+    seedStores({ schedules: [makeSchedule()] });
+    renderMobile();
 
-    fireEvent.click(getTab(container, "schedules"));
+    fireEvent.click(getNavTab("定时"));
 
     fireEvent.click(screen.getByRole("switch", { name: "启用定时 每日计划" }));
     await waitFor(() => {
@@ -346,7 +435,7 @@ describe("MobileApp", () => {
       );
     });
 
-    const triggerButton = screen.getByRole("button", { name: "立即运行" });
+    const triggerButton = screen.getByRole("button", { name: "立即触发" });
     await waitFor(() => {
       expect(triggerButton).toBeEnabled();
     });
@@ -356,14 +445,12 @@ describe("MobileApp", () => {
       expect(apiMock.triggerSchedule).toHaveBeenCalledWith("s1");
     });
     await waitFor(() => {
-      expect(storeMock.toast).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "success", title: "已触发定时计划" }),
-      );
+      expect(getToastRegion()).toHaveTextContent("已触发定时计划");
     });
   });
 
   it("cancels the shutdown countdown from ShutdownBanner", async () => {
-    storeMock.shutdownRemaining = 30;
+    seedStores({ shutdown_remaining_seconds: 30 });
     renderMobile();
 
     const banner = await screen.findByTestId("shutdown-banner");
@@ -373,10 +460,7 @@ describe("MobileApp", () => {
       expect(apiMock.cancelShutdown).toHaveBeenCalledTimes(1);
     });
     await waitFor(() => {
-      expect(storeMock.toast).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "success", title: "已取消自动关机" }),
-      );
+      expect(getToastRegion()).toHaveTextContent("已取消自动关机");
     });
-    expect(storeMock.refreshState).toHaveBeenCalled();
   });
 });

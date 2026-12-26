@@ -46,11 +46,18 @@ class TestGameEnvPolicy(unittest.TestCase):
         game_custom = GameEntry(
             name="G4",
             process_policy=ProcessControlPolicy.CUSTOM,
-            policy_custom_config={"pre_start_emulator": False, "post_on_success": "close_game"},
+            policy_custom_config={
+                "pre_start_emulator": False,
+                "post_on_success": "close_game",
+                "pre_wait_sec": 0,
+                "post_delay_sec": 0,
+            },
         )
         p_custom = game_env_manager.resolve_game_policy(game_custom, tool)
         self.assertFalse(p_custom["pre_start"])
         self.assertEqual(p_custom["post_on_success"], "close_game_only")
+        self.assertEqual(p_custom["pre_wait_sec"], 0)
+        self.assertEqual(p_custom["post_delay_sec"], 0)
 
 
 class TestEmulatorDriverAndAdb(unittest.TestCase):

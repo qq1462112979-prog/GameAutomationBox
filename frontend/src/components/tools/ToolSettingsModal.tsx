@@ -1,18 +1,8 @@
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { RefreshCw, Search, Trash2 } from "lucide-react";
 import {
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type FormEvent,
-} from "react";
-import { createPortal } from "react-dom";
-import { RefreshCw, Search, X } from "lucide-react";
-import {
-  checkManagedToolUpdate,
-  executeManagedToolUpdate,
-  getToolUpdateProgress as fetchToolUpdateProgress,
+  ApiError,
+  deleteManagedTool,
   inspectToolDir as inspectToolDirectory,
   saveManagedTool,
 } from "../../api/client.js";
@@ -21,20 +11,23 @@ import type {
   ManagedToolSavePayload,
   ToolConfig,
   ToolUpdateConfig,
-  ToolUpdateProgressResponse,
   UpdateMethod,
 } from "../../api/types.js";
-import { setViewportOverlayState } from "../../optical/core/optical-engine.js";
+import { useAutoSave } from "../../hooks/useAutoSave.js";
+import { useToolUpdateRunner } from "../../hooks/useToolUpdateRunner.js";
 import {
-  OpticalScrollArea,
   OpticalSelect,
   type OpticalSelectOption,
 } from "../../optical/react/index.js";
-import { useOpticalContext } from "../../optical/react/OpticalProvider.js";
-import { useGabStore, useGabToast } from "../../store/realtimeStore.js";
+import { configStore, useSettings } from "../../store/index.js";
+import { ModalShell, useConfirm, useToast } from "../overlay/index.js";
+import { describeError, Field, SectionGroup, SwitchRow } from "../ui/FormPrimitives.js";
+import { GabButton, OpticalInput } from "../ui/index.js";
+import { AutoSaveStatusIndicator } from "./AutoSaveStatus.js";
 import {
   UPDATE_METHOD_OPTIONS,
   createDefaultToolUpdate,
+  formatVersionLabel,
 } from "./toolsConstants.js";
 
 export type AdapterSummary = AdapterSummaryItem;
@@ -46,20 +39,8 @@ export interface ToolSettingsModalProps {
   adapters: AdapterSummary[];
   onClose: () => void;
   onSaved?: () => void;
+  onDeleted?: (representativeToolId: string) => void;
 }
-
-const UPDATE_POLL_INTERVAL_MS = 1200;
-const UPDATE_TERMINAL_STATUSES = new Set([
-  "completed",
-  "done",
-  "success",
-  "failed",
-  "error",
-  "idle",
-  "unknown",
-]);
-const UPDATE_SUCCESS_STATUSES = new Set(["completed", "done", "success"]);
-const UPDATE_FAILURE_STATUSES = new Set(["failed", "error"]);
 
 const UPDATE_STATUS_LABELS: Record<string, string> = {
   preparing: "正在准备更新…",
@@ -76,39 +57,17 @@ const UPDATE_METHOD_SELECT_OPTIONS: readonly OpticalSelectOption<UpdateMethod>[]
     label: option.label,
   }));
 
-const INPUT_CLASS =
-  "optical-input h-8 w-full min-w-0 rounded-opt-md bg-surface-3 px-2.5 text-[13px] text-ink-primary disabled:cursor-not-allowed disabled:text-ink-muted";
-const INPUT_MONO_CLASS = `${INPUT_CLASS} font-mono`;
-const FIELD_LABEL_CLASS = "block text-xs font-medium text-ink-secondary";
-
-const MODAL_BTN_CLASS =
-  "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-opt-md px-3.5 text-xs font-medium disabled:cursor-not-allowed";
-const MODAL_PILL_CLASS =
-  "inline-flex h-5 shrink-0 items-center rounded-opt-sm px-1.5 font-mono text-[11px] font-medium optical-tabular";
-
-function errorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message.trim()) {
-    return error.message.trim();
-  }
-  if (typeof error === "string" && error.trim()) return error.trim();
-  return fallback;
-}
-
 function normalizeUpdateMethod(
   value: string | undefined
 ): UpdateMethod | undefined {
-  if (value === "github_release" || value === "builtin" || value === "git_pull") {
+  if (
+    value === "github_release" ||
+    value === "builtin" ||
+    value === "git_pull"
+  ) {
     return value;
   }
   return undefined;
-}
-
-function formatVersionLabel(raw?: string | null): string {
-  const text = (raw ?? "").trim();
-  if (!text || text === "未知" || text === "未检测") return "";
-  if (/^v\d/i.test(text)) return text;
-  if (text.toLowerCase().startsWith("git@")) return text;
-  return `v${text}`;
 }
 
 function mergeUpdateConfig(
@@ -121,7 +80,8 @@ function mergeUpdateConfig(
     ...source,
     method: normalizeUpdateMethod(source.method) ?? defaults.method,
     github_repo: source.github_repo ?? defaults.github_repo,
-    builtin_updater_cmd: source.builtin_updater_cmd ?? defaults.builtin_updater_cmd,
+    builtin_updater_cmd:
+      source.builtin_updater_cmd ?? defaults.builtin_updater_cmd,
     branch: source.branch ?? defaults.branch,
     current_version: source.current_version ?? defaults.current_version,
     latest_version: source.latest_version ?? defaults.latest_version,
@@ -130,9 +90,9 @@ function mergeUpdateConfig(
 }
 
 /**
- * Tool-level shared settings modal (Tool layer fact source).
- * Rendered as a body portal sibling pair: frosted Z3.5 backdrop +
- * `.optical-dialog-layer` wrapping a borderless `bg-surface-2` surface.
+ * Tool-level shared settings modal (Tool layer SSOT).
+ * Uses `ModalShell`, shared `useToolUpdateRunner` (graceful initial-idle polling),
+ * and exposes P0 **Delete Tool Group** danger action in footer.
  */
 export function ToolSettingsModal({
   open,
@@ -141,29 +101,24 @@ export function ToolSettingsModal({
   adapters,
   onClose,
   onSaved,
+  onDeleted,
 }: ToolSettingsModalProps) {
-  const titleId = useId();
-  const descId = useId();
   const idPrefix = useId();
   const rootDirId = `${idPrefix}-root-dir`;
   const cliExecId = `${idPrefix}-cli-exec`;
   const guiExecId = `${idPrefix}-gui-exec`;
   const webUiId = `${idPrefix}-web-ui`;
-  const requireAdminId = `${idPrefix}-require-admin`;
   const githubRepoId = `${idPrefix}-github-repo`;
   const builtinCmdId = `${idPrefix}-builtin-cmd`;
   const branchId = `${idPrefix}-branch`;
 
-  const dialogRef = useRef<HTMLDivElement | null>(null);
   const mountedRef = useRef(true);
-  const updatePollRef = useRef<number | null>(null);
-  const updateSeqRef = useRef(0);
   const inspectSeqRef = useRef(0);
 
-  const optical = useOpticalContext();
-  const setOverlayOpen = optical?.setOverlayOpen ?? setViewportOverlayState;
-  const toast = useGabToast();
-  const { refreshState } = useGabStore();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const settings = useSettings();
+  const updateRunner = useToolUpdateRunner();
 
   const [adapter, setAdapter] = useState("generic");
   const [rootDir, setRootDir] = useState("");
@@ -176,27 +131,106 @@ export function ToolSettingsModal({
   );
 
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [inspecting, setInspecting] = useState(false);
-  const [checkingUpdate, setCheckingUpdate] = useState(false);
-  const [updating, setUpdating] = useState(false);
   const [hasUpdate, setHasUpdate] = useState(false);
-  const [progress, setProgress] = useState<ToolUpdateProgressResponse | null>(
-    null
-  );
-
-  const stopUpdatePolling = useCallback(() => {
-    if (updatePollRef.current !== null) {
-      window.clearTimeout(updatePollRef.current);
-      updatePollRef.current = null;
-    }
-  }, []);
+  const skipAutoSaveRef = useRef(true);
+  const immediateSaveRef = useRef(false);
 
   const toolId = representativeTool?.id ?? "";
+  const checkingUpdate = toolId ? updateRunner.isChecking(toolId) : false;
+  const updating = toolId ? updateRunner.isUpdating(toolId) : false;
+  const progress = toolId ? updateRunner.getProgress(toolId) : null;
 
-  // Hydrate form state when the modal opens or switches to another tool.
+  const buildPayload = useCallback((): ManagedToolSavePayload | null => {
+    if (!representativeTool) return null;
+    return {
+      representative_tool_id: representativeTool.id,
+      adapter_id: adapter.trim() || "generic",
+      root_dir: rootDir.trim(),
+      cli_exec_path: cliExecPath.trim(),
+      gui_exec_path: guiExecPath.trim(),
+      web_ui_url: webUiUrl.trim(),
+      require_admin: requireAdmin,
+      update: {
+        ...updateConfig,
+        method: updateConfig.method,
+        github_repo: (updateConfig.github_repo ?? "").trim(),
+        builtin_updater_cmd: (updateConfig.builtin_updater_cmd ?? "").trim(),
+        branch: (updateConfig.branch ?? "").trim() || "main",
+      },
+    };
+  }, [
+    adapter,
+    cliExecPath,
+    guiExecPath,
+    representativeTool,
+    requireAdmin,
+    rootDir,
+    updateConfig,
+    webUiUrl,
+  ]);
+
+  const {
+    schedule: scheduleSave,
+    flush: flushSave,
+    status: saveStatus,
+    errorMessage: saveError,
+    clearStatus: clearSaveStatus,
+  } = useAutoSave<ManagedToolSavePayload>({
+    save: async (payload) => {
+      const response = await saveManagedTool(payload);
+      if (response.success === false) {
+        throw new Error("保存工具设置失败");
+      }
+      const savedUpdate = response.tool_unit?.update;
+      if (savedUpdate) {
+        skipAutoSaveRef.current = true;
+        setUpdateConfig(mergeUpdateConfig(savedUpdate));
+      }
+      await configStore.refreshAll({ force: true });
+      onSaved?.();
+    },
+    debounceMs: 450,
+    onRollback: () => {
+      if (!representativeTool) return;
+      const rawAdapter = (representativeTool.adapter_id ?? "").trim();
+      setAdapter(
+        rawAdapter && rawAdapter !== "generic" ? rawAdapter : "generic"
+      );
+      setRootDir(representativeTool.root_dir ?? "");
+      setCliExecPath(representativeTool.cli_exec_path ?? "");
+      setGuiExecPath(representativeTool.gui_exec_path ?? "");
+      setWebUiUrl(representativeTool.web_ui_url ?? "");
+      setRequireAdmin(Boolean(representativeTool.require_admin));
+      setUpdateConfig(mergeUpdateConfig(representativeTool.update));
+    },
+    onError: (err) => {
+      const message = describeError(err, "保存工具设置失败");
+      setError(message);
+      toast.push({
+        tone: "error",
+        title: "保存工具设置失败",
+        description: message,
+      });
+    },
+  });
+
+  const saving = saveStatus === "saving";
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      inspectSeqRef.current += 1;
+    };
+  }, []);
+
+  // Hydrate form state when opened or switching target tool.
   useEffect(() => {
     if (!open || !representativeTool) return;
+    skipAutoSaveRef.current = true;
+    clearSaveStatus();
     const rawAdapter = (representativeTool.adapter_id ?? "").trim();
     setAdapter(rawAdapter && rawAdapter !== "generic" ? rawAdapter : "generic");
     setRootDir(representativeTool.root_dir ?? "");
@@ -210,57 +244,54 @@ export function ToolSettingsModal({
     const latest = formatVersionLabel(mergedUpdate.latest_version);
     setHasUpdate(Boolean(latest && current && latest !== current));
     setError(null);
-    setSaving(false);
+    setDeleting(false);
     setInspecting(false);
-    setCheckingUpdate(false);
-    setUpdating(false);
-    setProgress(null);
     inspectSeqRef.current += 1;
-    updateSeqRef.current += 1;
-    stopUpdatePolling();
-  }, [open, toolId, stopUpdatePolling]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, toolId]);
 
-  // Track mounted state and cancel polling on unmount.
+  // Auto-save non-destructive tool settings (debounced for text, immediate for toggles/selects).
   useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      inspectSeqRef.current += 1;
-      updateSeqRef.current += 1;
-      stopUpdatePolling();
-    };
-  }, [stopUpdatePolling]);
+    if (!open || !representativeTool) return;
+    if (skipAutoSaveRef.current) {
+      skipAutoSaveRef.current = false;
+      return;
+    }
+    const payload = buildPayload();
+    if (!payload) return;
+    const immediate = immediateSaveRef.current;
+    immediateSaveRef.current = false;
+    if (immediate) {
+      void flushSave(payload);
+    } else {
+      scheduleSave(payload);
+    }
+  }, [
+    adapter,
+    buildPayload,
+    cliExecPath,
+    flushSave,
+    guiExecPath,
+    open,
+    representativeTool,
+    requireAdmin,
+    rootDir,
+    scheduleSave,
+    updateConfig,
+    webUiUrl,
+  ]);
 
-  // Lock the optical viewport while the modal is visible.
-  useEffect(() => {
-    if (!open) return;
-    setOverlayOpen(true);
-    return () => {
-      setOverlayOpen(false);
-    };
-  }, [open, setOverlayOpen]);
+  const markImmediate = useCallback(() => {
+    immediateSaveRef.current = true;
+  }, []);
 
-  // Escape closes the dialog unless a save request is in flight.
-  useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (saving) return;
-      event.preventDefault();
-      onClose();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, saving, onClose]);
+  const { cancelUpdate } = updateRunner;
 
-  // Move initial focus into the dialog.
+  // Cancel active modal-local update poll if modal closes.
   useEffect(() => {
-    if (!open) return;
-    const frame = window.requestAnimationFrame(() => {
-      dialogRef.current?.focus();
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [open]);
+    if (open) return;
+    cancelUpdate();
+  }, [open, cancelUpdate]);
 
   const adapterOptions = useMemo<readonly OpticalSelectOption[]>(() => {
     const options: OpticalSelectOption[] = [
@@ -284,30 +315,17 @@ export function ToolSettingsModal({
 
   const localVersionLabel = formatVersionLabel(updateConfig.current_version);
   const latestVersionLabel = formatVersionLabel(updateConfig.latest_version);
-  const progressStatus = (progress?.status ?? "").toLowerCase();
-  const progressPercent =
-    progress && Number.isFinite(progress.percent)
-      ? Math.max(0, Math.min(100, progress.percent))
-      : 0;
-  const progressIsError =
-    UPDATE_FAILURE_STATUSES.has(progressStatus) || Boolean(progress?.error);
+  const progressPercent = progress ? Math.round(progress.percent) : 0;
+  const progressIsError = progress?.isError === true;
   const progressMessage = progress
     ? progress.error ||
       progress.message ||
-      UPDATE_STATUS_LABELS[progressStatus] ||
+      UPDATE_STATUS_LABELS[progress.status] ||
       (updating ? "正在更新…" : "更新任务已结束")
     : "";
 
-  if (!open) return null;
-  if (typeof document === "undefined") return null;
-
-  const busy = saving;
+  const busy = saving || deleting;
   const canOperate = Boolean(representativeTool) && !busy;
-
-  const handleClose = () => {
-    if (busy) return;
-    onClose();
-  };
 
   const handleInspectDirectory = async () => {
     if (!representativeTool || inspecting || busy) return;
@@ -320,15 +338,17 @@ export function ToolSettingsModal({
     setInspecting(true);
     setError(null);
     const explicitAdapter =
-      adapter.trim() && adapter.trim() !== "generic" ? adapter.trim() : undefined;
+      adapter.trim() && adapter.trim() !== "generic"
+        ? adapter.trim()
+        : undefined;
     try {
       const response = await inspectToolDirectory(trimmedRoot, explicitAdapter);
       if (!mountedRef.current || inspectSeqRef.current !== seq) return;
       if (!response.valid) {
         const message = response.error || "目录探测未通过校验";
         setError(message);
-        toast({
-          type: "warning",
+        toast.push({
+          tone: "warning",
           title: "目录探测未通过",
           description: message,
         });
@@ -336,7 +356,9 @@ export function ToolSettingsModal({
       }
       if (response.adapter_id) {
         const nextAdapter = response.adapter_id.trim();
-        setAdapter(nextAdapter && nextAdapter !== "generic" ? nextAdapter : "generic");
+        setAdapter(
+          nextAdapter && nextAdapter !== "generic" ? nextAdapter : "generic"
+        );
       }
       if (response.cli_exec_path) setCliExecPath(response.cli_exec_path);
       if (response.gui_exec_path) setGuiExecPath(response.gui_exec_path);
@@ -364,17 +386,17 @@ export function ToolSettingsModal({
           setHasUpdate(false);
         }
       }
-      toast({
-        type: "success",
+      toast.push({
+        tone: "success",
         title: "目录探测完成",
         description: response.resolved_root_dir || trimmedRoot,
       });
     } catch (err: unknown) {
       if (!mountedRef.current || inspectSeqRef.current !== seq) return;
-      const message = errorMessage(err, "目录探测失败");
+      const message = describeError(err, "目录探测失败");
       setError(message);
-      toast({
-        type: "error",
+      toast.push({
+        tone: "error",
         title: "目录探测失败",
         description: message,
       });
@@ -384,627 +406,449 @@ export function ToolSettingsModal({
   };
 
   const handleCheckUpdate = async () => {
-    if (!representativeTool || checkingUpdate || updating) return;
-    setCheckingUpdate(true);
+    if (!representativeTool || !canOperate || checkingUpdate || updating) return;
     setError(null);
-    try {
-      const response = await checkManagedToolUpdate(representativeTool.id);
-      if (!mountedRef.current) return;
-      if (response.success === false) {
-        toast({
-          type: "error",
-          title: "检查更新失败",
-          description: response.error || "无法检查工具更新",
-        });
-        return;
-      }
-      const nextCurrent = response.current_version || updateConfig.current_version;
-      const nextLatest = response.latest_version || updateConfig.latest_version;
-      setUpdateConfig((prev) => ({
-        ...prev,
-        current_version: nextCurrent || prev.current_version,
-        latest_version: nextLatest || prev.latest_version,
-      }));
-      setHasUpdate(response.has_update === true);
-      if (response.has_update) {
-        toast({
-          type: "info",
-          title: "发现新版本",
-          description: `${nextCurrent || "未知"} → ${nextLatest || "未知"}`,
-        });
-      } else {
-        toast({
-          type: "success",
-          title: "已是最新版本",
-          description: `当前版本 ${nextCurrent || "未知"}`,
-        });
-      }
-      if (typeof refreshState === "function") await refreshState();
-    } catch (err: unknown) {
-      if (!mountedRef.current) return;
-      toast({
-        type: "error",
-        title: "检查更新失败",
-        description: errorMessage(err, "无法检查工具更新"),
-      });
-    } finally {
-      if (mountedRef.current) setCheckingUpdate(false);
-    }
+    const result = await updateRunner.checkUpdate(representativeTool);
+    if (!mountedRef.current || !result.success) return;
+    skipAutoSaveRef.current = true;
+    setUpdateConfig((prev) => ({
+      ...prev,
+      current_version: result.currentVersion || prev.current_version,
+      latest_version: result.latestVersion || prev.latest_version,
+    }));
+    setHasUpdate(result.hasUpdate);
   };
 
   const handleExecuteUpdate = async () => {
-    if (!representativeTool || updating || checkingUpdate) return;
-    const toolIdAtStart = representativeTool.id;
-    const seq = ++updateSeqRef.current;
-    setUpdating(true);
-    setProgress({
-      status: "preparing",
-      percent: 0,
-      message: "正在初始化更新任务…",
+    if (!representativeTool || !canOperate || updating || checkingUpdate) return;
+    setError(null);
+    await updateRunner.executeUpdate(representativeTool, {
+      onComplete: (_snapshot, succeeded) => {
+        if (!mountedRef.current || !succeeded) return;
+        skipAutoSaveRef.current = true;
+        setUpdateConfig((prev) => ({
+          ...prev,
+          current_version: prev.latest_version || prev.current_version,
+        }));
+        setHasUpdate(false);
+      },
     });
+  };
+
+  const handleDeleteToolGroup = async () => {
+    if (!representativeTool || busy) return;
+    const toolName = (
+      representativeTool.name ||
+      representativeTool.id ||
+      "未命名工具"
+    ).trim();
+    const needConfirm = settings.confirm_before_delete !== false;
+    if (needConfirm) {
+      const confirmed = await confirm({
+        title: "删除整个工具组？",
+        description: `确定删除工具「${toolName}」及其全部 ${siblingCount} 个流程配置吗？此操作不会删除磁盘上的工具本体文件，但会移除关联的流水线步骤与定时引用。`,
+        details: [
+          `工具根目录：${(representativeTool.root_dir ?? "").trim() || "未绑定"}`,
+          `适配器：${adapter}`,
+          `包含流程：${siblingCount} 个`,
+        ],
+        confirmLabel: "删除工具组",
+        tone: "danger",
+      });
+      if (!confirmed) return;
+    }
+
+    setDeleting(true);
+    setError(null);
     try {
-      const response = await executeManagedToolUpdate(toolIdAtStart);
-      if (!mountedRef.current || updateSeqRef.current !== seq) return;
-      if (response.success === false) {
-        setUpdating(false);
-        setProgress(null);
-        toast({
-          type: "error",
-          title: "无法启动更新",
-          description: response.error || response.message || "启动更新失败",
+      const res = await deleteManagedTool(representativeTool.id);
+      if (res.success === false || res.error) {
+        const errMsg = res.error || "服务端未确认删除工具组";
+        setError(errMsg);
+        toast.push({
+          tone: "error",
+          title: "删除工具组失败",
+          description: errMsg,
         });
         return;
       }
-      toast({
-        type: "info",
-        title: "已启动更新",
-        description: response.message || "正在后台执行更新",
+      await configStore.refreshAll({ force: true });
+      toast.push({
+        tone: "success",
+        title: "工具组已删除",
+        description: `已删除「${toolName}」（共移除 ${res.deleted_count || siblingCount} 个流程）`,
       });
-      stopUpdatePolling();
-      let pollFailures = 0;
-      const poll = async (): Promise<void> => {
-        if (!mountedRef.current || updateSeqRef.current !== seq) return;
-        try {
-          const snapshot = await fetchToolUpdateProgress(toolIdAtStart);
-          if (!mountedRef.current || updateSeqRef.current !== seq) return;
-          pollFailures = 0;
-          setProgress(snapshot);
-          const status = (snapshot.status || "").toLowerCase();
-          if (UPDATE_TERMINAL_STATUSES.has(status)) {
-            setUpdating(false);
-            stopUpdatePolling();
-            if (UPDATE_SUCCESS_STATUSES.has(status)) {
-              if (latestVersionLabel) {
-                setUpdateConfig((prev) => ({
-                  ...prev,
-                  current_version:
-                    prev.latest_version || prev.current_version,
-                  latest_version: prev.latest_version,
-                }));
-              }
-              setHasUpdate(false);
-              if (typeof refreshState === "function") await refreshState();
-              toast({
-                type: "success",
-                title: "工具更新完成",
-                description: snapshot.message || "更新已完成",
-              });
-            } else if (UPDATE_FAILURE_STATUSES.has(status)) {
-              toast({
-                type: "error",
-                title: "工具更新失败",
-                description: snapshot.error || snapshot.message || "更新失败",
-              });
-            }
-            return;
-          }
-          updatePollRef.current = window.setTimeout(() => {
-            void poll();
-          }, UPDATE_POLL_INTERVAL_MS);
-        } catch (err: unknown) {
-          if (!mountedRef.current || updateSeqRef.current !== seq) return;
-          pollFailures += 1;
-          if (pollFailures >= 5) {
-            setUpdating(false);
-            const message = errorMessage(err, "查询更新进度失败");
-            setProgress((prev) =>
-              prev
-                ? { ...prev, status: "error", error: message }
-                : { status: "error", percent: 0, error: message }
-            );
-            toast({
-              type: "error",
-              title: "查询更新进度失败",
-              description: message,
-            });
-            return;
-          }
-          updatePollRef.current = window.setTimeout(() => {
-            void poll();
-          }, UPDATE_POLL_INTERVAL_MS);
-        }
-      };
-      void poll();
-    } catch (err: unknown) {
-      if (!mountedRef.current || updateSeqRef.current !== seq) return;
-      setUpdating(false);
-      setProgress(null);
-      toast({
-        type: "error",
-        title: "无法启动更新",
-        description: errorMessage(err, "启动更新失败"),
-      });
-    }
-  };
-
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!representativeTool || saving) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const payload: ManagedToolSavePayload = {
-        representative_tool_id: representativeTool.id,
-        adapter_id: adapter.trim() || "generic",
-        root_dir: rootDir.trim(),
-        cli_exec_path: cliExecPath.trim(),
-        gui_exec_path: guiExecPath.trim(),
-        web_ui_url: webUiUrl.trim(),
-        require_admin: requireAdmin,
-        update: {
-          ...updateConfig,
-          method: updateConfig.method,
-          github_repo: (updateConfig.github_repo ?? "").trim(),
-          builtin_updater_cmd: (updateConfig.builtin_updater_cmd ?? "").trim(),
-          branch: (updateConfig.branch ?? "").trim() || "main",
-        },
-      };
-      const response = await saveManagedTool(payload);
-      if (response.success === false) {
-        setError("保存工具设置失败");
-        return;
-      }
-      const savedUpdate = response.tool_unit?.update;
-      if (savedUpdate) {
-        setUpdateConfig(mergeUpdateConfig(savedUpdate));
-      }
-      if (typeof refreshState === "function") await refreshState();
-      toast({
-        type: "success",
-        title: "工具设置已保存",
-        description:
-          siblingCount > 1
-            ? `已同步至 ${response.synced_tool_ids?.length || siblingCount} 个流程卡`
-            : representativeTool.name || representativeTool.id,
-      });
-      onSaved?.();
+      onDeleted?.(representativeTool.id);
       onClose();
     } catch (err: unknown) {
-      const message = errorMessage(err, "保存工具设置失败");
-      setError(message);
-      toast({
-        type: "error",
-        title: "保存工具设置失败",
-        description: message,
+      const isConflict = err instanceof ApiError && err.status === 409;
+      const errMsg = isConflict
+        ? err.message || "该工具组下仍有正在运行的流程，请先停止后再删除"
+        : describeError(err, "删除工具组失败");
+      setError(errMsg);
+      toast.push({
+        tone: "error",
+        title: isConflict ? "无法删除：存在运行中的流程" : "删除工具组失败",
+        description: errMsg,
       });
     } finally {
-      setSaving(false);
+      if (mountedRef.current) setDeleting(false);
     }
   };
 
-  return createPortal(
-    <>
-      <div
-        className="optical-backdrop optical-backdrop-frosted gab-backdrop-enter"
-        data-open="true"
-        aria-hidden="true"
-        onClick={handleClose}
-      />
-      <div className="optical-dialog-layer" data-open="true">
-        <div
-          ref={dialogRef}
-          tabIndex={-1}
-          className="optical-dialog gab-modal-enter flex max-h-[88vh] w-full max-w-[680px] flex-col overflow-hidden rounded-opt-xl bg-surface-2 shadow-[var(--gab-shadow-modal)] outline-none"
-          data-open="true"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby={titleId}
-          aria-describedby={descId}
-          aria-busy={busy || updating || undefined}
-        >
-          <form
-            onSubmit={handleSubmit}
-            noValidate
-            className="flex min-h-0 flex-1 flex-col"
-          >
-            <div className="flex shrink-0 items-start justify-between gap-3 px-5 pb-3 pt-4">
-              <div className="min-w-0">
-                <p className="gab-eyebrow">TOOL SETTINGS · 工具设置</p>
-                <h2
-                  id={titleId}
-                  className="optical-display-cjk mt-1 text-base font-semibold tracking-tight text-ink-primary"
-                >
-                  {representativeTool?.name || representativeTool?.id || "工具设置"}
-                </h2>
-                <p id={descId} className="mt-1 text-xs leading-5 text-ink-secondary">
-                  配置工具本体共享字段；保存后同目录流程卡将同步更新，各流程的运行参数与预设保持不变。
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleClose}
-                disabled={busy}
-                aria-label="关闭弹窗"
-                title="关闭"
-                className="optical-btn-ghost inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-opt-md disabled:cursor-not-allowed"
+  return (
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      size="lg"
+      heightMode="fixed"
+      busy={busy}
+      eyebrow="TOOL SETTINGS · 工具设置"
+      title={representativeTool?.name || representativeTool?.id || "工具设置"}
+      footer={
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            {representativeTool ? (
+              <GabButton
+                size="sm"
+                variant="danger"
+                onClick={() => void handleDeleteToolGroup()}
+                disabled={busy || updating}
               >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            <OpticalScrollArea
-              className="min-h-0 flex-1 overflow-hidden"
-              viewportClassName="h-full space-y-4 px-5 py-4"
-              meltSurface="surface-2"
-            >
-              {siblingCount > 1 ? (
-                <div className="flex items-center gap-2 rounded-opt-md bg-surface-1 px-3 py-2">
-                  <span className="inline-flex h-5 shrink-0 items-center rounded-opt-sm bg-accent-bg px-1.5 text-[11px] font-medium text-accent-fg">
-                    同步
-                  </span>
-                  <span className="text-xs leading-5 text-ink-secondary">
-                    {`保存后将自动同步至同目录下的 ${siblingCount} 个流程卡`}
-                  </span>
-                </div>
-              ) : null}
-
-              <div className="space-y-3">
-                <div>
-                  <span className={FIELD_LABEL_CLASS}>
-                    适配器 (adapter_id)
-                  </span>
-                  <div className="mt-1.5">
-                    <OpticalSelect
-                      options={adapterOptions}
-                      value={adapter}
-                      onChange={setAdapter}
-                      ariaLabel="适配器"
-                      placeholder="选择适配器"
-                      disabled={busy}
-                      size="md"
-                      className="w-full"
-                      triggerClassName="w-full"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label htmlFor={rootDirId} className={FIELD_LABEL_CLASS}>
-                    脚本根目录 (root_dir)
-                  </label>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                    <input
-                      id={rootDirId}
-                      type="text"
-                      value={rootDir}
-                      onChange={(event) => {
-                        setRootDir(event.target.value);
-                        if (error) setError(null);
-                      }}
-                      disabled={busy}
-                      spellCheck={false}
-                      autoComplete="off"
-                      placeholder="例如 tools/my-tool 或 D:\Tools\MyTool"
-                      className={`${INPUT_MONO_CLASS} min-w-0 flex-1 basis-56`}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => void handleInspectDirectory()}
-                      disabled={busy || inspecting}
-                      aria-busy={inspecting || undefined}
-                      className={`${MODAL_BTN_CLASS} optical-btn-tonal`}
-                    >
-                      {inspecting ? (
-                        <RefreshCw
-                          className="h-3.5 w-3.5 animate-spin"
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <Search className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
-                      自动探测目录
-                    </button>
-                  </div>
-                  <p className="mt-1.5 text-xs leading-5 text-ink-secondary">
-                    探测目录后将自动填充适配器、CLI / GUI 路径与更新仓库信息。
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="min-w-0">
-                    <label htmlFor={cliExecId} className={FIELD_LABEL_CLASS}>
-                      CLI 程序路径 (cli_exec_path)
-                    </label>
-                    <input
-                      id={cliExecId}
-                      type="text"
-                      value={cliExecPath}
-                      onChange={(event) => setCliExecPath(event.target.value)}
-                      disabled={busy}
-                      spellCheck={false}
-                      autoComplete="off"
-                      placeholder="可留空，自动探测或使用相对路径"
-                      className={`${INPUT_MONO_CLASS} mt-1.5`}
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <label htmlFor={guiExecId} className={FIELD_LABEL_CLASS}>
-                      GUI 程序路径 (gui_exec_path)
-                    </label>
-                    <input
-                      id={guiExecId}
-                      type="text"
-                      value={guiExecPath}
-                      onChange={(event) => setGuiExecPath(event.target.value)}
-                      disabled={busy}
-                      spellCheck={false}
-                      autoComplete="off"
-                      placeholder="可留空，例如 MyTool.exe"
-                      className={`${INPUT_MONO_CLASS} mt-1.5`}
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label htmlFor={webUiId} className={FIELD_LABEL_CLASS}>
-                    WebUI 地址 (web_ui_url)
-                  </label>
-                  <input
-                    id={webUiId}
-                    type="text"
-                    value={webUiUrl}
-                    onChange={(event) => setWebUiUrl(event.target.value)}
-                    disabled={busy}
-                    spellCheck={false}
-                    autoComplete="off"
-                    placeholder="可选，例如 http://127.0.0.1:8080"
-                    className={`${INPUT_MONO_CLASS} mt-1.5`}
-                  />
-                </div>
-
-                <div className="flex items-start justify-between gap-3 py-1">
-                  <div className="min-w-0">
-                    <p
-                      id={requireAdminId}
-                      className="text-xs font-medium text-ink-secondary"
-                    >
-                      需要管理员权限 (require_admin)
-                    </p>
-                    <p className="mt-0.5 text-xs leading-5 text-ink-muted">
-                      启动脚本或更新工具时以管理员权限运行。
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={requireAdmin}
-                    aria-labelledby={requireAdminId}
-                    disabled={busy}
-                    onClick={() => setRequireAdmin((prev) => !prev)}
-                    className="optical-switch mt-0.5 shrink-0 disabled:cursor-not-allowed"
-                  />
-                </div>
-              </div>
-
-              <section className="space-y-3 rounded-opt-md bg-surface-1 p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-semibold tracking-tight text-ink-primary">
-                      统一更新 (updater)
-                    </h3>
-                    <p className="mt-0.5 text-xs leading-5 text-ink-secondary">
-                      检测与更新将作用于当前工具本体的全部同目录流程卡。
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className={`${MODAL_PILL_CLASS} bg-surface-3 text-ink-secondary`}>
-                      {`本地: ${localVersionLabel || "未知"}`}
-                    </span>
-                    <span
-                      className={`${MODAL_PILL_CLASS} bg-surface-3 ${
-                        hasUpdate ? "text-status-warning" : "text-status-success"
-                      }`}
-                    >
-                      {`最新: ${latestVersionLabel || "未知"}`}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => void handleCheckUpdate()}
-                    disabled={!canOperate || checkingUpdate || updating}
-                    aria-busy={checkingUpdate || undefined}
-                    className={`${MODAL_BTN_CLASS} optical-btn-tonal`}
-                  >
-                    {checkingUpdate ? (
-                      <RefreshCw
-                        className="h-3.5 w-3.5 animate-spin"
-                        aria-hidden="true"
-                      />
-                    ) : null}
-                    检测更新
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleExecuteUpdate()}
-                    disabled={!canOperate || updating || checkingUpdate}
-                    aria-busy={updating || undefined}
-                    className={`${MODAL_BTN_CLASS} optical-btn-primary`}
-                  >
-                    {updating ? (
-                      <RefreshCw
-                        className="h-3.5 w-3.5 animate-spin"
-                        aria-hidden="true"
-                      />
-                    ) : null}
-                    {updating ? "更新中…" : "立即更新"}
-                  </button>
-                </div>
-
-                {progress ? (
-                  <div className="rounded-opt-md bg-surface-2 px-3 py-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span
-                        className={`min-w-0 truncate ${
-                          progressIsError
-                            ? "text-status-danger"
-                            : "text-ink-secondary"
-                        }`}
-                        title={progressMessage}
-                      >
-                        {progressMessage}
-                      </span>
-                      <span className="optical-tabular shrink-0 font-mono tabular-nums text-ink-primary">
-                        {`${Math.round(progressPercent)}%`}
-                      </span>
-                    </div>
-                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
-                      <div
-                        className={`h-full rounded-full transition-all duration-200 ${
-                          progressIsError ? "bg-status-danger" : "bg-accent-fg"
-                        }`}
-                        style={{ width: `${progressPercent}%` }}
-                      />
-                    </div>
-                    {progress.speed_str ? (
-                      <p className="mt-1.5 font-mono text-xs text-ink-muted">
-                        {progress.speed_str}
-                      </p>
-                    ) : null}
-                  </div>
-                ) : null}
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="min-w-0">
-                    <span className={FIELD_LABEL_CLASS}>
-                      更新方式 (update.method)
-                    </span>
-                    <div className="mt-1.5">
-                      <OpticalSelect
-                        options={UPDATE_METHOD_SELECT_OPTIONS}
-                        value={updateConfig.method}
-                        onChange={(next) =>
-                          setUpdateConfig((prev) => ({ ...prev, method: next }))
-                        }
-                        ariaLabel="更新方式"
-                        placeholder="选择更新方式"
-                        disabled={busy}
-                        size="md"
-                        className="w-full"
-                        triggerClassName="w-full"
-                      />
-                    </div>
-                  </div>
-                  <div className="min-w-0">
-                    <label htmlFor={githubRepoId} className={FIELD_LABEL_CLASS}>
-                      GitHub 仓库 (github_repo)
-                    </label>
-                    <input
-                      id={githubRepoId}
-                      type="text"
-                      value={updateConfig.github_repo ?? ""}
-                      onChange={(event) =>
-                        setUpdateConfig((prev) => ({
-                          ...prev,
-                          github_repo: event.target.value,
-                        }))
-                      }
-                      disabled={busy}
-                      spellCheck={false}
-                      autoComplete="off"
-                      placeholder="owner/repo"
-                      className={`${INPUT_MONO_CLASS} mt-1.5`}
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <label htmlFor={builtinCmdId} className={FIELD_LABEL_CLASS}>
-                      内置更新命令 (builtin_updater_cmd)
-                    </label>
-                    <input
-                      id={builtinCmdId}
-                      type="text"
-                      value={updateConfig.builtin_updater_cmd ?? ""}
-                      onChange={(event) =>
-                        setUpdateConfig((prev) => ({
-                          ...prev,
-                          builtin_updater_cmd: event.target.value,
-                        }))
-                      }
-                      disabled={busy}
-                      spellCheck={false}
-                      autoComplete="off"
-                      placeholder="例如 update.exe --silent"
-                      className={`${INPUT_MONO_CLASS} mt-1.5`}
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <label htmlFor={branchId} className={FIELD_LABEL_CLASS}>
-                      Git 分支 (branch)
-                    </label>
-                    <input
-                      id={branchId}
-                      type="text"
-                      value={updateConfig.branch ?? ""}
-                      onChange={(event) =>
-                        setUpdateConfig((prev) => ({
-                          ...prev,
-                          branch: event.target.value,
-                        }))
-                      }
-                      disabled={busy}
-                      spellCheck={false}
-                      autoComplete="off"
-                      placeholder="main"
-                      className={`${INPUT_MONO_CLASS} mt-1.5`}
-                    />
-                  </div>
-                </div>
-              </section>
-
-              {error ? (
-                <p
-                  role="alert"
-                  className="text-xs leading-5 text-status-danger"
-                >
-                  {error}
-                </p>
-              ) : null}
-            </OpticalScrollArea>
-
-            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 px-5 pb-4 pt-2">
-              <button
-                type="button"
-                onClick={handleClose}
-                disabled={busy}
-                className={`${MODAL_BTN_CLASS} optical-btn-tonal`}
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                {deleting ? "删除中…" : "删除工具组"}
+              </GabButton>
+            ) : null}
+            {error || saveError ? (
+              <span
+                role="alert"
+                title={error ?? saveError ?? undefined}
+                className="optical-field-error min-w-0 flex-1 truncate text-xs"
               >
-                取消
-              </button>
-              <button
-                type="submit"
-                disabled={busy || !representativeTool}
-                className={`${MODAL_BTN_CLASS} optical-btn-primary`}
-              >
-                {saving ? "保存中…" : "保存工具设置"}
-              </button>
-            </div>
-          </form>
+                {error ?? saveError}
+              </span>
+            ) : null}
+          </div>
+          <AutoSaveStatusIndicator
+            status={saveStatus}
+            errorMessage={saveError}
+          />
         </div>
-      </div>
-    </>,
-    document.body
+      }
+    >
+      <form
+        onSubmit={(event) => event.preventDefault()}
+        noValidate
+        className="gab-form-shell space-y-5"
+      >
+        {siblingCount > 1 ? (
+          <div className="flex items-center gap-2 rounded-opt-md bg-surface-3/45 px-3 py-2">
+            <span className="gab-type-meta leading-5 text-ink-secondary">
+              {`修改将自动保存并同步至同目录下的 ${siblingCount} 个流程卡`}
+            </span>
+          </div>
+        ) : null}
+
+        <SectionGroup
+          index="01"
+          title="工具本体"
+          bodyClassName="space-y-4"
+        >
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="适配器" className="max-w-xs">
+              <OpticalSelect
+                options={adapterOptions}
+                value={adapter}
+                surface="z3"
+                onChange={(next) => {
+                  markImmediate();
+                  setAdapter(next);
+                }}
+                ariaLabel="适配器"
+                placeholder="选择适配器"
+                disabled={busy}
+                size="md"
+                className="w-full"
+                triggerClassName="w-full"
+              />
+            </Field>
+
+            <Field label="WebUI 地址" htmlFor={webUiId}>
+              <OpticalInput
+                id={webUiId}
+                type="text"
+                surface="z3"
+                aria-label="WebUI 地址 (web_ui_url)"
+                value={webUiUrl}
+                onChange={(event) => setWebUiUrl(event.target.value)}
+                disabled={busy}
+                spellCheck={false}
+                autoComplete="off"
+                placeholder="可选，例如 http://127.0.0.1:8080"
+                className="font-mono text-xs"
+              />
+            </Field>
+          </div>
+
+          <Field label="脚本根目录" htmlFor={rootDirId}>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <OpticalInput
+                id={rootDirId}
+                type="text"
+                surface="z3"
+                aria-label="脚本根目录 (root_dir)"
+                value={rootDir}
+                onChange={(event) => {
+                  setRootDir(event.target.value);
+                  if (error) setError(null);
+                }}
+                disabled={busy}
+                spellCheck={false}
+                autoComplete="off"
+                placeholder="例如 tools/my-tool 或 D:\Tools\MyTool"
+                wrapperClassName="min-w-0 flex-1 basis-56"
+                className="font-mono text-xs"
+              />
+              <GabButton
+                size="sm"
+                variant="secondary"
+                iconOnly
+                onClick={() => void handleInspectDirectory()}
+                disabled={busy || inspecting}
+                aria-busy={inspecting || undefined}
+                title={inspecting ? "正在探测目录…" : "自动探测目录"}
+                aria-label={inspecting ? "正在探测目录…" : "自动探测目录"}
+              >
+                {inspecting ? (
+                  <RefreshCw
+                    className="h-3.5 w-3.5 animate-spin"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+              </GabButton>
+            </div>
+          </Field>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="CLI 程序路径" htmlFor={cliExecId}>
+              <OpticalInput
+                id={cliExecId}
+                type="text"
+                surface="z3"
+                aria-label="CLI 程序路径 (cli_exec_path)"
+                value={cliExecPath}
+                onChange={(event) => setCliExecPath(event.target.value)}
+                disabled={busy}
+                spellCheck={false}
+                autoComplete="off"
+                placeholder="可留空，自动探测或使用相对路径"
+                className="font-mono text-xs"
+              />
+            </Field>
+            <Field label="GUI 程序路径" htmlFor={guiExecId}>
+              <OpticalInput
+                id={guiExecId}
+                type="text"
+                surface="z3"
+                aria-label="GUI 程序路径 (gui_exec_path)"
+                value={guiExecPath}
+                onChange={(event) => setGuiExecPath(event.target.value)}
+                disabled={busy}
+                spellCheck={false}
+                autoComplete="off"
+                placeholder="可留空，例如 MyTool.exe"
+                className="font-mono text-xs"
+              />
+            </Field>
+          </div>
+
+          <div className="border-t border-divider">
+            <SwitchRow
+              label="需要管理员权限"
+              checked={requireAdmin}
+              disabled={busy}
+              onChange={(checked) => {
+                markImmediate();
+                setRequireAdmin(checked);
+              }}
+            />
+          </div>
+        </SectionGroup>
+
+        <SectionGroup
+          index="02"
+          title="统一更新"
+          divider
+          actions={
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="gab-badge gab-badge-gray gab-badge-sm optical-tabular font-mono">
+                {`本地: ${localVersionLabel || "未知"}`}
+              </span>
+              <span
+                className={`gab-badge gab-badge-sm optical-tabular font-mono ${
+                  hasUpdate ? "gab-badge-amber" : "gab-badge-green"
+                }`}
+              >
+                {`最新: ${latestVersionLabel || "未知"}`}
+              </span>
+            </div>
+          }
+          bodyClassName="space-y-4"
+        >
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <GabButton
+              size="md"
+              variant="secondary"
+              onClick={() => void handleCheckUpdate()}
+              disabled={!canOperate || checkingUpdate || updating}
+              aria-busy={checkingUpdate || undefined}
+            >
+              {checkingUpdate ? (
+                <RefreshCw
+                  className="h-3.5 w-3.5 animate-spin"
+                  aria-hidden="true"
+                />
+              ) : null}
+              检测更新
+            </GabButton>
+            <GabButton
+              size="md"
+              variant="primary"
+              onClick={() => void handleExecuteUpdate()}
+              disabled={!canOperate || updating || checkingUpdate}
+              aria-busy={updating || undefined}
+            >
+              {updating ? (
+                <RefreshCw
+                  className="h-3.5 w-3.5 animate-spin"
+                  aria-hidden="true"
+                />
+              ) : null}
+              {updating ? "更新中…" : "立即更新"}
+            </GabButton>
+          </div>
+
+          {progress ? (
+            <div className="rounded-opt-md bg-surface-3/45 px-3 py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span
+                  className={`min-w-0 truncate ${
+                    progressIsError
+                      ? "text-status-danger"
+                      : "text-ink-secondary"
+                  }`}
+                  title={progressMessage}
+                >
+                  {progressMessage}
+                </span>
+                <span className="optical-tabular shrink-0 font-mono tabular-nums text-ink-primary">
+                  {`${progressPercent}%`}
+                </span>
+              </div>
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
+                <div
+                  className={`h-full rounded-full transition-all duration-200 ${
+                    progressIsError ? "bg-status-danger" : "bg-accent-fg"
+                  }`}
+                  style={{ width: `${progressPercent}%` }}
+                />
+              </div>
+              {progress.speed_str ? (
+                <p className="mt-1.5 font-mono text-xs text-ink-muted">
+                  {progress.speed_str}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="更新方式">
+              <OpticalSelect
+                options={UPDATE_METHOD_SELECT_OPTIONS}
+                value={updateConfig.method}
+                surface="z3"
+                onChange={(next) => {
+                  markImmediate();
+                  setUpdateConfig((prev) => ({ ...prev, method: next }));
+                }}
+                ariaLabel="更新方式"
+                placeholder="选择更新方式"
+                disabled={busy}
+                size="md"
+                className="w-full"
+                triggerClassName="w-full"
+              />
+            </Field>
+            <Field label="GitHub 仓库" htmlFor={githubRepoId}>
+              <OpticalInput
+                id={githubRepoId}
+                type="text"
+                surface="z3"
+                aria-label="GitHub 仓库 (github_repo)"
+                value={updateConfig.github_repo ?? ""}
+                onChange={(event) =>
+                  setUpdateConfig((prev) => ({
+                    ...prev,
+                    github_repo: event.target.value,
+                  }))
+                }
+                disabled={busy}
+                spellCheck={false}
+                autoComplete="off"
+                placeholder="owner/repo"
+                className="font-mono text-xs"
+              />
+            </Field>
+            <Field
+              label="内置更新命令"
+              htmlFor={builtinCmdId}
+            >
+              <OpticalInput
+                id={builtinCmdId}
+                type="text"
+                surface="z3"
+                aria-label="内置更新命令 (builtin_updater_cmd)"
+                value={updateConfig.builtin_updater_cmd ?? ""}
+                onChange={(event) =>
+                  setUpdateConfig((prev) => ({
+                    ...prev,
+                    builtin_updater_cmd: event.target.value,
+                  }))
+                }
+                disabled={busy}
+                spellCheck={false}
+                autoComplete="off"
+                placeholder="例如 update.exe --silent"
+                className="font-mono text-xs"
+              />
+            </Field>
+            <Field label="Git 分支" htmlFor={branchId} className="max-w-xs">
+              <OpticalInput
+                id={branchId}
+                type="text"
+                surface="z3"
+                aria-label="Git 分支 (branch)"
+                value={updateConfig.branch ?? ""}
+                onChange={(event) =>
+                  setUpdateConfig((prev) => ({
+                    ...prev,
+                    branch: event.target.value,
+                  }))
+                }
+                disabled={busy}
+                spellCheck={false}
+                autoComplete="off"
+                placeholder="main"
+                className="font-mono text-xs"
+              />
+            </Field>
+          </div>
+        </SectionGroup>
+      </form>
+    </ModalShell>
   );
 }
 

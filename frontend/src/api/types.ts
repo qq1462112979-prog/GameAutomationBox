@@ -94,8 +94,6 @@ export type PostAction =
 
 export type ActionCondition = "always" | "on_success" | "on_failure";
 
-export type StepParamMode = "preset" | "custom";
-
 export type ScheduleMode = "daily" | "weekly" | "interval" | "monthly" | "once";
 
 export type ScheduleTargetType = "queue" | "tool";
@@ -103,10 +101,6 @@ export type ScheduleTargetType = "queue" | "tool";
 export interface SequenceStep {
   step_id: string;
   tool_id: string;
-  enabled: boolean;
-  param_mode: StepParamMode;
-  override_args: string;
-  use_gui_mode: boolean;
   wait_after_seconds: number;
 }
 
@@ -244,8 +238,20 @@ export interface HistoryLogResponse {
   status?: string;
   duration_seconds?: number;
   log_path?: string;
+  path?: string;
   command_line?: string;
   content: string;
+  truncated?: boolean;
+  total_bytes?: number;
+  returned_bytes?: number;
+  error?: string | null;
+}
+
+export interface GetHistoryLogOptions {
+  tailBytes?: number;
+  tailLines?: number;
+  full?: boolean;
+  signal?: AbortSignal;
 }
 
 export interface GameProcessItem {
@@ -277,6 +283,24 @@ export interface GameProcessesPayload {
   tools: GameProcessItem[];
   others: GameProcessItem[];
   tool_presence?: Record<string, unknown>;
+  cached?: boolean;
+  stale?: boolean;
+  refreshing?: boolean;
+  updated_at?: number;
+}
+
+export interface GameProcessesResponse {
+  success?: boolean;
+  data: GameProcessesPayload;
+  cached: boolean;
+  stale: boolean;
+  refreshing: boolean;
+  updated_at: number;
+}
+
+export interface GetGameProcessesOptions {
+  refresh?: boolean;
+  signal?: AbortSignal;
 }
 
 // ---------------------------------------------------------------------------
@@ -413,8 +437,10 @@ export interface ToolCliOption {
   takes_value?: boolean;
   value_hint?: string;
   display?: string;
+  label?: string;
   desc?: string;
   recommended?: boolean;
+  default?: boolean;
   source?: string;
 }
 
@@ -440,8 +466,10 @@ export interface CliInspectOption {
   takes_value?: boolean;
   value_hint?: string;
   display?: string;
+  label?: string;
   desc?: string;
   recommended?: boolean;
+  default?: boolean;
   source?: string;
 }
 
@@ -498,6 +526,7 @@ export interface ToolConfigSummary {
   task_overrides?: TaskOverrideItem[];
   blackbox_profile?: Record<string, unknown> | null;
   cli_presets?: ToolCliPreset[];
+  cli_options?: ToolCliOption[];
   supported_modes?: string[];
   blackbox_profile_files?: string[];
   watchdog?: Partial<WatchdogConfig>;
@@ -918,6 +947,15 @@ export interface ManagedToolSaveResponse {
   tool_unit: ManagedToolUnit | null;
 }
 
+export interface ManagedToolDeleteResponse {
+  success: boolean;
+  deleted_tool_ids: string[];
+  deleted_count: number;
+  removed_queue_steps: number;
+  removed_schedules: number;
+  error?: string;
+}
+
 export interface ManagedToolUpdateCheckResponse extends ToolUpdateCheckResponse {
   synced_tool_ids: string[];
 }
@@ -958,6 +996,8 @@ export interface ToolWindowTakeoverResponse {
   status_code?: number;
 }
 
+export type AdapterDeleteAction = "none" | "reset" | "delete";
+
 export interface AdapterSummaryItem {
   adapter_id: string;
   name: string;
@@ -975,6 +1015,11 @@ export interface AdapterSummaryItem {
   web_launch_mode: string;
   web_single_instance: boolean;
   is_builtin: boolean;
+  is_user_override?: boolean;
+  is_deletable?: boolean;
+  delete_action?: AdapterDeleteAction;
+  cli_presets?: ToolCliPreset[];
+  cli_options?: ToolCliOption[];
 }
 
 export interface AdaptersListResponse {
@@ -1223,6 +1268,9 @@ export interface AdapterDetailPayload {
   author?: string;
   description?: string;
   is_builtin?: boolean;
+  is_user_override?: boolean;
+  is_deletable?: boolean;
+  delete_action?: AdapterDeleteAction;
   execution_mode?: string;
   takeover_mode?: string;
   _raw_yaml?: string;
@@ -1230,9 +1278,26 @@ export interface AdapterDetailPayload {
   [key: string]: unknown;
 }
 
+export type AdapterDetail = AdapterDetailPayload;
+
 export interface AdapterDetailResponse {
   success: boolean;
   adapter?: AdapterDetailPayload;
+  error?: string;
+}
+
+export interface AdapterSaveResponse {
+  success: boolean;
+  message?: string;
+  adapter?: AdapterDetail | null;
+  error?: string;
+}
+
+export interface AdapterDeleteResponse {
+  success: boolean;
+  action?: "reset" | "delete";
+  message?: string;
+  adapter?: AdapterDetail | null;
   error?: string;
 }
 
@@ -1341,6 +1406,11 @@ export interface WsLogData {
   line: string;
 }
 
+export interface WsLogBatchData {
+  lines?: Array<string | WsLogData>;
+  items?: Array<string | WsLogData>;
+}
+
 export interface WsStatusChangeData {
   tool_id?: string;
   status?: string;
@@ -1362,6 +1432,7 @@ export interface WsShutdownCountdownData {
 export type WsEventMessage =
   | { type: "init_logs"; data: WsInitLogsData; timestamp?: string }
   | { type: "log"; data: WsLogData; timestamp?: string }
+  | { type: "log_batch"; data: WsLogBatchData | Array<string | WsLogData>; timestamp?: string }
   | { type: "logs_cleared"; data?: Record<string, never>; timestamp?: string }
   | {
       type: "monitor_tick";

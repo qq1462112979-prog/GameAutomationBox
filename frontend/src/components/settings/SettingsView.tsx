@@ -1,77 +1,81 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect } from "react";
+import { OpticalSlideView } from "../../optical/react/index.js";
 import {
-  OpticalSegmentedControl,
-  type OpticalSegmentedOption,
-} from "../../optical/react/index.js";
-import { useGabStore, type SettingsSubTab } from "../../store/realtimeStore.js";
+  setSettingsSubTab,
+  useSettingsSubTab,
+  type SettingsSubTab,
+} from "../../store/index.js";
+import { GabTabs, PageHeader, type GabTabItem } from "../ui/index.js";
 import { AdapterCenterTab } from "./AdapterCenterTab.js";
 import { GeneralSettingsTab } from "./GeneralSettingsTab.js";
 import { RemotePortalTab } from "./RemotePortalTab.js";
 
-export type SettingsTabKey = "general" | "remote" | "adapters";
+export type SettingsTabKey = SettingsSubTab;
 
 export interface SettingsViewProps {
   initialTab?: SettingsTabKey;
 }
 
-const SETTINGS_TAB_OPTIONS: readonly OpticalSegmentedOption<SettingsTabKey>[] = [
-  { value: "general", label: "通用与外观" },
-  { value: "remote", label: "远程访问与配对" },
-  { value: "adapters", label: "适配器中心" },
+const SETTINGS_TAB_ITEMS: readonly GabTabItem[] = [
+  { id: "general", label: "通用与外观" },
+  { id: "remote", label: "远程访问与配对" },
+  { id: "adapters", label: "适配器中心" },
 ];
 
-function normalizeTab(value: unknown, fallback: SettingsTabKey): SettingsTabKey {
+const SETTINGS_TAB_ORDER: readonly SettingsTabKey[] = [
+  "general",
+  "remote",
+  "adapters",
+];
+
+function normalizeTab(
+  value: unknown,
+  fallback: SettingsTabKey = "general"
+): SettingsTabKey {
   return value === "general" || value === "remote" || value === "adapters"
     ? value
     : fallback;
 }
 
-export function SettingsView({ initialTab = "general" }: SettingsViewProps) {
-  const store = useGabStore();
-  const storeTab = normalizeTab(store.settingsSubTab, initialTab);
-  const setStoreTab = store.setSettingsSubTab;
+/**
+ * Settings workspace container synced with `uiStore.settingsSubTab`.
+ * Deliberately avoids forced `key={settingsSubTab}` remounts.
+ */
+export function SettingsView({ initialTab }: SettingsViewProps = {}) {
+  const storeSubTab = useSettingsSubTab();
 
-  const [localTab, setLocalTab] = useState<SettingsTabKey>(() =>
-    normalizeTab(store.settingsSubTab, initialTab)
-  );
-
-  // Follow external store updates (e.g. TopBar "安卓入口" -> remote,
-  // context menu -> adapters) even when the parent does not remount.
   useEffect(() => {
-    if (store.settingsSubTab) {
-      setLocalTab(normalizeTab(store.settingsSubTab, initialTab));
+    if (initialTab) {
+      setSettingsSubTab(normalizeTab(initialTab));
     }
-  }, [store.settingsSubTab, initialTab]);
+  }, [initialTab]);
 
-  const activeTab: SettingsTabKey = store.settingsSubTab
-    ? storeTab
-    : localTab;
+  const activeTab: SettingsTabKey = normalizeTab(storeSubTab);
 
-  const handleTabChange = useCallback(
-    (tab: SettingsSubTab) => {
-      setLocalTab(tab);
-      if (typeof setStoreTab === "function") {
-        setStoreTab(tab);
-      }
-    },
-    [setStoreTab]
-  );
+  const handleTabChange = useCallback((tab: SettingsTabKey) => {
+    setSettingsSubTab(tab);
+  }, []);
 
   return (
     <div className="space-y-4" data-testid="view-settings">
-      <header className="flex flex-wrap items-center justify-between gap-2 rounded-opt-lg bg-surface-1 p-1.5 pl-4">
-        <h1 className="min-w-0 truncate text-sm font-semibold text-ink-primary">
-          系统设置与扩展中心
-        </h1>
-        <OpticalSegmentedControl<SettingsTabKey>
-          options={SETTINGS_TAB_OPTIONS}
-          value={activeTab}
-          onChange={handleTabChange}
-          ariaLabel="系统设置分区切换"
-        />
-      </header>
+      <PageHeader
+        title="系统设置"
+        actions={
+          <GabTabs
+            items={SETTINGS_TAB_ITEMS}
+            value={activeTab}
+            onChange={(id) => handleTabChange(id as SettingsTabKey)}
+            variant="segmented"
+            ariaLabel="系统设置分区切换"
+          />
+        }
+      />
 
-      <div key={activeTab} className="gab-view-enter min-w-0">
+      <OpticalSlideView
+        activeKey={activeTab}
+        order={SETTINGS_TAB_ORDER}
+        className="min-w-0"
+      >
         {activeTab === "general" ? (
           <GeneralSettingsTab />
         ) : activeTab === "remote" ? (
@@ -79,7 +83,7 @@ export function SettingsView({ initialTab = "general" }: SettingsViewProps) {
         ) : (
           <AdapterCenterTab />
         )}
-      </div>
+      </OpticalSlideView>
     </div>
   );
 }

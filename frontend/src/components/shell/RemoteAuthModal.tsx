@@ -1,23 +1,27 @@
-import { useEffect, useId, useState, type FormEvent } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Lock } from "lucide-react";
-import { setViewportOverlayState } from "../../optical/core/optical-engine.js";
-import { useOpticalContext } from "../../optical/react/OpticalProvider.js";
-import { useGabStore } from "../../store/realtimeStore.js";
+import { loginRemotePin, setRemoteAuthToken } from "../../api/client.js";
+import {
+  configStore,
+  runtimeStore,
+  useAuthRequired,
+  wsBridge,
+} from "../../store/index.js";
+import { ModalShell } from "../overlay/ModalShell.js";
+import { describeError } from "../ui/FormPrimitives.js";
+import { GabButton, OpticalToggle } from "../ui/index.js";
 
 /**
- * Blocking frosted remote-access PIN dialog shown whenever `authLocked` is true.
- * Rendered as a body portal sibling pair (frosted backdrop + frosted glass dialog)
- * and locks the main viewport via `setOverlayOpen`.
+ * Blocking frosted remote-access PIN dialog shown whenever `useAuthRequired()` is true.
+ * Backed by `ModalShell` (centered `.optical-dialog[data-open="true"]`,
+ * `pointer-events-auto`, natively scrollable, ref-counted viewport lock, focus trap).
  */
 export function RemoteAuthModal() {
-  const { authLocked, unlockWithPin } = useGabStore();
-  const optical = useOpticalContext();
-  const setOverlayOpen = optical?.setOverlayOpen ?? setViewportOverlayState;
+  const authRequired = useAuthRequired();
 
   const titleId = useId();
-  const descId = useId();
   const pinId = useId();
+  const pinInputRef = useRef<HTMLInputElement | null>(null);
 
   const [pin, setPin] = useState("");
   const [remember, setRemember] = useState(true);
@@ -25,22 +29,11 @@ export function RemoteAuthModal() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!authLocked) return;
+    if (!authRequired) return;
     setPin("");
     setError(null);
     setBusy(false);
-  }, [authLocked]);
-
-  useEffect(() => {
-    if (!authLocked) return;
-    setOverlayOpen(true);
-    return () => {
-      setOverlayOpen(false);
-    };
-  }, [authLocked, setOverlayOpen]);
-
-  if (!authLocked) return null;
-  if (typeof document === "undefined") return null;
+  }, [authRequired]);
 
   const submitPin = async () => {
     if (busy) return;
@@ -51,15 +44,27 @@ export function RemoteAuthModal() {
     }
     setBusy(true);
     setError(null);
-    const result = await unlockWithPin(trimmed, remember);
-    if (!result.success) {
-      setError(result.error || "口令验证失败");
+    try {
+      const result = await loginRemotePin(trimmed, remember);
+      if (!result || result.success === false) {
+        setError("口令验证失败");
+        setPin("");
+        setBusy(false);
+        return;
+      }
+      if (typeof result.token === "string" && result.token.trim().length > 0) {
+        setRemoteAuthToken(result.token);
+      }
+      runtimeStore.setAuthRequired(false);
       setPin("");
       setBusy(false);
-      return;
+      await wsBridge.bootstrap();
+      void configStore.refreshAll().catch(() => {});
+    } catch (err) {
+      setError(describeError(err, "口令验证失败"));
+      setPin("");
+      setBusy(false);
     }
-    setPin("");
-    setBusy(false);
   };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -67,113 +72,106 @@ export function RemoteAuthModal() {
     void submitPin();
   };
 
-  return createPortal(
-    <>
-      <div
-        className="optical-backdrop optical-backdrop-frosted"
-        data-open="true"
-        aria-hidden="true"
-      />
-      <div className="optical-dialog-layer" data-open="true">
-        <div
-          className="w-full max-w-[400px] rounded-opt-xl bg-surface-2 p-5 shadow-[var(--gab-shadow-modal)]"
-          data-open="true"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby={titleId}
-          aria-describedby={descId}
-        >
-            <div className="flex gap-3.5">
-              <span
-                className="w-[2px] shrink-0 self-stretch rounded-opt-md bg-status-info"
+  return (
+    <ModalShell
+      open={authRequired}
+      onClose={() => {}}
+      size="sm"
+      variant="frosted"
+      role="dialog"
+      ariaLabel="输入访问口令"
+      closeOnBackdrop={false}
+      closeOnEscape={false}
+      hideCloseButton
+      busy={busy}
+      initialFocusRef={pinInputRef}
+      header={null}
+      bodyClassName="p-5"
+      className="max-w-[400px]"
+    >
+      <div className="flex gap-3.5">
+        <span
+          className="w-[2px] shrink-0 self-stretch rounded-opt-md bg-status-info"
+          aria-hidden="true"
+        />
+        <div className="min-w-0 flex-1">
+          <p className="gab-eyebrow">REMOTE ACCESS · 远程访问保护</p>
+          <div className="mt-1 flex items-center gap-2">
+            <Lock
+              className="h-4 w-4 shrink-0 text-status-info"
+              aria-hidden="true"
+            />
+            <h2
+              id={titleId}
+              className="optical-display-cjk text-base font-medium text-ink-primary"
+            >
+              输入访问口令
+            </h2>
+          </div>
+          <form className="mt-4" onSubmit={handleSubmit} noValidate>
+            <label htmlFor={pinId} className="gab-eyebrow">
+              访问口令
+            </label>
+            <div
+              data-invalid={error ? "true" : "false"}
+              className="optical-prism prism-hover prism-focus-within mt-2 flex h-9 items-center gap-2.5 rounded-opt-md bg-surface-2 px-3.5 transition-colors duration-150 focus-within:bg-surface-3"
+            >
+              <Lock
+                className="h-4 w-4 shrink-0 text-ink-muted"
                 aria-hidden="true"
               />
-              <div className="min-w-0 flex-1">
-                <p className="gab-eyebrow">REMOTE ACCESS · 远程访问保护</p>
-                <div className="mt-1 flex items-center gap-2">
-                  <Lock
-                    className="h-4 w-4 shrink-0 text-status-info"
-                    aria-hidden="true"
-                  />
-                  <h2
-                    id={titleId}
-                    className="text-base font-medium text-ink-primary"
-                  >
-                    输入访问口令
-                  </h2>
-                </div>
-                <p
-                  id={descId}
-                  className="mt-2 text-xs leading-5 text-ink-secondary"
-                >
-                  检测到远程访问保护已开启，请输入访问口令以解锁控制台。
-                </p>
-
-                <form className="mt-4" onSubmit={handleSubmit} noValidate>
-                  <label htmlFor={pinId} className="gab-eyebrow">
-                    访问口令
-                  </label>
-                  <div className="mt-2 flex h-11 items-center gap-2.5 rounded-opt-md bg-surface-3 px-3.5 transition-colors hover:bg-surface-hover focus-within:bg-surface-2">
-                    <Lock
-                      className="h-4 w-4 shrink-0 text-ink-muted"
-                      aria-hidden="true"
-                    />
-                    <input
-                      id={pinId}
-                      type="password"
-                      value={pin}
-                      onChange={(event) => {
-                        setPin(event.target.value);
-                        if (error) setError(null);
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key !== "Enter") return;
-                        event.preventDefault();
-                        void submitPin();
-                      }}
-                      autoFocus
-                      autoComplete="current-password"
-                      placeholder="请输入访问口令"
-                      disabled={busy}
-                      className="h-full min-w-0 flex-1 bg-transparent font-mono text-sm tracking-[0.2em] text-ink-primary outline-none placeholder:font-sans placeholder:tracking-normal placeholder:text-ink-muted disabled:cursor-not-allowed"
-                    />
-                  </div>
-
-                  <div className="mt-3 flex items-center justify-between gap-3 rounded-opt-md bg-surface-3 px-3.5 py-2.5">
-                    <span className="text-xs text-ink-secondary">
-                      记住本设备登录
-                    </span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={remember}
-                      aria-label="记住本设备登录"
-                      onClick={() => setRemember((value) => !value)}
-                      className="optical-switch"
-                    />
-                  </div>
-
-                  <p
-                    className="optical-field-error mt-2 min-h-[20px] text-xs leading-5"
-                    role="alert"
-                  >
-                    {error ?? ""}
-                  </p>
-
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="optical-btn-primary inline-flex h-10 w-full items-center justify-center whitespace-nowrap rounded-opt-md px-4 text-sm font-medium disabled:cursor-not-allowed "
-                  >
-                    {busy ? "验证中…" : "解锁控制台"}
-                  </button>
-                </form>
-              </div>
+              <input
+                ref={pinInputRef}
+                id={pinId}
+                type="password"
+                value={pin}
+                onChange={(event) => {
+                  setPin(event.target.value);
+                  if (error) setError(null);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter") return;
+                  event.preventDefault();
+                  void submitPin();
+                }}
+                autoComplete="current-password"
+                placeholder="请输入访问口令"
+                disabled={busy}
+                className="h-full min-w-0 flex-1 bg-transparent font-mono text-sm tracking-[0.2em] text-ink-primary outline-none placeholder:font-sans placeholder:tracking-normal placeholder:text-ink-muted disabled:cursor-not-allowed"
+              />
             </div>
+
+            <div className="mt-3 flex items-center justify-between gap-3 rounded-opt-md bg-surface-2 px-3.5 py-2.5">
+              <span className="text-xs text-ink-secondary">
+                记住本设备登录
+              </span>
+              <OpticalToggle
+                checked={remember}
+                onChange={setRemember}
+                ariaLabel="记住本设备登录"
+              />
+            </div>
+
+            <p
+              className="optical-field-error mt-2 min-h-[20px] text-xs leading-5"
+              role="alert"
+            >
+              {error ?? ""}
+            </p>
+
+            <GabButton
+              type="submit"
+              variant="primary"
+              size="lg"
+              disabled={busy}
+              className="mt-1 w-full"
+            >
+              {busy ? "验证中…" : "解锁控制台"}
+            </GabButton>
+          </form>
         </div>
       </div>
-    </>,
-    document.body
+    </ModalShell>
   );
 }
 

@@ -22,6 +22,21 @@ def save_task_queue(queue: TaskQueueConfig):
     return {"success": True, "queue": queue.model_dump()}
 
 
+@router.delete("/api/queues/{queue_id}")
+def delete_task_queue(queue_id: str):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", queue_id or ""):
+        raise HTTPException(status_code=400, detail="队列 ID 非法，仅允许字母、数字、下划线与连字符")
+    if config_manager.get_queue(queue_id) is None:
+        raise HTTPException(status_code=404, detail="未找到指定流水线预设")
+    q_state = scheduler_service.get_queue_state()
+    if q_state.get("running") and q_state.get("queue_id") == queue_id:
+        raise HTTPException(status_code=409, detail="该流水线预设正在执行中，无法删除")
+    if len(config_manager.config.queues) <= 1:
+        raise HTTPException(status_code=400, detail="至少需要保留一个流水线预设")
+    config_manager.delete_queue(queue_id)
+    return {"success": True}
+
+
 @router.post("/api/queues/{queue_id}/start")
 def start_task_queue(queue_id: str):
     return scheduler_service.start_queue_async(queue_id)
