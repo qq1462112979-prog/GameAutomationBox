@@ -9,7 +9,7 @@ Phase 1-3 React console can be built offline, reproducibly, and under GAB consol
 | --- | --- |
 | Upstream package | `@optical-lens/template` |
 | Upstream version | `v3.1.0` |
-| Upstream commit | `23b96f3` |
+| Upstream commit | `9da81e1` |
 | Vendored location | `frontend/src/optical/` |
 | Role in GAB | Internal UI foundation layer (tokens, runtime engine, typography helpers, React primitives) |
 
@@ -56,7 +56,7 @@ Phase 1-3 React console can be built offline, reproducibly, and under GAB consol
 ## Why Vendored
 
 - **Offline builds**: no runtime network fetch, CDN dependency, or registry access is needed to compile the Phase 0-3 console.
-- **CI stability**: builds and tests are pinned to the exact `v3.1.0` / `23b96f3` snapshot, eliminating upstream drift and surprise breaking changes between GAB commits.
+- **CI stability**: builds and tests are pinned to the exact `v3.1.0` / `9da81e1` snapshot, eliminating upstream drift and surprise breaking changes between GAB commits.
 - **GAB-specific console discipline**: the tokens, reduced-GPU defaults (`ambient: "off"`), and primitive contracts are reviewed in-tree alongside GAB's design mapping (`frontend/DESIGN_MAPPING.md`), desktop/mobile console rules, and accessibility tests.
 
 ## Local Rules

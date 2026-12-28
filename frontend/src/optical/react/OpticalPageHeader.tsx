@@ -35,7 +35,7 @@ export function OpticalPageHeader({
           </div>
         ) : null}
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1">
-          <h1 className="optical-type-page-title optical-display-cjk min-w-0 truncate text-ink-primary">
+          <h1 className="optical-type-page-title min-w-0 truncate text-ink-primary">
             {title}
           </h1>
           {meta ? (

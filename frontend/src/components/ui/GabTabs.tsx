@@ -100,12 +100,7 @@ function BrowserTabs({
       trailing={trailing}
       size={size}
       ariaLabel={ariaLabel ?? "标签页"}
-      className={[
-        "gab-browser-tab max-w-none rounded-none",
-        className,
-      ]
-        .filter(Boolean)
-        .join(" ")}
+      className={className}
     />
   );
 }

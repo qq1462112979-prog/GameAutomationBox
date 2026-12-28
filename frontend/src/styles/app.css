@@ -628,30 +628,6 @@
     opacity: 0.45;
   }
 
-  /* Borderless solid tonal inputs (matches theme-variants.html: bg-surface-2 -> focus:bg-surface-3) */
-  .optical-input,
-  .optical-select {
-    background-color: var(--opt-surface-2);
-    color: var(--opt-text-primary);
-    border: 0;
-    border-radius: var(--opt-radius-md);
-    font-size: 13px;
-    min-height: 32px;
-    transition: background-color var(--opt-duration-fast) var(--opt-ease);
-  }
-  .optical-input:focus,
-  .optical-select:focus,
-  .optical-input:focus-visible,
-  .optical-select:focus-visible {
-    outline: none;
-    background-color: var(--opt-surface-3);
-  }
-  .optical-input:disabled,
-  .optical-select:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
   /* ==========================================================================
      Buttons — 100% Template-Aligned Borderless Pill Controls (rounded-full)
      Locked 3-tier heights: sm 28px / md 32px / lg 36px
@@ -940,104 +916,8 @@
     opacity: 0;
   }
 
-  /* Browser-style Folder Tabs (`GabTabs variant="browser"`):
-     - Full-width lightweight bottom hairline divider (`--opt-divider`)
-     - Active tab lifts onto `--opt-seg-bg` with rounded top corners & tight
-       5px concave bottom corner fillets connecting seamlessly to the baseline
-     - Inactive tabs stay transparent with subtle vertical separators & gentle
-       rounded-top hover highlight */
-  .gab-browser-tabs-bar {
-    position: relative;
-    display: flex;
-    width: 100%;
-    align-items: flex-end;
-    gap: 4px;
-  }
-  .gab-browser-tabs-bar::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 1px;
-    background-color: var(--opt-divider);
-    pointer-events: none;
-    z-index: 1;
-  }
-  .gab-browser-tabs-list {
-    gap: 2px;
-  }
-  .gab-browser-tab {
-    position: relative;
-    display: inline-flex;
-    flex-shrink: 0;
-    align-items: center;
-    max-width: 240px;
-    border-radius: 8px 8px 0 0;
-    color: var(--opt-text-muted);
-    background-color: transparent;
-    transition:
-      background-color var(--opt-duration-fast) ease,
-      color var(--opt-duration-fast) ease;
-  }
-  .gab-browser-tab[data-active="false"]:hover {
-    background-color: var(--opt-surface-hover);
-    color: var(--opt-text-primary);
-  }
-  .gab-browser-tab[data-active="false"]:not(:first-child)::before {
-    content: "";
-    position: absolute;
-    left: -1px;
-    top: 50%;
-    width: 1px;
-    height: 14px;
-    transform: translateY(-50%);
-    background-color: var(--opt-divider);
-    pointer-events: none;
-    transition: opacity var(--opt-duration-fast) ease;
-  }
-  .gab-browser-tab[data-active="false"]:hover::before,
-  .gab-browser-tab[data-active="true"] + .gab-browser-tab[data-active="false"]::before,
-  .gab-browser-tab[data-active="false"]:hover + .gab-browser-tab[data-active="false"]::before {
-    opacity: 0;
-  }
-  .gab-browser-tab[data-active="true"] {
-    z-index: 2;
-    color: var(--opt-text-primary);
-    background-color: var(--gab-browser-tab-bg, var(--opt-seg-bg));
-  }
-  .gab-browser-tab[data-active="true"]::before,
-  .gab-browser-tab[data-active="true"]::after {
-    content: "";
-    position: absolute;
-    bottom: 0;
-    width: 5px;
-    height: 5px;
-    pointer-events: none;
-  }
-  .gab-browser-tab[data-active="true"]::before {
-    left: -5px;
-    background: radial-gradient(
-      circle at 0 0,
-      transparent 4.5px,
-      var(--gab-browser-tab-bg, var(--opt-seg-bg)) 5px
-    );
-  }
-  .gab-browser-tab[data-active="true"]::after {
-    right: -5px;
-    background: radial-gradient(
-      circle at 100% 0,
-      transparent 4.5px,
-      var(--gab-browser-tab-bg, var(--opt-seg-bg)) 5px
-    );
-  }
-  .gab-browser-tab:has(.gab-browser-tab-btn:focus-visible) {
-    outline: 2px solid var(--opt-focus-outline);
-    outline-offset: -2px;
-  }
-  .gab-browser-tab-btn {
-    line-height: 1;
-  }
+  /* Browser-folder file tabs are owned by upstream `.optical-file-tabs-bar` /
+     `.optical-file-tab[data-fillets="true"]` in `optical-tokens.css`. */
   @media (prefers-reduced-motion: reduce) {
     .gab-tabs-indicator,
     .gab-rail-dock,
@@ -1116,20 +996,13 @@
   .gab-btn,
   .gab-chip,
   .optical-seg-tab,
-  .optical-file-tab,
-  .gab-browser-tab-btn,
   .gab-badge {
     line-height: 1.15;
   }
   .gab-btn:not(.gab-btn-icon-only),
   .gab-chip,
-  .gab-browser-tab-btn,
   .gab-badge {
     padding-top: 1px;
-  }
-  .optical-file-tab {
-    padding-top: 5px;
-    padding-bottom: 4px;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -1187,20 +1060,29 @@
     background-color: var(--gab-setting-slab-bg);
   }
 
-  .gab-setting-slab .optical-input,
-  .gab-setting-slab .optical-select {
+  .gab-setting-slab .optical-input:not(.optical-input-shell > *),
+  .gab-setting-slab .optical-textarea:not(.optical-input-shell > *),
+  .gab-setting-slab .optical-input-shell,
+  .gab-setting-slab .optical-segmented-input {
     background-color: var(--gab-setting-well-bg);
     box-shadow: var(--gab-setting-well-shadow);
   }
-  .gab-setting-slab .optical-input:hover:not(:disabled),
-  .gab-setting-slab .optical-select:hover:not(:disabled) {
+  .gab-setting-slab .optical-input:not(.optical-input-shell > *):hover:not(:disabled),
+  .gab-setting-slab .optical-textarea:not(.optical-input-shell > *):hover:not(:disabled),
+  .gab-setting-slab .optical-input-shell:hover:not(:has(:disabled)),
+  .gab-setting-slab .optical-segmented-input:hover:not(:has(:disabled)) {
     background-color: var(--gab-setting-well-hover);
   }
-  .gab-setting-slab .optical-input:focus,
-  .gab-setting-slab .optical-select:focus,
-  .gab-setting-slab .optical-input:focus-visible,
-  .gab-setting-slab .optical-select:focus-visible {
+  .gab-setting-slab .optical-input:not(.optical-input-shell > *):focus,
+  .gab-setting-slab .optical-textarea:not(.optical-input-shell > *):focus,
+  .gab-setting-slab .optical-input-shell:focus-within,
+  .gab-setting-slab .optical-segmented-input:focus-within {
     background-color: var(--gab-setting-well-focus);
+  }
+  .gab-setting-slab .optical-input-shell > :is(input, textarea, .optical-input, .optical-textarea, .optical-input-control, .optical-textarea-control) {
+    background-color: transparent;
+    box-shadow: none;
+    border-radius: 0;
   }
 
   /* GabTabs segmented track + gliding indicator defaults (class-backed so slabs can theme cleanly) */

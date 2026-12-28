@@ -134,7 +134,7 @@ export const OpticalInput = forwardRef<HTMLInputElement, OpticalInputProps>(
           disabled={disabled}
           aria-invalid={mergedInvalid ? true : undefined}
           className={[
-            'optical-input h-full min-h-0 px-0 disabled:opacity-100',
+            'optical-input-control h-full min-h-0 px-0 disabled:opacity-100',
             mono ? 'font-mono optical-tabular' : '',
             className,
           ]
@@ -201,7 +201,7 @@ export const OpticalTextarea = forwardRef<
         disabled={disabled}
         aria-invalid={mergedInvalid ? true : undefined}
         className={[
-          'optical-textarea min-h-[68px] px-0 py-0 leading-relaxed disabled:opacity-100',
+          'optical-textarea-control min-h-[68px] px-0 py-0 leading-relaxed disabled:opacity-100',
           mono ? 'font-mono optical-tabular' : '',
           className,
         ]

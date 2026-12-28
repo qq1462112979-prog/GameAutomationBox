@@ -451,7 +451,7 @@ export function OpticalSelect<T extends string = string>({
   const variantClass =
     variant === 'pill'
       ? `rounded-full ${surfaceBg} text-ink-primary hover:bg-surface-3`
-      : `optical-prism prism-hover ${open ? 'prism-active' : ''} rounded-opt-md ${surfaceBg} text-ink-primary`;
+      : `optical-prism prism-hover ${editable ? 'prism-focus-within' : ''} ${open ? 'prism-active' : ''} rounded-opt-md ${surfaceBg} text-ink-primary`;
 
   const triggerClasses = [
     'inline-flex items-center justify-between gap-2 whitespace-nowrap font-medium leading-none transition-colors duration-150',

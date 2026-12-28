@@ -2,7 +2,6 @@
 
 import {
   useRef,
-  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
@@ -33,9 +32,6 @@ export interface OpticalFileTabsProps {
   className?: string;
   ariaLabel?: string;
 }
-
-const FILLET_LEFT = 'radial-gradient(circle at 0 0, transparent 4.5px, var(--opt-seg-bg) 5px)';
-const FILLET_RIGHT = 'radial-gradient(circle at 100% 0, transparent 4.5px, var(--opt-seg-bg) 5px)';
 
 function CloseIcon() {
   return (
@@ -113,64 +109,37 @@ export function OpticalFileTabs({
   };
 
   const trailingContent = extra ?? trailing;
-  const tabHeight = size === 'sm' ? 32 : 36;
-  const tabFontSize = size === 'sm' ? 12 : 13;
 
   return (
-    <div className={['flex w-full items-end gap-2', className].filter(Boolean).join(' ')}>
+    <div
+      className={['optical-file-tabs-bar', className].filter(Boolean).join(' ')}
+    >
       <div
         role="tablist"
         aria-label={ariaLabel}
         data-variant="browser"
-        className="optical-thin-scroll relative flex min-w-0 flex-1 items-end gap-0.5 overflow-x-auto px-2.5 pt-1"
+        className="optical-file-tabs-list optical-thin-scroll relative flex min-w-0 flex-1 items-end overflow-x-auto px-2.5 pt-1"
       >
         {items.map((item, index) => {
           const selected = item.id === value;
           const hasClose = Boolean(item.onClose || onClose);
-          const wrapperStyle: CSSProperties = {
-            height: tabHeight,
-            fontSize: tabFontSize,
-            padding: 0,
-            borderRadius: '8px 8px 0 0',
-            backgroundColor: selected ? 'var(--opt-seg-bg)' : undefined,
-          };
 
           return (
             <div
               key={item.id}
+              data-fillets="true"
+              data-size={size}
               data-active={selected ? 'true' : 'false'}
-              style={wrapperStyle}
               onClick={() => {
                 if (!item.disabled && item.id !== value) onChange(item.id);
               }}
               className={[
-                'optical-file-tab group relative z-10 inline-flex shrink-0 cursor-pointer items-center rounded-t-[8px] rounded-b-none px-0 py-0 select-none focus-within:outline-2 focus-within:outline-offset-[-2px] focus-within:outline-[var(--opt-focus-outline)]',
-                selected ? 'text-ink-primary' : 'text-ink-muted hover:bg-[var(--opt-surface-hover)]',
-                item.disabled ? 'cursor-not-allowed opacity-45' : '',
+                'optical-file-tab group select-none',
+                item.disabled ? 'cursor-not-allowed opacity-45' : 'cursor-pointer',
               ]
                 .filter(Boolean)
                 .join(' ')}
             >
-              {selected ? (
-                <>
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute bottom-0 -left-[5px] h-[5px] w-[5px]"
-                    style={{ background: FILLET_LEFT }}
-                  />
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute bottom-0 -right-[5px] h-[5px] w-[5px]"
-                    style={{ background: FILLET_RIGHT }}
-                  />
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-2 top-0 h-[2px] rounded-b-full opacity-60"
-                    style={{ backgroundColor: 'var(--opt-text-primary)' }}
-                  />
-                </>
-              ) : null}
-
               <button
                 ref={(node) => {
                   buttonRefs.current[index] = node;
@@ -184,8 +153,8 @@ export function OpticalFileTabs({
                 title={item.title}
                 onKeyDown={(event) => handleKeyDown(event, index)}
                 className={[
-                  'inline-flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 whitespace-nowrap border-0 bg-transparent font-medium leading-none text-inherit outline-none focus-visible:outline-none disabled:cursor-not-allowed',
-                  hasClose ? 'pl-3 pr-1' : 'px-3.5',
+                  'optical-file-tab-btn inline-flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 whitespace-nowrap border-0 bg-transparent font-medium leading-none text-inherit outline-none focus-visible:outline-none disabled:cursor-not-allowed',
+                  hasClose ? 'pl-3 pr-1.5' : 'px-3.5',
                 ].join(' ')}
               >
                 {item.icon ? (
@@ -217,10 +186,6 @@ export function OpticalFileTabs({
             </div>
           );
         })}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 z-0 h-px bg-divider"
-        />
       </div>
 
       {trailingContent ? (

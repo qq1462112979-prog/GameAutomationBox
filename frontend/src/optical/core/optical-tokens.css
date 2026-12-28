@@ -1066,8 +1066,8 @@
     line-height: 1;
     transition: background-color 0.2s ease, transform 0.15s ease;
   }
-  .optical-btn-primary:hover  { background-color: var(--opt-btn-primary-hover); }
-  .optical-btn-primary:active { transform: scale(0.98); }
+  .optical-btn-primary:hover:not(:disabled)  { background-color: var(--opt-btn-primary-hover); }
+  .optical-btn-primary:active:not(:disabled) { transform: scale(0.98); }
 
   .optical-btn-tonal {
     background-color: var(--opt-btn-tonal-bg);
@@ -1075,20 +1075,20 @@
     line-height: 1;
     transition: background-color 0.2s ease, color var(--opt-duration-fast) ease, transform 0.15s ease;
   }
-  .optical-btn-tonal:hover,
-  .optical-btn-tonal:focus-visible {
+  .optical-btn-tonal:hover:not(:disabled),
+  .optical-btn-tonal:focus-visible:not(:disabled) {
     background-color: var(--opt-btn-tonal-hover);
     color: var(--opt-text-primary);
   }
-  .optical-btn-tonal:active { transform: scale(0.98); }
+  .optical-btn-tonal:active:not(:disabled) { transform: scale(0.98); }
 
   .optical-btn-ghost {
     color: var(--opt-text-muted);
     line-height: 1;
     transition: background-color var(--opt-duration-fast) ease, color var(--opt-duration-fast) ease;
   }
-  .optical-btn-ghost:hover,
-  .optical-btn-ghost:focus-visible {
+  .optical-btn-ghost:hover:not(:disabled),
+  .optical-btn-ghost:focus-visible:not(:disabled) {
     background-color: var(--opt-surface-hover);
     color: var(--opt-text-primary);
   }
@@ -1415,7 +1415,7 @@
     transition: opacity 0.28s ease, visibility 0s linear 0.28s;
   }
 
-  .optical-prism.prism-focus-within:not(.bg-surface-3):has(textarea:focus, input:focus) {
+  .optical-prism.prism-focus-within:not(.bg-surface-3):not(.optical-input-shell):not(.optical-segmented-input):has(textarea:focus, input:focus) {
     background-color: var(--opt-surface-2);
   }
 
@@ -2003,7 +2003,6 @@
      modes never causes vertical window jumps; compact confirmations remain content-fit (height: auto). */
   .optical-dialog-fixed {
     height: min(var(--opt-dialog-fixed-height, 720px), calc(100dvh - 2.5rem));
-    height: min(var(--opt-dialog-h, 640px), calc(100dvh - 2.5rem));
   }
 
   /* Unified Borderless Translucent Frosted Dialog (converged onto toast/frosted glass clarity, 0px static rim) */
@@ -2446,10 +2445,6 @@
     line-height: 1.15;
     transform: translateY(0.04em);
   }
-  .optical-file-tab {
-    padding-top: 5px;
-    padding-bottom: 4px;
-  }
 
   /* --- Ambient-Independent Active Edge Prism Beam (Running Tasks & Active Inputs/Pickers) --- */
   html:not([data-prism="apo"])[data-ambient="off"]
@@ -2619,6 +2614,8 @@
   }
   .optical-input-shell:focus-within {
     background-color: var(--opt-surface-3);
+  }
+  .optical-input-shell:not(.optical-prism):not([data-invalid="true"]):focus-within {
     box-shadow: inset 0 0 0 1px var(--opt-focus-outline);
   }
   .optical-input-shell[data-surface="z3"]:focus-within {
@@ -2629,17 +2626,41 @@
     cursor: not-allowed;
   }
   .optical-input-shell > input,
-  .optical-input-shell > textarea {
+  .optical-input-shell > textarea,
+  .optical-input-shell > .optical-input,
+  .optical-input-shell > .optical-textarea,
+  .optical-input-shell > .optical-input-control,
+  .optical-input-shell > .optical-textarea-control,
+  .optical-input-shell > input:hover,
+  .optical-input-shell > textarea:hover,
+  .optical-input-shell > input:focus,
+  .optical-input-shell > textarea:focus,
+  .optical-input-shell > input:focus-visible,
+  .optical-input-shell > textarea:focus-visible,
+  .optical-input-shell > .optical-input:hover,
+  .optical-input-shell > .optical-textarea:hover,
+  .optical-input-shell > .optical-input:focus,
+  .optical-input-shell > .optical-textarea:focus,
+  .optical-input-shell > .optical-input:focus-visible,
+  .optical-input-shell > .optical-textarea:focus-visible {
     flex: 1 1 auto;
     width: 100%;
     min-width: 0;
+    min-height: 0;
     border: 0;
+    border-radius: 0;
     padding: 0;
     background: transparent;
+    background-color: transparent;
     color: inherit;
     font: inherit;
     outline: none;
     box-shadow: none;
+  }
+  .optical-input-shell > textarea,
+  .optical-input-shell > .optical-textarea,
+  .optical-input-shell > .optical-textarea-control {
+    resize: vertical;
   }
   .optical-input-shell-prefix,
   .optical-input-shell-suffix {
@@ -2671,6 +2692,8 @@
   }
   .optical-segmented-input:focus-within {
     background-color: var(--opt-surface-3);
+  }
+  .optical-segmented-input:not(.optical-prism):not([data-invalid="true"]):focus-within {
     box-shadow: inset 0 0 0 1px var(--opt-focus-outline);
   }
   .optical-segmented-input > * + * {
@@ -2745,9 +2768,11 @@
   }
   .optical-segmented-input-sm > input,
   .optical-segmented-input-sm > button,
+  .optical-segmented-input-sm .optical-segmented-input-segment,
   .optical-segmented-input-sm .optical-segmented-input-trigger,
   .optical-segmented-input[data-size="sm"] > input,
   .optical-segmented-input[data-size="sm"] > button,
+  .optical-segmented-input[data-size="sm"] .optical-segmented-input-segment,
   .optical-segmented-input[data-size="sm"] .optical-segmented-input-trigger {
     height: 28px;
     font-size: 11px;
@@ -2758,9 +2783,11 @@
   }
   .optical-segmented-input-lg > input,
   .optical-segmented-input-lg > button,
+  .optical-segmented-input-lg .optical-segmented-input-segment,
   .optical-segmented-input-lg .optical-segmented-input-trigger,
   .optical-segmented-input[data-size="lg"] > input,
   .optical-segmented-input[data-size="lg"] > button,
+  .optical-segmented-input[data-size="lg"] .optical-segmented-input-segment,
   .optical-segmented-input[data-size="lg"] .optical-segmented-input-trigger {
     height: 36px;
     font-size: 13px;
@@ -2878,19 +2905,18 @@
     width: 36px;
     height: 36px;
   }
-  .optical-btn:not(.optical-btn-icon):not([data-icon-only="true"]):not([data-variant="icon"]),
-  .optical-badge {
+  .optical-btn:not(.optical-btn-icon):not([data-icon-only="true"]):not([data-variant="icon"]) {
     padding-top: 1px;
   }
 
-  /* --- Restrained Template Status Badges (Solid surface-2 + Semantic Tone Tokens) --- */
+  /* --- Restrained Template Status Badges (Borderless Solid Surface + Semantic Tones) --- */
   .optical-badge {
     display: inline-flex;
     align-items: center;
     gap: 5px;
     box-sizing: border-box;
     height: 22px;
-    padding: 0 9px;
+    padding: 1px 9px 0;
     border-radius: 9999px;
     background-color: var(--opt-surface-2);
     color: var(--opt-status-neutral-fg);
@@ -2899,41 +2925,34 @@
     font-weight: 500;
     line-height: 1.15;
     white-space: nowrap;
-    box-shadow: inset 0 0 0 1px var(--opt-status-neutral-border);
     transition:
       background-color var(--opt-duration-fast) var(--opt-ease),
-      color var(--opt-duration-fast) var(--opt-ease),
-      box-shadow var(--opt-duration-fast) var(--opt-ease);
+      color var(--opt-duration-fast) var(--opt-ease);
   }
   .optical-badge-sm {
     height: 20px;
-    padding: 0 7px;
+    padding: 1px 7px 0;
     font-size: 11px;
   }
   .optical-badge[data-tone="neutral"] {
     background-color: var(--opt-status-neutral-bg);
     color: var(--opt-status-neutral-fg);
-    box-shadow: inset 0 0 0 1px var(--opt-status-neutral-border);
   }
   .optical-badge[data-tone="info"] {
     background-color: var(--opt-status-info-bg);
     color: var(--opt-status-info-fg);
-    box-shadow: inset 0 0 0 1px var(--opt-status-info-border);
   }
   .optical-badge[data-tone="success"] {
     background-color: var(--opt-status-success-bg);
     color: var(--opt-status-success-fg);
-    box-shadow: inset 0 0 0 1px var(--opt-status-success-border);
   }
   .optical-badge[data-tone="warning"] {
     background-color: var(--opt-status-warning-bg);
     color: var(--opt-status-warning-fg);
-    box-shadow: inset 0 0 0 1px var(--opt-status-warning-border);
   }
   .optical-badge[data-tone="danger"] {
     background-color: var(--opt-status-danger-bg);
     color: var(--opt-status-danger-fg);
-    box-shadow: inset 0 0 0 1px var(--opt-status-danger-border);
   }
 
   /* --- SSOT 2-Column Inline Pair Grid (Center Hairline Divider + Full Span + Orphan Handling) --- */
@@ -3028,36 +3047,42 @@
     line-height: 16px;
     color: var(--opt-text-muted);
   }
-  .optical-setting-list .optical-input,
-  .optical-setting-list .optical-textarea,
+  .optical-setting-list .optical-input:not(.optical-input-shell > *),
+  .optical-setting-list .optical-textarea:not(.optical-input-shell > *),
   .optical-setting-list .optical-input-shell,
   .optical-setting-list .optical-segmented-input,
-  .optical-setting-row .optical-input,
-  .optical-setting-row .optical-textarea,
+  .optical-setting-row .optical-input:not(.optical-input-shell > *),
+  .optical-setting-row .optical-textarea:not(.optical-input-shell > *),
   .optical-setting-row .optical-input-shell,
   .optical-setting-row .optical-segmented-input {
     background-color: var(--opt-setting-well-bg, var(--opt-surface-well));
     box-shadow: var(--opt-setting-well-shadow);
   }
-  .optical-setting-list .optical-input:hover:not(:disabled),
-  .optical-setting-list .optical-textarea:hover:not(:disabled),
+  .optical-setting-list .optical-input:not(.optical-input-shell > *):hover:not(:disabled),
+  .optical-setting-list .optical-textarea:not(.optical-input-shell > *):hover:not(:disabled),
   .optical-setting-list .optical-input-shell:hover:not(:has(:disabled)),
   .optical-setting-list .optical-segmented-input:hover:not(:has(:disabled)),
-  .optical-setting-row .optical-input:hover:not(:disabled),
-  .optical-setting-row .optical-textarea:hover:not(:disabled),
+  .optical-setting-row .optical-input:not(.optical-input-shell > *):hover:not(:disabled),
+  .optical-setting-row .optical-textarea:not(.optical-input-shell > *):hover:not(:disabled),
   .optical-setting-row .optical-input-shell:hover:not(:has(:disabled)),
   .optical-setting-row .optical-segmented-input:hover:not(:has(:disabled)) {
     background-color: var(--opt-setting-well-hover, var(--opt-surface-hover));
   }
-  .optical-setting-list .optical-input:focus,
-  .optical-setting-list .optical-textarea:focus,
+  .optical-setting-list .optical-input:not(.optical-input-shell > *):focus,
+  .optical-setting-list .optical-textarea:not(.optical-input-shell > *):focus,
   .optical-setting-list .optical-input-shell:focus-within,
   .optical-setting-list .optical-segmented-input:focus-within,
-  .optical-setting-row .optical-input:focus,
-  .optical-setting-row .optical-textarea:focus,
+  .optical-setting-row .optical-input:not(.optical-input-shell > *):focus,
+  .optical-setting-row .optical-textarea:not(.optical-input-shell > *):focus,
   .optical-setting-row .optical-input-shell:focus-within,
   .optical-setting-row .optical-segmented-input:focus-within {
     background-color: var(--opt-setting-well-focus, var(--opt-surface-3));
+  }
+  .optical-setting-list .optical-input-shell > :is(input, textarea, .optical-input, .optical-textarea, .optical-input-control, .optical-textarea-control),
+  .optical-setting-row .optical-input-shell > :is(input, textarea, .optical-input, .optical-textarea, .optical-input-control, .optical-textarea-control) {
+    background-color: transparent;
+    box-shadow: none;
+    border-radius: 0;
   }
   .optical-setting-list .optical-prism.prism-focus-within,
   .optical-setting-list button[role="combobox"][aria-haspopup="listbox"],
@@ -3331,16 +3356,94 @@
     display: none;
   }
 
-  /* --- Refined Browser-Style File Tab Concave Fillets (Opt-In, Preview-Safe) --- */
+  /* --- Refined Browser-Style File Tab Bar & Concave Bottom Fillets (SSOT) --- */
+  .optical-file-tabs-bar {
+    position: relative;
+    display: flex;
+    width: 100%;
+    align-items: flex-end;
+    gap: 4px;
+  }
+  .optical-file-tabs-bar::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 1px;
+    background-color: var(--opt-divider);
+    pointer-events: none;
+    z-index: 1;
+  }
+  .optical-file-tabs-list {
+    gap: 2px;
+  }
+  .optical-file-tab[data-fillets="true"],
+  .optical-file-tab-fillets {
+    position: relative;
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    max-width: 240px;
+    min-height: 0;
+    height: 36px;
+    padding: 0;
+    border-radius: 8px 8px 0 0;
+    font-size: 13px;
+    line-height: 1;
+    color: var(--opt-text-muted);
+    background-color: transparent;
+    transition:
+      background-color var(--opt-duration-fast) ease,
+      color var(--opt-duration-fast) ease;
+  }
+  .optical-file-tab[data-fillets="true"][data-size="sm"],
+  .optical-file-tab-fillets[data-size="sm"] {
+    height: 32px;
+    font-size: 12px;
+  }
+  .optical-file-tab[data-fillets="true"][data-active="false"]:hover,
+  .optical-file-tab-fillets[data-active="false"]:hover {
+    background-color: var(--opt-surface-hover);
+    color: var(--opt-text-primary);
+  }
+  .optical-file-tab[data-fillets="true"][data-active="false"]:not(:first-child)::before,
+  .optical-file-tab-fillets[data-active="false"]:not(:first-child)::before {
+    content: "";
+    position: absolute;
+    left: -1px;
+    top: 50%;
+    width: 1px;
+    height: 14px;
+    transform: translateY(-50%);
+    background-color: var(--opt-divider);
+    pointer-events: none;
+    transition: opacity var(--opt-duration-fast) ease;
+  }
+  .optical-file-tab[data-fillets="true"][data-active="false"]:hover::before,
+  .optical-file-tab[data-fillets="true"][data-active="true"] + .optical-file-tab[data-fillets="true"][data-active="false"]::before,
+  .optical-file-tab[data-fillets="true"][data-active="false"]:hover + .optical-file-tab[data-fillets="true"][data-active="false"]::before,
+  .optical-file-tab-fillets[data-active="false"]:hover::before,
+  .optical-file-tab-fillets[data-active="true"] + .optical-file-tab-fillets[data-active="false"]::before,
+  .optical-file-tab-fillets[data-active="false"]:hover + .optical-file-tab-fillets[data-active="false"]::before {
+    opacity: 0;
+  }
+  .optical-file-tab[data-fillets="true"][data-active="true"],
   .optical-file-tab[data-fillets="true"][aria-selected="true"],
+  .optical-file-tab-fillets[data-active="true"],
   .optical-file-tab-fillets[aria-selected="true"] {
     position: relative;
     z-index: 2;
+    color: var(--opt-text-primary);
     border-radius: 8px 8px 0 0;
     background-color: var(--opt-file-tab-bg, var(--opt-seg-bg));
   }
+  .optical-file-tab[data-fillets="true"][data-active="true"]::before,
+  .optical-file-tab[data-fillets="true"][data-active="true"]::after,
   .optical-file-tab[data-fillets="true"][aria-selected="true"]::before,
   .optical-file-tab[data-fillets="true"][aria-selected="true"]::after,
+  .optical-file-tab-fillets[data-active="true"]::before,
+  .optical-file-tab-fillets[data-active="true"]::after,
   .optical-file-tab-fillets[aria-selected="true"]::before,
   .optical-file-tab-fillets[aria-selected="true"]::after {
     content: "";
@@ -3350,7 +3453,9 @@
     height: 5px;
     pointer-events: none;
   }
+  .optical-file-tab[data-fillets="true"][data-active="true"]::before,
   .optical-file-tab[data-fillets="true"][aria-selected="true"]::before,
+  .optical-file-tab-fillets[data-active="true"]::before,
   .optical-file-tab-fillets[aria-selected="true"]::before {
     left: -5px;
     background: radial-gradient(
@@ -3359,7 +3464,9 @@
       var(--opt-file-tab-bg, var(--opt-seg-bg)) 5px
     );
   }
+  .optical-file-tab[data-fillets="true"][data-active="true"]::after,
   .optical-file-tab[data-fillets="true"][aria-selected="true"]::after,
+  .optical-file-tab-fillets[data-active="true"]::after,
   .optical-file-tab-fillets[aria-selected="true"]::after {
     right: -5px;
     background: radial-gradient(
@@ -3367,6 +3474,15 @@
       transparent 4.5px,
       var(--opt-file-tab-bg, var(--opt-seg-bg)) 5px
     );
+  }
+  .optical-file-tab[data-fillets="true"]:has(> .optical-file-tab-btn:focus-visible),
+  .optical-file-tab-fillets:has(> .optical-file-tab-btn:focus-visible) {
+    outline: 2px solid var(--opt-focus-outline);
+    outline-offset: -2px;
+  }
+  .optical-file-tab-btn {
+    line-height: 1.15;
+    padding-top: 1px;
   }
 }
 
