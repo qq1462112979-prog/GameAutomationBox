@@ -4,18 +4,19 @@
 
 ## 1. 传输与服务约定
 
-* 默认监听本地 `8765` 端口（端口占用时自动切换可用端口；启用远程访问时绑定 `0.0.0.0`，否则仅 `127.0.0.1`）。
-* 请求/响应主体为 JSON（UTF-8）；图标接口返回 `image/png`，配对二维码返回内联 SVG 字符串，静态页面与 PWA 清单返回对应文件。
+* 默认监听本地持久化配置的 `port`（默认 `8765`，支持在 1024–65535 范围内修改持久化；端口占用时智能自愈切换可用端口而不覆盖配置；启用远程访问时默认绑定 `0.0.0.0` 或指定局域网/VPN 网卡 IP，否则仅 `127.0.0.1`）。
+* 请求/响应主体为 JSON（UTF-8）；图标接口返回 `image/png`，配对二维码返回带标准 `xmlns` 的独立 SVG 字符串，静态页面与 PWA 清单返回对应文件。
 * 页面入口：`GET /`（PC 控制台）、`GET /m` / `/m/` / `/mobile`（移动端 PWA）、`GET /manifest.webmanifest`、`GET /sw.js`、`/static/*`。上述入口响应统一带 `Cache-Control: no-store` 系列防缓存头。
 
 ## 2. 鉴权与请求安全模型
 
-* **公共路径**：`/api/remote/auth-status`、`/api/remote/auth`、`/api/remote/pair`、`/api/remote/logout` 免令牌；其余 `/api/*` 请求由 `remote_auth_and_cache_middleware` 校验。
-* **回环判定**：仅真实来源 IP 为 `127.0.0.1` / `::1` / `localhost`、`Host` 为回环且不存在外部 `X-Forwarded-For` / `X-Real-IP` / `Forwarded` 等代理头时视为本机请求；本机请求免远程口令。
-* **远程鉴权**：仅当 `remote.enabled` 场景下 `remote.require_pin` 为真且已设置 `pin_code` 时，非本机请求必须携带有效签名令牌；令牌可通过 `X-GAB-Token`、`Authorization: Bearer <token>`、`gab_remote_token` Cookie 或 `token` 查询参数提交（HMAC-SHA256 签名、带过期时间，默认有效期由 `token_ttl_hours` 控制，最长 8760 小时）。
-* **登录与防爆破**：`POST /api/remote/auth` 校验口令并按真实来源 IP 限流（连续失败 8 次后锁定 300 秒），成功后下发 `HttpOnly`、`SameSite=Lax` 的 `gab_remote_token` Cookie；`POST /api/remote/pair` 消费一次性 5 分钟配对码后同样下发 Cookie。
-* **本机独占写操作**：通过 `Depends(require_local_request)` 限制为回环桌面客户端（非本机返回 `403`），包括但不限于：`POST /api/settings`、`POST /api/system/open-url`、`POST /api/system/exit`、`POST /api/system/tray-notify`、`POST /api/system/self-update/apply`、`POST /api/dialog/pick`、`POST /api/tools/local-discovery/open-dir`、适配器 YAML 新增/保存/删除/草稿/测试、远程配置与重启/防火墙接口、历史日志打开文件等。远程端只读查询与队列/脚本运行控制走常规鉴权。
-* **WebSocket 防跨站劫持**：`GET /ws` 握手校验 `Origin` 与 `Host` 同源（允许回环与 `tauri.localhost` 本机壳），非法 Origin 以 `4403` 关闭；需要远程鉴权且令牌无效时以 `4401` 关闭。
+* **公共路径**：`/api/remote/handshake`、`/api/remote/auth-status`、`/api/remote/auth`、`/api/remote/pair`、`/api/remote/logout` 免令牌；其余 `/api/*` 请求由 `remote_auth_and_cache_middleware` 校验。
+* **回环判定**：仅真实来源 IP 为 `127.0.0.1` / `::1` / `localhost`、`Host` 为回环且不存在外部 `X-Forwarded-For` / `X-Real-IP` / `Forwarded` / `X-Forwarded-Proto` 等代理头时视为本机请求；本机请求免远程口令。
+* **受控 CORS（面向独立 Android 客户端壳）**：当 `remote.allow_mobile_app_cors` 开启时，放行标准本地移动壳 Origin（`http://tauri.localhost`、`https://tauri.localhost`、`tauri://localhost`、`capacitor://localhost`、`ionic://localhost`）及用户配置的 `cors_allowed_origins` 白名单（禁止通配符 `*`）；公开只读端点 `GET /api/remote/handshake` 额外允许跨源探活以支持改端口平滑重启后的自动跳转。
+* **远程鉴权与设备会话**：仅当非本机且 `remote.require_pin` 为真时须携带有效签名令牌（PIN 未配置时严格 fail-closed 403）；令牌可通过 `Authorization: Bearer <token>`、`X-GAB-Token`、`gab_remote_token` Cookie 或 `Sec-WebSocket-Protocol: gab-auth.<token>` 提交。新签发的 `v2` 令牌绑定持久化设备会话表（`data/remote_devices.json`），支持查看活跃设备与单设备立即踢下线（向下兼容历史 `v1` 令牌）。
+* **登录与防爆破**：`POST /api/remote/auth` 与 `POST /api/remote/pair` 均按真实来源 IP 限流（连续失败 8 次锁定 300 秒返回 `429`），支持上报 `device_name`/`client_type`/`app_version`；登出 `POST /api/remote/logout` 同步吊销对应设备会话。
+* **本机独占写操作**：通过 `Depends(require_local_request)` 限制为回环桌面客户端（非本机返回 `403`），包括但不限于：`POST /api/settings`、`POST /api/system/open-url`、`POST /api/system/exit`、`POST /api/system/tray-notify`、`POST /api/system/self-update/apply`、`POST /api/dialog/pick`、`POST /api/tools/local-discovery/open-dir`、适配器 YAML 新增/保存/删除/草稿/测试、远程配置/设备吊销/重启/防火墙接口、历史日志打开文件等。远程端只读查询与队列/脚本运行控制走常规鉴权。
+* **WebSocket 防跨站劫持与首帧鉴权**：`GET /ws` 握手校验 `Origin` 同源或属于受控白名单 Origin，非法 Origin 以 `4403` 关闭；鉴权支持 Header (`Authorization: Bearer` / `X-GAB-Token`)、`Sec-WebSocket-Protocol: gab-auth.<token>`、Cookie、`?token=`，以及**首帧认证模式 `/ws?auth=frame`**（连接后 5 秒内发送 `{"type": "auth", "token": "..."}`，通过后回复 `{"type": "auth_ok", "device_id": "..."}` 再下发 `init_logs`，杜绝令牌出现在 URL 中）；未鉴权或失败以 `4401` 关闭。
 
 ## 3. 错误响应格式
 
@@ -61,8 +62,9 @@
 
 ### 远程访问与配对（`remote.py`）
 
-* `GET /api/remote/auth-status`、`POST /api/remote/auth`、`POST /api/remote/pair`、`POST /api/remote/logout`。
-* `GET /api/remote/info`、`POST /api/remote/config`、`POST /api/remote/generate-pin`、`POST /api/remote/pairing-qr`、`POST /api/remote/firewall-allow`、`POST /api/remote/restart-server`。
+* 公开握手与认证：`GET /api/remote/handshake`（协议版本、`server_id`/`server_name`、能力声明）、`GET /api/remote/auth-status`、`POST /api/remote/auth`、`POST /api/remote/pair`、`POST /api/remote/logout`。
+* 远程配置、配对与防火墙：`GET /api/remote/info`（支持 `?refresh=true` 跳过网卡/防火墙短 TTL 缓存实时探测）、`POST /api/remote/config`（含端口、网卡绑定、多自定义地址、CORS 开关）、`POST /api/remote/generate-pin`、`POST /api/remote/pairing-qr`（支持 `mode="pwa" | "app"` 双模配对与 `gab://pair` 多候选地址载荷）、`POST /api/remote/firewall-allow`（同时返回最新 `firewall` 状态）、`POST /api/remote/firewall-revoke`（同时返回最新 `firewall` 状态）、`POST /api/remote/restart-server`（返回 `target_port`/`port_changed`）。
+* 已授权设备会话管理（本机独占）：`GET /api/remote/devices`、`DELETE /api/remote/devices/{device_id}`、`POST /api/remote/devices/revoke-all`。
 
 ## 5. 实时推送与轮询降级契约
 

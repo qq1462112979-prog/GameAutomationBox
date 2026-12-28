@@ -1,6 +1,18 @@
 export { GabButton, type GabButtonProps, type GabButtonSize, type GabButtonVariant } from "./GabButton.js";
 export { GabBadge, type GabBadgeProps, type GabBadgeSize, type GabBadgeTone } from "./GabBadge.js";
 export {
+  GabSurfaceCard,
+  GabReadoutCard,
+  GabStatusText,
+  GabInlineTag,
+  type GabSurfaceCardProps,
+  type GabSurfacePadding,
+  type GabReadoutCardProps,
+  type GabStatusTextProps,
+  type GabInlineTagProps,
+  type GabStatusTone,
+} from "./GabCard.js";
+export {
   GabTabs,
   type GabTabItem,
   type GabTabsProps,

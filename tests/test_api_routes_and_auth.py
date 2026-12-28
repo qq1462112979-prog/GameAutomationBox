@@ -22,6 +22,7 @@ from gab.core.models import OnStuckPolicy, ScheduleItem, TaskQueueConfig, TaskRu
 from gab.services.log_watchdog import ActiveProcessContext, finish_resident_process
 from gab.services.process_launcher import build_launch_command
 from gab.services.remote_access import remote_auth_manager
+from gab.services.remote_devices import remote_device_store
 from gab.services.runner import runner_service
 from gab.services.scheduler import scheduler_service
 
@@ -29,9 +30,13 @@ from gab.services.scheduler import scheduler_service
 class TestRemoteAuthMiddlewareAndWebSocket(unittest.TestCase):
     def setUp(self):
         self._orig_remote = config_manager.config.remote.model_copy(deep=True)
+        self._tmp_dir = tempfile.TemporaryDirectory()
+        remote_device_store.set_storage_path(Path(self._tmp_dir.name) / "remote_devices.json")
 
     def tearDown(self):
         config_manager.config.remote = self._orig_remote
+        remote_device_store.set_storage_path(None)
+        self._tmp_dir.cleanup()
 
     def test_http_auth_middleware_and_pair_lifecycle(self):
         config_manager.config.remote.enabled = True

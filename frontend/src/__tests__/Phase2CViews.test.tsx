@@ -27,6 +27,7 @@ import {
   resetConfigStore,
   resetLogStore,
   resetProcessMonitorStore,
+  resetRemoteInfoStore,
   resetRuntimeStore,
   resetUiStore,
   wsBridge,
@@ -67,9 +68,13 @@ const apiMock = vi.hoisted(() => {
     getToolIconUrl: vi.fn(),
     openLocalToolsFolder: vi.fn(),
     allowRemoteFirewall: vi.fn(),
+    revokeRemoteFirewall: vi.fn(),
     createRemotePairingQr: vi.fn(),
     generateRemotePin: vi.fn(),
     getRemoteInfo: vi.fn(),
+    getRemoteDevices: vi.fn(),
+    revokeRemoteDevice: vi.fn(),
+    revokeAllRemoteDevices: vi.fn(),
     logoutRemote: vi.fn(),
     restartRemoteServer: vi.fn(),
     saveRemoteConfig: vi.fn(),
@@ -126,9 +131,13 @@ vi.mock("../api/client.js", async (importOriginal) => {
     getToolIconUrl: apiMock.getToolIconUrl,
     openLocalToolsFolder: apiMock.openLocalToolsFolder,
     allowRemoteFirewall: apiMock.allowRemoteFirewall,
+    revokeRemoteFirewall: apiMock.revokeRemoteFirewall,
     createRemotePairingQr: apiMock.createRemotePairingQr,
     generateRemotePin: apiMock.generateRemotePin,
     getRemoteInfo: apiMock.getRemoteInfo,
+    getRemoteDevices: apiMock.getRemoteDevices,
+    revokeRemoteDevice: apiMock.revokeRemoteDevice,
+    revokeAllRemoteDevices: apiMock.revokeAllRemoteDevices,
     logoutRemote: apiMock.logoutRemote,
     restartRemoteServer: apiMock.restartRemoteServer,
     saveRemoteConfig: apiMock.saveRemoteConfig,
@@ -185,6 +194,7 @@ function resetAllStores(): void {
   resetRuntimeStore();
   resetLogStore();
   resetProcessMonitorStore();
+  resetRemoteInfoStore();
   resetUiStore();
 }
 
@@ -1012,7 +1022,7 @@ describe("RemotePortalTab", () => {
     expect(apiMock.getRemoteInfo).toHaveBeenCalledTimes(1);
 
     const enabledSwitch = screen.getByRole("switch", {
-      name: "启用局域网 / 远程控制台监听",
+      name: "启用远程监听",
     });
     expect(enabledSwitch).toHaveAttribute("aria-checked", "false");
     fireEvent.click(enabledSwitch);
@@ -1038,6 +1048,7 @@ describe("RemotePortalTab", () => {
         expect(calls.length).toBeGreaterThan(0);
         expect(calls[calls.length - 1]?.[0]).toEqual({
           enabled: true,
+          port: 8765,
           require_pin: true,
           pin_code: "654321",
           custom_remote_url: "https://gab.example.com",
@@ -1047,7 +1058,7 @@ describe("RemotePortalTab", () => {
       { timeout: 2000 },
     );
     expect(
-      await screen.findByText("监听配置已变更，当前后端仍在旧地址监听"),
+      await screen.findByText("监听配置已变更，需重启后端生效"),
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "随机生成" }));
@@ -1081,7 +1092,7 @@ describe("RemotePortalTab", () => {
     expect(pinInput).toHaveValue("88");
     expect(screen.queryByText("有未保存修改")).not.toBeInTheDocument();
     expect(
-      screen.getByText(/访问 PIN 码需 4–16 位字符/),
+      screen.getByText(/访问 PIN 码需 4–32 位非空白字符/),
     ).toBeInTheDocument();
     expect(apiMock.saveRemoteConfig).not.toHaveBeenCalled();
 
@@ -1111,11 +1122,10 @@ describe("RemotePortalTab", () => {
 
     renderWithProviders(<RemotePortalTab />);
 
-    const qrButton = screen.getByRole("button", { name: "生成配对二维码" });
-    await waitFor(() => {
-      expect(screen.getByText("127.0.0.1:8765")).toBeInTheDocument();
-      expect(qrButton).toBeEnabled();
+    const qrButton = await screen.findByRole("button", {
+      name: /^扫码配对 /,
     });
+    expect(screen.getByText("127.0.0.1:8765")).toBeInTheDocument();
 
     fireEvent.click(qrButton);
 
@@ -1146,23 +1156,23 @@ describe("RemotePortalTab", () => {
 
     expect(
       await screen.findByText(
-        "安全红线：远程会话仅可查看连接状态或退出登录，修改远程配置须在本机执行",
+        "当前为远程只读会话，修改远程配置须在本机执行。",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText("远程已鉴权会话")).toBeInTheDocument();
+    expect(screen.getByText("远程会话")).toBeInTheDocument();
     expect(screen.getByText("仅本机可编辑")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "保存远程配置" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("switch", { name: "启用局域网 / 远程控制台监听" }),
+      screen.getByRole("switch", { name: "启用远程监听" }),
     ).toBeDisabled();
     expect(screen.getByLabelText("访问 PIN 码")).toBeDisabled();
     expect(
-      screen.queryByRole("button", { name: "放行 Windows 防火墙" }),
+      screen.queryByRole("button", { name: "放行防火墙" }),
     ).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "退出远程登录" }));
+    fireEvent.click(screen.getByRole("button", { name: "退出登录" }));
 
     await waitFor(() => {
       expect(apiMock.logoutRemote).toHaveBeenCalledTimes(1);
@@ -1170,6 +1180,251 @@ describe("RemotePortalTab", () => {
     await waitFor(() => {
       expect(getToastRegion()).toHaveTextContent("已退出远程登录");
     });
+  });
+
+  it("auto-injects SVG xmlns fallback, supports Android multi-endpoint QR mode, plaintext PIN eye toggle, and device revocation", async () => {
+    apiMock.getRemoteInfo.mockResolvedValue(
+      makeRemoteInfo({
+        enabled: true,
+        runtime_listen_host: "0.0.0.0",
+        runtime_port: 8765,
+        configured_port: 8765,
+        remote_listening: true,
+        pin_code: "135790",
+        endpoints: [
+          {
+            id: "ip_192.168.5.8",
+            label: "首选局域网 (以太网)",
+            base_url: "http://192.168.5.8:8765",
+            desktop_url: "http://192.168.5.8:8765/",
+            mobile_url: "http://192.168.5.8:8765/m",
+            kind: "primary",
+          },
+          {
+            id: "ip_100.88.1.2",
+            label: "Tailscale (Tailscale)",
+            base_url: "http://100.88.1.2:8765",
+            desktop_url: "http://100.88.1.2:8765/",
+            mobile_url: "http://100.88.1.2:8765/m",
+            kind: "vpn",
+          },
+        ],
+        devices: [
+          {
+            device_id: "dev_android_1",
+            device_name: "Xiaomi 14",
+            client_type: "android_app",
+            app_version: "0.1.0",
+            created_at: 1700000000,
+            last_seen_at: 1700000500,
+            last_ip: "100.88.1.9",
+            expires_at: 1900000000,
+          },
+        ],
+      }),
+    );
+    // Simulate a legacy/broken SVG without xmlns to prove client fallback guards against broken image icons.
+    apiMock.createRemotePairingQr.mockResolvedValue({
+      success: true,
+      mode: "app",
+      url: "gab://pair?v=2&code=xyz&urls=http%3A%2F%2F192.168.5.8%3A8765",
+      svg: '<svg width="220" height="220"><rect width="220" height="220"/></svg>',
+      ttl_seconds: 300,
+      app_payload: {
+        version: 1,
+        server_id: "sid_1",
+        server_name: "GAB-PC",
+        code: "xyz",
+        candidate_urls: ["http://192.168.5.8:8765", "http://100.88.1.2:8765"],
+        ttl_seconds: 300,
+      },
+    });
+    apiMock.revokeRemoteDevice.mockResolvedValue({
+      success: true,
+      device_id: "dev_android_1",
+      devices: [],
+    });
+
+    renderWithProviders(<RemotePortalTab />);
+
+    // 1. 局域网与虚拟局域网访问链接一览表渲染
+    const linksList = await screen.findByTestId("remote-access-links-list");
+    expect(within(linksList).getByText("http://192.168.5.8:8765")).toBeInTheDocument();
+    expect(within(linksList).getByText("http://100.88.1.2:8765")).toBeInTheDocument();
+    expect(within(linksList).getByText("虚拟局域网")).toBeInTheDocument();
+
+    // 2. 保留点击眼睛查看明文 PIN 码
+    const pinInput = screen.getByLabelText("访问 PIN 码");
+    expect(pinInput).toHaveAttribute("type", "password");
+    fireEvent.click(screen.getByRole("button", { name: "显示明文 PIN 码" }));
+    expect(pinInput).toHaveAttribute("type", "text");
+    expect(pinInput).toHaveValue("135790");
+
+    // 3. 点击聚合行的「聚合扫码」打开 Android 客户端多地址配对弹窗，校验自动补齐 xmlns
+    fireEvent.click(
+      screen.getByRole("button", { name: "Android 客户端多地址扫码配对" }),
+    );
+
+    await waitFor(() => {
+      expect(apiMock.createRemotePairingQr).toHaveBeenCalledWith({
+        base_url: "http://192.168.5.8:8765",
+        with_pairing_code: false,
+        mode: "app",
+      });
+    });
+
+    const qrModal = await screen.findByTestId("remote-pairing-qr-modal");
+    const qrImage = await within(qrModal).findByAltText("移动端配对二维码");
+    const decodedSvg = decodeURIComponent(
+      (qrImage.getAttribute("src") ?? "").replace(/^data:image\/svg\+xml;charset=utf-8,/, ""),
+    );
+    expect(decodedSvg).toContain('xmlns="http://www.w3.org/2000/svg"');
+    expect(within(qrModal).getByText("http://100.88.1.2:8765")).toBeInTheDocument();
+
+    // 关闭弹窗后，直接点击虚拟局域网行右侧的「扫码」按钮，直达该节点 PWA 弹窗配对
+    fireEvent.click(within(qrModal).getByRole("button", { name: "关闭" }));
+    await waitFor(() => {
+      expect(screen.queryByTestId("remote-pairing-qr-modal")).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "扫码配对 Tailscale (Tailscale)" }));
+    await waitFor(() => {
+      expect(apiMock.createRemotePairingQr).toHaveBeenLastCalledWith({
+        base_url: "http://100.88.1.2:8765",
+        with_pairing_code: false,
+      });
+    });
+    const vpnQrModal = await screen.findByTestId("remote-pairing-qr-modal");
+    fireEvent.click(within(vpnQrModal).getByRole("button", { name: "关闭" }));
+
+    // 4. 已授权设备列表显示并支持踢下线
+    const devicesList = screen.getByTestId("remote-devices-list");
+    expect(within(devicesList).getByText("Xiaomi 14")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "吊销设备 Xiaomi 14" }));
+    const confirmDialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "踢下线" }));
+    await waitFor(() => {
+      expect(apiMock.revokeRemoteDevice).toHaveBeenCalledWith("dev_android_1");
+    });
+  });
+
+  it("reuses cached remoteInfoStore across tab remounts and forces live refresh without clobbering user draft", async () => {
+    apiMock.getRemoteInfo.mockResolvedValue(
+      makeRemoteInfo({ pin_code: "123456", server_name: "Initial-PC" }),
+    );
+    apiMock.saveRemoteConfig.mockResolvedValue(
+      makeRemoteInfo({ pin_code: "123456", server_name: "Initial-PC" }),
+    );
+
+    const firstRender = renderWithProviders(<RemotePortalTab />);
+    expect(await screen.findByText("127.0.0.1:8765")).toBeInTheDocument();
+    expect(apiMock.getRemoteInfo).toHaveBeenCalledTimes(1);
+
+    // 卸载并重新挂载（模拟切换设置子页再切回）：应命中缓存，零重复请求、零骨架闪烁
+    firstRender.unmount();
+    renderWithProviders(<RemotePortalTab />);
+    expect(screen.getByText("127.0.0.1:8765")).toBeInTheDocument();
+    expect(apiMock.getRemoteInfo).toHaveBeenCalledTimes(1);
+
+    // 用户输入尚未完成校验的短 PIN（dirty 状态），此时点击「刷新状态」触发 ?refresh=true，不应冲掉用户草稿
+    const pinInput = screen.getByLabelText("访问 PIN 码");
+    fireEvent.change(pinInput, { target: { value: "99" } });
+    expect(pinInput).toHaveValue("99");
+
+    apiMock.getRemoteInfo.mockResolvedValueOnce(
+      makeRemoteInfo({ pin_code: "123456", server_name: "Server-Refreshed" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "刷新状态" }));
+
+    await waitFor(() => {
+      expect(apiMock.getRemoteInfo).toHaveBeenCalledTimes(2);
+      expect(apiMock.getRemoteInfo).toHaveBeenLastCalledWith(
+        expect.objectContaining({ refresh: true }),
+      );
+    });
+    expect(screen.getByLabelText("访问 PIN 码")).toHaveValue("99");
+  });
+
+  it("renders left VerticalAnchorNav SSOT with conditional device section", async () => {
+    apiMock.getRemoteInfo.mockResolvedValue(makeRemoteInfo({ is_local: true }));
+
+    const localRender = renderWithProviders(<RemotePortalTab />);
+    expect(await screen.findByText("127.0.0.1:8765")).toBeInTheDocument();
+
+    const nav = screen.getByRole("navigation", { name: "远程访问区块导航" });
+    expect(within(nav).getAllByText("连接与扫码配对").length).toBeGreaterThan(0);
+    expect(within(nav).getAllByText("监听与端口配置").length).toBeGreaterThan(0);
+    expect(within(nav).getAllByText("安全与跨端接入").length).toBeGreaterThan(0);
+    expect(within(nav).getAllByText("远程设备管理").length).toBeGreaterThan(0);
+
+    localRender.unmount();
+    resetRemoteInfoStore();
+
+    apiMock.getRemoteInfo.mockResolvedValue(
+      makeRemoteInfo({ is_local: false, is_admin: false }),
+    );
+    renderWithProviders(<RemotePortalTab />);
+    expect(
+      await screen.findByText("远程会话"),
+    ).toBeInTheDocument();
+
+    const remoteNav = screen.getByRole("navigation", { name: "远程访问区块导航" });
+    expect(within(remoteNav).getAllByText("连接与扫码配对").length).toBeGreaterThan(0);
+    expect(within(remoteNav).queryByText("远程设备管理")).not.toBeInTheDocument();
+  });
+
+  it("merges firewall allow/revoke into one title-row button, renames auto-fill PIN switch, and displays open-access remote clients", async () => {
+    apiMock.getRemoteInfo.mockResolvedValue(
+      makeRemoteInfo({
+        require_pin: false,
+        firewall: { supported: true, allowed: false, stale_rules: [] },
+        devices: [
+          {
+            device_id: "obs_phone_1",
+            device_name: "Android 移动端浏览器",
+            client_type: "mobile_pwa",
+            created_at: 1700000000,
+            last_seen_at: 1700000500,
+            last_ip: "192.168.5.42",
+            expires_at: 0,
+            auth_mode: "open_access",
+          },
+        ],
+      }),
+    );
+    apiMock.allowRemoteFirewall.mockResolvedValue({
+      success: true,
+      message: "ok",
+      firewall: { supported: true, allowed: true, stale_rules: [] },
+    });
+
+    renderWithProviders(<RemotePortalTab />);
+
+    expect(
+      await screen.findByRole("switch", { name: "自动填入 PIN 码" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("防火墙未放行")).toBeInTheDocument();
+    const fwAllowBtn = screen.getByRole("button", { name: "放行防火墙" });
+    expect(
+      screen.queryByRole("button", { name: "清理防火墙" }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(fwAllowBtn);
+    await waitFor(() => {
+      expect(apiMock.allowRemoteFirewall).toHaveBeenCalledTimes(1);
+    });
+    expect(
+      await screen.findByRole("button", { name: "清理防火墙" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("防火墙已放行")).toBeInTheDocument();
+
+    // 免 PIN 活动设备清晰展示且提供「移除记录」而非误导性文案
+    const devicesList = screen.getByTestId("remote-devices-list");
+    expect(within(devicesList).getByText("Android 移动端浏览器")).toBeInTheDocument();
+    expect(within(devicesList).getByText("免 PIN 接入")).toBeInTheDocument();
+    expect(
+      within(devicesList).getByRole("button", { name: "移除设备记录 Android 移动端浏览器" }),
+    ).toBeInTheDocument();
   });
 });
 

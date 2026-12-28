@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getRemoteAuthToken, restartGabBackend } from "../api/client.js";
 import { describeError } from "../components/ui/FormPrimitives.js";
+import { navigateMainTauriWindow } from "../lib/tauri.js";
 
 export interface UseBackendRestartOptions {
   /** Custom restart trigger (defaults to `restartGabBackend()` -> POST `/api/remote/restart-server`). */
@@ -22,8 +23,8 @@ export interface UseBackendRestartOptions {
   maxAttempts?: number;
   /** Per-request fetch timeout in ms (default 3000). */
   requestTimeoutMs?: number;
-  /** Invoked once the backend responds healthy. */
-  onReady?: () => void | Promise<void>;
+  /** Invoked once the backend responds healthy (passes new origin if port changed). */
+  onReady?: (context?: { targetPort?: number; redirectedUrl?: string }) => void | Promise<void>;
   /** Invoked when polling exhausts `maxAttempts` without recovery. */
   onTimeout?: () => void;
   /** Invoked if the initial restart trigger fails (excluding aborts). */
@@ -64,10 +65,41 @@ function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+function buildTargetPortUrls(targetPort?: number): {
+  probeUrl: string;
+  redirectUrl: string;
+  crossOrigin: boolean;
+} | null {
+  if (
+    typeof window === "undefined" ||
+    !targetPort ||
+    !Number.isFinite(targetPort) ||
+    targetPort < 1024 ||
+    targetPort > 65535
+  ) {
+    return null;
+  }
+  const currentPortStr =
+    window.location.port || (window.location.protocol === "https:" ? "443" : "80");
+  if (String(targetPort) === currentPortStr) {
+    return null;
+  }
+  const hostname = window.location.hostname || "127.0.0.1";
+  const protocol = window.location.protocol === "https:" ? "https:" : "http:";
+  const nextOrigin = `${protocol}//${hostname}:${targetPort}`;
+  const pathAndSearch = `${window.location.pathname || "/"}${window.location.search || ""}${window.location.hash || ""}`;
+  return {
+    probeUrl: `${nextOrigin}/api/remote/handshake`,
+    redirectUrl: `${nextOrigin}${pathAndSearch}`,
+    crossOrigin: true,
+  };
+}
+
 async function probeHealth(
   healthUrl: string,
   timeoutMs: number,
   parentSignal: AbortSignal,
+  crossOrigin = false,
 ): Promise<boolean> {
   if (parentSignal.aborted) {
     throw new DOMException("Aborted", "AbortError");
@@ -83,14 +115,16 @@ async function probeHealth(
 
   try {
     const headers: Record<string, string> = { Accept: "application/json" };
-    const token = getRemoteAuthToken();
-    if (token) {
-      headers["X-GAB-Token"] = token;
+    if (!crossOrigin) {
+      const token = getRemoteAuthToken();
+      if (token) {
+        headers["X-GAB-Token"] = token;
+      }
     }
 
     const res = await fetch(healthUrl, {
       method: "GET",
-      credentials: "same-origin",
+      credentials: crossOrigin ? "omit" : "same-origin",
       cache: "no-store",
       headers,
       signal: reqController.signal,
@@ -109,7 +143,8 @@ async function probeHealth(
 
 /**
  * Unified backend restart & readiness polling hook with exponential backoff,
- * AbortController cancellation, and automatic cleanup on unmount.
+ * AbortController cancellation, cross-port redirection after port changes,
+ * and automatic cleanup on unmount.
  */
 export function useBackendRestart(
   options: UseBackendRestartOptions = {},
@@ -160,8 +195,14 @@ export function useBackendRestart(
   }, []);
 
   const runPollingLoop = useCallback(
-    async (controller: AbortController): Promise<boolean> => {
+    async (
+      controller: AbortController,
+      targetPort?: number,
+    ): Promise<boolean> => {
       const { signal } = controller;
+      const portPlan = buildTargetPortUrls(targetPort);
+      const effectiveHealthUrl = portPlan ? portPlan.probeUrl : healthUrl;
+      const isCrossOrigin = Boolean(portPlan?.crossOrigin);
       let delay = initialDelayMs;
 
       for (let i = 1; i <= maxAttempts; i += 1) {
@@ -169,11 +210,26 @@ export function useBackendRestart(
         if (!mountedRef.current || signal.aborted) return false;
         setAttempt(i);
 
-        const healthy = await probeHealth(healthUrl, requestTimeoutMs, signal);
+        const healthy = await probeHealth(
+          effectiveHealthUrl,
+          requestTimeoutMs,
+          signal,
+          isCrossOrigin,
+        );
         if (!mountedRef.current || signal.aborted) return false;
 
         if (healthy) {
-          await callbacksRef.current.onReady?.();
+          try {
+            await callbacksRef.current.onReady?.({
+              targetPort,
+              redirectedUrl: portPlan?.redirectUrl,
+            });
+          } catch {
+            // Do not misclassify post-recovery UI refresh errors as restart failure.
+          }
+          if (portPlan?.redirectUrl) {
+            await navigateMainTauriWindow(portPlan.redirectUrl);
+          }
           return true;
         }
 
@@ -247,22 +303,34 @@ export function useBackendRestart(
           return false;
         }
 
-        if (
-          result &&
-          typeof result === "object" &&
-          "success" in result &&
-          (result as { success?: unknown }).success === false
-        ) {
-          const record = result as { error?: string; message?: string };
-          const failure = new Error(
-            record.error || record.message || "后端拒绝了重启请求",
-          );
-          setError(describeError(failure));
-          callbacksRef.current.onError?.(failure);
-          return false;
+        let targetPort: number | undefined;
+        if (result && typeof result === "object") {
+          const record = result as {
+            success?: unknown;
+            error?: string;
+            message?: string;
+            target_port?: number;
+            port_changed?: boolean;
+          };
+          if (record.success === false) {
+            const failure = new Error(
+              record.error || record.message || "后端拒绝了重启请求",
+            );
+            setError(describeError(failure));
+            callbacksRef.current.onError?.(failure);
+            return false;
+          }
+          if (
+            record.port_changed &&
+            typeof record.target_port === "number" &&
+            record.target_port >= 1024 &&
+            record.target_port <= 65535
+          ) {
+            targetPort = record.target_port;
+          }
         }
 
-        return await runPollingLoop(controller);
+        return await runPollingLoop(controller, targetPort);
       } catch (err) {
         if (controller.signal.aborted) return false;
         if (mountedRef.current) {

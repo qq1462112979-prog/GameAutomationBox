@@ -19,6 +19,7 @@ from gab.core.win_utils import (
 )
 from gab.services.game_env import game_env_manager
 from gab.services.remote_access import RemoteAuthManager, is_local_request
+from gab.services.remote_devices import remote_device_store
 from gab.services.window_manager import window_manager
 
 
@@ -124,6 +125,14 @@ class TestConfigAndWinUtilsSecurity(unittest.TestCase):
 
 
 class TestRemoteAuthAndApi(unittest.TestCase):
+    def setUp(self):
+        self._tmp_dir = tempfile.TemporaryDirectory()
+        remote_device_store.set_storage_path(Path(self._tmp_dir.name) / "remote_devices.json")
+
+    def tearDown(self):
+        remote_device_store.set_storage_path(None)
+        self._tmp_dir.cleanup()
+
     def test_token_and_pairing_code(self):
         mgr = RemoteAuthManager()
         tok = mgr.issue_token()
@@ -155,28 +164,35 @@ class TestRemoteAuthAndApi(unittest.TestCase):
         self.assertEqual(resp_mon.status_code, 200)
         self.assertTrue(resp_mon.json()["success"])
 
-    def test_open_external_github_url_validation_and_local_guard(self):
+    def test_open_external_url_validation_and_local_guard(self):
         from fastapi.testclient import TestClient
         from gab.api.server import app
 
         local_client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
-        with patch("gab.api.server.webbrowser.open", return_value=True) as mock_open:
-            resp_ok = local_client.post(
-                "/api/system/open-url",
-                json={"url": "https://github.com/xlxyvergil/MaaFgo/releases/tag/v1.0.0"},
-            )
-            self.assertEqual(resp_ok.status_code, 200)
-            self.assertTrue(resp_ok.json()["success"])
-            mock_open.assert_called_once_with(
-                "https://github.com/xlxyvergil/MaaFgo/releases/tag/v1.0.0",
-                new=2,
-            )
+        for ok_url in (
+            "https://github.com/xlxyvergil/MaaFgo/releases/tag/v1.0.0",
+            "http://127.0.0.1:13579/m",
+            "http://192.168.5.8:13579/",
+            "https://gab.example.com",
+        ):
+            with patch("gab.api.server.webbrowser.open", return_value=True) as mock_open:
+                resp_ok = local_client.post(
+                    "/api/system/open-url",
+                    json={"url": ok_url},
+                )
+                self.assertEqual(resp_ok.status_code, 200, f"Expected 200 for {ok_url!r}")
+                self.assertTrue(resp_ok.json()["success"])
+                mock_open.assert_called_once_with(ok_url, new=2)
 
         for bad_url in (
             "",
-            "http://github.com/owner/repo",
-            "https://evil.example.com/owner/repo",
-            "https://github.com/onlyowner",
+            "http://",
+            "https:///",
+            "ftp://example.com/file",
+            "javascript:alert(1)",
+            "data:text/html,hi",
+            "http://user:pass@example.com/",
+            "http://127.0.0.1:8765/m bad",
             "file:///C:/Windows/System32/calc.exe",
         ):
             resp_bad = local_client.post("/api/system/open-url", json={"url": bad_url})

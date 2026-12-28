@@ -171,12 +171,19 @@ class WindowManager:
 
         root_dir = Path(base_dir) if base_dir else get_app_base_dir()
         parsed_port = urlparse(url).port or 8765
+        target_local_url = f"http://127.0.0.1:{parsed_port}"
 
         tauri_exe = self._resolve_tauri_exe(root_dir)
-        if tauri_exe.exists() and parsed_port == 8765:
+        if tauri_exe.exists():
             try:
-                print(f"[GAB] 正在启动原生一体化无框桌面客户端: {tauri_exe} ...")
-                self._frontend_proc = subprocess.Popen([str(tauri_exe)], cwd=str(tauri_exe.parent))
+                print(f"[GAB] 正在启动原生一体化无框桌面客户端: {tauri_exe} (目标: {target_local_url}) ...")
+                launch_env = os.environ.copy()
+                launch_env["GAB_TARGET_URL"] = target_local_url
+                self._frontend_proc = subprocess.Popen(
+                    [str(tauri_exe), "--url", target_local_url],
+                    cwd=str(tauri_exe.parent),
+                    env=launch_env,
+                )
                 return True
             except Exception as e:
                 print(f"[GAB] 启动原生客户端失败: {e}，将回退至系统默认浏览器...")

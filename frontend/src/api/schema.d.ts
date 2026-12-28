@@ -931,6 +931,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/remote/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Authorized Remote Devices */
+        get: operations["list_authorized_remote_devices_api_remote_devices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/remote/devices/revoke-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke All Remote Devices */
+        post: operations["revoke_all_remote_devices_api_remote_devices_revoke_all_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/remote/devices/{device_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke Remote Device */
+        delete: operations["revoke_remote_device_api_remote_devices__device_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/remote/firewall-allow": {
         parameters: {
             query?: never;
@@ -948,6 +999,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/remote/firewall-revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke Windows Firewall For Remote */
+        post: operations["revoke_windows_firewall_for_remote_api_remote_firewall_revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/remote/generate-pin": {
         parameters: {
             query?: never;
@@ -959,6 +1027,26 @@ export interface paths {
         put?: never;
         /** Regenerate Remote Pin */
         post: operations["regenerate_remote_pin_api_remote_generate_pin_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/remote/handshake": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Remote Handshake
+         * @description 公开轻量握手与能力协商端点（面向独立 Android 客户端 / 跨端口健康探测，不暴露敏感信息）
+         */
+        get: operations["get_remote_handshake_api_remote_handshake_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1227,7 +1315,7 @@ export interface paths {
         };
         /**
          * Get Instance Info
-         * @description 返回当前 GAB 后端进程的身份与工作目录信息，用于单实例探测与残留进程识别
+         * @description 返回当前 GAB 后端进程的身份、工作目录与真实监听端口状态，用于单实例探测与控制台状态展示
          */
         get: operations["get_instance_info_api_system_instance_info_get"];
         put?: never;
@@ -1289,7 +1377,7 @@ export interface paths {
         put?: never;
         /**
          * Open External Url
-         * @description 在本机系统默认浏览器中打开受信任的 GitHub 页面
+         * @description 在本机系统默认浏览器中打开合法的 http/https 外部链接
          */
         post: operations["open_external_url_api_system_open_url_post"];
         delete?: never;
@@ -1631,6 +1719,23 @@ export interface paths {
         get: operations["get_tool_executable_icon_api_tools__tool_id__icon_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tools/{tool_id}/launch-gui": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Launch Tool Gui */
+        post: operations["launch_tool_gui_api_tools__tool_id__launch_gui_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2073,6 +2178,24 @@ export interface components {
              */
             snapshot_id: string;
         };
+        /** CustomRemoteEndpointPayload */
+        CustomRemoteEndpointPayload: {
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /**
+             * Label
+             * @default
+             */
+            label: string;
+            /**
+             * Url
+             * @default
+             */
+            url: string;
+        };
         /** DialogPickRequest */
         DialogPickRequest: {
             /** Filetypes */
@@ -2137,6 +2260,16 @@ export interface components {
             packages?: string[];
             /** Success */
             success: boolean;
+        };
+        /** FirewallAllowRequest */
+        FirewallAllowRequest: {
+            /**
+             * Cleanup Stale
+             * @default true
+             */
+            cleanup_stale: boolean;
+            /** Port */
+            port?: number | null;
         };
         /** GameDeleteResponse */
         GameDeleteResponse: {
@@ -2775,8 +2908,17 @@ export interface components {
         };
         /** PairingQrRequest */
         PairingQrRequest: {
-            /** Base Url */
+            /**
+             * Base Url
+             * @default
+             */
             base_url: string;
+            /**
+             * Mode
+             * @default pwa
+             * @enum {string}
+             */
+            mode: "pwa" | "app";
             /**
              * With Pairing Code
              * @default false
@@ -2925,6 +3067,26 @@ export interface components {
         /** RemoteAuthRequest */
         RemoteAuthRequest: {
             /**
+             * App Version
+             * @default
+             */
+            app_version: string;
+            /**
+             * Client Type
+             * @default mobile_pwa
+             */
+            client_type: string;
+            /**
+             * Device Id
+             * @default
+             */
+            device_id: string;
+            /**
+             * Device Name
+             * @default
+             */
+            device_name: string;
+            /**
              * Pin
              * @default
              */
@@ -2937,41 +3099,69 @@ export interface components {
         };
         /** RemoteConfigRequest */
         RemoteConfigRequest: {
-            /**
-             * Custom Remote Url
-             * @default
-             */
-            custom_remote_url: string;
-            /**
-             * Enabled
-             * @default false
-             */
-            enabled: boolean;
+            /** Allow Mobile App Cors */
+            allow_mobile_app_cors?: boolean | null;
+            /** Cors Allowed Origins */
+            cors_allowed_origins?: string[] | null;
+            /** Custom Remote Url */
+            custom_remote_url?: string | null;
+            /** Custom Remote Urls */
+            custom_remote_urls?: components["schemas"]["CustomRemoteEndpointPayload"][] | null;
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Listen Host */
+            listen_host?: string | null;
             /** Pin Code */
             pin_code?: string | null;
-            /**
-             * Require Pin
-             * @default true
-             */
-            require_pin: boolean;
-            /**
-             * Token Ttl Hours
-             * @default 168
-             */
-            token_ttl_hours: number;
+            /** Port */
+            port?: number | null;
+            /** Require Pin */
+            require_pin?: boolean | null;
+            /** Server Name */
+            server_name?: string | null;
+            /** Token Ttl Hours */
+            token_ttl_hours?: number | null;
         };
         /** RemotePairRequest */
         RemotePairRequest: {
+            /**
+             * App Version
+             * @default
+             */
+            app_version: string;
+            /**
+             * Client Type
+             * @default mobile_pwa
+             */
+            client_type: string;
             /**
              * Code
              * @default
              */
             code: string;
             /**
+             * Device Id
+             * @default
+             */
+            device_id: string;
+            /**
+             * Device Name
+             * @default
+             */
+            device_name: string;
+            /**
              * Remember
              * @default true
              */
             remember: boolean;
+        };
+        /** RevokeAllDevicesRequest */
+        RevokeAllDevicesRequest: {
+            /**
+             * Keep Current
+             * @default false
+             */
+            keep_current: boolean;
         };
         /** RunProcessRequest */
         RunProcessRequest: {
@@ -5395,7 +5585,124 @@ export interface operations {
             };
         };
     };
+    list_authorized_remote_devices_api_remote_devices_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    revoke_all_remote_devices_api_remote_devices_revoke_all_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevokeAllDevicesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_remote_device_api_remote_devices__device_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     allow_windows_firewall_for_remote_api_remote_firewall_allow_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["FirewallAllowRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_windows_firewall_for_remote_api_remote_firewall_revoke_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -5435,7 +5742,7 @@ export interface operations {
             };
         };
     };
-    get_remote_access_info_api_remote_info_get: {
+    get_remote_handshake_api_remote_handshake_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -5451,6 +5758,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    get_remote_access_info_api_remote_info_get: {
+        parameters: {
+            query?: {
+                refresh?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -6461,6 +6799,39 @@ export interface operations {
             query?: {
                 size?: number;
                 v?: string;
+            };
+            header?: never;
+            path: {
+                tool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    launch_tool_gui_api_tools__tool_id__launch_gui_post: {
+        parameters: {
+            query?: {
+                background?: boolean;
             };
             header?: never;
             path: {

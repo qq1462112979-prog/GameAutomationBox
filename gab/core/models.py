@@ -616,14 +616,73 @@ class GlobalPresetSettings(BaseModel):
         return norm if norm in ("minimize_to_tray", "ask", "exit") else "minimize_to_tray"
 
 
+class CustomRemoteEndpoint(BaseModel):
+    """用户自定义远程访问端点（支持多条命名地址，如 Tailscale 域名 / FRP / 反代）"""
+    id: str = Field(default_factory=lambda: f"custom_{secrets.token_hex(4)}")
+    label: str = Field(default="自定义远程地址", description="端点名称/备注")
+    url: str = Field(default="", description="完整访问地址 (http:// 或 https://)")
+
+
 class RemoteAccessConfig(BaseModel):
     """安卓端与远程访问接入配置"""
-    enabled: bool = Field(default=False, description="是否开启局域网/远程访问 (开启后监听 0.0.0.0)")
+    enabled: bool = Field(default=False, description="是否开启局域网/远程访问 (开启后监听 0.0.0.0 或指定网卡 IP)")
+    listen_host: str = Field(default="", description="指定远程监听网卡 IP（留空表示 0.0.0.0 监听全部网卡）")
     require_pin: bool = Field(default=True, description="非本机回环请求是否要求口令认证")
-    pin_code: str = Field(default="", description="远程访问口令 (4~16位)")
+    pin_code: str = Field(default="", description="远程访问口令 (4~32位，本地管理员可见)")
     auth_secret: str = Field(default_factory=lambda: secrets.token_hex(32), description="会话签名密钥")
-    custom_remote_url: str = Field(default="", description="自定义远程访问地址 (如 Tailscale/ZeroTier/FRP 地址)")
+    server_id: str = Field(default_factory=lambda: secrets.token_hex(16), description="稳定实例指纹 (供多机远控客户端识别)")
+    server_name: str = Field(default="", description="主机别名 (留空时默认使用本机计算机名)")
+    custom_remote_url: str = Field(default="", description="主自定义远程访问地址 (兼容字段，与 custom_remote_urls 首项同步)")
+    custom_remote_urls: List[CustomRemoteEndpoint] = Field(
+        default_factory=list,
+        description="命名自定义远程访问地址列表 (如 Tailscale/ZeroTier/FRP/反代)",
+    )
     token_ttl_hours: int = Field(default=168, description="移动端登录会话有效期 (小时)")
+    allow_mobile_app_cors: bool = Field(
+        default=True,
+        description="允许 Tauri Mobile / Capacitor 等独立移动端壳 Origin 跨域访问",
+    )
+    cors_allowed_origins: List[str] = Field(
+        default_factory=list,
+        description="额外允许跨域访问的 Origin 白名单 (如 https://gab.example.com)",
+    )
+
+    @model_validator(mode="after")
+    def _normalize_remote_fields(self) -> "RemoteAccessConfig":
+        self.listen_host = (self.listen_host or "").strip()
+        self.server_name = (self.server_name or "").strip()[:64]
+        if not (self.server_id or "").strip():
+            self.server_id = secrets.token_hex(16)
+        if not (self.auth_secret or "").strip():
+            self.auth_secret = secrets.token_hex(32)
+
+        # 清洗并兼容迁移单值 custom_remote_url <-> 多值 custom_remote_urls
+        cleaned_list: List[CustomRemoteEndpoint] = []
+        seen_urls = set()
+        for idx, item in enumerate(self.custom_remote_urls or []):
+            url = (item.url or "").strip().rstrip("/")
+            if not url or url in seen_urls:
+                continue
+            seen_urls.add(url)
+            label = (item.label or "").strip() or f"自定义地址 {idx + 1}"
+            ep_id = (item.id or "").strip() or f"custom_{idx + 1}"
+            cleaned_list.append(CustomRemoteEndpoint(id=ep_id, label=label, url=url))
+
+        legacy_url = (self.custom_remote_url or "").strip().rstrip("/")
+        if legacy_url and not cleaned_list:
+            cleaned_list.append(
+                CustomRemoteEndpoint(id="custom_primary", label="自定义远程地址", url=legacy_url)
+            )
+        self.custom_remote_urls = cleaned_list
+        self.custom_remote_url = cleaned_list[0].url if cleaned_list else legacy_url
+
+        cleaned_origins: List[str] = []
+        for raw_origin in self.cors_allowed_origins or []:
+            val = (raw_origin or "").strip().rstrip("/")
+            if val and val not in cleaned_origins:
+                cleaned_origins.append(val)
+        self.cors_allowed_origins = cleaned_origins
+        return self
 
 
 class GABSystemConfig(BaseModel):
@@ -638,4 +697,15 @@ class GABSystemConfig(BaseModel):
     processes: List[ProcessConfig] = Field(default_factory=list)
     queues: List[TaskQueueConfig] = Field(default_factory=list)
     schedules: List[ScheduleItem] = Field(default_factory=list)
+
+    @field_validator("port", mode="before")
+    @classmethod
+    def _normalize_port(cls, v: Any) -> int:
+        try:
+            p = int(v)
+            if 1024 <= p <= 65535:
+                return p
+        except (TypeError, ValueError):
+            pass
+        return 8765
 

@@ -363,6 +363,27 @@
         "title": "ConfigSnapshotRestoreRequest",
         "type": "object"
       },
+      "CustomRemoteEndpointPayload": {
+        "properties": {
+          "id": {
+            "default": "",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "default": "",
+            "title": "Label",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "title": "CustomRemoteEndpointPayload",
+        "type": "object"
+      },
       "DialogPickRequest": {
         "properties": {
           "filetypes": {
@@ -509,6 +530,28 @@
           "success"
         ],
         "title": "EmulatorPackagesResponse",
+        "type": "object"
+      },
+      "FirewallAllowRequest": {
+        "properties": {
+          "cleanup_stale": {
+            "default": true,
+            "title": "Cleanup Stale",
+            "type": "boolean"
+          },
+          "port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Port"
+          }
+        },
+        "title": "FirewallAllowRequest",
         "type": "object"
       },
       "GameDeleteResponse": {
@@ -1550,7 +1593,17 @@
       "PairingQrRequest": {
         "properties": {
           "base_url": {
+            "default": "",
             "title": "Base Url",
+            "type": "string"
+          },
+          "mode": {
+            "default": "pwa",
+            "enum": [
+              "pwa",
+              "app"
+            ],
+            "title": "Mode",
             "type": "string"
           },
           "with_pairing_code": {
@@ -1559,9 +1612,6 @@
             "type": "boolean"
           }
         },
-        "required": [
-          "base_url"
-        ],
         "title": "PairingQrRequest",
         "type": "object"
       },
@@ -1799,6 +1849,26 @@
       },
       "RemoteAuthRequest": {
         "properties": {
+          "app_version": {
+            "default": "",
+            "title": "App Version",
+            "type": "string"
+          },
+          "client_type": {
+            "default": "mobile_pwa",
+            "title": "Client Type",
+            "type": "string"
+          },
+          "device_id": {
+            "default": "",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "device_name": {
+            "default": "",
+            "title": "Device Name",
+            "type": "string"
+          },
           "pin": {
             "default": "",
             "title": "Pin",
@@ -1815,15 +1885,77 @@
       },
       "RemoteConfigRequest": {
         "properties": {
+          "allow_mobile_app_cors": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Mobile App Cors"
+          },
+          "cors_allowed_origins": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cors Allowed Origins"
+          },
           "custom_remote_url": {
-            "default": "",
-            "title": "Custom Remote Url",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Remote Url"
+          },
+          "custom_remote_urls": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CustomRemoteEndpointPayload"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Remote Urls"
           },
           "enabled": {
-            "default": false,
-            "title": "Enabled",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "listen_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Listen Host"
           },
           "pin_code": {
             "anyOf": [
@@ -1836,15 +1968,49 @@
             ],
             "title": "Pin Code"
           },
+          "port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Port"
+          },
           "require_pin": {
-            "default": true,
-            "title": "Require Pin",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Require Pin"
+          },
+          "server_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Name"
           },
           "token_ttl_hours": {
-            "default": 168,
-            "title": "Token Ttl Hours",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Ttl Hours"
           }
         },
         "title": "RemoteConfigRequest",
@@ -1852,9 +2018,29 @@
       },
       "RemotePairRequest": {
         "properties": {
+          "app_version": {
+            "default": "",
+            "title": "App Version",
+            "type": "string"
+          },
+          "client_type": {
+            "default": "mobile_pwa",
+            "title": "Client Type",
+            "type": "string"
+          },
           "code": {
             "default": "",
             "title": "Code",
+            "type": "string"
+          },
+          "device_id": {
+            "default": "",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "device_name": {
+            "default": "",
+            "title": "Device Name",
             "type": "string"
           },
           "remember": {
@@ -1864,6 +2050,17 @@
           }
         },
         "title": "RemotePairRequest",
+        "type": "object"
+      },
+      "RevokeAllDevicesRequest": {
+        "properties": {
+          "keep_current": {
+            "default": false,
+            "title": "Keep Current",
+            "type": "boolean"
+          }
+        },
+        "title": "RevokeAllDevicesRequest",
         "type": "object"
       },
       "RunProcessRequest": {
@@ -5284,9 +5481,9 @@
         "summary": "Save Remote Access Config"
       }
     },
-    "/api/remote/firewall-allow": {
-      "post": {
-        "operationId": "allow_windows_firewall_for_remote_api_remote_firewall_allow_post",
+    "/api/remote/devices": {
+      "get": {
+        "operationId": "list_authorized_remote_devices_api_remote_devices_get",
         "responses": {
           "200": {
             "content": {
@@ -5297,7 +5494,139 @@
             "description": "Successful Response"
           }
         },
+        "summary": "List Authorized Remote Devices"
+      }
+    },
+    "/api/remote/devices/revoke-all": {
+      "post": {
+        "operationId": "revoke_all_remote_devices_api_remote_devices_revoke_all_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeAllDevicesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke All Remote Devices"
+      }
+    },
+    "/api/remote/devices/{device_id}": {
+      "delete": {
+        "operationId": "revoke_remote_device_api_remote_devices__device_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "title": "Device Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Remote Device"
+      }
+    },
+    "/api/remote/firewall-allow": {
+      "post": {
+        "operationId": "allow_windows_firewall_for_remote_api_remote_firewall_allow_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/FirewallAllowRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Req"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
         "summary": "Allow Windows Firewall For Remote"
+      }
+    },
+    "/api/remote/firewall-revoke": {
+      "post": {
+        "operationId": "revoke_windows_firewall_for_remote_api_remote_firewall_revoke_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Revoke Windows Firewall For Remote"
       }
     },
     "/api/remote/generate-pin": {
@@ -5316,9 +5645,10 @@
         "summary": "Regenerate Remote Pin"
       }
     },
-    "/api/remote/info": {
+    "/api/remote/handshake": {
       "get": {
-        "operationId": "get_remote_access_info_api_remote_info_get",
+        "description": "公开轻量握手与能力协商端点（面向独立 Android 客户端 / 跨端口健康探测，不暴露敏感信息）",
+        "operationId": "get_remote_handshake_api_remote_handshake_get",
         "responses": {
           "200": {
             "content": {
@@ -5327,6 +5657,44 @@
               }
             },
             "description": "Successful Response"
+          }
+        },
+        "summary": "Get Remote Handshake"
+      }
+    },
+    "/api/remote/info": {
+      "get": {
+        "operationId": "get_remote_access_info_api_remote_info_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Refresh",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Get Remote Access Info"
@@ -5746,7 +6114,7 @@
     },
     "/api/system/instance-info": {
       "get": {
-        "description": "返回当前 GAB 后端进程的身份与工作目录信息，用于单实例探测与残留进程识别",
+        "description": "返回当前 GAB 后端进程的身份、工作目录与真实监听端口状态，用于单实例探测与控制台状态展示",
         "operationId": "get_instance_info_api_system_instance_info_get",
         "responses": {
           "200": {
@@ -5848,7 +6216,7 @@
     },
     "/api/system/open-url": {
       "post": {
-        "description": "在本机系统默认浏览器中打开受信任的 GitHub 页面",
+        "description": "在本机系统默认浏览器中打开合法的 http/https 外部链接",
         "operationId": "open_external_url_api_system_open_url_post",
         "requestBody": {
           "content": {
@@ -6482,6 +6850,53 @@
           }
         },
         "summary": "Get Tool Executable Icon"
+      }
+    },
+    "/api/tools/{tool_id}/launch-gui": {
+      "post": {
+        "operationId": "launch_tool_gui_api_tools__tool_id__launch_gui_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tool_id",
+            "required": true,
+            "schema": {
+              "title": "Tool Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "background",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Background",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Launch Tool Gui"
       }
     },
     "/api/tools/{tool_id}/stop-web-service": {

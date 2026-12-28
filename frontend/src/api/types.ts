@@ -19,13 +19,25 @@ export interface SystemInstanceInfo {
   web_exists: boolean;
   running_tools_count: number;
   queue_running: boolean;
+  runtime_listen_host?: string;
+  runtime_port?: number;
+  configured_listen_host?: string;
+  configured_port?: number;
+  remote_enabled?: boolean;
+  remote_listening?: boolean;
+  needs_restart?: boolean;
 }
 
 export interface RemoteAuthStatus {
+  api_version?: string;
   is_local: boolean;
   auth_required: boolean;
   authenticated: boolean;
   remote_enabled: boolean;
+  server_id?: string;
+  server_name?: string;
+  device_id?: string;
+  expires_at?: number;
 }
 
 export interface TrayStatus {
@@ -1344,49 +1356,161 @@ export interface SelfUpdateCheckResponse {
   git_info?: Record<string, unknown> | null;
 }
 
+export interface CustomRemoteEndpointItem {
+  id: string;
+  label: string;
+  url: string;
+}
+
+export interface RemoteLanInterfaceItem {
+  ip: string;
+  iface: string;
+  kind: "primary" | "vpn" | "lan" | "virtual" | string;
+  label: string;
+  priority?: number;
+}
+
+export interface RemoteDeviceSession {
+  device_id: string;
+  device_name: string;
+  client_type: "android_app" | "mobile_pwa" | "web_desktop" | "api_client" | string;
+  app_version?: string;
+  created_at: number;
+  last_seen_at: number;
+  last_ip: string;
+  expires_at: number;
+  auth_mode?: "token" | "open_access" | string;
+  revoked?: boolean;
+  expired?: boolean;
+  is_current?: boolean;
+}
+
 export interface RemoteEndpointItem {
   id: string;
   label: string;
+  iface?: string;
+  ip?: string;
   base_url: string;
+  desktop_url?: string;
   mobile_url: string;
-  kind: "ip" | "custom" | "local" | string;
+  kind: "primary" | "vpn" | "lan" | "virtual" | "custom" | "local" | "ip" | string;
+  recommended?: boolean;
+}
+
+export interface RemoteFirewallStatus {
+  supported?: boolean;
+  allowed?: boolean;
+  rule_name?: string;
+  stale_rules?: string[];
+  message?: string;
+}
+
+export interface RemoteFirewallActionResponse {
+  success?: boolean;
+  message?: string;
+  error?: string;
+  rule_name?: string;
+  cleaned_rules?: string[];
+  removed?: string[];
+  firewall?: RemoteFirewallStatus;
 }
 
 export interface RemoteInfoResponse {
   success: boolean;
+  api_version?: string;
   is_local?: boolean;
   enabled: boolean;
   require_pin: boolean;
   has_pin?: boolean;
   pin_code?: string;
-  custom_remote_url?: string;
-  token_ttl_hours?: number;
+  server_id?: string;
+  server_name?: string;
+  resolved_server_name?: string;
+  listen_host?: string;
+  configured_listen_host?: string;
+  configured_port?: number;
   runtime_listen_host?: string;
   runtime_port?: number;
+  remote_listening?: boolean;
   needs_restart?: boolean;
+  custom_remote_url?: string;
+  custom_remote_urls?: CustomRemoteEndpointItem[];
+  token_ttl_hours?: number;
+  allow_mobile_app_cors?: boolean;
+  cors_allowed_origins?: string[];
   is_admin?: boolean;
-  firewall?: {
-    allowed?: boolean;
-    message?: string;
-  };
+  firewall?: RemoteFirewallStatus;
   endpoints?: RemoteEndpointItem[];
+  lan_interfaces?: RemoteLanInterfaceItem[];
+  devices?: RemoteDeviceSession[];
   error?: string;
 }
 
 export interface RemoteConfigPayload {
-  enabled: boolean;
-  require_pin: boolean;
+  enabled?: boolean;
+  port?: number;
+  listen_host?: string;
+  require_pin?: boolean;
   pin_code?: string;
-  custom_remote_url: string;
-  token_ttl_hours: number;
+  server_name?: string;
+  custom_remote_url?: string;
+  custom_remote_urls?: CustomRemoteEndpointItem[];
+  token_ttl_hours?: number;
+  allow_mobile_app_cors?: boolean;
+  cors_allowed_origins?: string[];
 }
 
 export interface RemotePairingQrResponse {
   success: boolean;
+  mode?: "pwa" | "app";
   url?: string;
   svg?: string;
   ttl_seconds?: number;
+  app_payload?: {
+    version: number;
+    server_id: string;
+    server_name: string;
+    code: string;
+    candidate_urls: string[];
+    ttl_seconds: number;
+  };
   error?: string;
+}
+
+export interface RemoteHandshakeResponse {
+  ok: boolean;
+  api_version: string;
+  gab_version: string;
+  server_id: string;
+  server_name: string;
+  is_local: boolean;
+  remote_enabled: boolean;
+  auth_required: boolean;
+  pin_configured: boolean;
+  ws_path: string;
+  auth_methods: string[];
+  capabilities: {
+    device_sessions: boolean;
+    multi_endpoint_pair: boolean;
+    ws_frame_auth: boolean;
+    cors_mobile_shell: boolean;
+  };
+}
+
+export interface RemoteDevicesResponse {
+  success: boolean;
+  devices: RemoteDeviceSession[];
+  revoked_count?: number;
+  device_id?: string;
+}
+
+export interface RestartServerResponse {
+  success?: boolean;
+  message?: string;
+  error?: string;
+  target_port?: number;
+  target_host?: string;
+  port_changed?: boolean;
 }
 
 export interface AdapterDetailPayload {

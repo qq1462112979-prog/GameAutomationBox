@@ -6,6 +6,7 @@ GAB 后端核心 API 服务入口 (FastAPI + WebSocket + 静态前端托管)
 """
 
 import asyncio
+import json
 import os
 import threading
 import webbrowser  # noqa: F401 - 由 routers/system.py 复用，保留导出供单测 monkeypatch
@@ -25,6 +26,7 @@ from gab.core.win_utils import get_resource_root
 from gab.services.config_snapshot import config_snapshot_service
 from gab.services.log_watchdog import build_log_batch_message
 from gab.services.remote_access import is_local_request, remote_auth_manager
+from gab.services.remote_devices import remote_device_store
 from gab.services.runner import runner_service
 from gab.services.scheduler import scheduler_service
 from gab.services.self_updater import self_updater_service
@@ -280,11 +282,18 @@ app = FastAPI(title="GameAutomationBox (GAB)", version=_read_app_version(), life
 WEB_DIR = get_resource_root() / "gab" / "web"
 
 _PUBLIC_AUTH_PATHS = {
+    "/api/remote/handshake",
     "/api/remote/auth-status",
     "/api/remote/auth",
     "/api/remote/pair",
     "/api/remote/logout",
 }
+
+_CORS_ALLOW_METHODS = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+_CORS_ALLOW_HEADERS = (
+    "Authorization, Content-Type, X-GAB-Token, "
+    "X-GAB-Device-Name, X-GAB-Client-Type, X-GAB-App-Version, X-GAB-Device-Id"
+)
 
 _DOCS_PATHS = {
     "/docs",
@@ -386,24 +395,57 @@ def _remote_non_local_fail_closed(local_req: bool) -> bool:
     return rc.require_pin and not (rc.pin_code or "").strip()
 
 
+def _apply_cors_headers(response: Response, origin: str, *, public_wildcard: bool = False) -> None:
+    if public_wildcard:
+        response.headers["Access-Control-Allow-Origin"] = "*"
+        response.headers["Access-Control-Allow-Methods"] = "GET, OPTIONS"
+        response.headers["Access-Control-Allow-Headers"] = _CORS_ALLOW_HEADERS
+        return
+    if origin:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Vary"] = "Origin"
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+        response.headers["Access-Control-Allow-Methods"] = _CORS_ALLOW_METHODS
+        response.headers["Access-Control-Allow-Headers"] = _CORS_ALLOW_HEADERS
+
+
 @app.middleware("http")
 async def remote_auth_and_cache_middleware(request: Request, call_next):
-    """状态变更请求 CSRF 校验 + 远程访问口令鉴权校验 + 静态资源防缓存响应头"""
+    """受控 CORS 预检 + 状态变更 CSRF 校验 + 远程访问口令鉴权 + 静态资源防缓存响应头"""
     path = request.url.path
     method = request.method.upper()
+    origin = (request.headers.get("origin") or "").strip()
+    is_handshake_path = path == "/api/remote/handshake"
+    cors_origin_allowed = bool(origin) and remote_auth_manager.is_allowed_cors_origin(origin)
+
+    # 1. 受控 CORS 预检处理（面向 Tauri Mobile / Capacitor 壳与白名单 Origin，以及公开握手跨端口探活）
+    if method == "OPTIONS" and path.startswith("/api/"):
+        if is_handshake_path:
+            preflight = Response(status_code=204)
+            _apply_cors_headers(preflight, origin, public_wildcard=not cors_origin_allowed)
+            return preflight
+        if cors_origin_allowed:
+            preflight = Response(status_code=204)
+            _apply_cors_headers(preflight, origin)
+            return preflight
+        return Response(status_code=403)
+
+    # 2. 状态变更请求 CSRF 校验（显式白名单移动端壳 Origin 或 Bearer/X-GAB-Token 请求受控放行；浏览器 Cookie 跨站仍严格拦截）
     if path.startswith("/api/") and method in _CSRF_METHODS:
         sec_fetch_site = (request.headers.get("sec-fetch-site") or "").strip().lower()
-        if sec_fetch_site == "cross-site":
-            return JSONResponse({"detail": "已拒绝跨站状态变更请求"}, status_code=403)
-        origin = (request.headers.get("origin") or "").strip()
         referer = (request.headers.get("referer") or "").strip()
         host_header = request.headers.get("host") or ""
-        if origin:
-            if not _origin_matches_host(origin, host_header, request.url.scheme):
-                return JSONResponse({"detail": "请求来源 Origin 校验失败"}, status_code=403)
-        elif referer:
-            if not _origin_matches_host(referer, host_header, request.url.scheme):
-                return JSONResponse({"detail": "请求来源 Referer 校验失败"}, status_code=403)
+        has_header_token = remote_auth_manager.has_explicit_header_token(request.headers)
+
+        if not cors_origin_allowed:
+            if sec_fetch_site == "cross-site" and not has_header_token:
+                return JSONResponse({"detail": "已拒绝跨站状态变更请求"}, status_code=403)
+            if origin:
+                if not _origin_matches_host(origin, host_header, request.url.scheme):
+                    return JSONResponse({"detail": "请求来源 Origin 校验失败"}, status_code=403)
+            elif referer:
+                if not _origin_matches_host(referer, host_header, request.url.scheme):
+                    return JSONResponse({"detail": "请求来源 Referer 校验失败"}, status_code=403)
 
     client_host = request.client.host if request.client else None
     local_req = _request_is_local_or_testclient(request.headers, client_host)
@@ -412,28 +454,65 @@ async def remote_auth_and_cache_middleware(request: Request, call_next):
             token = remote_auth_manager.extract_token_from_request(
                 request.headers, request.cookies, request.query_params
             )
-            if not remote_auth_manager.verify_token(token):
+            if not remote_auth_manager.verify_token(token, client_ip=client_host or ""):
                 return JSONResponse(
                     {"detail": "需要访问口令认证", "auth_required": True},
                     status_code=401,
                 )
     elif path.startswith("/api/") and path not in _PUBLIC_AUTH_PATHS:
         if _remote_non_local_fail_closed(local_req):
-            return JSONResponse(
+            resp = JSONResponse(
                 {"detail": "远程访问口令未配置，已拒绝未认证请求", "auth_required": True},
                 status_code=403,
             )
+            if cors_origin_allowed:
+                _apply_cors_headers(resp, origin)
+            return resp
         if remote_auth_manager.is_auth_required_for_request(request.headers, client_host):
             token = remote_auth_manager.extract_token_from_request(
                 request.headers, request.cookies, request.query_params
             )
-            if not remote_auth_manager.verify_token(token):
-                return JSONResponse(
+            if not remote_auth_manager.verify_token(token, client_ip=client_host or ""):
+                resp = JSONResponse(
                     {"detail": "需要访问口令认证", "auth_required": True},
                     status_code=401,
                 )
+                if cors_origin_allowed:
+                    _apply_cors_headers(resp, origin)
+                return resp
+
+    if (
+        not local_req
+        and method != "OPTIONS"
+        and path.startswith("/api/")
+        and path not in _PUBLIC_AUTH_PATHS
+    ):
+        req_token = remote_auth_manager.extract_token_from_request(
+            request.headers, request.cookies, request.query_params
+        )
+        token_info = (
+            remote_auth_manager.inspect_token(req_token, client_ip=client_host or "")
+            if req_token
+            else None
+        )
+        if token_info is None:
+            added = remote_device_store.touch_observed_client(
+                client_ip=client_host or "",
+                device_name=request.headers.get("x-gab-device-name") or "",
+                client_type=request.headers.get("x-gab-client-type") or "",
+                user_agent=request.headers.get("user-agent") or "",
+                device_id=request.headers.get("x-gab-device-id") or "",
+            )
+            if added:
+                ws_manager.broadcast_from_thread({"type": "remote_devices_changed"})
 
     response = await call_next(request)
+    if path.startswith("/api/"):
+        if cors_origin_allowed:
+            _apply_cors_headers(response, origin)
+        elif is_handshake_path and origin:
+            _apply_cors_headers(response, origin, public_wildcard=True)
+
     # 静态资源与前端入口保持防缓存响应头
     if path in ("/", "/m", "/m/", "/mobile", "/legacy", "/legacy/m", "/sw.js", "/manifest.webmanifest", "/next", "/next/") or path.startswith("/static"):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
@@ -443,9 +522,11 @@ async def remote_auth_and_cache_middleware(request: Request, call_next):
 
 
 def _is_allowed_ws_origin(websocket: WebSocket) -> bool:
-    """校验 WebSocket 握手 Origin 完整 (scheme, host, port)，阻断跨站 WebSocket 劫持 (CSWSH)"""
+    """校验 WebSocket 握手 Origin：允许同源或显式白名单移动端壳 Origin，阻断跨站 WebSocket 劫持 (CSWSH)"""
     origin = (websocket.headers.get("origin") or "").strip()
     if not origin:
+        return True
+    if remote_auth_manager.is_allowed_cors_origin(origin):
         return True
     origin_parts = _parse_origin_url(origin)
     if origin_parts is None:
@@ -462,6 +543,20 @@ def _is_allowed_ws_origin(websocket: WebSocket) -> bool:
     return (origin_host, origin_port) == host_parts
 
 
+def _pick_ws_accepted_subprotocol(websocket: WebSocket) -> Optional[str]:
+    """若客户端通过 Sec-WebSocket-Protocol 携带 gab-auth.<token> 或 gab-v1，返回标准协商子协议"""
+    raw_proto = websocket.headers.get("sec-websocket-protocol") or ""
+    if not raw_proto:
+        return None
+    parts = [p.strip() for p in raw_proto.split(",") if p.strip()]
+    if "gab-v1" in parts:
+        return "gab-v1"
+    for p in parts:
+        if p.startswith("gab-auth."):
+            return p
+    return None
+
+
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
     if not _is_allowed_ws_origin(websocket):
@@ -472,15 +567,70 @@ async def websocket_endpoint(websocket: WebSocket):
     if _remote_non_local_fail_closed(local_req):
         await websocket.close(code=4401)
         return
-    if remote_auth_manager.is_auth_required_for_request(websocket.headers, client_host):
+
+    auth_needed = remote_auth_manager.is_auth_required_for_request(websocket.headers, client_host)
+    want_frame_auth = (websocket.query_params.get("auth") or "").strip().lower() == "frame"
+    accepted_subprotocol = _pick_ws_accepted_subprotocol(websocket)
+
+    if auth_needed and not want_frame_auth:
         token = remote_auth_manager.extract_token_from_request(
             websocket.headers, websocket.cookies, websocket.query_params
         )
-        if not remote_auth_manager.verify_token(token):
+        if not remote_auth_manager.verify_token(token, client_ip=client_host or ""):
             await websocket.close(code=4401)
             return
 
-    await ws_manager.connect(websocket)
+    if accepted_subprotocol:
+        await websocket.accept(subprotocol=accepted_subprotocol)
+    else:
+        await websocket.accept()
+
+    if auth_needed and want_frame_auth:
+        try:
+            raw_first = await asyncio.wait_for(websocket.receive_text(), timeout=5.0)
+            payload = json.loads(raw_first)
+            frame_type = str(payload.get("type") or "").strip().lower() if isinstance(payload, dict) else ""
+            frame_token = str(payload.get("token") or "").strip() if isinstance(payload, dict) else ""
+            token_info = (
+                remote_auth_manager.inspect_token(frame_token, client_ip=client_host or "")
+                if frame_type == "auth"
+                else None
+            )
+            if token_info is None:
+                await websocket.close(code=4401)
+                return
+            await websocket.send_json({
+                "type": "auth_ok",
+                "device_id": token_info.get("device_id", ""),
+            })
+        except Exception:
+            try:
+                await websocket.close(code=4401)
+            except Exception:
+                pass
+            return
+
+    if not local_req:
+        ws_token = remote_auth_manager.extract_token_from_request(
+            websocket.headers, websocket.cookies, websocket.query_params
+        )
+        ws_token_info = (
+            remote_auth_manager.inspect_token(ws_token, client_ip=client_host or "")
+            if ws_token
+            else None
+        )
+        if ws_token_info is None and not (auth_needed and want_frame_auth):
+            added = remote_device_store.touch_observed_client(
+                client_ip=client_host or "",
+                device_name=websocket.headers.get("x-gab-device-name") or "",
+                client_type=websocket.headers.get("x-gab-client-type") or "",
+                user_agent=websocket.headers.get("user-agent") or "",
+                device_id=websocket.headers.get("x-gab-device-id") or "",
+            )
+            if added:
+                ws_manager.broadcast_from_thread({"type": "remote_devices_changed"})
+
+    ws_manager.active_connections.append(websocket)
     try:
         await websocket.send_json({
             "type": "init_logs",

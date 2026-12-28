@@ -1,6 +1,7 @@
 import {
   ApiError,
   fetchRemoteAuthStatus,
+  getApiBaseUrl,
   getRemoteAuthToken,
   setRemoteAuthToken,
   setUnauthorizedHandler,
@@ -19,6 +20,7 @@ import {
   type LogIngestInput,
 } from "./logStore.js";
 import { processMonitorStore } from "./processMonitorStore.js";
+import { remoteInfoStore } from "./remoteInfoStore.js";
 import { runtimeStore } from "./runtimeStore.js";
 
 export interface WsBridgeOptions {
@@ -45,14 +47,26 @@ const DEFAULT_POLL_INTERVAL_MS = 3000;
 const DEFAULT_STATUS_REFRESH_DEBOUNCE_MS = 300;
 const WS_CLOSE_UNAUTHORIZED = 4401;
 
-function resolveDefaultWsUrl(): string {
+function resolveDefaultWsUrl(): { url: string; useFrameAuth: boolean } {
+  const token = getRemoteAuthToken();
+  const useFrameAuth = Boolean(token);
+  const query = useFrameAuth ? "?auth=frame" : "";
+
+  const explicitBase = getApiBaseUrl();
+  if (explicitBase) {
+    try {
+      const parsed = new URL(explicitBase);
+      const protocol = parsed.protocol === "https:" ? "wss:" : "ws:";
+      return { url: `${protocol}//${parsed.host}/ws${query}`, useFrameAuth };
+    } catch {
+      // fall through
+    }
+  }
   if (typeof window === "undefined") {
-    return "ws://127.0.0.1:8765/ws";
+    return { url: `ws://127.0.0.1:8765/ws${query}`, useFrameAuth };
   }
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  const token = getRemoteAuthToken();
-  const query = token ? `?token=${encodeURIComponent(token)}` : "";
-  return `${protocol}//${window.location.host}/ws${query}`;
+  return { url: `${protocol}//${window.location.host}/ws${query}`, useFrameAuth };
 }
 
 export class WsBridge {
@@ -302,6 +316,13 @@ export class WsBridge {
         break;
       }
 
+      case "remote_devices_changed": {
+        if (remoteInfoStore.getSnapshot().info !== null) {
+          void remoteInfoStore.refresh({ silent: true }).catch(() => undefined);
+        }
+        break;
+      }
+
       case "monitor_tick": {
         const data = msg.data;
         if (data && typeof data === "object" && !Array.isArray(data)) {
@@ -427,6 +448,7 @@ export class WsBridge {
         break;
       }
 
+      case "auth_ok":
       case "ping":
       case "pong":
       case "heartbeat":
@@ -455,10 +477,12 @@ export class WsBridge {
       this.failureCount > 0 ? "reconnecting" : "connecting",
     );
 
-    const url = this.options.url ?? resolveDefaultWsUrl();
+    const resolved = this.options.url
+      ? { url: this.options.url, useFrameAuth: false }
+      : resolveDefaultWsUrl();
     let socket: WebSocket;
     try {
-      socket = new WebSocket(url);
+      socket = new WebSocket(resolved.url);
     } catch {
       this.socket = null;
       this.handleFailure();
@@ -468,6 +492,16 @@ export class WsBridge {
 
     socket.onopen = () => {
       if (!this.running || this.socket !== socket) return;
+      if (resolved.useFrameAuth) {
+        const token = getRemoteAuthToken();
+        if (token) {
+          try {
+            socket.send(JSON.stringify({ type: "auth", token }));
+          } catch {
+            // let close handler retry
+          }
+        }
+      }
       this.failureCount = 0;
       this.stopPollingFallback();
       runtimeStore.setWsStatus("connected", { pollingFallback: false });

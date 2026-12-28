@@ -42,8 +42,12 @@ import type {
   QueryHistoryOptions,
   RemoteAuthStatus,
   RemoteConfigPayload,
+  RemoteDevicesResponse,
+  RemoteFirewallActionResponse,
+  RemoteHandshakeResponse,
   RemoteInfoResponse,
   RemotePairingQrResponse,
+  RestartServerResponse,
   RestoreConfigSnapshotResponse,
   SaveGameResponse,
   SaveQueueResponse,
@@ -130,11 +134,17 @@ export type {
   ProbePcLaunchResponse,
   ProbeProcessesResponse,
   QueryHistoryOptions,
+  CustomRemoteEndpointItem,
   RemoteAuthStatus,
   RemoteConfigPayload,
+  RemoteDeviceSession,
+  RemoteDevicesResponse,
   RemoteEndpointItem,
+  RemoteHandshakeResponse,
   RemoteInfoResponse,
+  RemoteLanInterfaceItem,
   RemotePairingQrResponse,
+  RestartServerResponse,
   RestoreConfigSnapshotResponse,
   SaveGameResponse,
   SaveQueueResponse,
@@ -187,13 +197,22 @@ export interface ApiFetchInit extends Omit<RequestInit, "headers"> {
 }
 
 const REMOTE_TOKEN_STORAGE_KEY = "gab_remote_token";
+const REMOTE_BASE_URL_STORAGE_KEY = "gab_remote_base_url";
 
 let authToken: string | null = null;
 let tokenInitialized = false;
+let apiBaseUrl: string = "";
+let baseUrlInitialized = false;
 let unauthorizedHandler: (() => void) | null = null;
 
 function readStoredToken(): string | null {
   if (typeof window === "undefined") return null;
+  try {
+    const sess = window.sessionStorage.getItem(REMOTE_TOKEN_STORAGE_KEY);
+    if (sess && sess.trim()) return sess.trim();
+  } catch {
+    // sessionStorage unavailable
+  }
   try {
     const raw = window.localStorage.getItem(REMOTE_TOKEN_STORAGE_KEY);
     return raw && raw.trim() ? raw.trim() : null;
@@ -210,26 +229,75 @@ function ensureTokenLoaded(): void {
   }
 }
 
-/** Returns the current remote access token (in-memory cache backed by localStorage). */
+/** Returns optional explicit remote API base URL (empty string = same-origin). Reserved for standalone mobile shells. */
+export function getApiBaseUrl(): string {
+  if (!baseUrlInitialized) {
+    baseUrlInitialized = true;
+    if (typeof window !== "undefined") {
+      try {
+        const stored = window.localStorage.getItem(REMOTE_BASE_URL_STORAGE_KEY);
+        if (stored && stored.trim()) {
+          apiBaseUrl = stored.trim().replace(/\/+$/, "");
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
+  return apiBaseUrl;
+}
+
+/** Sets or clears explicit remote API base URL for standalone Tauri Mobile / Capacitor clients. */
+export function setApiBaseUrl(baseUrl: string | null): void {
+  baseUrlInitialized = true;
+  const clean = (baseUrl ?? "").trim().replace(/\/+$/, "");
+  apiBaseUrl = clean;
+  if (typeof window === "undefined") return;
+  try {
+    if (clean) {
+      window.localStorage.setItem(REMOTE_BASE_URL_STORAGE_KEY, clean);
+    } else {
+      window.localStorage.removeItem(REMOTE_BASE_URL_STORAGE_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+/** Returns the current remote access token (sessionStorage or localStorage). */
 export function getRemoteAuthToken(): string | null {
   ensureTokenLoaded();
   return authToken;
 }
 
-/** Stores or clears the remote access token used for `X-GAB-Token` and WS `?token=`. */
-export function setRemoteAuthToken(token: string | null): void {
+/**
+ * Stores or clears the remote access token used for `Authorization: Bearer` / `X-GAB-Token` and WS frame auth.
+ * When `remember === false`, persists only to `sessionStorage` and clears `localStorage`.
+ */
+export function setRemoteAuthToken(
+  token: string | null,
+  options: { remember?: boolean } = {}
+): void {
   tokenInitialized = true;
   const clean = token && token.trim() ? token.trim() : null;
+  const remember = options.remember !== false;
   authToken = clean;
   if (typeof window === "undefined") return;
   try {
     if (clean) {
-      window.localStorage.setItem(REMOTE_TOKEN_STORAGE_KEY, clean);
+      if (remember) {
+        window.localStorage.setItem(REMOTE_TOKEN_STORAGE_KEY, clean);
+        window.sessionStorage.removeItem(REMOTE_TOKEN_STORAGE_KEY);
+      } else {
+        window.sessionStorage.setItem(REMOTE_TOKEN_STORAGE_KEY, clean);
+        window.localStorage.removeItem(REMOTE_TOKEN_STORAGE_KEY);
+      }
     } else {
       window.localStorage.removeItem(REMOTE_TOKEN_STORAGE_KEY);
+      window.sessionStorage.removeItem(REMOTE_TOKEN_STORAGE_KEY);
     }
   } catch {
-    // localStorage unavailable: keep the in-memory token only.
+    // storage unavailable: keep the in-memory token only.
   }
 }
 
@@ -241,10 +309,46 @@ export function setUnauthorizedHandler(handler: (() => void) | null): void {
   unauthorizedHandler = handler;
 }
 
+const REMOTE_DEVICE_ID_STORAGE_KEY = "gab_remote_device_id";
+let cachedRemoteDeviceId: string | null = null;
+
+function getOrCreateRemoteDeviceId(): string {
+  if (cachedRemoteDeviceId) return cachedRemoteDeviceId;
+  try {
+    const existing = window.localStorage.getItem(REMOTE_DEVICE_ID_STORAGE_KEY)?.trim();
+    if (existing && /^[a-zA-Z0-9_-]{6,40}$/.test(existing)) {
+      cachedRemoteDeviceId = existing;
+      return existing;
+    }
+  } catch {
+    // Storage unavailable (private mode / test env).
+  }
+  const rand =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID().replace(/-/g, "").slice(0, 12)
+      : Math.random().toString(36).slice(2, 14);
+  const generated = `dev_${rand}`;
+  cachedRemoteDeviceId = generated;
+  try {
+    window.localStorage.setItem(REMOTE_DEVICE_ID_STORAGE_KEY, generated);
+  } catch {
+    // Ignore storage write failure.
+  }
+  return generated;
+}
+
+function detectClientTypeHeader(): string {
+  if (typeof window === "undefined") return "web_desktop";
+  const pathname = window.location.pathname || "";
+  if (pathname === "/m" || pathname.startsWith("/m/") || pathname.startsWith("/mobile")) {
+    return "mobile_pwa";
+  }
+  return "web_desktop";
+}
+
 /**
- * Same-origin JSON fetch wrapper for the GAB FastAPI backend.
- * Always attaches `credentials: "same-origin"`, an optional `X-GAB-Token`
- * header, and surfaces FastAPI `detail` messages through a typed `ApiError`.
+ * JSON fetch wrapper for the GAB FastAPI backend.
+ * Supports same-origin mode and explicit remote `baseUrl` mode (for Tauri Mobile / Capacitor).
  */
 export async function apiFetch<T>(path: string, init: ApiFetchInit = {}): Promise<T> {
   const headers: Record<string, string> = {
@@ -252,19 +356,34 @@ export async function apiFetch<T>(path: string, init: ApiFetchInit = {}): Promis
     ...init.headers,
   };
 
+  const lowerKeys = Object.keys(headers).map((key) => key.toLowerCase());
   const token = getRemoteAuthToken();
-  if (
-    token &&
-    !Object.keys(headers).some((key) => key.toLowerCase() === "x-gab-token")
-  ) {
-    headers["X-GAB-Token"] = token;
+  if (token) {
+    if (!lowerKeys.includes("x-gab-token")) {
+      headers["X-GAB-Token"] = token;
+    }
+    if (!lowerKeys.includes("authorization")) {
+      headers["Authorization"] = `Bearer ${token}`;
+    }
   }
+  if (typeof window !== "undefined") {
+    if (!lowerKeys.includes("x-gab-device-id")) {
+      headers["X-GAB-Device-Id"] = getOrCreateRemoteDeviceId();
+    }
+    if (!lowerKeys.includes("x-gab-client-type")) {
+      headers["X-GAB-Client-Type"] = detectClientTypeHeader();
+    }
+  }
+
+  const base = getApiBaseUrl();
+  const isAbsolute = /^https?:\/\//i.test(path);
+  const resolvedUrl = isAbsolute ? path : base ? `${base}${path}` : path;
 
   let response: Response;
   try {
-    response = await fetch(path, {
+    response = await fetch(resolvedUrl, {
       ...init,
-      credentials: "same-origin",
+      credentials: base && !isAbsolute ? "include" : "same-origin",
       headers,
     });
   } catch (cause) {
@@ -377,6 +496,10 @@ export interface TrayNotifyResponse {
 export interface RemoteLoginResponse {
   success: boolean;
   token?: string;
+  device_id?: string;
+  expires_at?: number;
+  server_id?: string;
+  server_name?: string;
 }
 
 export function fetchSystemInstanceInfo(): Promise<SystemInstanceInfo> {
@@ -393,38 +516,58 @@ export function getWindowMonitors(): Promise<{ monitors: WindowMonitorInfo[] }> 
   );
 }
 
+export function fetchRemoteHandshake(): Promise<RemoteHandshakeResponse> {
+  return apiGet<RemoteHandshakeResponse>("/api/remote/handshake");
+}
+
 export function fetchRemoteAuthStatus(): Promise<RemoteAuthStatus> {
   return apiGet<RemoteAuthStatus>("/api/remote/auth-status");
 }
 
 export async function loginRemotePin(
   pin: string,
-  remember = true
+  remember = true,
+  clientMeta?: { device_name?: string; client_type?: string; app_version?: string; device_id?: string }
 ): Promise<RemoteLoginResponse> {
-  const res = await apiPost<RemoteLoginResponse>("/api/remote/auth", { pin, remember });
+  const res = await apiPost<RemoteLoginResponse>("/api/remote/auth", {
+    pin,
+    remember,
+    ...(clientMeta ?? {}),
+  });
   if (res.success && typeof res.token === "string" && res.token.length > 0) {
-    setRemoteAuthToken(res.token);
+    setRemoteAuthToken(res.token, { remember });
   }
   return res;
 }
 
 export async function pairRemoteWithCode(
   code: string,
-  remember = true
+  remember = true,
+  clientMeta?: { device_name?: string; client_type?: string; app_version?: string; device_id?: string }
 ): Promise<{
   success: boolean;
   token?: string;
+  device_id?: string;
   expires_at?: number;
+  server_id?: string;
+  server_name?: string;
   message?: string;
   error?: string;
 }> {
-  return apiPost<{
+  const res = await apiPost<{
     success: boolean;
     token?: string;
+    device_id?: string;
     expires_at?: number;
+    server_id?: string;
+    server_name?: string;
     message?: string;
     error?: string;
-  }>("/api/remote/pair", { code, remember });
+  }>("/api/remote/pair", { code, remember, ...(clientMeta ?? {}) });
+  if (res.success && typeof res.token === "string" && res.token.length > 0) {
+    setRemoteAuthToken(res.token, { remember });
+  }
+  return res;
 }
 
 export async function logoutRemote(): Promise<SimpleActionResponse> {
@@ -995,6 +1138,16 @@ export function sendProcessStdin(
   return apiPost<SimpleActionResponse>(path, { text });
 }
 
+export function launchToolGui(
+  toolId: string,
+  background = false
+): Promise<ToolLaunchGuiResponse> {
+  const qs = buildQueryString([["background", background]]);
+  const path =
+    `/api/tools/${encodeURIComponent(toolId)}/launch-gui${qs}` as PostApiPathWithQuery;
+  return apiPost<ToolLaunchGuiResponse>(path);
+}
+
 export function launchProcessGui(
   processId: string,
   background = false
@@ -1189,8 +1342,17 @@ export function openExternalUrl(url: string): Promise<SimpleActionResponse> {
   return apiPost<SimpleActionResponse>("/api/system/open-url", { url });
 }
 
-export function getRemoteInfo(): Promise<RemoteInfoResponse> {
-  return apiGet<RemoteInfoResponse>("/api/remote/info");
+export function getRemoteInfo(options?: {
+  refresh?: boolean;
+  signal?: AbortSignal;
+}): Promise<RemoteInfoResponse> {
+  const path = (
+    options?.refresh ? "/api/remote/info?refresh=true" : "/api/remote/info"
+  ) as GetApiPathWithQuery;
+  return apiGet<RemoteInfoResponse>(
+    path,
+    options?.signal ? { signal: options.signal } : undefined,
+  );
 }
 
 export function saveRemoteConfig(
@@ -1204,8 +1366,9 @@ export function generateRemotePin(): Promise<RemoteInfoResponse> {
 }
 
 export function createRemotePairingQr(payload: {
-  base_url: string;
+  base_url?: string;
   with_pairing_code: boolean;
+  mode?: "pwa" | "app";
 }): Promise<RemotePairingQrResponse> {
   return apiPost<RemotePairingQrResponse>(
     "/api/remote/pairing-qr",
@@ -1213,15 +1376,45 @@ export function createRemotePairingQr(payload: {
   );
 }
 
-export function allowRemoteFirewall(): Promise<SimpleActionResponse> {
-  return apiPost<SimpleActionResponse>("/api/remote/firewall-allow");
+export function getRemoteDevices(): Promise<RemoteDevicesResponse> {
+  return apiGet<RemoteDevicesResponse>("/api/remote/devices");
 }
 
-export function restartRemoteServer(): Promise<SimpleActionResponse> {
-  return apiPost<SimpleActionResponse>("/api/remote/restart-server");
+export function revokeRemoteDevice(
+  deviceId: string
+): Promise<RemoteDevicesResponse> {
+  const path =
+    `/api/remote/devices/${encodeURIComponent(deviceId)}` as DeleteApiPath;
+  return apiDelete<RemoteDevicesResponse>(path);
 }
 
-export function restartGabBackend(): Promise<unknown> {
+export function revokeAllRemoteDevices(
+  keepCurrent = false
+): Promise<RemoteDevicesResponse> {
+  return apiPost<RemoteDevicesResponse>("/api/remote/devices/revoke-all", {
+    keep_current: keepCurrent,
+  });
+}
+
+export function allowRemoteFirewall(payload?: {
+  port?: number;
+  cleanup_stale?: boolean;
+}): Promise<RemoteFirewallActionResponse> {
+  return apiPost<RemoteFirewallActionResponse>(
+    "/api/remote/firewall-allow",
+    payload,
+  );
+}
+
+export function revokeRemoteFirewall(): Promise<RemoteFirewallActionResponse> {
+  return apiPost<RemoteFirewallActionResponse>("/api/remote/firewall-revoke");
+}
+
+export function restartRemoteServer(): Promise<RestartServerResponse> {
+  return apiPost<RestartServerResponse>("/api/remote/restart-server");
+}
+
+export function restartGabBackend(): Promise<RestartServerResponse> {
   return restartRemoteServer();
 }
 

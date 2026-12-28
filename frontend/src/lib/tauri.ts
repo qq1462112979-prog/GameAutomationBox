@@ -102,6 +102,32 @@ export async function closeTauriWindow(): Promise<void> {
   }
 }
 
+/**
+ * Navigates the main desktop window to a new loopback URL (e.g. after changing the listening port).
+ * Uses the native `navigate_main_window` command in Tauri v2 when available, falling back to `window.location.replace`.
+ */
+export async function navigateMainTauriWindow(url: string): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  if (isTauriShell()) {
+    try {
+      const invoke =
+        window.__TAURI__?.core?.invoke ?? window.__TAURI_INTERNALS__?.invoke;
+      if (typeof invoke === "function") {
+        await invoke("navigate_main_window", { url });
+        return true;
+      }
+    } catch {
+      // Older desktop shell binary without navigate_main_window: fall back to location replace.
+    }
+  }
+  try {
+    window.location.replace(url);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export type TauriCloseBehavior = "minimize_to_tray" | "ask" | "exit";
 
 export type ClosePromptChoice = "confirm" | "alt" | "cancel";

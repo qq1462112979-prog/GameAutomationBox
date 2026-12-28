@@ -6,60 +6,81 @@ import { useBackendRestart } from "../../hooks/useBackendRestart.js";
 import { exitGabCompletelyFromUI, isTauriShell } from "../../lib/tauri.js";
 import {
   configStore,
+  remoteInfoStore,
   useAppMeta,
   useConfigSelector,
+  useRemoteInfoState,
   useRuntimeSelector,
 } from "../../store/index.js";
 import { useConfirm, useToast } from "../overlay/index.js";
 import { describeError, SectionGroup } from "../ui/FormPrimitives.js";
-import { GabBadge, GabButton } from "../ui/index.js";
+import {
+  GabButton,
+  GabReadoutCard,
+  GabStatusText,
+  GabSurfaceCard,
+} from "../ui/index.js";
 
 export interface BackendControlSectionProps {
   trayStatus: TrayStatus | null;
   onRefreshTrayStatus: () => Promise<void>;
 }
 
-function ReadoutTile({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="min-w-0 rounded-opt-lg bg-surface-1 p-3">
-      <p className="text-[11px] font-medium text-ink-muted">{label}</p>
-      <p
-        className="optical-tabular mt-1 truncate font-mono text-xs text-ink-primary"
-        title={value}
-      >
-        {value}
-      </p>
-    </div>
-  );
-}
-
 /**
- * Displays backend runtime metadata and provides smooth restart (via shared
- * `useBackendRestart`) and clean exit controls backed by `useConfirm()`.
+ * Displays read-only backend runtime telemetry (PID, listen address, privileges,
+ * host shell, workdir) and smooth restart / clean exit controls.
+ * Port & LAN/VPN configuration lives exclusively in the Remote Access tab.
  */
 export function BackendControlSection({
   trayStatus,
   onRefreshTrayStatus,
 }: BackendControlSectionProps) {
   const appMeta = useAppMeta();
-  const remoteEnabled = useConfigSelector((s) => Boolean(s.remoteConfig.enabled));
+  const remoteConfig = useConfigSelector((s) => s.remoteConfig);
+  const { info: remoteInfo } = useRemoteInfoState();
   const toolStates = useRuntimeSelector((s) => s.toolStates);
+  const runningTaskCount = Object.values(toolStates).filter(
+    (item) => item && item.run_kind !== "service",
+  ).length;
   const queueRunning = useRuntimeSelector((s) => Boolean(s.queueState.running));
   const confirm = useConfirm();
   const toast = useToast();
 
   const [exiting, setExiting] = useState(false);
 
-  const runningTaskCount = Object.values(toolStates).filter(
-    (item) => item && item.run_kind !== "service"
-  ).length;
   const hasActiveTasks = runningTaskCount > 0 || queueRunning;
 
+  const instanceInfo = appMeta.instanceInfo;
+  const runtimeHost =
+    remoteInfo?.runtime_listen_host ??
+    instanceInfo?.runtime_listen_host ??
+    (remoteConfig.enabled ? "0.0.0.0" : "127.0.0.1");
+  const runtimePort =
+    remoteInfo?.runtime_port ??
+    instanceInfo?.runtime_port ??
+    (typeof window !== "undefined" && window.location.port
+      ? Number(window.location.port)
+      : 8765);
+  const configuredPort =
+    remoteInfo?.configured_port ??
+    instanceInfo?.configured_port ??
+    runtimePort;
+  const portPendingRestart = configuredPort !== runtimePort;
+
   const { restarting, attempt, restart } = useBackendRestart({
-    onReady: async () => {
+    onReady: async (ctx) => {
+      if (ctx?.redirectedUrl) {
+        toast.push({
+          tone: "success",
+          title: "新端口服务已就绪",
+          description: `正在自动跳转至端口 ${ctx.targetPort}…`,
+        });
+        return;
+      }
       await Promise.all([
         configStore.refreshAll().catch(() => undefined),
         onRefreshTrayStatus().catch(() => undefined),
+        remoteInfoStore.refresh({ force: true, silent: true }).catch(() => undefined),
       ]);
       toast.push({
         tone: "success",
@@ -89,9 +110,12 @@ export function BackendControlSection({
       title: hasActiveTasks ? "重启后台服务提醒" : "平滑重启 GAB 后端？",
       description: hasActiveTasks
         ? "当前有自动化任务或队列正在运行，重启后台服务可能导致正在执行的监控中断。确认继续吗？"
-        : "将平滑重启 GAB 后台服务与远程访问监听，期间连接会短暂中断并在约 1~2 秒后自动恢复。",
+        : portPendingRestart
+          ? `将平滑重启 GAB 后台服务并切换至新端口 ${configuredPort}，页面将在就绪后自动跳转。`
+          : "将平滑重启 GAB 后台服务与远程访问监听，期间连接会短暂中断并在约 1~2 秒后自动恢复。",
       details: [
-        `当前监听：${remoteEnabled ? "局域网 / 远程监听" : "仅本机监听"}`,
+        `当前监听：${runtimeHost}:${runtimePort}`,
+        ...(portPendingRestart ? [`目标端口：${configuredPort}`] : []),
         "已保存的配置、脚本卡片与运行历史不会丢失",
       ],
       confirmLabel: hasActiveTasks ? "仍要重启" : "平滑重启",
@@ -103,10 +127,22 @@ export function BackendControlSection({
     toast.push({
       tone: "info",
       title: "正在平滑重启 GAB 后端",
-      description: "服务将在 1~2 秒内自动恢复连接…",
+      description: portPendingRestart
+        ? `等待新端口 ${configuredPort} 就绪并自动跳转…`
+        : "服务将在 1~2 秒内自动恢复连接…",
     });
     await restart();
-  }, [confirm, hasActiveTasks, remoteEnabled, restart, restarting, toast]);
+  }, [
+    configuredPort,
+    confirm,
+    hasActiveTasks,
+    portPendingRestart,
+    restart,
+    restarting,
+    runtimeHost,
+    runtimePort,
+    toast,
+  ]);
 
   const handleExit = useCallback(async () => {
     if (exiting) return;
@@ -151,11 +187,11 @@ export function BackendControlSection({
         title: "正在彻底退出 GAB",
         description: "后台服务即将停止，请稍候。",
       });
-    } catch (error) {
+    } catch (err) {
       toast.push({
         tone: "error",
-        title: "彻底退出 GAB 失败",
-        description: describeError(error, "无法退出 GAB"),
+        title: "退出 GAB 失败",
+        description: describeError(err, "无法通知后台服务退出"),
       });
     } finally {
       setExiting(false);
@@ -163,10 +199,6 @@ export function BackendControlSection({
   }, [confirm, exiting, hasActiveTasks, queueRunning, toast, toolStates]);
 
   const trayActive = Boolean(trayStatus?.active);
-  const runtimePort =
-    typeof window !== "undefined" && window.location.port
-      ? window.location.port
-      : "8765";
 
   return (
     <div data-testid="backend-control-section">
@@ -175,41 +207,60 @@ export function BackendControlSection({
         title="后台服务控制"
         divider
         actions={
-          <GabBadge size="sm" dot tone={trayActive ? "success" : "neutral"}>
+          <GabStatusText tone={trayActive ? "success" : "neutral"}>
             {trayActive ? "后台常驻中" : "仅前端模式"}
-          </GabBadge>
+          </GabStatusText>
         }
         bodyClassName="space-y-3"
       >
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          <ReadoutTile
+          <GabReadoutCard
+            compact
             label="服务 PID"
             value={appMeta.pid !== null ? String(appMeta.pid) : "—"}
           />
-          <ReadoutTile
+          <GabReadoutCard
+            compact
             label="监听端口"
-            value={`${remoteEnabled ? "0.0.0.0" : "127.0.0.1"}:${runtimePort}`}
+            value={`${runtimeHost}:${runtimePort}`}
+            subtext={
+              portPendingRestart ? (
+                <span className="text-status-warning">
+                  {`待生效 :${configuredPort}`}
+                </span>
+              ) : undefined
+            }
           />
-          <ReadoutTile
+          <GabReadoutCard
+            compact
             label="运行权限"
             value={appMeta.isAdmin ? "管理员权限" : "标准用户权限"}
           />
-          <ReadoutTile
+          <GabReadoutCard
+            compact
             label="宿主环境"
             value={isTauriShell() ? "Tauri 桌面壳" : "浏览器控制台"}
           />
         </div>
 
         {appMeta.baseDir ? (
-          <div className="rounded-opt-lg bg-surface-1 px-3.5 py-2.5 text-xs text-ink-muted">
+          <GabSurfaceCard
+            interactive={false}
+            padding="sm"
+            className="px-3.5 text-xs text-ink-muted"
+          >
             工作目录：
             <span className="ml-1 break-all font-mono text-ink-secondary">
               {appMeta.baseDir}
             </span>
-          </div>
+          </GabSurfaceCard>
         ) : null}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-opt-lg bg-surface-1 p-3.5">
+        <GabSurfaceCard
+          interactive={false}
+          padding="md"
+          className="flex flex-wrap items-center justify-between gap-3"
+        >
           <p className="min-w-0 text-xs leading-5 text-ink-secondary">
             {hasActiveTasks
               ? `当前有 ${runningTaskCount + (queueRunning ? 1 : 0)} 项后台任务活动，重启或退出前会二次确认`
@@ -247,7 +298,7 @@ export function BackendControlSection({
               彻底退出 GAB
             </GabButton>
           </div>
-        </div>
+        </GabSurfaceCard>
       </SectionGroup>
     </div>
   );

@@ -1,1173 +1,913 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import {
-  Check,
-  Copy,
-  ExternalLink,
-  Eye,
-  EyeOff,
-  Loader2,
-  LogOut,
-  QrCode,
-  RefreshCw,
-  RotateCw,
-  ShieldCheck,
-  Sparkles,
-  TriangleAlert,
-} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   allowRemoteFirewall,
   createRemotePairingQr,
   generateRemotePin,
-  getRemoteInfo,
   logoutRemote,
+  revokeAllRemoteDevices,
+  revokeRemoteDevice,
+  revokeRemoteFirewall,
   saveRemoteConfig,
 } from "../../api/client.js";
 import type {
+  CustomRemoteEndpointItem,
   RemoteConfigPayload,
-  RemoteEndpointItem,
+  RemoteDeviceSession,
   RemoteInfoResponse,
   RemotePairingQrResponse,
 } from "../../api/types.js";
 import { useAutoSave } from "../../hooks/useAutoSave.js";
 import { useBackendRestart } from "../../hooks/useBackendRestart.js";
+import { useWaterfallAnchorNav } from "../../hooks/useWaterfallAnchorNav.js";
 import {
-  OpticalCollapse,
-  OpticalSelect,
-  type OpticalSelectOption,
-} from "../../optical/react/index.js";
-import { configStore, runtimeStore } from "../../store/index.js";
-import { AutoSaveStatusIndicator } from "../tools/AutoSaveStatus.js";
+  configStore,
+  remoteInfoStore,
+  runtimeStore,
+  useRemoteInfoState,
+} from "../../store/index.js";
 import { useConfirm, useToast } from "../overlay/index.js";
+import { describeError } from "../ui/FormPrimitives.js";
+import { ScrollEdgeFade } from "../ui/ScrollEdgeFade.js";
 import {
-  InlinePairGrid,
-  InlineSettingRow,
-  InlineSwitchField,
-  SectionGroup,
-  describeError,
-  openExternalUrl,
-  type SettingPresetOption,
-} from "../ui/FormPrimitives.js";
-import { GabBadge, GabButton, OpticalInput } from "../ui/index.js";
+  VerticalAnchorNav,
+  type VerticalAnchorNavItem,
+} from "../ui/VerticalAnchorNav.js";
+import { RemoteConnectAndPairingSection } from "./remote/RemoteConnectAndPairingSection.js";
+import { RemoteDevicesSection } from "./remote/RemoteDevicesSection.js";
+import {
+  copyToClipboard,
+  pickDefaultEndpoint,
+  validatePortInput,
+} from "./remote/remoteHelpers.js";
+import { RemoteNetworkSection } from "./remote/RemoteNetworkSection.js";
+import { RemotePairingQrModal } from "./remote/RemotePairingQrModal.js";
+import { RemoteSecuritySection } from "./remote/RemoteSecuritySection.js";
 
-/**
- * Remote Portal & Mobile PWA pairing tab:
- * - Never fires QR/pairing API calls on unsaved draft edits.
- * - Properly handles TTL expiry (no bogus `0s` badge when TTL is absent or expired).
- * - Immediately synchronizes `configStore` and `runtimeStore` after mutations/logout.
- */
-const REMOTE_TTL_PRESETS: readonly SettingPresetOption[] = [
-  { value: 24, label: "24h" },
-  { value: 168, label: "7天" },
-  { value: 720, label: "30天" },
-];
+interface RemoteDraft {
+  enabled: boolean;
+  portText: string;
+  listenHost: string;
+  requirePin: boolean;
+  pinCode: string;
+  serverName: string;
+  primaryCustomUrl: string;
+  extraCustomUrls: CustomRemoteEndpointItem[];
+  tokenTtlHours: number;
+  allowMobileAppCors: boolean;
+  corsAllowedOrigins: string[];
+}
+
+function buildInitialDraft(info: RemoteInfoResponse | null): RemoteDraft {
+  const list = info?.custom_remote_urls ?? [];
+  const primaryCustomUrl = list[0]?.url ?? info?.custom_remote_url ?? "";
+  const extraCustomUrls = list.slice(1);
+  return {
+    enabled: Boolean(info?.enabled),
+    portText: String(info?.configured_port ?? info?.runtime_port ?? 8765),
+    listenHost: info?.listen_host ?? "",
+    requirePin: info?.require_pin !== false,
+    pinCode: info?.pin_code ?? "",
+    serverName: info?.server_name ?? "",
+    primaryCustomUrl,
+    extraCustomUrls,
+    tokenTtlHours: info?.token_ttl_hours ?? 168,
+    allowMobileAppCors: info?.allow_mobile_app_cors !== false,
+    corsAllowedOrigins: info?.cors_allowed_origins ?? [],
+  };
+}
+
+function validatePinDraft(requirePin: boolean, rawPin: string): string | null {
+  if (!requirePin) return null;
+  if (!rawPin) return null;
+  const trimmed = rawPin.trim();
+  if (!trimmed) return "访问 PIN 码不能仅包含空白字符";
+  if (trimmed.length < 4 || trimmed.length > 32) {
+    return "访问 PIN 码需 4–32 位非空白字符";
+  }
+  return null;
+}
 
 export function RemotePortalTab() {
   const confirm = useConfirm();
   const toast = useToast();
-  const pinInputId = useId();
-  const ttlInputId = useId();
-  const customUrlInputId = useId();
 
-  const [info, setInfo] = useState<RemoteInfoResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  // 共享外部缓存仓：切换设置子页零骨架闪烁、同页单飞去重
+  const { info, loading: initialLoading, refreshing } = useRemoteInfoState();
 
-  // Local editable draft state (decoupled from saved `info` so edits never trigger QR calls)
-  const [enabled, setEnabled] = useState(false);
-  const [requirePin, setRequirePin] = useState(true);
-  const [pinCode, setPinCode] = useState("");
-  const [showPin, setShowPin] = useState(false);
-  const [ttlDraft, setTtlDraft] = useState("168");
-  const [customUrl, setCustomUrl] = useState("");
+  const [draft, setDraft] = useState<RemoteDraft>(() => buildInitialDraft(info));
+  const draftRef = useRef<RemoteDraft>(draft);
+  draftRef.current = draft;
+
+  const hydratedRef = useRef<boolean>(info !== null);
+  const dirtyRef = useRef<boolean>(false);
 
   const [generatingPin, setGeneratingPin] = useState(false);
-  const [allowingFirewall, setAllowingFirewall] = useState(false);
+  const [firewallBusy, setFirewallBusy] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [revokingDeviceId, setRevokingDeviceId] = useState<string | null>(null);
+  const [revokingAll, setRevokingAll] = useState(false);
 
-  const [selectedEndpointId, setSelectedEndpointId] = useState("");
+  // 配对模式与 SSOT 二维码弹窗状态
+  const [preferredBaseUrl, setPreferredBaseUrl] = useState<string>(() =>
+    pickDefaultEndpoint(info?.endpoints ?? [], ""),
+  );
+  const [pairMode, setPairMode] = useState<"pwa" | "app">("pwa");
   const [withPairingCode, setWithPairingCode] = useState(false);
-  const [qrBusy, setQrBusy] = useState(false);
-  const [qrError, setQrError] = useState<string | null>(null);
-  const [qrResult, setQrResult] = useState<RemotePairingQrResponse | null>(null);
-  const [qrRemaining, setQrRemaining] = useState<number | null>(null);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  const requestSeqRef = useRef(0);
-  const qrSeqRef = useRef(0);
-  const copyTimerRef = useRef<number | null>(null);
-  const formRef = useRef({
-    enabled: false,
-    requirePin: true,
-    pinCode: "",
-    ttlDraft: "168",
-    customUrl: "",
-  });
-  formRef.current = { enabled, requirePin, pinCode, ttlDraft, customUrl };
-  const infoRef = useRef<RemoteInfoResponse | null>(null);
+  const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [qrTargetBaseUrl, setQrTargetBaseUrl] = useState("");
+  const [qrLoading, setQrLoading] = useState(false);
+  const [qrResult, setQrResult] = useState<RemotePairingQrResponse | null>(null);
+  const [qrExpiresAt, setQrExpiresAt] = useState<number>(0);
+  const [qrError, setQrError] = useState<string | null>(null);
+  const qrReqSeqRef = useRef(0);
+
+  const isLocal = info?.is_local !== false;
+  const infoRef = useRef<RemoteInfoResponse | null>(info);
   infoRef.current = info;
 
-  const applyInfo = useCallback((next: RemoteInfoResponse) => {
-    infoRef.current = next;
-    setInfo(next);
-    runtimeStore.setRemoteStatus(next);
-    const nextFields = {
-      enabled: Boolean(next.enabled),
-      requirePin: Boolean(next.require_pin),
-      pinCode: next.pin_code ?? "",
-      ttlDraft: String(next.token_ttl_hours ?? 168),
-      customUrl: next.custom_remote_url ?? "",
-    };
-    formRef.current = nextFields;
-    setEnabled(nextFields.enabled);
-    setRequirePin(nextFields.requirePin);
-    setPinCode(nextFields.pinCode);
-    setTtlDraft(nextFields.ttlDraft);
-    setCustomUrl(nextFields.customUrl);
-    const endpoints = next.endpoints ?? [];
-    setSelectedEndpointId((prev) => {
-      if (prev && endpoints.some((endpoint) => endpoint.id === prev)) {
-        return prev;
-      }
-      return endpoints[0]?.id ?? "";
-    });
-  }, []);
-
-  const loadInfo = useCallback(
-    async (options?: { silent?: boolean }) => {
-      const seq = ++requestSeqRef.current;
-      if (!options?.silent) setLoading(true);
-      setLoadError(null);
-      try {
-        const res = await getRemoteInfo();
-        if (seq !== requestSeqRef.current) return;
-        if (res && typeof res === "object") {
-          applyInfo(res);
-        }
-      } catch (error) {
-        if (seq !== requestSeqRef.current) return;
-        setLoadError(describeError(error, "远程访问信息加载失败"));
-      } finally {
-        if (seq === requestSeqRef.current) setLoading(false);
-      }
-    },
-    [applyInfo]
+  const pinError = useMemo(
+    () => validatePinDraft(draft.requirePin, draft.pinCode),
+    [draft.requirePin, draft.pinCode],
+  );
+  const portValidation = useMemo(
+    () => validatePortInput(draft.portText),
+    [draft.portText],
   );
 
+  // 挂载时按 stale-while-revalidate 策略加载（缓存命中时直接跳过网络请求）
   useEffect(() => {
-    void loadInfo();
-    return () => {
-      requestSeqRef.current += 1;
-      qrSeqRef.current += 1;
-    };
-  }, [loadInfo]);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-    };
-  }, []);
-
-  // Countdown timer: only runs while `qrRemaining` is strictly positive, clears immediately at 0.
-  const qrCountdownRunning = qrRemaining !== null && qrRemaining > 0;
-  useEffect(() => {
-    if (!qrCountdownRunning) return;
-    const timer = window.setInterval(() => {
-      setQrRemaining((prev) => {
-        if (prev === null || prev <= 1) {
-          window.clearInterval(timer);
-          return 0;
-        }
-        return prev - 1;
+    void remoteInfoStore.ensureLoaded().catch((err) => {
+      toast.push({
+        tone: "error",
+        title: "加载远程访问信息失败",
+        description: describeError(err, "无法读取远程访问状态"),
       });
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [qrCountdownRunning]);
+    });
+  }, [toast]);
 
-  const { restarting, attempt, restart } = useBackendRestart({
-    onReady: async () => {
+  const buildSavePayload = useCallback(
+    (nextDraft: RemoteDraft): RemoteConfigPayload => {
+      const portVal = validatePortInput(nextDraft.portText).port;
+      const primaryUrl = nextDraft.primaryCustomUrl.trim();
+      const allCustomUrls: CustomRemoteEndpointItem[] = [];
+      if (primaryUrl) {
+        allCustomUrls.push({
+          id: "custom_primary",
+          label: "自定义远程地址",
+          url: primaryUrl,
+        });
+      }
+      for (const extra of nextDraft.extraCustomUrls) {
+        if (extra.url.trim()) {
+          allCustomUrls.push(extra);
+        }
+      }
+
+      const payload: RemoteConfigPayload = {
+        enabled: nextDraft.enabled,
+        require_pin: nextDraft.requirePin,
+        pin_code: nextDraft.pinCode.trim(),
+        custom_remote_url: primaryUrl,
+        token_ttl_hours: nextDraft.tokenTtlHours,
+      };
+      if (portVal !== null) {
+        payload.port = portVal;
+      }
+      if (nextDraft.listenHost) {
+        payload.listen_host = nextDraft.listenHost;
+      } else if (infoRef.current?.listen_host) {
+        payload.listen_host = "";
+      }
+      if (nextDraft.serverName || infoRef.current?.server_name) {
+        payload.server_name = nextDraft.serverName.trim();
+      }
+      if (
+        allCustomUrls.length > 1 ||
+        (infoRef.current?.custom_remote_urls?.length ?? 0) > 1
+      ) {
+        payload.custom_remote_urls = allCustomUrls;
+      }
+      if (
+        nextDraft.allowMobileAppCors !==
+        (infoRef.current?.allow_mobile_app_cors !== false)
+      ) {
+        payload.allow_mobile_app_cors = nextDraft.allowMobileAppCors;
+      }
+      if (
+        nextDraft.corsAllowedOrigins.length > 0 ||
+        (infoRef.current?.cors_allowed_origins?.length ?? 0) > 0
+      ) {
+        payload.cors_allowed_origins = nextDraft.corsAllowedOrigins;
+      }
+      return payload;
+    },
+    [],
+  );
+
+  const autoSave = useAutoSave<RemoteDraft>({
+    debounceMs: 350,
+    rollbackOnValidationError: false,
+    validate: (snapshot) => {
+      const pErr = validatePinDraft(snapshot.requirePin, snapshot.pinCode);
+      if (pErr) return pErr;
+      const portRes = validatePortInput(snapshot.portText);
+      if (!portRes.valid) return portRes.error ?? "端口无效";
+      return null;
+    },
+    save: async (snapshot) => {
+      const prevInfo = infoRef.current;
+      const payload = buildSavePayload(snapshot);
+      const bindingChanged =
+        prevInfo !== null &&
+        (payload.enabled !== prevInfo.enabled ||
+          (payload.port !== undefined &&
+            payload.port !== prevInfo.configured_port) ||
+          (payload.listen_host !== undefined &&
+            payload.listen_host !== (prevInfo.listen_host ?? "")));
+
+      const saved = await saveRemoteConfig(payload);
+      remoteInfoStore.applyPatch(saved);
+      if (draftRef.current === snapshot) {
+        dirtyRef.current = false;
+      }
+      // 仅监听绑定/端口变化时刷新全局 appMeta，避免无关字段编辑触发全局级联刷新
+      if (bindingChanged) {
+        void configStore.refreshAppMeta({ force: true }).catch(() => undefined);
+      }
+    },
+    onError: (err) => {
+      toast.push({
+        tone: "error",
+        title: "保存远程配置失败",
+        description: describeError(err, "无法保存远程访问配置"),
+      });
+    },
+  });
+
+  // 仅在首次水合或用户无未保存草稿时，用最新远端快照同步表单草稿（杜绝覆盖正在输入的文本）
+  useEffect(() => {
+    if (!info) return;
+    setPreferredBaseUrl((prev) =>
+      pickDefaultEndpoint(info.endpoints ?? [], prev),
+    );
+    if (
+      !hydratedRef.current ||
+      (!dirtyRef.current &&
+        autoSave.status !== "saving" &&
+        autoSave.status !== "pending")
+    ) {
+      hydratedRef.current = true;
+      const next = buildInitialDraft(info);
+      draftRef.current = next;
+      setDraft(next);
+    }
+  }, [info, autoSave.status]);
+
+  const updateDraft = useCallback(
+    (updater: (prev: RemoteDraft) => RemoteDraft) => {
+      const next = updater(draftRef.current);
+      draftRef.current = next;
+      dirtyRef.current = true;
+      setDraft(next);
+      if (isLocal) {
+        autoSave.schedule(next);
+      }
+    },
+    [autoSave, isLocal],
+  );
+
+  const handleManualRefresh = useCallback(async () => {
+    try {
+      await remoteInfoStore.refresh({ force: true });
+    } catch (err) {
+      toast.push({
+        tone: "error",
+        title: "刷新远程访问状态失败",
+        description: describeError(err, "无法探测最新网卡与防火墙状态"),
+      });
+    }
+  }, [toast]);
+
+  const { restarting, attempt: restartAttempt, restart } = useBackendRestart({
+    onReady: async (ctx) => {
+      if (ctx?.redirectedUrl) {
+        toast.push({
+          tone: "success",
+          title: "新端口服务已就绪",
+          description: `正在自动跳转至端口 ${ctx.targetPort}…`,
+        });
+        return;
+      }
+      dirtyRef.current = false;
       await Promise.all([
-        configStore.refreshConfig().catch(() => null),
-        loadInfo({ silent: true }),
+        remoteInfoStore.refresh({ force: true, silent: true }).catch(() => undefined),
+        configStore.refreshAll().catch(() => undefined),
       ]);
       toast.push({
         tone: "success",
-        title: "监听服务已重启并生效",
-        description: "已重新连接 GAB 后台服务。",
+        title: "后端服务已重启并重新连接",
+        description: "新的监听绑定与远程配置已生效。",
       });
     },
     onTimeout: () => {
       toast.push({
         tone: "warning",
         title: "等待后端恢复超时",
-        description: "请稍后手动刷新页面确认服务状态。",
+        description: "若修改了端口，请确认新端口未被占用并手动刷新。",
       });
     },
     onError: (err) => {
       toast.push({
         tone: "error",
         title: "重启后端服务失败",
-        description: describeError(err, "请稍后重试"),
+        description: describeError(err, "无法平滑重启后端服务"),
       });
     },
   });
 
-  const isLocal = info?.is_local === true;
-  const endpoints = useMemo<readonly RemoteEndpointItem[]>(
-    () => info?.endpoints ?? [],
-    [info]
-  );
-  const endpointOptions = useMemo<readonly OpticalSelectOption<string>[]>(
-    () =>
-      endpoints.map((endpoint) => ({
-        value: endpoint.id,
-        label: endpoint.label,
-      })),
-    [endpoints]
-  );
-  const selectedEndpoint: RemoteEndpointItem | null =
-    endpoints.find((endpoint) => endpoint.id === selectedEndpointId) ??
-    endpoints[0] ??
-    null;
+  const handleRestart = useCallback(async () => {
+    if (!isLocal || restarting) return;
+    await autoSave.flushPending();
+    const targetPort = portValidation.port ?? info?.configured_port ?? 8765;
+    const runtimePort = info?.runtime_port ?? 8765;
+    const portChanged = targetPort !== runtimePort;
+    const confirmed = await confirm({
+      title: portChanged
+        ? `重启并切换至端口 ${targetPort}？`
+        : "平滑重启后端服务？",
+      description: portChanged
+        ? `重启后服务将监听新端口 ${targetPort}，本页面将在检测到新端口就绪后自动跳转。`
+        : "将平滑重启 GAB 后台服务以应用最新监听配置，连接会在 1~2 秒内自动恢复。",
+      confirmLabel: "平滑重启",
+      cancelLabel: "取消",
+      tone: "primary",
+    });
+    if (!confirmed) return;
 
-  const pinValidationError = useMemo(() => {
-    const trimmed = pinCode.trim();
-    if (trimmed && (trimmed.length < 4 || trimmed.length > 16)) {
-      return "访问 PIN 码需 4–16 位字符，补全后将自动保存";
-    }
-    return null;
-  }, [pinCode]);
-
-  const remoteOpSeqRef = useRef(0);
-
-  const listenAddress = info
-    ? `${info.runtime_listen_host ?? "—"}:${info.runtime_port ?? "—"}`
-    : "—";
-  const firewallAllowed = info?.firewall?.allowed === true;
-  const qrSrc = qrResult?.svg
-    ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(qrResult.svg)}`
-    : null;
-  const qrHasTtl =
-    typeof qrResult?.ttl_seconds === "number" && qrResult.ttl_seconds > 0;
-  const qrExpired = qrHasTtl && qrRemaining === 0;
-
-  const handleCopy = useCallback(
-    async (key: string, text: string, label: string) => {
-      if (!text) return;
-      try {
-        if (!navigator.clipboard?.writeText) {
-          throw new Error("当前环境不支持剪贴板写入");
-        }
-        await navigator.clipboard.writeText(text);
-        setCopiedKey(key);
-        if (copyTimerRef.current !== null) {
-          window.clearTimeout(copyTimerRef.current);
-        }
-        copyTimerRef.current = window.setTimeout(() => {
-          setCopiedKey(null);
-          copyTimerRef.current = null;
-        }, 1800);
-      } catch (error) {
-        toast.push({
-          tone: "error",
-          title: `${label}复制失败`,
-          description: describeError(error, "剪贴板不可用"),
-        });
-      }
-    },
-    [toast]
-  );
-
-  const handleGenerateQr = useCallback(
-    async (overrideWithPairingCode?: boolean) => {
-      if (!selectedEndpoint) return;
-      const seq = ++qrSeqRef.current;
-      const usePairingCode =
-        isLocal && (overrideWithPairingCode ?? withPairingCode);
-      setQrBusy(true);
-      setQrError(null);
-      setQrResult(null);
-      setQrRemaining(null);
-      try {
-        const res = await createRemotePairingQr({
-          base_url: selectedEndpoint.base_url,
-          with_pairing_code: usePairingCode,
-        });
-        if (seq !== qrSeqRef.current) return;
-        if (!res || typeof res !== "object") return;
-        if (res.success === false) {
-          setQrError(res.error || "生成配对二维码失败");
-          return;
-        }
-        setQrResult(res);
-        const ttl =
-          typeof res.ttl_seconds === "number" && res.ttl_seconds > 0
-            ? Math.floor(res.ttl_seconds)
-            : null;
-        setQrRemaining(ttl);
-      } catch (error) {
-        if (seq !== qrSeqRef.current) return;
-        setQrError(describeError(error, "生成配对二维码失败"));
-      } finally {
-        if (seq === qrSeqRef.current) setQrBusy(false);
-      }
-    },
-    [isLocal, selectedEndpoint, withPairingCode]
-  );
-
-  // Only auto-generate a plain QR when SAVED remote config is active (`info.enabled === true`)
-  // and the selected endpoint/saved runtime port changes. NEVER fires on unsaved draft edits
-  // and NEVER burns single-use pairing codes automatically.
-  const savedActiveQrKey =
-    info?.enabled && selectedEndpoint
-      ? [
-          selectedEndpoint.id,
-          selectedEndpoint.base_url,
-          String(info.runtime_port ?? ""),
-        ].join("|")
-      : "";
-
-  useEffect(() => {
-    if (!savedActiveQrKey || !selectedEndpoint) return;
-    void handleGenerateQr(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [savedActiveQrKey]);
-
-  const {
-    schedule: scheduleRemoteSave,
-    flush: flushRemoteSave,
-    cancel: cancelRemoteSave,
-    clearStatus: clearRemoteSaveStatus,
-    status: saveStatus,
-    errorMessage: saveError,
-  } = useAutoSave<{
-    enabled: boolean;
-    requirePin: boolean;
-    pinCode: string;
-    ttlDraft: string;
-    customUrl: string;
-  }>({
-    save: async (values) => {
-      const opSeq = ++remoteOpSeqRef.current;
-      const parsedTtl = Number.parseInt(values.ttlDraft.trim(), 10);
-      const ttl = Number.isFinite(parsedTtl)
-        ? Math.min(8760, Math.max(1, parsedTtl))
-        : 168;
-      const payload: RemoteConfigPayload = {
-        enabled: values.enabled,
-        require_pin: values.requirePin,
-        pin_code: values.pinCode.trim(),
-        custom_remote_url: values.customUrl.trim(),
-        token_ttl_hours: ttl,
-      };
-      const res = await saveRemoteConfig(payload);
-      if (res.success === false) {
-        throw new Error(res.error || "后端返回失败");
-      }
-      if (opSeq !== remoteOpSeqRef.current) return;
-      const currentInfo = infoRef.current;
-      const merged: RemoteInfoResponse = currentInfo
-        ? { ...currentInfo, ...res }
-        : res;
-      applyInfo(merged);
-      await configStore.refreshConfig().catch(() => null);
-    },
-    debounceMs: 450,
-    rollbackOnValidationError: false,
-    validate: (values) => {
-      const pin = values.pinCode.trim();
-      if (pin && (pin.length < 4 || pin.length > 16)) {
-        return "访问 PIN 码长度需为 4~16 位字符";
-      }
-      const rawTtl = values.ttlDraft.trim();
-      if (rawTtl) {
-        const parsed = Number.parseInt(rawTtl, 10);
-        if (!Number.isFinite(parsed) || parsed < 1 || parsed > 8760) {
-          return "令牌有效期需为 1~8760 小时";
-        }
-      }
-      return null;
-    },
-    onRollback: () => {
-      const saved = infoRef.current;
-      const restored = {
-        enabled: Boolean(saved?.enabled),
-        requirePin: Boolean(saved?.require_pin),
-        pinCode: saved?.pin_code ?? "",
-        ttlDraft: String(saved?.token_ttl_hours ?? 168),
-        customUrl: saved?.custom_remote_url ?? "",
-      };
-      formRef.current = restored;
-      setEnabled(restored.enabled);
-      setRequirePin(restored.requirePin);
-      setPinCode(restored.pinCode);
-      setTtlDraft(restored.ttlDraft);
-      setCustomUrl(restored.customUrl);
-    },
-    onError: (error) => {
-      toast.push({
-        tone: "error",
-        title: "保存远程配置失败",
-        description: describeError(error, "请稍后重试"),
-      });
-    },
-  });
-
-  const commitFields = useCallback(
-    (
-      patch: Partial<{
-        enabled: boolean;
-        requirePin: boolean;
-        pinCode: string;
-        ttlDraft: string;
-        customUrl: string;
-      }>,
-      immediate = false
-    ) => {
-      const next = { ...formRef.current, ...patch };
-      formRef.current = next;
-      setEnabled(next.enabled);
-      setRequirePin(next.requirePin);
-      setPinCode(next.pinCode);
-      setTtlDraft(next.ttlDraft);
-      setCustomUrl(next.customUrl);
-      if (immediate) {
-        void flushRemoteSave(next);
-      } else {
-        scheduleRemoteSave(next);
-      }
-    },
-    [flushRemoteSave, scheduleRemoteSave]
-  );
+    toast.push({
+      tone: "info",
+      title: "正在平滑重启后端服务",
+      description: portChanged
+        ? `等待新端口 ${targetPort} 就绪并自动跳转…`
+        : "连接将在 1~2 秒内自动恢复…",
+    });
+    await restart();
+  }, [
+    autoSave,
+    confirm,
+    info,
+    isLocal,
+    portValidation.port,
+    restart,
+    restarting,
+    toast,
+  ]);
 
   const handleGeneratePin = useCallback(async () => {
     if (!isLocal || generatingPin) return;
-    cancelRemoteSave();
-    clearRemoteSaveStatus();
-    const opSeq = ++remoteOpSeqRef.current;
     setGeneratingPin(true);
     try {
       const res = await generateRemotePin();
-      if (res.success === false) {
-        toast.push({
-          tone: "error",
-          title: "生成 PIN 码失败",
-          description: res.error || "后端返回失败",
-        });
-        return;
-      }
-      if (opSeq !== remoteOpSeqRef.current) return;
-      const currentInfo = infoRef.current;
-      const merged: RemoteInfoResponse = currentInfo
-        ? { ...currentInfo, ...res }
-        : res;
-      infoRef.current = merged;
-      setInfo(merged);
-      runtimeStore.setRemoteStatus(merged);
-      const nextPin = res.pin_code ?? "";
-      formRef.current = { ...formRef.current, pinCode: nextPin };
-      setPinCode(nextPin);
-      await configStore.refreshConfig().catch(() => null);
+      remoteInfoStore.applyPatch(res);
+      autoSave.cancel();
+      dirtyRef.current = false;
+      const nextDraft: RemoteDraft = {
+        ...draftRef.current,
+        pinCode: res.pin_code ?? draftRef.current.pinCode,
+      };
+      draftRef.current = nextDraft;
+      setDraft(nextDraft);
       toast.push({
         tone: "success",
         title: "已生成新的 6 位 PIN 码",
-        description: "新 PIN 已保存并立即生效。",
+        description: "旧设备会话将需要重新使用新 PIN 码或扫码配对。",
       });
-    } catch (error) {
+    } catch (err) {
       toast.push({
         tone: "error",
         title: "生成 PIN 码失败",
-        description: describeError(error, "请稍后重试"),
+        description: describeError(err, "无法随机生成 PIN 码"),
       });
     } finally {
       setGeneratingPin(false);
     }
-  }, [cancelRemoteSave, clearRemoteSaveStatus, generatingPin, isLocal, toast]);
+  }, [autoSave, generatingPin, isLocal, toast]);
+
+  const handleCopyText = useCallback(
+    async (text: string, label: string) => {
+      const ok = await copyToClipboard(text);
+      toast.push({
+        tone: ok ? "success" : "warning",
+        title: ok ? `已复制${label}` : `复制${label}失败`,
+        description: ok ? text : "请手动选中文本复制",
+      });
+    },
+    [toast],
+  );
 
   const handleAllowFirewall = useCallback(async () => {
-    if (!isLocal || allowingFirewall) return;
-    setAllowingFirewall(true);
+    if (!isLocal || firewallBusy) return;
+    setFirewallBusy(true);
     try {
-      const res = await allowRemoteFirewall();
+      const targetPort = portValidation.port ?? info?.configured_port ?? 8765;
+      const res = await allowRemoteFirewall({
+        port: targetPort,
+        cleanup_stale: true,
+      });
       if (res.success === false) {
         toast.push({
           tone: "error",
-          title: "放行 Windows 防火墙失败",
-          description: res.error || res.message || "后端返回失败",
+          title: "防火墙放行失败",
+          description:
+            res.error || res.message || "请确认以管理员权限运行 GAB",
+        });
+      } else {
+        toast.push({
+          tone: "success",
+          title: "Windows 防火墙已放行",
+          description: res.message || `已放行入站端口 TCP ${targetPort}`,
+        });
+      }
+      if (res.firewall) {
+        remoteInfoStore.applyPatch({ firewall: res.firewall });
+      } else {
+        await remoteInfoStore
+          .refresh({ force: true, silent: true })
+          .catch(() => undefined);
+      }
+    } catch (err) {
+      toast.push({
+        tone: "error",
+        title: "防火墙放行失败",
+        description: describeError(err, "操作 Windows 防火墙失败"),
+      });
+    } finally {
+      setFirewallBusy(false);
+    }
+  }, [firewallBusy, info?.configured_port, isLocal, portValidation.port, toast]);
+
+  const handleRevokeFirewall = useCallback(async () => {
+    if (!isLocal || firewallBusy) return;
+    const confirmed = await confirm({
+      title: "清理全部 GAB 防火墙入站规则？",
+      description:
+        "将移除由 GAB 自动创建的入站放行规则；后续如需局域网访问可重新一键放行。",
+      confirmLabel: "确认清理",
+      cancelLabel: "取消",
+      tone: "danger",
+    });
+    if (!confirmed) return;
+
+    setFirewallBusy(true);
+    try {
+      const res = await revokeRemoteFirewall();
+      if (res.success === false) {
+        toast.push({
+          tone: "error",
+          title: "清理防火墙规则失败",
+          description: res.error || res.message || "请确认管理员权限",
+        });
+      } else {
+        toast.push({
+          tone: "success",
+          title: "防火墙规则已清理",
+          description: res.message || "已移除 GAB 防火墙入站规则",
+        });
+      }
+      if (res.firewall) {
+        remoteInfoStore.applyPatch({ firewall: res.firewall });
+      } else {
+        await remoteInfoStore
+          .refresh({ force: true, silent: true })
+          .catch(() => undefined);
+      }
+    } catch (err) {
+      toast.push({
+        tone: "error",
+        title: "清理防火墙规则失败",
+        description: describeError(err, "无法移除防火墙规则"),
+      });
+    } finally {
+      setFirewallBusy(false);
+    }
+  }, [confirm, firewallBusy, isLocal, toast]);
+
+  const fetchPairingQr = useCallback(
+    async (targetBaseUrl: string, mode: "pwa" | "app", includeCode: boolean) => {
+      const seq = ++qrReqSeqRef.current;
+      setQrLoading(true);
+      setQrError(null);
+      try {
+        const res = await createRemotePairingQr({
+          base_url: targetBaseUrl || undefined,
+          with_pairing_code: isLocal && includeCode,
+          ...(mode === "app" ? { mode: "app" as const } : {}),
+        });
+        if (seq !== qrReqSeqRef.current) return;
+        setQrResult(res);
+        const ttl = Number(res.ttl_seconds ?? 0);
+        setQrExpiresAt(ttl > 0 ? Date.now() + ttl * 1000 : 0);
+      } catch (err) {
+        if (seq !== qrReqSeqRef.current) return;
+        const msg = describeError(err, "无法生成配对二维码");
+        setQrError(msg);
+        toast.push({
+          tone: "error",
+          title: "生成配对二维码失败",
+          description: msg,
+        });
+      } finally {
+        if (seq === qrReqSeqRef.current) {
+          setQrLoading(false);
+        }
+      }
+    },
+    [isLocal, toast],
+  );
+
+  const handleOpenPairingQr = useCallback(
+    (explicitBaseUrl?: string, explicitMode: "pwa" | "app" = "pwa") => {
+      const targetMode: "pwa" | "app" =
+        explicitMode === "app" && isLocal ? "app" : "pwa";
+      const resolvedUrl =
+        explicitBaseUrl ||
+        preferredBaseUrl ||
+        pickDefaultEndpoint(infoRef.current?.endpoints ?? [], "");
+      if (!resolvedUrl && targetMode === "pwa") {
+        toast.push({
+          tone: "warning",
+          title: "未找到可用接入地址",
+          description: "请先填写自定义远程地址或检查本机局域网连接。",
         });
         return;
       }
-      setInfo((prev) => {
-        if (!prev) return prev;
-        const next: RemoteInfoResponse = {
-          ...prev,
-          firewall: {
-            ...prev.firewall,
-            allowed: true,
-            message: res.message || prev.firewall?.message,
-          },
-        };
-        runtimeStore.setRemoteStatus(next);
-        return next;
+      if (resolvedUrl) {
+        setPreferredBaseUrl(resolvedUrl);
+      }
+      setPairMode(targetMode);
+      setQrTargetBaseUrl(resolvedUrl);
+      setQrResult(null);
+      setQrExpiresAt(0);
+      setQrError(null);
+      setQrModalOpen(true);
+      void fetchPairingQr(resolvedUrl, targetMode, withPairingCode);
+    },
+    [fetchPairingQr, isLocal, preferredBaseUrl, toast, withPairingCode],
+  );
+
+  const handleRegenerateQr = useCallback(() => {
+    void fetchPairingQr(
+      qrTargetBaseUrl || preferredBaseUrl,
+      pairMode,
+      withPairingCode,
+    );
+  }, [fetchPairingQr, pairMode, preferredBaseUrl, qrTargetBaseUrl, withPairingCode]);
+
+  const handleCloseQrModal = useCallback(() => {
+    qrReqSeqRef.current += 1;
+    setQrModalOpen(false);
+    setQrLoading(false);
+  }, []);
+
+  const handleRevokeDevice = useCallback(
+    async (device: RemoteDeviceSession) => {
+      if (!isLocal || revokingDeviceId) return;
+      const isOpenAccess = device.auth_mode === "open_access";
+      const confirmed = await confirm({
+        title: isOpenAccess
+          ? `移除设备记录「${device.device_name || "未命名设备"}」？`
+          : `踢下线设备「${device.device_name || "未命名设备"}」？`,
+        description: isOpenAccess
+          ? "当前处于免 PIN 模式，移除仅清理本次活动记录；如需阻止再次接入，请开启强制 PIN 码鉴权。"
+          : "该设备的访问令牌将立即失效，不影响其他已授权设备与当前 PIN 码。",
+        confirmLabel: isOpenAccess ? "移除记录" : "踢下线",
+        cancelLabel: "取消",
+        tone: "danger",
       });
+      if (!confirmed) return;
+
+      setRevokingDeviceId(device.device_id);
+      try {
+        const res = await revokeRemoteDevice(device.device_id);
+        remoteInfoStore.applyPatch({ devices: res.devices ?? [] });
+        toast.push({
+          tone: "success",
+          title: isOpenAccess ? "已移除活动设备记录" : "已吊销设备会话",
+          description: `${device.device_name || device.device_id} ${isOpenAccess ? "已从列表移除" : "已被踢下线"}`,
+        });
+      } catch (err) {
+        toast.push({
+          tone: "error",
+          title: isOpenAccess ? "移除设备记录失败" : "吊销设备失败",
+          description: describeError(err, "无法移除该设备会话"),
+        });
+      } finally {
+        setRevokingDeviceId(null);
+      }
+    },
+    [confirm, isLocal, revokingDeviceId, toast],
+  );
+
+  const handleRevokeAllDevices = useCallback(async () => {
+    if (!isLocal || revokingAll) return;
+    const confirmed = await confirm({
+      title: "将全部已授权远程设备踢下线？",
+      description:
+        "所有移动端 PWA 与 Android 客户端会话都将立即失效，需重新输入 PIN 或扫码配对。",
+      confirmLabel: "全部踢下线",
+      cancelLabel: "取消",
+      tone: "danger",
+    });
+    if (!confirmed) return;
+
+    setRevokingAll(true);
+    try {
+      const res = await revokeAllRemoteDevices(false);
+      remoteInfoStore.applyPatch({ devices: res.devices ?? [] });
       toast.push({
         tone: "success",
-        title: "已放行 Windows 防火墙",
-        description: res.message || "已为当前监听端口添加入站放行规则。",
+        title: "已清空全部远程设备会话",
+        description: "所有已登录远端设备均需重新认证。",
       });
-    } catch (error) {
+    } catch (err) {
       toast.push({
         tone: "error",
-        title: "放行 Windows 防火墙失败",
-        description: describeError(error, "请确认以管理员身份运行 GAB"),
+        title: "批量踢下线失败",
+        description: describeError(err, "无法吊销远程设备会话"),
       });
     } finally {
-      setAllowingFirewall(false);
+      setRevokingAll(false);
     }
-  }, [allowingFirewall, isLocal, toast]);
-
-  const handleRequestRestart = useCallback(
-    async (skipConfirm = false) => {
-      if (restarting) return;
-      if (!skipConfirm) {
-        const confirmed = await confirm({
-          title: "重启后端服务？",
-          description: "重启将短暂中断连接并使新配置生效。",
-          details: [
-            `当前监听：${listenAddress}`,
-            "运行中的工具任务不受影响，页面将在 1~2 秒内自动恢复连接。",
-          ],
-          confirmLabel: "立即重启",
-          cancelLabel: "取消",
-          tone: "primary",
-        });
-        if (!confirmed) return;
-      }
-      toast.push({
-        tone: "info",
-        title: "后端服务正在重启",
-        description: "服务将在 1~2 秒内自动恢复连接…",
-      });
-      await restart();
-    },
-    [confirm, listenAddress, restart, restarting, toast]
-  );
+  }, [confirm, isLocal, revokingAll, toast]);
 
   const handleLogout = useCallback(async () => {
     if (loggingOut) return;
     setLoggingOut(true);
     try {
-      const res = await logoutRemote();
-      if (res.success === false) {
-        toast.push({
-          tone: "error",
-          title: "退出远程登录失败",
-          description: res.error || res.message || "请稍后重试",
-        });
-        return;
-      }
-      // Immediately synchronize runtime & config stores after logout.
-      runtimeStore.setRemoteStatus(null);
-      runtimeStore.setAuthStatus({
-        is_local: false,
-        auth_required: true,
-        authenticated: false,
-        remote_enabled: Boolean(info?.enabled),
-      });
+      await logoutRemote();
+      runtimeStore.setAuthStatus(null);
       runtimeStore.setAuthRequired(true);
-      setQrResult(null);
-      setQrRemaining(null);
-      void configStore.refreshConfig().catch(() => null);
       toast.push({
-        tone: "success",
+        tone: "info",
         title: "已退出远程登录",
-        description: "请重新扫码或输入访问 PIN 解锁控制台。",
+        description: "请重新输入 PIN 码或扫码配对。",
       });
-    } catch (error) {
+    } catch (err) {
       toast.push({
         tone: "error",
-        title: "退出远程登录失败",
-        description: describeError(error, "请稍后重试"),
+        title: "退出登录失败",
+        description: describeError(err, "无法退出远程会话"),
       });
     } finally {
       setLoggingOut(false);
     }
-  }, [info?.enabled, loggingOut, toast]);
+  }, [loggingOut, toast]);
 
-  const mobileTargetUrl = selectedEndpoint
-    ? selectedEndpoint.mobile_url ||
-      `${selectedEndpoint.base_url.replace(/\/+$/, "")}/m`
-    : "";
-
-  const handleCopyMobileUrl = useCallback(async () => {
-    if (!mobileTargetUrl) return;
-    try {
-      if (!navigator.clipboard?.writeText) {
-        throw new Error("当前环境不支持剪贴板写入");
-      }
-      await navigator.clipboard.writeText(mobileTargetUrl);
-      toast.push({
-        tone: "success",
-        title: "已复制手机端访问链接",
-        description: mobileTargetUrl,
-      });
-    } catch (error) {
-      toast.push({
-        tone: "error",
-        title: "复制移动访问地址失败",
-        description: describeError(error, "剪贴板不可用"),
+  const allCustomUrls = useMemo<CustomRemoteEndpointItem[]>(() => {
+    const items: CustomRemoteEndpointItem[] = [];
+    if (draft.primaryCustomUrl.trim()) {
+      items.push({
+        id: "custom_primary",
+        label: "自定义远程地址",
+        url: draft.primaryCustomUrl.trim(),
       });
     }
-  }, [mobileTargetUrl, toast]);
+    return [...items, ...draft.extraCustomUrls];
+  }, [draft.extraCustomUrls, draft.primaryCustomUrl]);
 
-  const handlePreviewMobile = useCallback(async () => {
-    const port = info?.runtime_port || 8765;
-    const url = `http://127.0.0.1:${port}/m`;
-    const opened = window.open(url, "_blank", "width=430,height=860");
-    if (opened) return;
-    try {
-      await openExternalUrl(url);
-    } catch (error) {
-      toast.push({
-        tone: "error",
-        title: "打开本机移动端预览失败",
-        description: describeError(error, "无法唤起系统默认浏览器"),
-      });
+  const endpoints = info?.endpoints ?? [];
+  const lanInterfaces = info?.lan_interfaces ?? [];
+  const devices = info?.devices ?? [];
+  const qrTargetEndpoint = useMemo(
+    () => endpoints.find((ep) => ep.base_url === qrTargetBaseUrl) ?? null,
+    [endpoints, qrTargetBaseUrl],
+  );
+
+  const remoteSections = useMemo<readonly VerticalAnchorNavItem[]>(() => {
+    const base: VerticalAnchorNavItem[] = [
+      { id: "connect", label: "连接与扫码配对" },
+      { id: "network", label: "监听与端口配置" },
+      { id: "security", label: "安全与跨端接入" },
+    ];
+    if (isLocal) {
+      base.push({ id: "devices", label: "远程设备管理" });
     }
-  }, [info?.runtime_port, toast]);
+    return base;
+  }, [isLocal]);
+
+  const {
+    bodyScrollRef,
+    activeSection,
+    arrivedSection,
+    registerSection,
+    handleSelectSection,
+  } = useWaterfallAnchorNav<"connect" | "network" | "security" | "devices">(
+    remoteSections,
+    "connect",
+  );
 
   return (
     <div
-      className="optical-section-scope flex flex-col gap-8"
+      className="flex min-h-0 flex-1 flex-col gap-5 md:flex-row md:gap-7"
       data-testid="remote-portal-tab"
+      data-settings-scroll-lock="true"
     >
-      {/* Top status overview */}
-      <SectionGroup
-        indexed
-        title="远程访问与移动端配对"
-        actions={
-          <GabButton
-            variant="tonal"
-            size="md"
-            onClick={() => void loadInfo()}
-            disabled={loading}
+      <aside className="gab-scroll-thin shrink-0 md:w-44 md:overflow-y-auto md:pb-6 xl:w-48">
+        <VerticalAnchorNav
+          items={remoteSections}
+          activeId={activeSection}
+          onSelect={handleSelectSection}
+          ariaLabel="远程访问区块导航"
+        />
+      </aside>
+
+      <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
+        <div
+          ref={bodyScrollRef}
+          className="optical-section-scope gab-scroll-thin gab-scroll-stable min-h-0 min-w-0 flex-1 space-y-8 pb-10 md:overflow-y-auto md:pr-2"
+        >
+          {/* 01 / 远程连接与扫码配对（置顶统一入口：状态 + 局域网/虚拟局域网链接 + 一键弹窗扫码） */}
+          <div
+            ref={registerSection("connect")}
+            data-waterfall-section="connect"
+            data-arrived={arrivedSection === "connect" ? "true" : undefined}
+            className="gab-waterfall-section scroll-mt-2"
           >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`.trim()}
-              aria-hidden="true"
+            <RemoteConnectAndPairingSection
+              info={info}
+              isLocal={isLocal}
+              initialLoading={initialLoading}
+              refreshing={refreshing}
+              restarting={restarting}
+              restartAttempt={restartAttempt}
+              loggingOut={loggingOut}
+              withPairingCode={withPairingCode}
+              endpoints={endpoints}
+              preferredBaseUrl={preferredBaseUrl}
+              onRefresh={() => void handleManualRefresh()}
+              onRestart={() => void handleRestart()}
+              onLogout={() => void handleLogout()}
+              onToggleWithPairingCode={(next) => setWithPairingCode(next)}
+              onOpenPairingQr={handleOpenPairingQr}
+              onCopyText={(text, label) => void handleCopyText(text, label)}
             />
-            刷新状态
-          </GabButton>
-        }
-        bodyClassName="space-y-3"
-      >
-          {loadError ? (
-            <p
-              className="rounded-opt-lg bg-surface-1 p-4 text-xs leading-5 text-status-danger"
-              role="alert"
+          </div>
+
+          {/* 02 / 网络监听与端口配置 */}
+          <div
+            ref={registerSection("network")}
+            data-waterfall-section="network"
+            data-arrived={arrivedSection === "network" ? "true" : undefined}
+            className="gab-waterfall-section scroll-mt-2"
+          >
+            <RemoteNetworkSection
+              info={info}
+              isLocal={isLocal}
+              saveStatus={autoSave.status}
+              saveError={pinError ? null : autoSave.errorMessage}
+              enabled={draft.enabled}
+              portDraft={draft.portText}
+              listenHost={draft.listenHost}
+              serverName={draft.serverName}
+              primaryCustomUrl={draft.primaryCustomUrl}
+              customUrls={allCustomUrls}
+              lanInterfaces={lanInterfaces}
+              firewallBusy={firewallBusy}
+              restarting={restarting}
+              restartAttempt={restartAttempt}
+              onToggleEnabled={(next) =>
+                updateDraft((prev) => ({ ...prev, enabled: next }))
+              }
+              onPortChange={(next) =>
+                updateDraft((prev) => ({ ...prev, portText: next }))
+              }
+              onListenHostChange={(next) =>
+                updateDraft((prev) => ({ ...prev, listenHost: next }))
+              }
+              onServerNameChange={(next) =>
+                updateDraft((prev) => ({ ...prev, serverName: next }))
+              }
+              onPrimaryCustomUrlChange={(next) =>
+                updateDraft((prev) => ({ ...prev, primaryCustomUrl: next }))
+              }
+              onAddCustomUrl={(label, url) =>
+                updateDraft((prev) => {
+                  if (!prev.primaryCustomUrl.trim()) {
+                    return { ...prev, primaryCustomUrl: url };
+                  }
+                  const nextId = `custom_${Date.now()}`;
+                  return {
+                    ...prev,
+                    extraCustomUrls: [
+                      ...prev.extraCustomUrls,
+                      { id: nextId, label, url },
+                    ],
+                  };
+                })
+              }
+              onRemoveCustomUrl={(id) =>
+                updateDraft((prev) => ({
+                  ...prev,
+                  extraCustomUrls: prev.extraCustomUrls.filter(
+                    (item) => item.id !== id,
+                  ),
+                }))
+              }
+              onAllowFirewall={() => void handleAllowFirewall()}
+              onRevokeFirewall={() => void handleRevokeFirewall()}
+              onRestart={() => void handleRestart()}
+            />
+          </div>
+
+          {/* 03 / 安全鉴权与跨端接入 */}
+          <div
+            ref={registerSection("security")}
+            data-waterfall-section="security"
+            data-arrived={arrivedSection === "security" ? "true" : undefined}
+            className="gab-waterfall-section scroll-mt-2"
+          >
+            <RemoteSecuritySection
+              isLocal={isLocal}
+              requirePin={draft.requirePin}
+              pinCode={draft.pinCode}
+              pinError={pinError}
+              tokenTtlHours={draft.tokenTtlHours}
+              allowMobileAppCors={draft.allowMobileAppCors}
+              corsAllowedOrigins={draft.corsAllowedOrigins}
+              generatingPin={generatingPin}
+              onToggleRequirePin={(next) =>
+                updateDraft((prev) => ({ ...prev, requirePin: next }))
+              }
+              onPinChange={(next) =>
+                updateDraft((prev) => ({ ...prev, pinCode: next }))
+              }
+              onCopyPin={() => void handleCopyText(draft.pinCode, "PIN 码")}
+              onGeneratePin={() => void handleGeneratePin()}
+              onTtlChange={(hours) =>
+                updateDraft((prev) => ({ ...prev, tokenTtlHours: hours }))
+              }
+              onToggleMobileAppCors={(next) =>
+                updateDraft((prev) => ({ ...prev, allowMobileAppCors: next }))
+              }
+              onAddCorsOrigin={(origin) =>
+                updateDraft((prev) => ({
+                  ...prev,
+                  corsAllowedOrigins: prev.corsAllowedOrigins.includes(origin)
+                    ? prev.corsAllowedOrigins
+                    : [...prev.corsAllowedOrigins, origin],
+                }))
+              }
+              onRemoveCorsOrigin={(origin) =>
+                updateDraft((prev) => ({
+                  ...prev,
+                  corsAllowedOrigins: prev.corsAllowedOrigins.filter(
+                    (item) => item !== origin,
+                  ),
+                }))
+              }
+            />
+          </div>
+
+          {/* 04 / 已授权远程设备管理 */}
+          {isLocal ? (
+            <div
+              ref={registerSection("devices")}
+              data-waterfall-section="devices"
+              data-arrived={arrivedSection === "devices" ? "true" : undefined}
+              className="gab-waterfall-section scroll-mt-2"
             >
-              {loadError}
-            </p>
-          ) : null}
-
-          {!info && loading ? (
-            <div className="rounded-opt-md bg-surface-2 p-4 text-xs text-ink-muted">
-              正在读取远程访问状态…
-            </div>
-          ) : null}
-
-          {info ? (
-            <div className="space-y-3">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                <div className="min-w-0 rounded-opt-md bg-surface-2 p-4">
-                  <p className="text-[11px] font-medium text-ink-muted">监听地址</p>
-                  <p className="optical-tabular mt-1.5 truncate font-mono text-sm text-ink-primary">
-                    {listenAddress}
-                  </p>
-                </div>
-
-                <div className="min-w-0 rounded-opt-md bg-surface-2 p-4">
-                  <p className="text-[11px] font-medium text-ink-muted">会话身份</p>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                    <GabBadge
-                      size="sm"
-                      dot
-                      tone={isLocal ? "success" : "running"}
-                    >
-                      {isLocal ? "本机管理员会话" : "远程已鉴权会话"}
-                    </GabBadge>
-                  </div>
-                </div>
-
-                <div className="min-w-0 rounded-opt-md bg-surface-2 p-4">
-                  <p className="text-[11px] font-medium text-ink-muted">
-                    Windows 防火墙
-                  </p>
-                  <div className="mt-1.5">
-                    <GabBadge
-                      size="sm"
-                      dot
-                      tone={firewallAllowed ? "success" : "warning"}
-                      title={info.firewall?.message || undefined}
-                    >
-                      {firewallAllowed ? "防火墙已放行" : "防火墙未放行"}
-                    </GabBadge>
-                  </div>
-                </div>
-              </div>
-
-              {info.needs_restart ? (
-                <div
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-opt-md bg-surface-2 p-4"
-                  role="alert"
-                >
-                  <div className="flex min-w-0 items-start gap-2.5">
-                    <TriangleAlert
-                      className="mt-0.5 h-4 w-4 shrink-0 text-status-warning"
-                      aria-hidden="true"
-                    />
-                    <div className="min-w-0">
-                      <p className="text-xs font-medium text-status-warning">
-                        监听配置已变更，当前后端仍在旧地址监听
-                      </p>
-                    </div>
-                  </div>
-                  <GabButton
-                    variant="primary"
-                    size="md"
-                    onClick={() => void handleRequestRestart(true)}
-                    disabled={restarting}
-                  >
-                    {restarting ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                    ) : null}
-                    {restarting
-                      ? attempt > 0
-                        ? `重连中 (${attempt})…`
-                        : "重启中…"
-                      : "立即重启服务使监听生效"}
-                  </GabButton>
-                </div>
-              ) : null}
-
-              {!info.is_local ? (
-                <div className="rounded-opt-md bg-surface-2 p-4" role="status">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <p className="min-w-0 text-xs leading-5 text-status-warning">
-                      安全红线：远程会话仅可查看连接状态或退出登录，修改远程配置须在本机执行
-                    </p>
-                    <GabButton
-                      variant="tonal"
-                      size="md"
-                      onClick={() => void handleLogout()}
-                      disabled={loggingOut}
-                    >
-                      <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                      退出远程登录
-                    </GabButton>
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-      </SectionGroup>
-
-      {/* Configuration section */}
-      <SectionGroup
-        indexed
-        title="远程访问与 PIN 安全配置"
-        divider
-        actions={
-          !isLocal ? (
-            <GabBadge size="sm">仅本机可编辑</GabBadge>
-          ) : (
-            <AutoSaveStatusIndicator
-              status={saveStatus}
-              errorMessage={saveError}
-            />
-          )
-        }
-        bodyClassName="space-y-4"
-      >
-        <InlinePairGrid density="relaxed">
-          <InlineSwitchField
-            label="启用局域网 / 远程控制台监听"
-            description="允许局域网或穿透设备访问（切换需重启后端）"
-            checked={enabled}
-            disabled={!isLocal}
-            onChange={(next) => commitFields({ enabled: next }, true)}
-          />
-
-          <InlineSwitchField
-            label="强制访问 PIN 码鉴权"
-            description="非本机回环请求访问控制台或移动端必须验证 PIN"
-            checked={requirePin}
-            disabled={!isLocal}
-            onChange={(next) => commitFields({ requirePin: next }, true)}
-          />
-
-          <InlineSettingRow
-            label="访问 PIN 码"
-            description={
-              pinValidationError ? (
-                <span className="text-status-warning" role="status">
-                  {pinValidationError}
-                </span>
-              ) : (
-                "用于局域网及移动端 PWA 登录校验"
-              )
-            }
-            htmlFor={pinInputId}
-            disabled={!isLocal}
-            className="md:col-span-2"
-            control={
-              <div className="flex flex-wrap items-center justify-end gap-1.5">
-                <OpticalInput
-                  id={pinInputId}
-                  type={showPin ? "text" : "password"}
-                  surface="z2"
-                  value={pinCode}
-                  onChange={(event) =>
-                    commitFields({ pinCode: event.target.value })
-                  }
-                  disabled={!isLocal}
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder="请输入或随机生成 PIN"
-                  wrapperClassName="w-40 sm:w-44"
-                  className="optical-tabular font-mono text-xs tracking-[0.15em] placeholder:font-sans placeholder:tracking-normal"
-                />
-                <GabButton
-                  variant="ghost"
-                  size="md"
-                  iconOnly
-                  aria-label={showPin ? "隐藏 PIN 码" : "显示 PIN 码"}
-                  title={showPin ? "隐藏 PIN 码" : "显示 PIN 码"}
-                  onClick={() => setShowPin((prev) => !prev)}
-                  disabled={!isLocal}
-                >
-                  {showPin ? (
-                    <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                </GabButton>
-                <GabButton
-                  variant="ghost"
-                  size="md"
-                  iconOnly
-                  aria-label="复制 PIN 码"
-                  title="复制 PIN 码"
-                  onClick={() => void handleCopy("pin", pinCode, "PIN 码")}
-                  disabled={!pinCode}
-                >
-                  {copiedKey === "pin" ? (
-                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                </GabButton>
-                <GabButton
-                  variant="tonal"
-                  size="sm"
-                  onClick={() => void handleGeneratePin()}
-                  disabled={!isLocal || generatingPin}
-                >
-                  {generatingPin ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  随机生成
-                </GabButton>
-              </div>
-            }
-          />
-
-          <InlineSettingRow
-            label="令牌有效期"
-            description="移动端配对或 PIN 登录后的凭据有效时长（1–8760 小时）"
-            htmlFor={ttlInputId}
-            disabled={!isLocal}
-            className="md:col-span-2"
-            control={
-              <div className="flex flex-wrap items-center justify-end gap-1.5">
-                <div className="flex items-center gap-1">
-                  {REMOTE_TTL_PRESETS.map((preset) => {
-                    const active = Number(ttlDraft) === preset.value;
-                    return (
-                      <button
-                        key={preset.value}
-                        type="button"
-                        disabled={!isLocal}
-                        onClick={() =>
-                          commitFields({ ttlDraft: String(preset.value) }, true)
-                        }
-                        className={[
-                          "h-7 rounded-full px-2.5 gab-type-code transition-colors cursor-pointer disabled:cursor-not-allowed",
-                          active
-                            ? "bg-surface-3 font-medium text-ink-primary"
-                            : "text-ink-muted hover:bg-surface-2 hover:text-ink-secondary",
-                        ].join(" ")}
-                      >
-                        {preset.label}
-                      </button>
-                    );
-                  })}
-                </div>
-                <OpticalInput
-                  id={ttlInputId}
-                  type="number"
-                  inputMode="numeric"
-                  surface="z2"
-                  min={1}
-                  max={8760}
-                  step={1}
-                  value={ttlDraft}
-                  onChange={(event) =>
-                    commitFields({ ttlDraft: event.target.value })
-                  }
-                  disabled={!isLocal}
-                  wrapperClassName="w-24 shrink-0"
-                  className="optical-tabular text-right font-mono text-xs"
-                />
-                <span className="gab-type-meta shrink-0">小时</span>
-              </div>
-            }
-          />
-
-          <InlineSettingRow
-            label="自定义远程地址"
-            description="使用反代域名、Tailscale 或公网端口映射时填写（选填）"
-            htmlFor={customUrlInputId}
-            disabled={!isLocal}
-            className="md:col-span-2"
-            control={
-              <OpticalInput
-                id={customUrlInputId}
-                type="text"
-                surface="z2"
-                value={customUrl}
-                onChange={(event) =>
-                  commitFields({ customUrl: event.target.value })
-                }
-                disabled={!isLocal}
-                placeholder="https://gab.example.com"
-                autoComplete="off"
-                spellCheck={false}
-                wrapperClassName="w-56 sm:w-72"
-                className="font-mono text-xs"
+              <RemoteDevicesSection
+                devices={devices}
+                revokingDeviceId={revokingDeviceId}
+                revokingAll={revokingAll}
+                onRevokeDevice={(device) => void handleRevokeDevice(device)}
+                onRevokeAllDevices={() => void handleRevokeAllDevices()}
               />
-            }
-          />
-        </InlinePairGrid>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <span className="gab-type-desc">
-            所有开关与参数修改自动保存；切换监听模式后需重启后端生效
-          </span>
-          <div className="flex flex-wrap items-center gap-2">
-            {isLocal ? (
-              <GabButton
-                size="sm"
-                variant="secondary"
-                onClick={() => void handleAllowFirewall()}
-                disabled={allowingFirewall}
-              >
-                {allowingFirewall ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                放行 Windows 防火墙
-              </GabButton>
-            ) : null}
-
-            <GabButton
-              size="sm"
-              variant="secondary"
-              onClick={() => void handleRequestRestart(false)}
-              disabled={!isLocal || restarting}
-            >
-              {restarting ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              {restarting
-                ? attempt > 0
-                  ? `重连中 (${attempt})…`
-                  : "重启中…"
-                : "重启后端服务"}
-            </GabButton>
-          </div>
-        </div>
-      </SectionGroup>
-
-      {/* Mobile PWA pairing & QR card */}
-      <SectionGroup
-        indexed
-        title="移动端 PWA 扫码配对"
-        divider
-        bodyClassName="space-y-4"
-      >
-        <div className="space-y-3">
-          <InlineSettingRow
-            label="配对目标接入地址"
-            description={
-              selectedEndpoint ? (
-                <span className="font-mono text-[11px]">
-                  {selectedEndpoint.mobile_url}
-                </span>
-              ) : loading ? (
-                "正在探测可用接入地址…"
-              ) : (
-                "暂无可用的接入地址"
-              )
-            }
-            control={
-              endpointOptions.length > 0 ? (
-                <OpticalSelect
-                  options={endpointOptions}
-                  value={selectedEndpointId}
-                  onChange={setSelectedEndpointId}
-                  ariaLabel="配对目标接入地址"
-                  placeholder="请选择接入地址"
-                  size="md"
-                  className="w-full sm:w-72"
-                  triggerClassName="w-full"
-                />
-              ) : null
-            }
-          />
-
-          <InlineSwitchField
-            label="附带 5 分钟一次性免输 PIN 配对码"
-            description="扫码后自动完成首登授权，无需在手机端手动输入 PIN 码"
-            checked={withPairingCode}
-            disabled={!isLocal}
-            onChange={setWithPairingCode}
-          />
-
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <GabButton
-              variant="primary"
-              size="md"
-              onClick={() => void handleGenerateQr()}
-              disabled={qrBusy || !selectedEndpoint}
-            >
-              {qrBusy ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              {qrBusy ? "生成中…" : "生成配对二维码"}
-            </GabButton>
-
-            {endpointOptions.length > 0 ? (
-              <>
-                <GabButton
-                  variant="tonal"
-                  size="md"
-                  onClick={() => void handleCopyMobileUrl()}
-                  disabled={!mobileTargetUrl}
-                >
-                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                  复制移动访问地址
-                </GabButton>
-                <GabButton
-                  variant="ghost"
-                  size="md"
-                  onClick={() => void handlePreviewMobile()}
-                >
-                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                  本机预览移动端 (/m)
-                </GabButton>
-              </>
-            ) : null}
-
-            {qrError ? (
-              <p
-                className="min-w-0 text-[11px] leading-4 text-status-danger"
-                role="alert"
-              >
-                {qrError}
-              </p>
-            ) : null}
-          </div>
-
-          <OpticalCollapse open={Boolean(qrResult)}>
-            <div className="pt-2">
-              {qrResult ? (
-                <div className="flex flex-col gap-4 pt-2 sm:flex-row sm:items-start">
-                  {qrSrc ? (
-                    <div className="inline-flex shrink-0 rounded-opt-md bg-white p-3">
-                      <img
-                        src={qrSrc}
-                        alt="移动端配对二维码"
-                        width={220}
-                        height={220}
-                        className="block h-[220px] w-[220px] max-w-full"
-                      />
-                    </div>
-                  ) : null}
-                  <div className="min-w-0 flex-1 rounded-opt-md bg-surface-1 p-4">
-                    <p className="text-[11px] font-medium text-ink-secondary">
-                      配对链接
-                    </p>
-                    <div className="mt-1.5 rounded-opt-sm bg-canvas px-2.5 py-2">
-                      <p className="break-all font-mono text-[11px] leading-4 text-ink-secondary">
-                        {qrResult.url || "—"}
-                      </p>
-                    </div>
-                    <div className="mt-3 flex flex-wrap items-center gap-2">
-                      <GabButton
-                        variant="tonal"
-                        size="md"
-                        onClick={() =>
-                          void handleCopy(
-                            "pairing-url",
-                            qrResult.url ?? "",
-                            "配对链接"
-                          )
-                        }
-                        disabled={!qrResult.url}
-                        aria-label="复制配对链接"
-                      >
-                        {copiedKey === "pairing-url" ? (
-                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                        )}
-                        复制配对链接
-                      </GabButton>
-
-                      {qrHasTtl && !qrExpired && qrRemaining !== null ? (
-                        <GabBadge
-                          size="sm"
-                          mono
-                          title="一次性配对码有效期"
-                        >
-                          剩余 {qrRemaining}s
-                        </GabBadge>
-                      ) : null}
-
-                      {qrExpired ? (
-                        <span role="status">
-                          <GabBadge size="sm" tone="warning">
-                            配对码已过期，请重新生成
-                          </GabBadge>
-                        </span>
-                      ) : null}
-                    </div>
-                  </div>
-                </div>
-              ) : null}
             </div>
-          </OpticalCollapse>
+          ) : null}
         </div>
-      </SectionGroup>
+        <ScrollEdgeFade
+          targetRef={bodyScrollRef}
+          topHeight={24}
+          bottomHeight={36}
+        />
+      </div>
+
+      {/* SSOT 配对二维码弹窗 */}
+      <RemotePairingQrModal
+        open={qrModalOpen}
+        mode={pairMode}
+        targetEndpoint={qrTargetEndpoint}
+        withPairingCode={withPairingCode}
+        loading={qrLoading}
+        result={qrResult}
+        expiresAt={qrExpiresAt}
+        error={qrError}
+        onClose={handleCloseQrModal}
+        onRegenerate={handleRegenerateQr}
+        onCopyText={(text, label) => void handleCopyText(text, label)}
+      />
     </div>
   );
 }

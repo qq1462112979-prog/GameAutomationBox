@@ -103,7 +103,7 @@ class SystemTrayService:
     # ------------------------------------------------------------------
     def compute_tray_snapshot(self) -> Dict[str, Any]:
         """聚合当前后端执行态、队列进度、关机倒计时与远程状态，生成托盘状态与 Tooltip"""
-        from gab.services.remote_access import remote_auth_manager
+        from gab.services.remote_access import is_remote_listen_host, remote_auth_manager
         from gab.services.runner import runner_service
         from gab.services.scheduler import scheduler_service
 
@@ -114,7 +114,7 @@ class SystemTrayService:
         sched_states = scheduler_service.get_schedule_states() or {}
         shutdown_rem = scheduler_service.get_shutdown_remaining_seconds() or 0
         port = remote_auth_manager.runtime_port or config_manager.config.port or 8765
-        remote_open = remote_auth_manager.runtime_listen_host == "0.0.0.0"
+        remote_open = is_remote_listen_host(remote_auth_manager.runtime_listen_host)
 
         queue_running = bool(q_state.get("running"))
         running_count = len(task_items)
@@ -245,7 +245,9 @@ class SystemTrayService:
         from gab.services.remote_access import get_lan_addresses, remote_auth_manager
 
         port = remote_auth_manager.runtime_port or config_manager.config.port or 8765
-        custom_raw = (config_manager.config.remote.custom_remote_url or "").strip().rstrip("/")
+        rc = config_manager.config.remote
+        first_custom = rc.custom_remote_urls[0].url if (rc.custom_remote_urls) else rc.custom_remote_url
+        custom_raw = (first_custom or "").strip().rstrip("/")
         if custom_raw:
             if not custom_raw.startswith(("http://", "https://")):
                 custom_raw = f"http://{custom_raw}"

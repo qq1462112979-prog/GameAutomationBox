@@ -10,6 +10,7 @@ import {
 } from "react";
 import { Check } from "lucide-react";
 import { ApiError, openExternalUrl as apiOpenExternalUrl } from "../../api/client.js";
+import { isTauriShell } from "../../lib/tauri.js";
 
 /** Shared borderless solid tonal input classes (for raw inputs inside Optical prism shells). */
 export const GAB_INPUT_CLASS =
@@ -1120,42 +1121,36 @@ export function describeError(err: unknown, fallback?: string): string {
   return defaultFallback;
 }
 
-interface TauriOpenerHost {
-  __TAURI__?: {
-    opener?: {
-      openUrl?: (url: string) => Promise<void>;
-    };
-  };
-}
-
 /**
- * Opens an external URL using:
- * 1. Tauri native opener (`window.__TAURI__.opener.openUrl`) when available,
- * 2. GAB local backend `/api/system/open-url` endpoint when reachable,
- * 3. Browser `window.open(url, "_blank", "noopener,noreferrer")` fallback.
+ * Opens an external URL reliably across both Tauri desktop shell and browsers:
+ * 1. In Tauri desktop shell, dispatches to local backend `/api/system/open-url`
+ *    (WebView2 `window.open` has no OS browser handler and `withGlobalTauri` is false).
+ * 2. In standard browsers, calls `window.open(..., "_blank", "noopener,noreferrer")`
+ *    and falls back to `/api/system/open-url` if popup-blocked.
  */
 export async function openExternalUrl(url: string): Promise<void> {
   const trimmed = url.trim();
   if (!trimmed || typeof window === "undefined") return;
 
-  const tauriOpener = (window as unknown as TauriOpenerHost).__TAURI__?.opener?.openUrl;
-  if (typeof tauriOpener === "function") {
+  if (isTauriShell()) {
     try {
-      await tauriOpener(trimmed);
-      return;
+      const res = await apiOpenExternalUrl(trimmed);
+      if (res && res.success !== false) {
+        return;
+      }
     } catch {
-      // Fall through to backend/browser opener.
+      // Fall through to window.open fallback.
     }
+    window.open(trimmed, "_blank", "noopener,noreferrer");
+    return;
   }
+
+  const opened = window.open(trimmed, "_blank", "noopener,noreferrer");
+  if (opened) return;
 
   try {
-    const res = await apiOpenExternalUrl(trimmed);
-    if (res && res.success !== false) {
-      return;
-    }
+    await apiOpenExternalUrl(trimmed);
   } catch {
-    // Fall through to window.open.
+    // Nothing left to try when both popup and backend opener fail.
   }
-
-  window.open(trimmed, "_blank", "noopener,noreferrer");
 }

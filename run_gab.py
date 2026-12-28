@@ -264,8 +264,8 @@ def ensure_non_loopback_remote_pin(config_manager: "ConfigManager", listen_host:
 
 def main():
     parser = argparse.ArgumentParser(description="GameAutomationBox (GAB) 启动器")
-    parser.add_argument("--host", default=None, help="监听地址 (默认按远程访问配置决定 127.0.0.1 或 0.0.0.0)")
-    parser.add_argument("--port", type=int, default=8765, help="监听端口")
+    parser.add_argument("--host", default=None, help="监听地址 (默认按远程访问配置决定 127.0.0.1 / 0.0.0.0 / 指定网卡 IP)")
+    parser.add_argument("--port", type=int, default=None, help="监听端口 (默认读取配置 port，未配置时为 8765)")
     parser.add_argument("--no-browser", action="store_true", help="启动时不自动打开前端界面窗口")
     parser.add_argument("--tray", action="store_true", help="静默驻留系统托盘启动（不自动弹出前端界面窗口）")
     parser.add_argument("--no-tray", action="store_true", help="禁用系统托盘图标（调试或无桌面会话使用）")
@@ -309,6 +309,10 @@ def main():
                 mutex_acquired = True
                 break
 
+    from gab.core.config import config_manager
+
+    requested_port = args.port if (args.port is not None and 1024 <= args.port <= 65535) else (config_manager.config.port or 8765)
+
     # 3. 单实例互斥检查：若锁已被占用，智能区分同目录活跃服务 vs 残留/卡死/跨目录后端进程
     if not mutex_acquired:
         from gab.services.window_manager import window_manager
@@ -320,7 +324,7 @@ def main():
             BASE_DIR,
             target_sched_id,
             probe_host,
-            args.port,
+            requested_port,
             _open_window,
             no_browser=no_browser_flag,
         )
@@ -336,24 +340,28 @@ def main():
             sys.exit(1)
 
     try:
-        release_existing_port(args.port)
+        release_existing_port(requested_port)
 
-        from gab.core.config import config_manager
-        from gab.services.remote_access import remote_auth_manager, get_lan_addresses
+        from gab.services.remote_access import (
+            get_lan_addresses,
+            is_remote_listen_host,
+            remote_auth_manager,
+            resolve_configured_listen_host,
+        )
         from gab.services.tray_service import tray_service
         from gab.services.window_manager import window_manager
 
         if args.host:
             listen_host = args.host
         else:
-            listen_host = "0.0.0.0" if config_manager.config.remote.enabled else "127.0.0.1"
+            listen_host = resolve_configured_listen_host(config_manager.config.remote)
 
         ensure_non_loopback_remote_pin(config_manager, listen_host)
 
-        # 智能端口自愈：若 8765 仍被非 GAB 进程不可抗力占用，自动切换可用端口，杜绝崩溃
-        actual_port = find_available_port(listen_host, args.port)
-        if actual_port != args.port:
-            print(f"[GAB] 提示：端口 {args.port} 暂不可用，已智能自愈切换至端口 {actual_port}")
+        # 智能端口自愈：若配置端口被非 GAB 进程占用，自动切换可用端口，杜绝崩溃（不覆盖用户持久化的 config.port）
+        actual_port = find_available_port(listen_host, requested_port)
+        if actual_port != requested_port:
+            print(f"[GAB] 提示：端口 {requested_port} 暂不可用，已智能自愈切换至端口 {actual_port}")
 
         remote_auth_manager.set_runtime_binding(listen_host, actual_port)
         local_host = "127.0.0.1" if listen_host in ("0.0.0.0", "::", "") else listen_host
@@ -379,12 +387,16 @@ def main():
         print(f"  前端窗口: {'自动拉起控制台' if should_open_window else '静默驻留托盘 (按需唤起)'}")
         print(f"  监听绑定: {listen_host}:{actual_port}")
         print(f"  桌面入口: {url}")
-        if listen_host == "0.0.0.0":
-            addrs = get_lan_addresses()
-            for item in addrs[:3]:
-                print(f"  安卓入口 ({item['label']}): http://{item['ip']}:{actual_port}/m")
-            if config_manager.config.remote.custom_remote_url:
-                print(f"  远程入口 (自定义): {config_manager.config.remote.custom_remote_url.rstrip('/')}/m")
+        if is_remote_listen_host(listen_host):
+            if listen_host in ("0.0.0.0", "::"):
+                addrs = get_lan_addresses()
+                for item in addrs[:4]:
+                    print(f"  局域网/组网入口 ({item['label']}): http://{item['ip']}:{actual_port}  (移动端: /m)")
+            else:
+                print(f"  指定网卡入口: http://{listen_host}:{actual_port}  (移动端: /m)")
+            for ep in (config_manager.config.remote.custom_remote_urls or [])[:3]:
+                if ep.url:
+                    print(f"  自定义远程入口 ({ep.label}): {ep.url.rstrip('/')}")
         if target_sched_id:
             print(f"  定时唤醒: 将在服务就绪后自动执行计划 (ID: {target_sched_id})")
         print("=" * 68)

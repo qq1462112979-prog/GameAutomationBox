@@ -17,7 +17,12 @@ from gab.core.win_utils import (
     get_resource_root,
     is_user_admin,
 )
-from gab.services.remote_access import require_local_request
+from gab.services.remote_access import (
+    is_remote_listen_host,
+    remote_auth_manager,
+    require_local_request,
+    resolve_configured_listen_host,
+)
 from gab.services.runner import runner_service
 from gab.services.scheduler import scheduler_service
 from gab.services.self_updater import self_updater_service
@@ -57,32 +62,46 @@ def _sanitized_config_dump() -> Dict[str, Any]:
     rc = config_manager.config.remote
     cfg_data["remote"] = {
         "enabled": rc.enabled,
+        "listen_host": rc.listen_host,
         "require_pin": rc.require_pin,
         "has_pin": bool((rc.pin_code or "").strip()),
+        "server_id": rc.server_id,
+        "server_name": rc.server_name,
         "custom_remote_url": rc.custom_remote_url,
+        "custom_remote_urls": [item.model_dump() for item in (rc.custom_remote_urls or [])],
         "token_ttl_hours": rc.token_ttl_hours,
+        "allow_mobile_app_cors": rc.allow_mobile_app_cors,
+        "cors_allowed_origins": list(rc.cors_allowed_origins or []),
     }
     return cfg_data
 
 
-def _validate_github_external_url(raw_url: str) -> str:
-    """仅允许打开合法的 https://github.com/<owner>/<repo>... 页面地址"""
+def _validate_external_url(raw_url: str) -> str:
+    """允许在本机默认浏览器打开合法的 http/https 链接，严禁 file/javascript/data 等危险协议"""
     url = (raw_url or "").strip()
     if not url or any(ch.isspace() or ord(ch) < 32 for ch in url):
-        raise HTTPException(status_code=400, detail="无效的 GitHub 页面地址")
-    parsed = urlparse(url)
-    if parsed.scheme.lower() != "https" or parsed.netloc.lower() != "github.com":
-        raise HTTPException(status_code=400, detail="仅允许跳转到 https://github.com 页面")
-    parts = [p for p in parsed.path.split("/") if p]
-    if len(parts) < 2:
-        raise HTTPException(status_code=400, detail="GitHub 地址缺少仓库路径 (owner/repo)")
+        raise HTTPException(status_code=400, detail="无效的外部链接地址")
+    try:
+        parsed = urlparse(url)
+        _ = parsed.port
+    except ValueError:
+        raise HTTPException(status_code=400, detail="无效的外部链接端口")
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        raise HTTPException(status_code=400, detail="仅允许打开合法的 http:// 或 https:// 链接")
+    if parsed.username is not None or parsed.password is not None:
+        raise HTTPException(status_code=400, detail="不支持携带内嵌凭据的链接")
     return url
 
 
 @router.get("/api/system/instance-info")
 def get_instance_info():
-    """返回当前 GAB 后端进程的身份与工作目录信息，用于单实例探测与残留进程识别"""
+    """返回当前 GAB 后端进程的身份、工作目录与真实监听端口状态，用于单实例探测与控制台状态展示"""
     web_index = get_resource_root() / "gab" / "web" / "index.html"
+    rc = config_manager.config.remote
+    configured_port = config_manager.config.port or 8765
+    runtime_port = remote_auth_manager.runtime_port or configured_port
+    runtime_host = remote_auth_manager.runtime_listen_host
+    configured_host = resolve_configured_listen_host(rc)
     return {
         "pid": os.getpid(),
         "base_dir": str(get_app_base_dir()),
@@ -90,6 +109,13 @@ def get_instance_info():
         "web_exists": web_index.is_file(),
         "running_tools_count": runner_service.get_running_tasks_count(),
         "queue_running": bool(scheduler_service.get_queue_state().get("running")),
+        "runtime_listen_host": runtime_host,
+        "runtime_port": runtime_port,
+        "configured_listen_host": configured_host,
+        "configured_port": configured_port,
+        "remote_enabled": rc.enabled,
+        "remote_listening": is_remote_listen_host(runtime_host),
+        "needs_restart": (runtime_host != configured_host) or (runtime_port != configured_port),
     }
 
 
@@ -124,10 +150,10 @@ def poll_realtime_events():
 
 @router.post("/api/system/open-url", dependencies=[Depends(require_local_request)])
 def open_external_url(req: OpenExternalUrlRequest):
-    """在本机系统默认浏览器中打开受信任的 GitHub 页面"""
+    """在本机系统默认浏览器中打开合法的 http/https 外部链接"""
     import gab.api.server as server_mod
 
-    target_url = _validate_github_external_url(req.url)
+    target_url = _validate_external_url(req.url)
     try:
         opened = server_mod.webbrowser.open(target_url, new=2)
         if not opened and os.name == "nt":

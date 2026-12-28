@@ -179,3 +179,17 @@ export {
   wsBridge,
   type WsBridgeOptions,
 } from "./wsBridge.js";
+
+export {
+  applyRemoteInfoPatch,
+  ensureRemoteInfoLoaded,
+  getRemoteInfoSnapshot,
+  refreshRemoteInfo,
+  remoteInfoStore,
+  resetRemoteInfoStore,
+  subscribeRemoteInfo,
+  useRemoteInfoSelector,
+  useRemoteInfoState,
+  type RefreshRemoteInfoOptions,
+  type RemoteInfoStoreState,
+} from "./remoteInfoStore.js";

@@ -28,24 +28,44 @@ def restart_backend_process(
     popen_fn: Callable[..., Any] = subprocess.Popen,
     shutdown_fn: Callable[..., None] = request_graceful_shutdown,
 ) -> Dict[str, Any]:
-    """平滑重启 GAB 后端服务（保持静默驻留托盘，不额外弹出前端窗口）"""
-    from gab.services.remote_access import remote_auth_manager
+    """平滑重启 GAB 后端服务（应用最新配置的 host 与 port，保持静默驻留托盘）"""
+    from gab.services.remote_access import remote_auth_manager, resolve_configured_listen_host
     from gab.services.runner import runner_service
 
     base_dir = get_app_base_dir()
-    port = remote_auth_manager.runtime_port or config_manager.config.port or 8765
-    launch_args = ["--port", str(port), "--tray", "--silent", "--wait-pid", str(os.getpid())]
+    current_port = remote_auth_manager.runtime_port or config_manager.config.port or 8765
+    target_port = config_manager.config.port or current_port or 8765
+    target_host = resolve_configured_listen_host(config_manager.config.remote)
+
+    launch_args = [
+        "--host",
+        target_host,
+        "--port",
+        str(target_port),
+        "--tray",
+        "--silent",
+        "--wait-pid",
+        str(os.getpid()),
+    ]
     if not is_user_admin():
         launch_args.append("--no-elevate")
 
     target_exe, cmd_args = build_self_launch_command(launch_args, prefer_windowless=True)
     try:
-        runner_service.emit_system_log(f"[{source_label}] 正在平滑重启 GAB 后台服务...")
+        runner_service.emit_system_log(
+            f"[{source_label}] 正在平滑重启 GAB 后台服务 (目标绑定: {target_host}:{target_port})..."
+        )
         popen_fn([target_exe, *cmd_args], cwd=str(base_dir), creationflags=DETACHED_FLAGS, close_fds=True)
         if stop_tray_fn is not None:
             stop_tray_fn()
         shutdown_fn(delay_sec=0.25, force_fallback_sec=2.0)
-        return {"success": True, "message": "后台服务正在平滑重启..."}
+        return {
+            "success": True,
+            "message": "后台服务正在平滑重启...",
+            "target_port": target_port,
+            "target_host": target_host,
+            "port_changed": target_port != current_port,
+        }
     except Exception as e:
         return {"success": False, "error": f"重启服务失败: {e}"}
 
