@@ -145,6 +145,22 @@
             "title": "Author",
             "type": "string"
           },
+          "cli_options": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Cli Options",
+            "type": "array"
+          },
+          "cli_presets": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Cli Presets",
+            "type": "array"
+          },
           "delete_action": {
             "title": "Delete Action",
             "type": "string"
@@ -320,6 +336,11 @@
       },
       "BlackboxProfileCaptureRequest": {
         "properties": {
+          "auxiliary": {
+            "default": false,
+            "title": "Auxiliary",
+            "type": "boolean"
+          },
           "rel_paths": {
             "items": {
               "type": "string"
@@ -798,6 +819,228 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HistoryCalendarDayModel": {
+        "properties": {
+          "abnormal": {
+            "default": 0,
+            "title": "Abnormal",
+            "type": "integer"
+          },
+          "completed": {
+            "default": 0,
+            "title": "Completed",
+            "type": "integer"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "failed": {
+            "default": 0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "running": {
+            "default": 0,
+            "title": "Running",
+            "type": "integer"
+          },
+          "stuck": {
+            "default": 0,
+            "title": "Stuck",
+            "type": "integer"
+          },
+          "terminated": {
+            "default": 0,
+            "title": "Terminated",
+            "type": "integer"
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_duration_seconds": {
+            "default": 0.0,
+            "title": "Total Duration Seconds",
+            "type": "number"
+          },
+          "unique_processes": {
+            "default": 0,
+            "title": "Unique Processes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date"
+        ],
+        "title": "HistoryCalendarDayModel",
+        "type": "object"
+      },
+      "HistoryCalendarResponse": {
+        "properties": {
+          "available_months": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Available Months",
+            "type": "array"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryCalendarDayModel"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "success": {
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/HistoryCalendarSummaryModel"
+          },
+          "today": {
+            "title": "Today",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "today",
+          "summary"
+        ],
+        "title": "HistoryCalendarResponse",
+        "type": "object"
+      },
+      "HistoryCalendarSummaryModel": {
+        "properties": {
+          "abnormal": {
+            "default": 0,
+            "title": "Abnormal",
+            "type": "integer"
+          },
+          "active_days": {
+            "default": 0,
+            "title": "Active Days",
+            "type": "integer"
+          },
+          "avg_daily_duration_seconds": {
+            "default": 0.0,
+            "title": "Avg Daily Duration Seconds",
+            "type": "number"
+          },
+          "completed": {
+            "default": 0,
+            "title": "Completed",
+            "type": "integer"
+          },
+          "current_streak_days": {
+            "default": 0,
+            "title": "Current Streak Days",
+            "type": "integer"
+          },
+          "failed": {
+            "default": 0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "longest_streak_days": {
+            "default": 0,
+            "title": "Longest Streak Days",
+            "type": "integer"
+          },
+          "max_daily_runs": {
+            "default": 0,
+            "title": "Max Daily Runs",
+            "type": "integer"
+          },
+          "running": {
+            "default": 0,
+            "title": "Running",
+            "type": "integer"
+          },
+          "stuck": {
+            "default": 0,
+            "title": "Stuck",
+            "type": "integer"
+          },
+          "success_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Success Rate"
+          },
+          "terminated": {
+            "default": 0,
+            "title": "Terminated",
+            "type": "integer"
+          },
+          "total_duration_seconds": {
+            "default": 0.0,
+            "title": "Total Duration Seconds",
+            "type": "number"
+          },
+          "total_runs": {
+            "default": 0,
+            "title": "Total Runs",
+            "type": "integer"
+          }
+        },
+        "title": "HistoryCalendarSummaryModel",
+        "type": "object"
+      },
+      "HistoryCalendarYearResponse": {
+        "properties": {
+          "available_years": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Available Years",
+            "type": "array"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryCalendarDayModel"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "success": {
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/HistoryCalendarSummaryModel"
+          },
+          "today": {
+            "title": "Today",
+            "type": "string"
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "today",
+          "summary"
+        ],
+        "title": "HistoryCalendarYearResponse",
+        "type": "object"
+      },
       "HistoryLogResponse": {
         "properties": {
           "command_line": {
@@ -880,6 +1123,52 @@
           "run_id"
         ],
         "title": "HistoryLogResponse",
+        "type": "object"
+      },
+      "HistoryQueryResponse": {
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "month": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month"
+          },
+          "records": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "success": {
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "title": "HistoryQueryResponse",
         "type": "object"
       },
       "InspectCliRequest": {
@@ -2276,7 +2565,7 @@
         "properties": {
           "apply_scope": {
             "default": "automation_only",
-            "description": "生效范围: off(关闭) | automation_only(仅任务自动拉起时) | always(含手动点击启动)",
+            "description": "窗口控制开关: off(关闭) | automation_only(仅脚本任务自动拉起时生效；手动启动单个游戏永不生效，历史值 always 自动收敛为 automation_only)",
             "title": "Apply Scope",
             "type": "string"
           },
@@ -2408,7 +2697,7 @@
   },
   "info": {
     "title": "GameAutomationBox (GAB)",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -3236,6 +3525,317 @@
         "summary": "Launch Game Entry"
       }
     },
+    "/api/history": {
+      "get": {
+        "description": "按单日或月份筛选运行历史记录明细",
+        "operationId": "query_history_records_api_history_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Month"
+            }
+          },
+          {
+            "in": "query",
+            "name": "game_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Game Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tool_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tool Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryQueryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Query History Records"
+      }
+    },
+    "/api/history/calendar": {
+      "get": {
+        "description": "获取指定自然月（默认本月）的运行历史日历聚合统计",
+        "operationId": "get_history_calendar_api_history_calendar_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Month"
+            }
+          },
+          {
+            "in": "query",
+            "name": "game_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Game Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tool_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tool Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryCalendarResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get History Calendar"
+      }
+    },
+    "/api/history/calendar/year": {
+      "get": {
+        "description": "获取指定自然年（默认本年）的运行历史年度聚合统计",
+        "operationId": "get_history_calendar_year_api_history_calendar_year_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year"
+            }
+          },
+          {
+            "in": "query",
+            "name": "game_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Game Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tool_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tool Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryCalendarYearResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get History Calendar Year"
+      }
+    },
     "/api/history/{run_id}/log": {
       "get": {
         "description": "获取指定运行记录留档的有界终端监控日志（默认读取尾部 256KB，按 UTF-8 字符边界安全截断）",
@@ -3683,9 +4283,20 @@
           {
             "in": "query",
             "name": "key",
-            "required": true,
+            "required": false,
             "schema": {
+              "default": "",
               "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Path",
               "type": "string"
             }
           }

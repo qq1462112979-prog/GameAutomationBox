@@ -342,6 +342,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Query History Records
+         * @description 按单日或月份筛选运行历史记录明细
+         */
+        get: operations["query_history_records_api_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/history/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get History Calendar
+         * @description 获取指定自然月（默认本月）的运行历史日历聚合统计
+         */
+        get: operations["get_history_calendar_api_history_calendar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/history/calendar/year": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get History Calendar Year
+         * @description 获取指定自然年（默认本年）的运行历史年度聚合统计
+         */
+        get: operations["get_history_calendar_year_api_history_calendar_year_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/history/{run_id}/log": {
         parameters: {
             query?: never;
@@ -1933,6 +1993,14 @@ export interface components {
             adapter_id: string;
             /** Author */
             author: string;
+            /** Cli Options */
+            cli_options?: {
+                [key: string]: unknown;
+            }[];
+            /** Cli Presets */
+            cli_presets?: {
+                [key: string]: unknown;
+            }[];
             /** Delete Action */
             delete_action: string;
             /** Description */
@@ -1989,6 +2057,11 @@ export interface components {
         };
         /** BlackboxProfileCaptureRequest */
         BlackboxProfileCaptureRequest: {
+            /**
+             * Auxiliary
+             * @default false
+             */
+            auxiliary: boolean;
             /** Rel Paths */
             rel_paths?: string[];
         };
@@ -2303,6 +2376,160 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HistoryCalendarDayModel */
+        HistoryCalendarDayModel: {
+            /**
+             * Abnormal
+             * @default 0
+             */
+            abnormal: number;
+            /**
+             * Completed
+             * @default 0
+             */
+            completed: number;
+            /** Date */
+            date: string;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Running
+             * @default 0
+             */
+            running: number;
+            /**
+             * Stuck
+             * @default 0
+             */
+            stuck: number;
+            /**
+             * Terminated
+             * @default 0
+             */
+            terminated: number;
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Total Duration Seconds
+             * @default 0
+             */
+            total_duration_seconds: number;
+            /**
+             * Unique Processes
+             * @default 0
+             */
+            unique_processes: number;
+        };
+        /** HistoryCalendarResponse */
+        HistoryCalendarResponse: {
+            /** Available Months */
+            available_months?: string[];
+            /** Days */
+            days?: components["schemas"]["HistoryCalendarDayModel"][];
+            /** Month */
+            month: string;
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            summary: components["schemas"]["HistoryCalendarSummaryModel"];
+            /** Today */
+            today: string;
+        };
+        /** HistoryCalendarSummaryModel */
+        HistoryCalendarSummaryModel: {
+            /**
+             * Abnormal
+             * @default 0
+             */
+            abnormal: number;
+            /**
+             * Active Days
+             * @default 0
+             */
+            active_days: number;
+            /**
+             * Avg Daily Duration Seconds
+             * @default 0
+             */
+            avg_daily_duration_seconds: number;
+            /**
+             * Completed
+             * @default 0
+             */
+            completed: number;
+            /**
+             * Current Streak Days
+             * @default 0
+             */
+            current_streak_days: number;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Longest Streak Days
+             * @default 0
+             */
+            longest_streak_days: number;
+            /**
+             * Max Daily Runs
+             * @default 0
+             */
+            max_daily_runs: number;
+            /**
+             * Running
+             * @default 0
+             */
+            running: number;
+            /**
+             * Stuck
+             * @default 0
+             */
+            stuck: number;
+            /** Success Rate */
+            success_rate?: number | null;
+            /**
+             * Terminated
+             * @default 0
+             */
+            terminated: number;
+            /**
+             * Total Duration Seconds
+             * @default 0
+             */
+            total_duration_seconds: number;
+            /**
+             * Total Runs
+             * @default 0
+             */
+            total_runs: number;
+        };
+        /** HistoryCalendarYearResponse */
+        HistoryCalendarYearResponse: {
+            /** Available Years */
+            available_years?: number[];
+            /** Days */
+            days?: components["schemas"]["HistoryCalendarDayModel"][];
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            summary: components["schemas"]["HistoryCalendarSummaryModel"];
+            /** Today */
+            today: string;
+            /** Year */
+            year: number;
+        };
         /** HistoryLogResponse */
         HistoryLogResponse: {
             /**
@@ -2366,6 +2593,27 @@ export interface components {
              * @default false
              */
             truncated: boolean;
+        };
+        /** HistoryQueryResponse */
+        HistoryQueryResponse: {
+            /** Date */
+            date?: string | null;
+            /** Month */
+            month?: string | null;
+            /** Records */
+            records?: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
         };
         /** InspectCliRequest */
         InspectCliRequest: {
@@ -3247,7 +3495,7 @@ export interface components {
         WindowControlConfig: {
             /**
              * Apply Scope
-             * @description 生效范围: off(关闭) | automation_only(仅任务自动拉起时) | always(含手动点击启动)
+             * @description 窗口控制开关: off(关闭) | automation_only(仅脚本任务自动拉起时生效；手动启动单个游戏永不生效，历史值 always 自动收敛为 automation_only)
              * @default automation_only
              */
             apply_scope: string;
@@ -3962,6 +4210,110 @@ export interface operations {
             };
         };
     };
+    query_history_records_api_history_get: {
+        parameters: {
+            query?: {
+                date?: string | null;
+                month?: string | null;
+                game_id?: string | null;
+                tool_id?: string | null;
+                status?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryQueryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_history_calendar_api_history_calendar_get: {
+        parameters: {
+            query?: {
+                month?: string | null;
+                game_id?: string | null;
+                tool_id?: string | null;
+                status?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryCalendarResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_history_calendar_year_api_history_calendar_year_get: {
+        parameters: {
+            query?: {
+                year?: number | null;
+                game_id?: string | null;
+                tool_id?: string | null;
+                status?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryCalendarYearResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_history_task_log_api_history__run_id__log_get: {
         parameters: {
             query?: {
@@ -4278,8 +4630,9 @@ export interface operations {
     };
     read_process_config_file_slot_api_processes__process_id__config_file_get: {
         parameters: {
-            query: {
-                key: string;
+            query?: {
+                key?: string;
+                path?: string;
             };
             header?: never;
             path: {

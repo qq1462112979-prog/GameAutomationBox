@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Optional, Set, Tupl
 import threading
 
 from gab.core.io_utils import write_text_atomic
+from gab.services.history_store import HistoryStore, ProcessLookup
 from gab.core.win_utils import get_app_base_dir, get_local_tools_dir, resolve_tool_root_dir
 from gab.core.models import (
     GABSystemConfig,
@@ -57,6 +58,10 @@ class ConfigManager:
         get_local_tools_dir().mkdir(parents=True, exist_ok=True)
         LOGS_DIR.mkdir(parents=True, exist_ok=True)
         REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+        self._history_store = HistoryStore(
+            history_dir_getter=lambda: HISTORY_FILE.parent / "history",
+            hot_file_getter=lambda: HISTORY_FILE,
+        )
         self.config: GABSystemConfig = self._load_or_create_default()
 
     def _create_default_config(self) -> GABSystemConfig:
@@ -736,19 +741,101 @@ class ConfigManager:
 
     def add_history_record(self, record: TaskRunRecord):
         with self._lock:
+            record_dict = record.model_dump()
             items = self.load_history(limit=200)
             updated = False
             for i, item in enumerate(items):
                 if item.get("run_id") == record.run_id:
-                    items[i] = record.model_dump()
+                    items[i] = record_dict
                     updated = True
                     break
             if not updated:
-                items.insert(0, record.model_dump())
+                items.insert(0, record_dict)
             write_text_atomic(
                 HISTORY_FILE,
                 json.dumps(items[:200], ensure_ascii=False, indent=2),
             )
+            self._history_store.upsert_record(record_dict)
+
+    def _build_process_attribution_lookup(self) -> ProcessLookup:
+        """构建 process_id -> (game_id, game_name, managed_tool_id) 映射供历史聚合回补"""
+        with self._lock:
+            games_by_id = {g.id: g.name for g in self.config.games}
+            tools_by_id = {t.id: t for t in self.config.tools}
+            lookup: ProcessLookup = {}
+            for proc in self.config.processes:
+                parent_tool = tools_by_id.get(proc.tool_id)
+                game_id = parent_tool.game_id if parent_tool else ""
+                game_name = games_by_id.get(game_id, "") if game_id else ""
+                managed_tool_id = parent_tool.id if parent_tool else proc.tool_id
+                lookup[proc.id] = (game_id, game_name, managed_tool_id)
+            return lookup
+
+    def find_history_record(self, run_id: str) -> Optional[dict]:
+        """先查热列表（兼容现有单测 mock），未命中再跨按月归档分片检索"""
+        hot_items = self.load_history(limit=200)
+        for item in hot_items:
+            if item.get("run_id") == run_id:
+                return item
+        return self._history_store.find_by_run_id(run_id)
+
+    def get_history_calendar(
+        self,
+        month: Optional[str] = None,
+        game_id: Optional[str] = None,
+        tool_id: Optional[str] = None,
+        status: Optional[str] = None,
+        active_run_ids: Optional[Set[str]] = None,
+    ) -> dict:
+        lookup = self._build_process_attribution_lookup()
+        return self._history_store.build_calendar_stats(
+            month=month,
+            game_id=game_id,
+            tool_id=tool_id,
+            status=status,
+            process_lookup=lookup,
+            active_run_ids=active_run_ids,
+        )
+
+    def get_history_calendar_year(
+        self,
+        year: Optional[int] = None,
+        game_id: Optional[str] = None,
+        tool_id: Optional[str] = None,
+        status: Optional[str] = None,
+        active_run_ids: Optional[Set[str]] = None,
+    ) -> dict:
+        lookup = self._build_process_attribution_lookup()
+        return self._history_store.build_year_calendar_stats(
+            year=year,
+            game_id=game_id,
+            tool_id=tool_id,
+            status=status,
+            process_lookup=lookup,
+            active_run_ids=active_run_ids,
+        )
+
+    def query_history_records(
+        self,
+        date_str: Optional[str] = None,
+        month: Optional[str] = None,
+        game_id: Optional[str] = None,
+        tool_id: Optional[str] = None,
+        status: Optional[str] = None,
+        limit: int = 100,
+        active_run_ids: Optional[Set[str]] = None,
+    ) -> List[dict]:
+        lookup = self._build_process_attribution_lookup()
+        return self._history_store.query_records(
+            date_str=date_str,
+            month=month,
+            game_id=game_id,
+            tool_id=tool_id,
+            status=status,
+            limit=limit,
+            process_lookup=lookup,
+            active_run_ids=active_run_ids,
+        )
 
     def load_anomalies(self, limit: int = 50) -> List[dict]:
         with self._lock:

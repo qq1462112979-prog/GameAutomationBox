@@ -33,7 +33,7 @@
 * `GET /api/system/self-update/check`、`GET /api/system/self-update/status`、`POST /api/system/self-update/apply`。
 * `POST /api/settings`、`GET /api/window/monitors`。
 * `GET /api/system/game-processes`、`POST /api/system/kill-process`、`POST /api/system/kill-all-games`。
-* `POST /api/logs/clear`、`POST /api/anomalies/clear`、`GET /api/history/{run_id}/log`、`POST /api/history/{run_id}/open-file`、`POST /api/dialog/pick`。
+* `POST /api/logs/clear`、`POST /api/anomalies/clear`、`GET /api/history/calendar`（按月日历聚合统计，支持 `month`/`game_id`/`tool_id`/`status=abnormal`）、`GET /api/history/calendar/year`（按年日历聚合统计，支持 `year`/`game_id`/`tool_id`/`status=abnormal`）、`GET /api/history`（按单日/月份筛选历史明细）、`GET /api/history/{run_id}/log`（跨热缓存与按月归档分片检索）、`POST /api/history/{run_id}/open-file`、`POST /api/dialog/pick`。
 
 ### 游戏与模拟器（`games.py`）
 

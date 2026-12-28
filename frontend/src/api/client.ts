@@ -18,9 +18,14 @@ import type {
   GameProcessItem,
   GameProcessesPayload,
   GetGameProcessesOptions,
+  GetHistoryCalendarOptions,
+  GetHistoryCalendarYearOptions,
   GetHistoryLogOptions,
   GlobalPresetSettings,
+  HistoryCalendarResponse,
+  HistoryCalendarYearResponse,
   HistoryLogResponse,
+  HistoryQueryResponse,
   LaunchGameResponse,
   LocalDiscoveryImportItem,
   LocalDiscoveryImportResponse,
@@ -34,6 +39,7 @@ import type {
   ProbeEmulatorWindowResponse,
   ProbePcLaunchResponse,
   ProbeProcessesResponse,
+  QueryHistoryOptions,
   RemoteAuthStatus,
   RemoteConfigPayload,
   RemoteInfoResponse,
@@ -101,9 +107,14 @@ export type {
   GameProcessesPayload,
   GameProcessesResponse,
   GetGameProcessesOptions,
+  GetHistoryCalendarOptions,
+  GetHistoryCalendarYearOptions,
   GetHistoryLogOptions,
   GlobalPresetSettings,
+  HistoryCalendarResponse,
+  HistoryCalendarYearResponse,
   HistoryLogResponse,
+  HistoryQueryResponse,
   LaunchGameResponse,
   LocalDiscoveryImportItem,
   LocalDiscoveryImportResponse,
@@ -118,6 +129,7 @@ export type {
   ProbeEmulatorWindowResponse,
   ProbePcLaunchResponse,
   ProbeProcessesResponse,
+  QueryHistoryOptions,
   RemoteAuthStatus,
   RemoteConfigPayload,
   RemoteEndpointItem,
@@ -498,6 +510,56 @@ export function stopActiveSchedule(scheduleId: string): Promise<SimpleActionResp
 
 export function clearAllAnomalies(): Promise<SimpleActionResponse> {
   return apiPost<SimpleActionResponse>("/api/anomalies/clear");
+}
+
+export function getHistoryCalendar(
+  opts?: GetHistoryCalendarOptions
+): Promise<HistoryCalendarResponse> {
+  const qs = buildQueryString([
+    ["month", opts?.month],
+    ["game_id", opts?.gameId],
+    ["tool_id", opts?.toolId],
+    ["status", opts?.status],
+  ]);
+  const path = `/api/history/calendar${qs}` as GetApiPathWithQuery;
+  return apiGet<HistoryCalendarResponse>(
+    path,
+    opts?.signal ? { signal: opts.signal } : undefined
+  );
+}
+
+export function getHistoryCalendarYear(
+  opts?: GetHistoryCalendarYearOptions
+): Promise<HistoryCalendarYearResponse> {
+  const qs = buildQueryString([
+    ["year", opts?.year],
+    ["game_id", opts?.gameId],
+    ["tool_id", opts?.toolId],
+    ["status", opts?.status],
+  ]);
+  const path = `/api/history/calendar/year${qs}` as GetApiPathWithQuery;
+  return apiGet<HistoryCalendarYearResponse>(
+    path,
+    opts?.signal ? { signal: opts.signal } : undefined
+  );
+}
+
+export function queryHistoryRecords(
+  opts?: QueryHistoryOptions
+): Promise<HistoryQueryResponse> {
+  const qs = buildQueryString([
+    ["date", opts?.date],
+    ["month", opts?.month],
+    ["game_id", opts?.gameId],
+    ["tool_id", opts?.toolId],
+    ["status", opts?.status],
+    ["limit", opts?.limit],
+  ]);
+  const path = `/api/history${qs}` as GetApiPathWithQuery;
+  return apiGet<HistoryQueryResponse>(
+    path,
+    opts?.signal ? { signal: opts.signal } : undefined
+  );
 }
 
 export function getHistoryLog(

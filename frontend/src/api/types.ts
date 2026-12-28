@@ -221,13 +221,102 @@ export interface RunHistoryRecord {
   run_id: string;
   tool_id?: string;
   tool_name: string;
+  game_id?: string | null;
+  game_name?: string | null;
+  managed_tool_id?: string | null;
   start_time?: string;
   end_time?: string;
   status: string;
+  effective_status?: string;
   duration_seconds?: number;
   trigger_source?: string;
   exit_code?: number | null;
+  command_line?: string;
+  log_file?: string;
+  anomaly_id?: string | null;
   summary?: string;
+}
+
+export interface HistoryCalendarDay {
+  date: string;
+  total: number;
+  completed: number;
+  failed: number;
+  stuck: number;
+  terminated: number;
+  running: number;
+  abnormal: number;
+  total_duration_seconds: number;
+  unique_processes: number;
+}
+
+export interface HistoryCalendarSummary {
+  total_runs: number;
+  active_days: number;
+  completed: number;
+  failed: number;
+  stuck: number;
+  terminated: number;
+  running: number;
+  abnormal: number;
+  success_rate: number | null;
+  total_duration_seconds: number;
+  avg_daily_duration_seconds: number;
+  max_daily_runs: number;
+  longest_streak_days: number;
+  current_streak_days: number;
+}
+
+export interface HistoryCalendarResponse {
+  success: boolean;
+  month: string;
+  today: string;
+  available_months: string[];
+  summary: HistoryCalendarSummary;
+  days: HistoryCalendarDay[];
+}
+
+export interface HistoryCalendarYearResponse {
+  success: boolean;
+  year: number;
+  today: string;
+  available_years: number[];
+  summary: HistoryCalendarSummary;
+  days: HistoryCalendarDay[];
+}
+
+export interface GetHistoryCalendarOptions {
+  month?: string;
+  gameId?: string;
+  toolId?: string;
+  status?: string;
+  signal?: AbortSignal;
+}
+
+export interface GetHistoryCalendarYearOptions {
+  year?: number;
+  gameId?: string;
+  toolId?: string;
+  status?: string;
+  signal?: AbortSignal;
+}
+
+export interface HistoryQueryResponse {
+  success: boolean;
+  date?: string | null;
+  month?: string | null;
+  total: number;
+  records: RunHistoryRecord[];
+}
+
+export interface QueryHistoryOptions {
+  date?: string;
+  month?: string;
+  gameId?: string;
+  toolId?: string;
+  status?: string;
+  limit?: number;
+  signal?: AbortSignal;
 }
 
 export interface HistoryLogResponse {

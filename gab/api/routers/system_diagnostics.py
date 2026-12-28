@@ -3,7 +3,7 @@
 
 import asyncio
 import os
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -239,6 +239,146 @@ def clear_anomaly_reports():
     return {"success": True}
 
 
+class HistoryCalendarDayModel(BaseModel):
+    date: str
+    total: int = 0
+    completed: int = 0
+    failed: int = 0
+    stuck: int = 0
+    terminated: int = 0
+    running: int = 0
+    abnormal: int = 0
+    total_duration_seconds: float = 0.0
+    unique_processes: int = 0
+
+
+class HistoryCalendarSummaryModel(BaseModel):
+    total_runs: int = 0
+    active_days: int = 0
+    completed: int = 0
+    failed: int = 0
+    stuck: int = 0
+    terminated: int = 0
+    running: int = 0
+    abnormal: int = 0
+    success_rate: Optional[float] = None
+    total_duration_seconds: float = 0.0
+    avg_daily_duration_seconds: float = 0.0
+    max_daily_runs: int = 0
+    longest_streak_days: int = 0
+    current_streak_days: int = 0
+
+
+class HistoryCalendarResponse(BaseModel):
+    success: bool = True
+    month: str
+    today: str
+    available_months: List[str] = Field(default_factory=list)
+    summary: HistoryCalendarSummaryModel
+    days: List[HistoryCalendarDayModel] = Field(default_factory=list)
+
+
+class HistoryCalendarYearResponse(BaseModel):
+    success: bool = True
+    year: int
+    today: str
+    available_years: List[int] = Field(default_factory=list)
+    summary: HistoryCalendarSummaryModel
+    days: List[HistoryCalendarDayModel] = Field(default_factory=list)
+
+
+class HistoryQueryResponse(BaseModel):
+    success: bool = True
+    date: Optional[str] = None
+    month: Optional[str] = None
+    total: int = 0
+    records: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+def _get_active_run_ids() -> Set[str]:
+    """获取当前 runner 真实活跃执行中的 run_id 集合"""
+    active_ids: Set[str] = set()
+    active_contexts = getattr(runner_service, "active_contexts", None)
+    if isinstance(active_contexts, dict):
+        for ctx in list(active_contexts.values()):
+            run_rec = getattr(ctx, "run_record", None)
+            rid = getattr(run_rec, "run_id", None)
+            if isinstance(rid, str) and rid:
+                active_ids.add(rid)
+    return active_ids
+
+
+@router.get("/api/history/calendar", response_model=HistoryCalendarResponse)
+def get_history_calendar(
+    month: Optional[str] = None,
+    game_id: Optional[str] = None,
+    tool_id: Optional[str] = None,
+    status: Optional[str] = None,
+):
+    """获取指定自然月（默认本月）的运行历史日历聚合统计"""
+    try:
+        return config_manager.get_history_calendar(
+            month=month,
+            game_id=(game_id or None),
+            tool_id=(tool_id or None),
+            status=(status or None),
+            active_run_ids=_get_active_run_ids(),
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/api/history/calendar/year", response_model=HistoryCalendarYearResponse)
+def get_history_calendar_year(
+    year: Optional[int] = None,
+    game_id: Optional[str] = None,
+    tool_id: Optional[str] = None,
+    status: Optional[str] = None,
+):
+    """获取指定自然年（默认本年）的运行历史年度聚合统计"""
+    try:
+        return config_manager.get_history_calendar_year(
+            year=year,
+            game_id=(game_id or None),
+            tool_id=(tool_id or None),
+            status=(status or None),
+            active_run_ids=_get_active_run_ids(),
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/api/history", response_model=HistoryQueryResponse)
+def query_history_records(
+    date: Optional[str] = None,
+    month: Optional[str] = None,
+    game_id: Optional[str] = None,
+    tool_id: Optional[str] = None,
+    status: Optional[str] = None,
+    limit: int = 100,
+):
+    """按单日或月份筛选运行历史记录明细"""
+    try:
+        records = config_manager.query_history_records(
+            date_str=(date or None),
+            month=(month or None),
+            game_id=(game_id or None),
+            tool_id=(tool_id or None),
+            status=(status or None),
+            limit=limit,
+            active_run_ids=_get_active_run_ids(),
+        )
+        return {
+            "success": True,
+            "date": date or None,
+            "month": month or None,
+            "total": len(records),
+            "records": records,
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @router.get("/api/history/{run_id}/log", response_model=HistoryLogResponse)
 def get_history_task_log(
     run_id: str,
@@ -247,8 +387,7 @@ def get_history_task_log(
     full: bool = False,
 ):
     """获取指定运行记录留档的有界终端监控日志（默认读取尾部 256KB，按 UTF-8 字符边界安全截断）"""
-    history = config_manager.load_history(200)
-    target = next((item for item in history if item.get("run_id") == run_id), None)
+    target = config_manager.find_history_record(run_id)
     if not target:
         raise HTTPException(status_code=404, detail="未找到指定的历史运行记录")
 
@@ -318,8 +457,7 @@ def get_history_task_log(
 @router.post("/api/history/{run_id}/open-file", dependencies=[Depends(require_local_request)], response_model=OpenHistoryLogResponse)
 def open_history_log_in_editor(run_id: str):
     """在 Windows 系统默认文本编辑器中直接打开该运行记录的留档日志文件"""
-    history = config_manager.load_history(200)
-    target = next((item for item in history if item.get("run_id") == run_id), None)
+    target = config_manager.find_history_record(run_id)
     if not target:
         raise HTTPException(status_code=404, detail="未找到历史记录")
 

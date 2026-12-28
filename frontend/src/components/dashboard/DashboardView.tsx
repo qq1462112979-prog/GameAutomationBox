@@ -9,16 +9,23 @@ import {
 } from "react";
 import {
   CalendarClock,
+  CalendarDays,
   ChevronRight,
   History,
+  List,
   Play,
   RefreshCw,
   ShieldAlert,
   Terminal,
 } from "lucide-react";
 import type { NavView, RunHistoryRecord } from "../../api/types.js";
+import { resolveHistoryStatusMeta } from "../../lib/calendarUtils.js";
 import { ToolAvatar } from "../../lib/icons.js";
 import { useCollapseMemory } from "../../lib/uiMemory.js";
+import {
+  OpticalCollapse,
+  OpticalSlideView,
+} from "../../optical/react/index.js";
 import {
   configStore,
   focusRightRail,
@@ -37,8 +44,17 @@ import {
   useWatchdogAlerts,
 } from "../../store/index.js";
 import { HistoryLogDrawer } from "../diagnostics/HistoryLogDrawer.js";
-import { GabBadge, GabButton, GabCollapsible, PageHeader, type GabBadgeTone } from "../ui/index.js";
+import {
+  GabBadge,
+  GabButton,
+  GabCollapsible,
+  GabTabs,
+  PageHeader,
+  type GabBadgeTone,
+  type GabTabItem,
+} from "../ui/index.js";
 import { PipelineSection } from "./PipelineSection.js";
+import { RunHistoryCalendar } from "./RunHistoryCalendar.js";
 import { SchedulesSection } from "./SchedulesSection.js";
 
 export interface DashboardViewProps {
@@ -129,38 +145,30 @@ function historyCommandLine(record: RunHistoryRecord): string {
   return typeof raw === "string" ? raw.trim() : "";
 }
 
+type HistoryViewMode = "list" | "calendar";
+
+const HISTORY_VIEW_MODE_STORAGE_KEY = "gab_history_view_mode_v1";
+
+const HISTORY_VIEW_TABS: GabTabItem[] = [
+  { id: "list", label: "列表", icon: <List className="h-3.5 w-3.5" aria-hidden="true" /> },
+  { id: "calendar", label: "日历", icon: <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" /> },
+];
+
+function readPersistedHistoryViewMode(): HistoryViewMode {
+  try {
+    const raw = window.localStorage.getItem(HISTORY_VIEW_MODE_STORAGE_KEY);
+    if (raw === "calendar" || raw === "list") return raw;
+  } catch {
+    // ignore storage errors in restricted environments
+  }
+  return "list";
+}
+
 function historyStatusMeta(record: RunHistoryRecord): {
   label: string;
   tone: GabBadgeTone;
 } {
-  const status = (record.status || "").toLowerCase();
-  if (status === "completed" || status === "success" || status === "done") {
-    return { label: "正常完成 (0)", tone: "success" };
-  }
-  if (status === "running" || status === "started") {
-    return { label: "运行中", tone: "running" };
-  }
-  if (status === "stuck") {
-    return { label: "卡死拦截", tone: "danger" };
-  }
-  if (status === "failed" || status === "error") {
-    const code = record.exit_code;
-    return {
-      label:
-        typeof code === "number" && Number.isFinite(code)
-          ? `异常 (${code})`
-          : "异常",
-      tone: "danger",
-    };
-  }
-  if (
-    status === "terminated" ||
-    status === "cancelled" ||
-    status === "aborted"
-  ) {
-    return { label: "手动终止", tone: "neutral" };
-  }
-  return { label: record.status || "未知", tone: "neutral" };
+  return resolveHistoryStatusMeta(record);
 }
 
 function formatHistoryDuration(seconds: number | undefined): string {
@@ -205,6 +213,35 @@ export function DashboardView({
     null,
   );
   const [refreshing, setRefreshing] = useState(false);
+  const [historyViewMode, setHistoryViewMode] = useState<HistoryViewMode>(
+    readPersistedHistoryViewMode,
+  );
+  const [calendarRefreshToken, setCalendarRefreshToken] = useState(0);
+
+  const handleHistoryViewModeChange = useCallback((nextId: string) => {
+    const next: HistoryViewMode = nextId === "calendar" ? "calendar" : "list";
+    setHistoryViewMode(next);
+    try {
+      window.localStorage.setItem(HISTORY_VIEW_MODE_STORAGE_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  // 实时推送产生新运行记录或状态更新时，自动防抖刷新日历统计
+  const latestHistorySignature = history[0]
+    ? `${history[0].run_id}:${history[0].status}:${history[0].end_time ?? ""}`
+    : "";
+  const latestHistorySigRef = useRef(latestHistorySignature);
+  useEffect(() => {
+    if (latestHistorySigRef.current === latestHistorySignature) return;
+    latestHistorySigRef.current = latestHistorySignature;
+    if (historyViewMode !== "calendar") return;
+    const timer = window.setTimeout(() => {
+      setCalendarRefreshToken((v) => v + 1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [latestHistorySignature, historyViewMode]);
 
   const pipelineRef = useRef<HTMLElement | null>(null);
   const schedulesRef = useRef<HTMLElement | null>(null);
@@ -330,6 +367,7 @@ export function DashboardView({
         configStore.refreshConfig(),
         runtimeStore.refreshRuntime(),
       ]);
+      setCalendarRefreshToken((v) => v + 1);
     } finally {
       setRefreshing(false);
     }
@@ -434,28 +472,60 @@ export function DashboardView({
               </span>
             }
             actions={
-              <GabButton
-                variant="ghost"
-                size="md"
-                iconOnly
-                onClick={() => {
-                  void handleRefreshHistory();
-                }}
-                disabled={refreshing}
-                aria-label="刷新历史记录"
-                title="刷新历史记录"
+              <div
+                className="flex items-center gap-2"
+                onClick={(e) => e.stopPropagation()}
               >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
-                  aria-hidden="true"
+                <GabTabs
+                  items={HISTORY_VIEW_TABS}
+                  value={historyViewMode}
+                  onChange={handleHistoryViewModeChange}
+                  variant="segmented"
+                  size="sm"
+                  ariaLabel="切换运行历史视图"
                 />
-              </GabButton>
+                <GabButton
+                  variant="ghost"
+                  size="md"
+                  iconOnly
+                  onClick={() => {
+                    void handleRefreshHistory();
+                  }}
+                  disabled={refreshing}
+                  aria-label="刷新历史记录"
+                  title="刷新历史记录"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+                    aria-hidden="true"
+                  />
+                </GabButton>
+              </div>
             }
             open={historyOpen}
             onOpenChange={setHistoryOpen}
             surface="plain"
             bodyClassName="pt-2.5"
           >
+            <OpticalCollapse
+              open
+              contentKey={historyViewMode}
+              allowOverflowWhenSettled
+            >
+              <OpticalSlideView
+                activeKey={historyViewMode}
+                order={["list", "calendar"]}
+              >
+                {historyViewMode === "calendar" ? (
+                  <RunHistoryCalendar
+                    games={games}
+                    toolMap={toolMap}
+                    toolIconRevisions={toolIconRevisions}
+                    globalToolIconRevision={globalToolIconRevision}
+                    refreshToken={calendarRefreshToken}
+                    onOpenHistory={handleOpenHistory}
+                  />
+                ) : (
             <div className="pb-2">
           {/* Intentionally NO overscroll-contain so vertical wheel scroll chains naturally to page */}
           <div className="overflow-x-auto border-t border-b border-divider gab-scroll-thin">
@@ -606,6 +676,9 @@ export function DashboardView({
             </table>
           </div>
         </div>
+                )}
+              </OpticalSlideView>
+            </OpticalCollapse>
       </GabCollapsible>
         </div>
       </div>

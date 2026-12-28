@@ -473,6 +473,9 @@ def execute_single_attempt(
     record = TaskRunRecord(
         tool_id=tool.id,
         tool_name=tool.name,
+        game_id=tool.game_id or None,
+        game_name=tool.game_name or None,
+        managed_tool_id=tool.tool_id or None,
         start_time=start_dt.strftime("%Y-%m-%d %H:%M:%S"),
         status="running",
         command_line=cmd_display,

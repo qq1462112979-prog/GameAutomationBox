@@ -1269,4 +1269,144 @@
       overflow: hidden;
     }
   }
+
+  /* ── Run History Calendar View (Flat Gradient Heatmap · Route A · 4-theme parity) ── */
+
+  /* KPI 直线切割容器：纯画布底色 3px 切割缝，零细线 */
+  .gab-cal-kpi-grid {
+    display: grid;
+    gap: 3px;
+    border-radius: var(--opt-radius-lg);
+    overflow: hidden;
+    background-color: var(--opt-canvas);
+  }
+
+  .gab-cal-kpi-slab {
+    background-color: var(--gab-setting-slab-bg);
+    padding: 12px 16px;
+  }
+
+  /* 彻底扁平化 0-4 级主题反色阶梯亮度方块（无背景框、无立体倒角；0 级与 1-4 级强区分度） */
+  .gab-cal-tile {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    cursor: pointer;
+    outline: none;
+    background-color: color-mix(in srgb, var(--opt-text-primary) 7%, var(--opt-canvas));
+    transition:
+      background-color 140ms var(--opt-ease),
+      filter 140ms var(--opt-ease);
+  }
+
+  .gab-cal-tile[data-level="1"] {
+    background-color: color-mix(in srgb, var(--opt-text-primary) 30%, var(--opt-canvas));
+  }
+
+  .gab-cal-tile[data-level="2"] {
+    background-color: color-mix(in srgb, var(--opt-text-primary) 52%, var(--opt-canvas));
+  }
+
+  .gab-cal-tile[data-level="3"] {
+    background-color: color-mix(in srgb, var(--opt-text-primary) 76%, var(--opt-canvas));
+  }
+
+  .gab-cal-tile[data-level="4"] {
+    background-color: color-mix(in srgb, var(--opt-text-primary) 96%, var(--opt-canvas));
+  }
+
+  .gab-cal-tile-month {
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+  }
+
+  .gab-cal-tile-year {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+  }
+
+  .gab-cal-tile[data-in-range="false"] {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* 悬停态：月汇总纯走原生 .optical-prism.prism-hover 边缘光效（不改变数据亮度）；年汇总小格保留轻微提亮 */
+  .gab-cal-tile-year[data-in-range="true"]:hover,
+  .gab-cal-tile-year[data-in-range="true"]:focus-visible {
+    filter: brightness(1.18);
+  }
+
+  html[data-theme="white"] .gab-cal-tile-year[data-in-range="true"]:hover,
+  html[data-theme="white"] .gab-cal-tile-year[data-in-range="true"]:focus-visible {
+    filter: brightness(0.88);
+  }
+
+  /* 选中态：严格单一焦点样式，仅保留原生边缘流光动画并提高小尺寸格子的光效显眼度（不改动底色） */
+  html .gab-cal-tile.optical-prism.optical-active-beam[data-in-range="true"][data-selected="true"]:not([data-invalid="true"])::after {
+    border-width: 1.5px;
+    opacity: 0.96;
+  }
+
+  .gab-cal-tile-today-pip {
+    width: 3.5px;
+    height: 3.5px;
+    border-radius: 9999px;
+    background-color: var(--opt-text-primary);
+    opacity: 0.9;
+    pointer-events: none;
+  }
+
+  /* 高亮度反色块内自动翻转今日圆点极性，确保清晰可见 */
+  .gab-cal-tile[data-level="3"] .gab-cal-tile-today-pip,
+  .gab-cal-tile[data-level="4"] .gab-cal-tile-today-pip {
+    background-color: var(--opt-canvas);
+  }
+
+  .gab-cal-tile-year .gab-cal-tile-today-pip {
+    width: 2.5px;
+    height: 2.5px;
+  }
+
+  /* 月汇总整区抓手滑动切换月份交互 */
+  .gab-cal-month-workspace {
+    cursor: grab;
+    touch-action: pan-y;
+    transition: transform 200ms var(--opt-ease);
+  }
+
+  .gab-cal-month-workspace[data-grabbing="true"] {
+    cursor: grabbing;
+    user-select: none;
+    transition: none;
+  }
+
+  .gab-cal-month-workspace[data-grabbing="true"] * {
+    cursor: grabbing;
+  }
+
+  /* 悬停浮层布局修饰：背景/毛玻璃/无描边阴影 100% 由上游 SSOT `.optical-popover` 承载 */
+  .gab-cal-popover-tip {
+    min-width: 192px;
+    max-width: 240px;
+    padding: 10px 12px;
+  }
+
+  .optical-popover.gab-cal-popover-tip[data-open="true"] {
+    pointer-events: none;
+  }
+
+  html[data-ui-density="compact"] .gab-cal-tile-month {
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+  }
+
+  html[data-ui-density="compact"] .gab-cal-kpi-slab {
+    padding: 10px 12px;
+  }
 }

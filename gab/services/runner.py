@@ -259,6 +259,9 @@ class RunnerService:
             placeholder_rec = TaskRunRecord(
                 tool_id=tool.id,
                 tool_name=tool.name,
+                game_id=tool.game_id or None,
+                game_name=tool.game_name or None,
+                managed_tool_id=tool.tool_id or None,
                 start_time=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                 status="running",
                 command_line="",
@@ -469,6 +472,9 @@ class RunnerService:
             record = TaskRunRecord(
                 tool_id=tool.id,
                 tool_name=tool.name,
+                game_id=tool.game_id or None,
+                game_name=tool.game_name or None,
+                managed_tool_id=tool.tool_id or None,
                 start_time=now_str,
                 end_time=now_str,
                 status="failed",
@@ -531,6 +537,9 @@ class RunnerService:
             return TaskRunRecord(
                 tool_id=tool.id,
                 tool_name=tool.name,
+                game_id=tool.game_id or None,
+                game_name=tool.game_name or None,
+                managed_tool_id=tool.tool_id or None,
                 start_time=now_str,
                 end_time=now_str,
                 status="failed",
@@ -607,6 +616,9 @@ class RunnerService:
                     rec = TaskRunRecord(
                         tool_id=tool.id,
                         tool_name=tool.name,
+                        game_id=tool.game_id or None,
+                        game_name=tool.game_name or None,
+                        managed_tool_id=tool.tool_id or None,
                         start_time=now_str,
                         end_time=now_str,
                         status="terminated",

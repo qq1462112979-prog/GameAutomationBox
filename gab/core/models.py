@@ -547,6 +547,9 @@ class TaskRunRecord(BaseModel):
     run_id: str = Field(default_factory=lambda: str(uuid.uuid4())[:8])
     tool_id: str
     tool_name: str
+    game_id: Optional[str] = None
+    game_name: Optional[str] = None
+    managed_tool_id: Optional[str] = None
     start_time: str
     end_time: Optional[str] = None
     duration_seconds: float = 0.0
