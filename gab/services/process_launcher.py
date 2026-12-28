@@ -208,14 +208,11 @@ def terminate_process_tree(
 
 
 def launch_tool_client(tool: ResolvedProcess, runner: Any, background: bool = False) -> Dict[str, Any]:
-    """无参拉起第三方工具前端/客户端（供脚本卡片桌面按钮与 GUI 型 Web 服务复用）"""
+    """无参拉起第三方工具前端/客户端（供工具卡片桌面按钮与 GUI 型 Web 服务复用）"""
     from gab.adapters.registry import adapter_registry
 
     adapter = adapter_registry.get_adapter(tool.adapter_id)
-    if (adapter.get_web_launch_mode() == "cli" or adapter.get_execution_mode(tool) == "gui_observe") and tool.gui_exec_path:
-        raw_gui_path = tool.gui_exec_path
-    else:
-        raw_gui_path = tool.cli_exec_path or tool.gui_exec_path
+    raw_gui_path = (tool.gui_exec_path or "").strip() or (tool.cli_exec_path or "").strip()
 
     gui_path = resolve_tool_executable_path(raw_gui_path, tool.root_dir)
     if not gui_path or not os.path.exists(gui_path):

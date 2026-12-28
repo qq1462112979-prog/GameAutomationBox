@@ -19,7 +19,7 @@ import {
   Trash2,
 } from "lucide-react";
 import {
-  launchProcessGui,
+  launchToolGui,
   runProcess,
   stopProcess,
   stopProcessWebService,
@@ -269,14 +269,30 @@ export function ToolGroupCard({
     [onOpenWebui]
   );
 
-  const launchTargetProcess = processes[0] ?? null;
+  const hasLaunchableExec = Boolean(
+    (tool.gui_exec_path || "").trim() || (tool.cli_exec_path || "").trim()
+  );
+
+  const hasWebUi = useMemo(() => {
+    if ((tool.web_ui_url || "").trim()) return true;
+    const toolEntry = findRunningEntry(runningEntries, tool.id);
+    if (String(toolEntry?.snapshot?.run_kind ?? "").toLowerCase() === "service") {
+      return true;
+    }
+    return processes.some((proc) => {
+      const entry = findRunningEntry(runningEntries, proc.id);
+      return (
+        String(entry?.snapshot?.run_kind ?? "").toLowerCase() === "service"
+      );
+    });
+  }, [processes, runningEntries, tool.id, tool.web_ui_url]);
 
   const handleLaunchGui = useCallback(async () => {
-    if (launchingGui || !launchTargetProcess) return;
+    if (launchingGui || !hasLaunchableExec) return;
     setLaunchingGui(true);
     try {
       // Client launch invokes the native entry with NO extra args (args="").
-      const response = await launchProcessGui(launchTargetProcess.id);
+      const response = await launchToolGui(tool.id);
       if (response.success === false || response.error) {
         toast.push({
           tone: "error",
@@ -301,7 +317,7 @@ export function ToolGroupCard({
     } finally {
       setLaunchingGui(false);
     }
-  }, [launchTargetProcess, launchingGui, toast, toolName]);
+  }, [hasLaunchableExec, launchingGui, toast, tool.id, toolName]);
 
   const handleRunProcess = useCallback(
     async (proc: ResolvedProcess) => {
@@ -442,9 +458,19 @@ export function ToolGroupCard({
           id: "tool-group-launch-gui",
           label: "无参启动原版 GUI",
           icon: <Monitor className={MENU_ICON_CLASS} aria-hidden="true" />,
-          disabled: launchingGui || !launchTargetProcess,
+          disabled: launchingGui || !hasLaunchableExec,
           onSelect: () => void handleLaunchGui(),
         },
+        ...(hasWebUi
+          ? [
+              {
+                id: "tool-group-open-webui",
+                label: "打开 WebUI",
+                icon: <Globe className={MENU_ICON_CLASS} aria-hidden="true" />,
+                onSelect: () => openWebui(tool.id),
+              },
+            ]
+          : []),
         {
           id: "tool-group-update",
           label: hasUpdate ? `更新本体 (${latestVersion})` : "检测更新",
@@ -477,13 +503,15 @@ export function ToolGroupCard({
       handleCheckUpdate,
       handleExecuteUpdate,
       handleLaunchGui,
+      hasLaunchableExec,
       hasUpdate,
+      hasWebUi,
       latestVersion,
       launchingGui,
-      launchTargetProcess,
       onCreateProcess,
       onDeleteToolGroup,
       onOpenToolSettings,
+      openWebui,
       processes.length,
       tool,
       toolName,
@@ -705,12 +733,12 @@ export function ToolGroupCard({
         variant="ghost"
         iconOnly
         onClick={() => void handleLaunchGui()}
-        disabled={launchingGui || !launchTargetProcess}
+        disabled={launchingGui || !hasLaunchableExec}
         aria-busy={launchingGui || undefined}
         title={
-          launchTargetProcess
+          hasLaunchableExec
             ? "无参启动原版 GUI 客户端"
-            : "请先添加流程后再启动客户端"
+            : "请先在工具设置中填写 GUI 或 CLI 程序路径"
         }
         aria-label="原版 GUI"
       >
@@ -720,6 +748,19 @@ export function ToolGroupCard({
           <Monitor className="h-3.5 w-3.5" aria-hidden="true" />
         )}
       </GabButton>
+
+      {hasWebUi ? (
+        <GabButton
+          size="sm"
+          variant="ghost"
+          iconOnly
+          onClick={() => openWebui(tool.id)}
+          title="打开工具 WebUI"
+          aria-label="打开 WebUI"
+        >
+          <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+        </GabButton>
+      ) : null}
 
       <GabButton
         size="sm"

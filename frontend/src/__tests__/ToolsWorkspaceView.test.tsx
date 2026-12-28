@@ -78,6 +78,7 @@ const apiMock = vi.hoisted(() => {
     runProcess: vi.fn(),
     stopProcess: vi.fn(),
     stopProcessWebService: vi.fn(),
+    launchToolGui: vi.fn(),
     launchProcessGui: vi.fn(),
     takeoverProcessWeb: vi.fn(),
     takeoverProcessWindow: vi.fn(),
@@ -141,6 +142,7 @@ vi.mock("../api/client.js", async (importOriginal) => {
     runProcess: apiMock.runProcess,
     stopProcess: apiMock.stopProcess,
     stopProcessWebService: apiMock.stopProcessWebService,
+    launchToolGui: apiMock.launchToolGui,
     launchProcessGui: apiMock.launchProcessGui,
     takeoverProcessWeb: apiMock.takeoverProcessWeb,
     takeoverProcessWindow: apiMock.takeoverProcessWindow,
@@ -445,6 +447,7 @@ beforeEach(() => {
     return { success: true, deleted_process_ids: [processId] };
   });
   apiMock.launchGame.mockResolvedValue({ success: true, message: "游戏已启动" });
+  apiMock.launchToolGui.mockResolvedValue({ success: true, message: "已启动客户端" });
   apiMock.launchProcessGui.mockResolvedValue({ success: true, message: "已启动客户端" });
   apiMock.runProcess.mockResolvedValue({ success: true, message: "已启动流程" });
   apiMock.stopProcess.mockResolvedValue({ success: true, message: "已停止流程" });
@@ -1014,5 +1017,45 @@ describe("UI cleanup checks", () => {
     await waitFor(() =>
       expect(apiMock.importLocalDiscovery).toHaveBeenCalledTimes(1),
     );
+  });
+
+  it("ToolGroupCard enables GUI and WebUI shortcuts with 0 processes when tool paths are configured", async () => {
+    const onOpenWebui = vi.fn();
+    seedStores({
+      tools: [
+        makeTool({
+          id: "t_gui_zero",
+          name: "BBChannel",
+          cli_exec_path: "",
+          gui_exec_path: "BBchannel.exe",
+          web_ui_url: "http://127.0.0.1:12701",
+        }),
+        makeTool({
+          id: "t_no_exec",
+          name: "EmptyTool",
+          cli_exec_path: "",
+          gui_exec_path: "",
+          web_ui_url: "",
+        }),
+      ],
+      processes: [],
+    });
+
+    renderWithProviders(<ToolsWorkspaceView onOpenWebui={onOpenWebui} />);
+
+    const guiButtons = screen.getAllByRole("button", { name: "原版 GUI" });
+    expect(guiButtons).toHaveLength(2);
+    expect(guiButtons[0]).not.toBeDisabled();
+    expect(guiButtons[1]).toBeDisabled();
+
+    fireEvent.click(guiButtons[0]);
+    await waitFor(() =>
+      expect(apiMock.launchToolGui).toHaveBeenCalledWith("t_gui_zero"),
+    );
+
+    const webuiButtons = screen.getAllByRole("button", { name: "打开 WebUI" });
+    expect(webuiButtons).toHaveLength(1);
+    fireEvent.click(webuiButtons[0]);
+    expect(onOpenWebui).toHaveBeenCalledWith("t_gui_zero");
   });
 });

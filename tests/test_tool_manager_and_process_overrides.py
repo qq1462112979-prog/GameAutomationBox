@@ -644,6 +644,77 @@ class TestProcessOverridesAndSummary(ToolManagerTestBase):
 
         self.assertEqual(captured_ids, [tool_zero.id, p2.id])
 
+    def test_tool_level_launch_gui_zero_process_and_gui_path_priority(self):
+        from types import SimpleNamespace
+        from gab.core.models import ResolvedProcess
+        from gab.services.process_launcher import launch_tool_client
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "BBChannel"
+            root.mkdir()
+            cli_exe = root / "bb_cli.exe"
+            gui_exe = root / "BBchannel.exe"
+            cli_exe.write_bytes(b"MZ")
+            gui_exe.write_bytes(b"MZ")
+
+            game = GameEntry(id="g_gui_1", name="FGO")
+            tool_zero = ToolEntry(
+                id="t_gui_zero",
+                game_id=game.id,
+                name="BBChannel",
+                adapter_id="generic",
+                root_dir=str(root),
+                cli_exec_path="bb_cli.exe",
+                gui_exec_path="BBchannel.exe",
+            )
+            config_manager.config.games = [game]
+            config_manager.config.tools = [tool_zero]
+            config_manager.config.processes = []
+
+            captured: list[tuple[str, str, bool]] = []
+
+            def fake_launch(resolved, background=False):
+                captured.append((resolved.id, resolved.gui_exec_path, background))
+                return {"success": True, "pid": 43210, "message": "ok"}
+
+            with patch.object(runner_service, "launch_tool_client", side_effect=fake_launch):
+                r_ok = self.client.post(f"/api/tools/{tool_zero.id}/launch-gui")
+                self.assertEqual(r_ok.status_code, 200)
+                self.assertTrue(r_ok.json()["success"])
+
+                r_missing = self.client.post("/api/tools/no_such_tool/launch-gui")
+                self.assertEqual(r_missing.status_code, 404)
+
+            self.assertEqual(captured, [(tool_zero.id, "BBchannel.exe", False)])
+
+            # 直接验证 launch_tool_client 优先使用 gui_exec_path（同填 CLI+GUI 时不误启 CLI）
+            fake_runner = SimpleNamespace(
+                emit_system_log=lambda *args, **kwargs: None,
+                broadcast_event=lambda *args, **kwargs: None,
+            )
+            synthetic = ProcessConfig(id=tool_zero.id, tool_id=tool_zero.id, name=tool_zero.name)
+            resolved_both = ResolvedProcess.from_entities(synthetic, tool_zero, game)
+            tool_cli_only = tool_zero.model_copy(update={"gui_exec_path": ""})
+            resolved_cli_only = ResolvedProcess.from_entities(synthetic, tool_cli_only, game)
+
+            launched_cmds: list[list[str]] = []
+
+            def fake_popen(cmd, **kwargs):
+                launched_cmds.append(list(cmd))
+                return SimpleNamespace(pid=54321)
+
+            with (
+                patch("gab.services.process_launcher.process_monitor_service.find_existing_instance_pid", return_value=None),
+                patch("gab.services.process_launcher.subprocess.Popen", side_effect=fake_popen),
+            ):
+                res_gui = launch_tool_client(resolved_both, fake_runner)
+                res_cli = launch_tool_client(resolved_cli_only, fake_runner)
+
+            self.assertTrue(res_gui["success"])
+            self.assertTrue(res_cli["success"])
+            self.assertEqual(os.path.normpath(launched_cmds[0][0]), os.path.normpath(str(gui_exe)))
+            self.assertEqual(os.path.normpath(launched_cmds[1][0]), os.path.normpath(str(cli_exe)))
+
 
 if __name__ == "__main__":
     unittest.main()

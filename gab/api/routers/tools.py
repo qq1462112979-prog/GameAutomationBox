@@ -243,7 +243,7 @@ def get_tool_update_progress_compat(tool_id: str):
     return get_tool_update_status(tool_id)
 
 
-def _resolve_tool_for_web_takeover(tool_id: str) -> ResolvedProcess:
+def _resolve_tool_for_tool_action(tool_id: str) -> ResolvedProcess:
     tool = config_manager.get_tool(tool_id)
     if tool is None:
         proc = config_manager.get_process(tool_id)
@@ -268,13 +268,25 @@ def _resolve_tool_for_web_takeover(tool_id: str) -> ResolvedProcess:
     return ResolvedProcess.from_entities(synthetic, tool, parent_game)
 
 
+@router.post("/api/tools/{tool_id}/launch-gui")
+def launch_tool_gui(tool_id: str, background: bool = False):
+    resolved = _resolve_tool_for_tool_action(tool_id)
+    res = runner_service.launch_tool_client(resolved, background=background)
+    if not res.get("success"):
+        raise HTTPException(
+            status_code=int(res.get("status_code") or 400),
+            detail=res.get("error") or "启动客户端失败",
+        )
+    return res
+
+
 @router.post("/api/tools/{tool_id}/web-takeover")
 def takeover_tool_web_service(tool_id: str, auto_start: bool = True):
-    resolved = _resolve_tool_for_web_takeover(tool_id)
+    resolved = _resolve_tool_for_tool_action(tool_id)
     return runner_service.takeover_web_service(resolved, auto_start=auto_start)
 
 
 @router.post("/api/tools/{tool_id}/stop-web-service")
 def stop_tool_web_service(tool_id: str):
-    resolved = _resolve_tool_for_web_takeover(tool_id)
+    resolved = _resolve_tool_for_tool_action(tool_id)
     return runner_service.stop_web_service(resolved)
