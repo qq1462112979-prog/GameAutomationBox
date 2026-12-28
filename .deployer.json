@@ -1,0 +1,32 @@
+{
+  "schema_version": 2,
+  "min_deployer_version": "0.3.0",
+  "name": "GameAutomationBox",
+  "adapter_id": "manifest",
+  "deploy_strategy": "desktop_bundle",
+  "build_cmd": "py scripts/build_release.py",
+  "build_cwd": "",
+  "artifact_subpath": "dist/GameAutomationBox_v*",
+  "install_cmd": "",
+  "entry_executable": "GameAutomationBox.exe",
+  "post_deploy_cmd": "",
+  "target_dir": "{apps_root}/{slug}",
+  "mode": "safe",
+  "source_includes": [],
+  "exclude_dirs": [],
+  "exclude_files": [
+    ".DS_Store",
+    "Thumbs.db",
+    "*.tmp",
+    "*.bak",
+    "*.pdb"
+  ],
+  "target_preserves": [
+    "data/**",
+    "tools/**",
+    ".env",
+    ".env.local",
+    "*.log"
+  ],
+  "use_gitignore": false
+}

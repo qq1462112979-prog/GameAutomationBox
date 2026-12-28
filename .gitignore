@@ -37,3 +37,5 @@ Thumbs.db
 .idea/
 .vscode/
 .worktrees/
+# ===== 本地部署覆盖配置（仅本机目标路径，不入库）=====
+.deployer.local.json
