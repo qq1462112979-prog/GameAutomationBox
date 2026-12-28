@@ -3,7 +3,6 @@ import {
   useEffect,
   useId,
   useRef,
-  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -11,10 +10,15 @@ import { createPortal } from "react-dom";
 import {
   getNestedOverlayZIndices,
   isTopOverlay,
+  registerEscapeHandler,
   useOverlayLock,
   useOverlayStackDepth,
 } from "./overlayLock.js";
 import { usePresence } from "./overlayPresence.js";
+import {
+  handleOverlayFocusTrapKeyDown,
+  useOverlayFocusTrap,
+} from "./ModalShell.js";
 import { ScrollEdgeFade } from "../ui/ScrollEdgeFade.js";
 
 export type DrawerSide = "right" | "left";
@@ -43,30 +47,11 @@ export interface DrawerShellProps {
   panelTestId?: string;
 }
 
-const FOCUSABLE_SELECTOR = [
-  "a[href]",
-  "area[href]",
-  "button:not([disabled])",
-  "input:not([disabled]):not([type='hidden'])",
-  "select:not([disabled])",
-  "textarea:not([disabled])",
-  "iframe",
-  "summary",
-  "[tabindex]:not([tabindex='-1'])",
-  "[contenteditable='true']",
-].join(",");
-
-function getFocusableElements(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (el) => !el.hasAttribute("disabled") && el.getAttribute("aria-hidden") !== "true",
-  );
-}
-
 /**
  * Unified Optical Lens floating drawer primitive backed by upstream `.optical-drawer` (`z-index: 75`).
  * - Renders via `document.body` portal and returns `null` when `!open`.
- * - Reference-counted `overlayLock`, topmost Escape stack, backdrop click close, focus trap,
- *   and fixed header/footer with natively scrollable body (`min-h-0 flex-1 overflow-y-auto overscroll-contain`).
+ * - Delegates presence, reference-counted overlay lock, topmost Escape stack,
+ *   backdrop dismissal, focus trap, and focus restoration.
  */
 export function DrawerShell({
   open,
@@ -94,9 +79,10 @@ export function DrawerShell({
   const descId = `${overlayId}-desc`;
   const drawerRef = useRef<HTMLElement | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
+  const busyRef = useRef(busy);
   onCloseRef.current = onClose;
+  busyRef.current = busy;
 
   const { mounted, visible } = usePresence(open, 380);
 
@@ -104,45 +90,17 @@ export function DrawerShell({
   const depth = useOverlayStackDepth(overlayId, open);
   const { backdropZIndex, surfaceZIndex } = getNestedOverlayZIndices(depth);
 
+  useOverlayFocusTrap(open, drawerRef, initialFocusRef);
+
   useEffect(() => {
     if (!open || !closeOnEscape) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (busy || !isTopOverlay(overlayId)) return;
+    return registerEscapeHandler((event) => {
+      if (busyRef.current) return;
       event.preventDefault();
       event.stopPropagation();
       onCloseRef.current();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, closeOnEscape, busy, overlayId]);
-
-  useEffect(() => {
-    if (!open) return;
-    const active = document.activeElement;
-    previousFocusRef.current = active instanceof HTMLElement ? active : null;
-
-    const target = initialFocusRef?.current;
-    if (target && typeof target.focus === "function") {
-      target.focus();
-    } else if (drawerRef.current) {
-      const focusables = getFocusableElements(drawerRef.current);
-      const firstFocusable = focusables[0];
-      if (firstFocusable) {
-        firstFocusable.focus();
-      } else {
-        drawerRef.current.focus();
-      }
-    }
-
-    return () => {
-      const prev = previousFocusRef.current;
-      previousFocusRef.current = null;
-      if (prev && prev.isConnected && typeof prev.focus === "function") {
-        prev.focus();
-      }
-    };
-  }, [open, initialFocusRef]);
+    });
+  }, [open, closeOnEscape]);
 
   if (!mounted || typeof document === "undefined") {
     return null;
@@ -151,28 +109,6 @@ export function DrawerShell({
   const handleBackdropClick = () => {
     if (!closeOnBackdrop || busy || !isTopOverlay(overlayId)) return;
     onCloseRef.current();
-  };
-
-  const handleDrawerKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
-    if (event.key !== "Tab" || !drawerRef.current) return;
-    const focusables = getFocusableElements(drawerRef.current);
-    if (focusables.length === 0) {
-      event.preventDefault();
-      drawerRef.current.focus();
-      return;
-    }
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
-    const active = document.activeElement as HTMLElement | null;
-    if (event.shiftKey) {
-      if (!active || active === first || !drawerRef.current.contains(active)) {
-        event.preventDefault();
-        last?.focus();
-      }
-    } else if (!active || active === last || !drawerRef.current.contains(active)) {
-      event.preventDefault();
-      first?.focus();
-    }
   };
 
   const hasDefaultHeader =
@@ -201,7 +137,7 @@ export function DrawerShell({
         data-side={side}
         data-testid={panelTestId}
         style={surfaceZIndex !== undefined ? { zIndex: surfaceZIndex } : undefined}
-        onKeyDown={handleDrawerKeyDown}
+        onKeyDown={(event) => handleOverlayFocusTrapKeyDown(event, drawerRef.current)}
         className={[
           "optical-drawer gab-drawer-glass optical-prism prism-hover flex flex-col overflow-hidden outline-none",
           className,

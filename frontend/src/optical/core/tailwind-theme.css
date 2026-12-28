@@ -16,12 +16,17 @@
   /* --- Font Families --- */
   --font-sans: var(--opt-font-sans);
   --font-mono: var(--opt-font-mono);
+  --font-display: var(--opt-font-display);
 
-  /* --- Tonal Surfaces (bg-canvas, bg-surface-1, bg-surface-2, bg-surface-3) --- */
+  /* --- Tonal Surfaces (bg-canvas, bg-surface-1..3, console ladder well/rail/slab/pill) --- */
   --color-canvas: var(--opt-canvas);
   --color-surface-1: var(--opt-surface-1);
   --color-surface-2: var(--opt-surface-2);
   --color-surface-3: var(--opt-surface-3);
+  --color-surface-well: var(--opt-surface-well);
+  --color-surface-rail: var(--opt-surface-rail);
+  --color-surface-slab: var(--opt-surface-slab);
+  --color-surface-pill: var(--opt-surface-pill);
   --color-surface-hover: var(--opt-surface-hover);
 
   /* --- Four-Tier Text Luminance (text-ink-primary / secondary / muted / subtle) --- */

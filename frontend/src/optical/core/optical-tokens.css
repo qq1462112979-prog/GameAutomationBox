@@ -175,6 +175,50 @@
     --opt-ease: cubic-bezier(0.22, 1, 0.36, 1);
     --opt-duration-fast: 180ms;
     --opt-duration-normal: 320ms;
+
+    /* Console View Container & Typography Persona Defaults (v3.1 backport) */
+    --opt-view-max-width: 960px;
+    --opt-display-tracking: 0.015em;
+
+    /* Derived Low-Saturation Semantic Status Tokens (auto-harmonized across all 4 themes) */
+    --opt-status-neutral-bg: var(--opt-surface-3);
+    --opt-status-neutral-fg: var(--opt-text-muted);
+    --opt-status-neutral-border: color-mix(in srgb, var(--opt-text-muted) 24%, transparent);
+    --opt-status-info-bg: color-mix(in srgb, var(--opt-status-info) 14%, transparent);
+    --opt-status-info-fg: var(--opt-status-info);
+    --opt-status-info-border: color-mix(in srgb, var(--opt-status-info) 28%, transparent);
+    --opt-status-success-bg: color-mix(in srgb, var(--opt-status-success) 14%, transparent);
+    --opt-status-success-fg: var(--opt-status-success);
+    --opt-status-success-border: color-mix(in srgb, var(--opt-status-success) 28%, transparent);
+    --opt-status-warning-bg: color-mix(in srgb, var(--opt-status-warning) 15%, transparent);
+    --opt-status-warning-fg: var(--opt-status-warning);
+    --opt-status-warning-border: color-mix(in srgb, var(--opt-status-warning) 30%, transparent);
+    --opt-status-danger-bg: color-mix(in srgb, var(--opt-status-danger) 15%, transparent);
+    --opt-status-danger-fg: var(--opt-status-danger);
+    --opt-status-danger-border: color-mix(in srgb, var(--opt-status-danger) 30%, transparent);
+  }
+
+  /* --- CJK / Display / Body Typography Persona Variables --- */
+  :root {
+    --opt-font-cjk-sans: "HarmonyOS Sans SC", "MiSans", "Source Han Sans SC", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    --opt-font-cjk-serif: "Source Han Serif SC", "思源宋体 CN", "Noto Serif SC", "Songti SC", "STZhongsong", "SimSun", Georgia, serif;
+    --opt-font-display: var(--opt-font-cjk-serif);
+    --opt-font-body: var(--opt-font-sans);
+    --opt-display-tracking: 0.015em;
+  }
+
+  /* Persona 1 (Default): Editorial — Songti/Serif headings & subheads x clean sans body x tabular mono */
+  html[data-optical-typography="editorial"] {
+    --opt-font-display: var(--opt-font-cjk-serif);
+    --opt-font-body: var(--opt-font-sans);
+    --opt-display-tracking: 0.015em;
+  }
+
+  /* Persona 2: Technical — Geometric sans throughout (clean UI body x tabular mono) */
+  html[data-optical-typography="technical"] {
+    --opt-font-display: var(--opt-font-sans);
+    --opt-font-body: var(--opt-font-sans);
+    --opt-display-tracking: -0.02em;
   }
 
   /* === Theme Variant 1: OLED Pure Black (Default) === */
@@ -188,6 +232,12 @@
     --opt-surface-2: #121215;
     --opt-surface-3: #1a1a1f;
     --opt-surface-hover: rgba(255, 255, 255, 0.055);
+
+    /* Six-Level Console Surface Ladder (well < canvas < rail < surface-1 < slab < surface-2/pill) */
+    --opt-surface-well: #040406;
+    --opt-surface-rail: #070709;
+    --opt-surface-slab: #111114;
+    --opt-surface-pill: #212128;
 
     /* Four-Tier Luminance Text Hierarchy (WCAG AA >= 4.5:1 calibrated) */
     --opt-text-primary: #ffffff;
@@ -231,7 +281,22 @@
     --opt-glass-bg: var(--opt-toast-bg);
     --opt-glass-filter: var(--opt-toast-filter);
     --opt-glass-shadow: var(--opt-toast-shadow);
+    --opt-glass-dialog-bg: color-mix(in srgb, var(--opt-surface-1) 76%, transparent);
+    --opt-glass-drawer-bg: color-mix(in srgb, var(--opt-surface-1) 80%, transparent);
+    --opt-glass-popover-bg: color-mix(in srgb, var(--opt-surface-1) 84%, transparent);
     --opt-card-shadow: 0 28px 72px rgba(0, 0, 0, 0.92);
+
+    /* Split-Slab Settings List (baseline OLED tokens, auto-inherited by other themes) */
+    --opt-setting-slab-bg: #111114;
+    --opt-setting-well-bg: #070709;
+    --opt-setting-well-hover: #0a0a0d;
+    --opt-setting-well-focus: #0d0d11;
+    --opt-setting-well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.52);
+    --opt-setting-seg-track-bg: #070709;
+    --opt-setting-pill-bg: #212128;
+    --opt-setting-switch-off-bg: #070709;
+    --opt-setting-btn-bg: #1b1b21;
+    --opt-setting-btn-hover: #25252d;
 
     /* Shallow Depth of Field Filters (keep 3-function signature on viewport/backdrop DOF for smooth interpolation) */
     --opt-dof-card-filter: blur(3px) brightness(0.45);
@@ -287,6 +352,12 @@
     --opt-surface-3: #e4e8ef;
     --opt-surface-hover: rgba(15, 23, 42, 0.05);
 
+    /* Six-Level Console Surface Ladder */
+    --opt-surface-well: #f8fafc;
+    --opt-surface-rail: #f1f4f8;
+    --opt-surface-slab: #eaeef4;
+    --opt-surface-pill: #ffffff;
+
     /* Calibrated for WCAG AA >= 4.5:1 across canvas, Z1, Z2, and Z3 (#e4e8ef) */
     --opt-text-primary: #090b10;
     --opt-text-secondary: #334155;
@@ -327,7 +398,22 @@
     --opt-glass-bg: var(--opt-toast-bg);
     --opt-glass-filter: var(--opt-toast-filter);
     --opt-glass-shadow: var(--opt-toast-shadow);
+    --opt-glass-dialog-bg: color-mix(in srgb, var(--opt-surface-2) 86%, transparent);
+    --opt-glass-drawer-bg: color-mix(in srgb, var(--opt-surface-2) 88%, transparent);
+    --opt-glass-popover-bg: color-mix(in srgb, var(--opt-surface-2) 92%, transparent);
     --opt-card-shadow: 0 24px 56px -16px rgba(15, 23, 42, 0.12);
+
+    /* Split-Slab Settings List */
+    --opt-setting-slab-bg: #eaeef4;
+    --opt-setting-well-bg: #ffffff;
+    --opt-setting-well-hover: #fafbfd;
+    --opt-setting-well-focus: #ffffff;
+    --opt-setting-well-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+    --opt-setting-seg-track-bg: #dde3ec;
+    --opt-setting-pill-bg: #ffffff;
+    --opt-setting-switch-off-bg: #cbd5e1;
+    --opt-setting-btn-bg: #ffffff;
+    --opt-setting-btn-hover: #f5f7fa;
 
     /* Prevents light cards from turning muddy gray when defocused */
     --opt-dof-card-filter: blur(2.6px) saturate(0.58) contrast(0.94);
@@ -377,6 +463,12 @@
     --opt-surface-3: #171d24;
     --opt-surface-hover: rgba(186, 230, 253, 0.048);
 
+    /* Six-Level Console Surface Ladder */
+    --opt-surface-well: #040609;
+    --opt-surface-rail: #06090c;
+    --opt-surface-slab: #0f141a;
+    --opt-surface-pill: #1e2731;
+
     /* Calibrated for WCAG AA >= 4.5:1 on both Z2 (#101419) and Z3 (#171d24) */
     --opt-text-primary: #f5f8fa;
     --opt-text-secondary: #a3adb6;
@@ -416,7 +508,22 @@
     --opt-glass-bg: var(--opt-toast-bg);
     --opt-glass-filter: var(--opt-toast-filter);
     --opt-glass-shadow: var(--opt-toast-shadow);
+    --opt-glass-dialog-bg: color-mix(in srgb, var(--opt-surface-1) 76%, transparent);
+    --opt-glass-drawer-bg: color-mix(in srgb, var(--opt-surface-1) 80%, transparent);
+    --opt-glass-popover-bg: color-mix(in srgb, var(--opt-surface-1) 84%, transparent);
     --opt-card-shadow: 0 28px 68px rgba(0, 4, 8, 0.90);
+
+    /* Split-Slab Settings List */
+    --opt-setting-slab-bg: #0f141a;
+    --opt-setting-well-bg: #06090d;
+    --opt-setting-well-hover: #090d12;
+    --opt-setting-well-focus: #0c1117;
+    --opt-setting-well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.52);
+    --opt-setting-seg-track-bg: #06090d;
+    --opt-setting-pill-bg: #1e2731;
+    --opt-setting-switch-off-bg: #06090d;
+    --opt-setting-btn-bg: #182029;
+    --opt-setting-btn-hover: #212c38;
 
     --opt-dof-card-filter: blur(3px) brightness(0.46);
     --opt-dof-viewport-filter: blur(4px) saturate(100%) brightness(0.42);
@@ -465,6 +572,12 @@
     --opt-surface-3: #1c1618;
     --opt-surface-hover: rgba(254, 226, 226, 0.048);
 
+    /* Six-Level Console Surface Ladder */
+    --opt-surface-well: #060405;
+    --opt-surface-rail: #090708;
+    --opt-surface-slab: #141011;
+    --opt-surface-pill: #261e20;
+
     /* Calibrated for WCAG AA >= 4.5:1 on both Z2 (#141011) and Z3 (#1c1618) */
     --opt-text-primary: #faf7f7;
     --opt-text-secondary: #ada4a5;
@@ -504,7 +617,22 @@
     --opt-glass-bg: var(--opt-toast-bg);
     --opt-glass-filter: var(--opt-toast-filter);
     --opt-glass-shadow: var(--opt-toast-shadow);
+    --opt-glass-dialog-bg: color-mix(in srgb, var(--opt-surface-1) 76%, transparent);
+    --opt-glass-drawer-bg: color-mix(in srgb, var(--opt-surface-1) 80%, transparent);
+    --opt-glass-popover-bg: color-mix(in srgb, var(--opt-surface-1) 84%, transparent);
     --opt-card-shadow: 0 28px 68px rgba(5, 0, 1, 0.90);
+
+    /* Split-Slab Settings List */
+    --opt-setting-slab-bg: #141011;
+    --opt-setting-well-bg: #090707;
+    --opt-setting-well-hover: #0d0a0b;
+    --opt-setting-well-focus: #100c0d;
+    --opt-setting-well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.52);
+    --opt-setting-seg-track-bg: #090707;
+    --opt-setting-pill-bg: #261e20;
+    --opt-setting-switch-off-bg: #090707;
+    --opt-setting-btn-bg: #1e181a;
+    --opt-setting-btn-hover: #2a2124;
 
     --opt-dof-card-filter: blur(3px) brightness(0.46);
     --opt-dof-viewport-filter: blur(4px) saturate(100%) brightness(0.42);
@@ -549,11 +677,27 @@
     background-color: var(--opt-canvas);
     color: var(--opt-text-primary);
     font-family: var(--opt-font-sans);
+    font-synthesis: none;
     scroll-behavior: smooth;
     overflow-x: clip;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+  }
+
+  /* Ensure native controls inherit the active persona body stack and mono stays technical */
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: var(--opt-font-mono);
   }
 
   /* Reserve root classic-scrollbar gutter up front to prevent horizontal width jump (Zero-CLS)
@@ -1859,6 +2003,7 @@
      modes never causes vertical window jumps; compact confirmations remain content-fit (height: auto). */
   .optical-dialog-fixed {
     height: min(var(--opt-dialog-fixed-height, 720px), calc(100dvh - 2.5rem));
+    height: min(var(--opt-dialog-h, 640px), calc(100dvh - 2.5rem));
   }
 
   /* Unified Borderless Translucent Frosted Dialog (converged onto toast/frosted glass clarity, 0px static rim) */
@@ -1894,10 +2039,10 @@
     opacity: 1;
   }
 
-  .optical-dialog.optical-prism:not([data-open="true"])::before,
-  .optical-dialog.optical-prism:not([data-open="true"])::after,
-  .optical-dialog.optical-liquid-glass:not([data-open="true"])::after {
-    opacity: 0 !important;
+  html .optical-dialog.optical-dialog.optical-prism.optical-prism:not([data-open="true"])::before,
+  html .optical-dialog.optical-dialog.optical-prism.optical-prism:not([data-open="true"])::after,
+  html .optical-dialog.optical-dialog.optical-liquid-glass.optical-liquid-glass:not([data-open="true"])::after {
+    opacity: 0;
     transition: opacity 0.18s ease;
   }
 
@@ -2166,6 +2311,1086 @@
   .optical-collapsible-body {
     min-height: 0;
   }
+
+  /* ============================================================================
+     v3.1 BACKPORT — TYPOGRAPHY SCALE, CONTROLS, SPLIT-SLAB, CONSOLE & GLASS
+     Pure upstream `--opt-*` / `.optical-*` naming. No layer-level overrides.
+     ============================================================================ */
+
+  /* --- 3-Track Content-Semantic Typography Scale (Display x UI Sans x Tabular Mono) --- */
+  .optical-type-hero {
+    font-family: var(--opt-font-display);
+    font-size: clamp(28px, 4vw, 40px);
+    line-height: 1.12;
+    letter-spacing: var(--opt-display-tracking);
+    font-weight: 700;
+    color: var(--opt-text-primary);
+  }
+  .optical-type-page-title {
+    font-family: var(--opt-font-display);
+    font-size: 21px;
+    line-height: 29px;
+    letter-spacing: var(--opt-display-tracking);
+    font-weight: 700;
+    color: var(--opt-text-primary);
+  }
+  .optical-type-section {
+    font-family: var(--opt-font-display);
+    font-size: 16px;
+    line-height: 23px;
+    letter-spacing: var(--opt-display-tracking);
+    font-weight: 700;
+    color: var(--opt-text-primary);
+  }
+  .optical-type-subhead {
+    counter-increment: optical-subhead;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.45em;
+    font-family: var(--opt-font-display);
+    font-size: 13px;
+    line-height: 20px;
+    letter-spacing: 0.02em;
+    font-weight: 700;
+    color: var(--opt-text-secondary);
+  }
+  .optical-type-subhead::before {
+    content: counter(optical-subhead, lower-alpha) ".";
+    font-family: var(--opt-font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.04em;
+    color: var(--opt-text-muted);
+    flex-shrink: 0;
+  }
+  .optical-type-subhead[data-unnumbered="true"] {
+    counter-increment: none;
+  }
+  .optical-type-subhead[data-unnumbered="true"]::before {
+    content: none;
+  }
+  .optical-type-label {
+    font-family: var(--opt-font-body, var(--opt-font-sans));
+    font-size: 12.5px;
+    line-height: 18px;
+    font-weight: 500;
+    color: var(--opt-text-secondary);
+  }
+  .optical-type-body {
+    font-family: var(--opt-font-body, var(--opt-font-sans));
+    font-size: 13px;
+    line-height: 20px;
+    font-weight: 400;
+    color: var(--opt-text-primary);
+  }
+  .optical-type-caption {
+    font-family: var(--opt-font-body, var(--opt-font-sans));
+    font-size: 11px;
+    line-height: 16px;
+    font-weight: 400;
+    color: var(--opt-text-muted);
+  }
+  .optical-type-eyebrow {
+    font-family: var(--opt-font-display);
+    font-size: 14px;
+    line-height: 20px;
+    letter-spacing: 0.03em;
+    font-weight: 700;
+    color: var(--opt-text-secondary);
+  }
+  .optical-type-eyebrow-index {
+    font-family: var(--opt-font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    color: var(--opt-text-muted);
+  }
+  .optical-num {
+    font-family: var(--opt-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    font-weight: 500;
+    color: var(--opt-text-primary);
+  }
+  .optical-unit {
+    font-family: var(--opt-font-body, var(--opt-font-sans));
+    font-weight: 400;
+    color: var(--opt-text-muted);
+  }
+
+  /* --- CJK Optical Vertical Trim & Mixed Latin+CJK Button/Tab Alignment Helpers --- */
+  @supports (text-box: trim-both cap alphabetic) {
+    .optical-badge,
+    .optical-chip,
+    .optical-trim,
+    .optical-cjk-trim,
+    .optical-optical-trim {
+      text-box: trim-both cap alphabetic;
+    }
+  }
+  button[role="combobox"][aria-haspopup="listbox"] > span:first-child {
+    display: inline-flex;
+    align-items: center;
+    line-height: 1.2;
+    transform: translateY(0.06em);
+  }
+  button[role="combobox"][aria-haspopup="listbox"] > svg:last-child {
+    margin-top: -1px;
+  }
+  .optical-cjk-align {
+    display: inline-flex;
+    align-items: center;
+    line-height: 1.15;
+    transform: translateY(0.04em);
+  }
+  .optical-file-tab {
+    padding-top: 5px;
+    padding-bottom: 4px;
+  }
+
+  /* --- Ambient-Independent Active Edge Prism Beam (Running Tasks & Active Inputs/Pickers) --- */
+  html:not([data-prism="apo"])[data-ambient="off"]
+    .optical-prism.optical-active-beam:not([data-invalid="true"])::after,
+  html:not([data-prism="apo"])[data-ambient="off"]
+    .optical-prism.optical-active-beam.prism-focus-within:not([data-invalid="true"]):has(textarea:focus, input:focus)::after,
+  html:not([data-prism="apo"])[data-ambient="off"]
+    .optical-prism.optical-active-beam[data-open="true"]:not([data-invalid="true"])::after,
+  html:not([data-prism="apo"])[data-ambient="off"]
+    .optical-prism.optical-active-beam[aria-expanded="true"]:not([data-invalid="true"])::after {
+    display: block;
+    visibility: visible;
+    background-image: conic-gradient(
+      from var(--prism-angle),
+      transparent 0deg,
+      transparent 34deg,
+      var(--prism-s1) 64deg,
+      var(--prism-s2) 94deg,
+      var(--prism-s3) 124deg,
+      transparent 156deg,
+      transparent 214deg,
+      var(--prism-s4) 244deg,
+      var(--prism-s5) 274deg,
+      var(--prism-s1) 304deg,
+      transparent 336deg,
+      transparent 360deg
+    );
+    opacity: clamp(
+      0,
+      calc(var(--opt-ca-intensity) * var(--opt-ca-ambient-mult) * var(--prism-breath)),
+      0.72
+    );
+    animation:
+      optical-prism-flow 9.5s linear infinite,
+      optical-prism-spectrum 15s linear infinite,
+      optical-prism-breathe 5.4s ease-in-out infinite;
+    transition: opacity 0.28s ease, visibility 0s linear 0s;
+  }
+  html[data-prism="apo"][data-ambient="off"]
+    .optical-prism.optical-active-beam:not([data-invalid="true"])::after,
+  html[data-prism="apo"][data-ambient="off"]
+    .optical-prism.optical-active-beam.prism-focus-within:not([data-invalid="true"]):has(textarea:focus, input:focus)::after,
+  html[data-prism="apo"][data-ambient="off"]
+    .optical-prism.optical-active-beam[data-open="true"]:not([data-invalid="true"])::after,
+  html[data-prism="apo"][data-ambient="off"]
+    .optical-prism.optical-active-beam[aria-expanded="true"]:not([data-invalid="true"])::after {
+    display: block;
+    visibility: visible;
+    background-image: conic-gradient(
+      from var(--prism-angle),
+      transparent 0deg,
+      transparent 54deg,
+      var(--opt-apo-spot) 90deg,
+      transparent 126deg,
+      transparent 234deg,
+      var(--opt-apo-ambient) 270deg,
+      transparent 306deg,
+      transparent 360deg
+    );
+    opacity: clamp(0, calc(0.58 * var(--prism-breath)), 0.64);
+    animation:
+      optical-prism-flow 12s linear infinite,
+      optical-prism-breathe 5.6s ease-in-out infinite;
+    transition: opacity 0.28s ease, visibility 0s linear 0s;
+  }
+
+  /* --- Pure Text Luminance Navigation Focus (TopBar & Borderless Text Tabs) --- */
+  .optical-focus-text {
+    color: var(--opt-text-muted);
+    background-color: transparent;
+    transition: color var(--opt-duration-fast) var(--opt-ease);
+  }
+  .optical-focus-text:hover {
+    color: var(--opt-text-secondary);
+  }
+  .optical-focus-text[data-active="true"],
+  .optical-focus-text[aria-selected="true"],
+  .optical-focus-text[aria-current="page"] {
+    color: var(--opt-text-primary);
+  }
+  .optical-focus-text:focus-visible {
+    outline: 1.5px solid var(--opt-focus-outline);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  /* --- Borderless Solid Tonal Text Inputs & Textarea --- */
+  .optical-input,
+  .optical-textarea {
+    box-sizing: border-box;
+    width: 100%;
+    border: 0;
+    border-radius: var(--opt-radius-md);
+    background-color: var(--opt-surface-2);
+    color: var(--opt-text-primary);
+    font-family: var(--opt-font-body, var(--opt-font-sans));
+    font-size: 13px;
+    transition: background-color var(--opt-duration-fast) var(--opt-ease);
+  }
+  .optical-input {
+    min-height: 32px;
+    padding: 0 10px;
+  }
+  .optical-textarea {
+    min-height: 80px;
+    padding: 8px 10px;
+    line-height: 1.5;
+    resize: vertical;
+  }
+  .optical-input:focus,
+  .optical-textarea:focus,
+  .optical-input:focus-visible,
+  .optical-textarea:focus-visible {
+    outline: none;
+    background-color: var(--opt-surface-3);
+  }
+  .optical-input:disabled,
+  .optical-textarea:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /* --- Composed Input Shell (sm/md/lg, z2/z3 surface, prefix/suffix, focus hairline) --- */
+  .optical-input-shell {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 32px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--opt-radius-md);
+    background-color: var(--opt-surface-2);
+    color: var(--opt-text-primary);
+    font-family: var(--opt-font-body, var(--opt-font-sans));
+    font-size: 13px;
+    box-shadow: inset 0 0 0 1px transparent;
+    transition:
+      background-color var(--opt-duration-fast) var(--opt-ease),
+      box-shadow var(--opt-duration-fast) var(--opt-ease);
+  }
+  .optical-input-shell[data-surface="z2"] {
+    background-color: var(--opt-surface-2);
+  }
+  .optical-input-shell[data-surface="z3"] {
+    background-color: var(--opt-surface-3);
+  }
+  .optical-input-shell-sm,
+  .optical-input-shell[data-size="sm"] {
+    min-height: 28px;
+    padding: 0 9px;
+    font-size: 12px;
+  }
+  .optical-input-shell-md,
+  .optical-input-shell[data-size="md"] {
+    min-height: 32px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  .optical-input-shell-lg,
+  .optical-input-shell[data-size="lg"] {
+    min-height: 36px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+  .optical-input-shell:focus-within {
+    background-color: var(--opt-surface-3);
+    box-shadow: inset 0 0 0 1px var(--opt-focus-outline);
+  }
+  .optical-input-shell[data-surface="z3"]:focus-within {
+    background-color: var(--opt-surface-3);
+  }
+  .optical-input-shell:has(:disabled) {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .optical-input-shell > input,
+  .optical-input-shell > textarea {
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    outline: none;
+    box-shadow: none;
+  }
+  .optical-input-shell-prefix,
+  .optical-input-shell-suffix {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    color: var(--opt-text-muted);
+    font-size: 12px;
+  }
+  .optical-input-shell-suffix {
+    margin-left: auto;
+  }
+
+  /* --- Segmented Numeric Input (Hairline-Divided Segments + Integrated Dropdown Trigger) --- */
+  .optical-segmented-input {
+    display: inline-flex;
+    align-items: stretch;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 32px;
+    overflow: hidden;
+    border-radius: var(--opt-radius-md);
+    background-color: var(--opt-surface-2);
+    color: var(--opt-text-primary);
+    box-shadow: inset 0 0 0 1px transparent;
+    transition:
+      background-color var(--opt-duration-fast) var(--opt-ease),
+      box-shadow var(--opt-duration-fast) var(--opt-ease);
+  }
+  .optical-segmented-input:focus-within {
+    background-color: var(--opt-surface-3);
+    box-shadow: inset 0 0 0 1px var(--opt-focus-outline);
+  }
+  .optical-segmented-input > * + * {
+    border-left: 1px solid var(--opt-divider);
+  }
+  .optical-segmented-input > input,
+  .optical-segmented-input > select,
+  .optical-segmented-input-segment {
+    flex: 1 1 0%;
+    min-width: 0;
+    height: 32px;
+    box-sizing: border-box;
+    padding: 0 8px;
+    border: 0;
+    background: transparent;
+    color: var(--opt-text-primary);
+    font-family: var(--opt-font-mono);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    outline: none;
+  }
+  .optical-segmented-input input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+  .optical-segmented-input input[type="number"]::-webkit-inner-spin-button,
+  .optical-segmented-input input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  .optical-segmented-input > button,
+  .optical-segmented-input-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex: 0 0 auto;
+    height: 32px;
+    box-sizing: border-box;
+    padding: 0 10px;
+    border: 0;
+    background: transparent;
+    color: var(--opt-text-secondary);
+    font-family: var(--opt-font-body, var(--opt-font-sans));
+    font-size: 12px;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color var(--opt-duration-fast) var(--opt-ease),
+      color var(--opt-duration-fast) var(--opt-ease);
+  }
+  .optical-segmented-input > button:hover:not(:disabled),
+  .optical-segmented-input-trigger:hover:not(:disabled) {
+    background-color: var(--opt-surface-hover);
+    color: var(--opt-text-primary);
+  }
+  .optical-segmented-input > button:focus-visible,
+  .optical-segmented-input-trigger:focus-visible {
+    outline: 1.5px solid var(--opt-focus-outline);
+    outline-offset: -2px;
+  }
+  .optical-segmented-input > button:disabled,
+  .optical-segmented-input-trigger:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .optical-segmented-input-sm,
+  .optical-segmented-input[data-size="sm"] {
+    min-height: 28px;
+  }
+  .optical-segmented-input-sm > input,
+  .optical-segmented-input-sm > button,
+  .optical-segmented-input-sm .optical-segmented-input-trigger,
+  .optical-segmented-input[data-size="sm"] > input,
+  .optical-segmented-input[data-size="sm"] > button,
+  .optical-segmented-input[data-size="sm"] .optical-segmented-input-trigger {
+    height: 28px;
+    font-size: 11px;
+  }
+  .optical-segmented-input-lg,
+  .optical-segmented-input[data-size="lg"] {
+    min-height: 36px;
+  }
+  .optical-segmented-input-lg > input,
+  .optical-segmented-input-lg > button,
+  .optical-segmented-input-lg .optical-segmented-input-trigger,
+  .optical-segmented-input[data-size="lg"] > input,
+  .optical-segmented-input[data-size="lg"] > button,
+  .optical-segmented-input[data-size="lg"] .optical-segmented-input-trigger {
+    height: 36px;
+    font-size: 13px;
+  }
+
+  /* --- 3-Tier Borderless Pill Buttons (sm 28px / md 32px / lg 36px) --- */
+  .optical-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    box-sizing: border-box;
+    height: 32px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 9999px;
+    background-color: var(--opt-btn-tonal-bg);
+    color: var(--opt-text-secondary);
+    font-family: var(--opt-font-body, var(--opt-font-sans));
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.15;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color var(--opt-duration-fast) ease,
+      color var(--opt-duration-fast) ease,
+      transform 150ms ease;
+  }
+  .optical-btn:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+  .optical-btn:focus-visible {
+    outline: 1.5px solid var(--opt-focus-outline);
+    outline-offset: 2px;
+  }
+  .optical-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .optical-btn-sm,
+  .optical-btn[data-size="sm"] {
+    height: 28px;
+    padding: 0 11px;
+    font-size: 12px;
+  }
+  .optical-btn-md,
+  .optical-btn[data-size="md"] {
+    height: 32px;
+    padding: 0 14px;
+    font-size: 13px;
+  }
+  .optical-btn-lg,
+  .optical-btn[data-size="lg"] {
+    height: 36px;
+    padding: 0 16px;
+    font-size: 13px;
+  }
+  .optical-btn.optical-btn-primary,
+  .optical-btn[data-variant="primary"] {
+    background-color: var(--opt-btn-primary-bg);
+    color: var(--opt-btn-primary-fg);
+  }
+  .optical-btn.optical-btn-primary:hover:not(:disabled),
+  .optical-btn[data-variant="primary"]:hover:not(:disabled) {
+    background-color: var(--opt-btn-primary-hover);
+  }
+  .optical-btn-secondary,
+  .optical-btn[data-variant="secondary"] {
+    background-color: var(--opt-btn-tonal-bg);
+    color: var(--opt-text-secondary);
+  }
+  .optical-btn-secondary:hover:not(:disabled),
+  .optical-btn[data-variant="secondary"]:hover:not(:disabled) {
+    background-color: var(--opt-btn-tonal-hover);
+    color: var(--opt-text-primary);
+  }
+  .optical-btn.optical-btn-ghost,
+  .optical-btn[data-variant="ghost"] {
+    background-color: transparent;
+    color: var(--opt-text-muted);
+  }
+  .optical-btn.optical-btn-ghost:hover:not(:disabled),
+  .optical-btn[data-variant="ghost"]:hover:not(:disabled) {
+    background-color: var(--opt-surface-hover);
+    color: var(--opt-text-primary);
+  }
+  .optical-btn-danger,
+  .optical-btn[data-variant="danger"] {
+    background-color: var(--opt-status-danger-bg);
+    color: var(--opt-status-danger-fg);
+  }
+  .optical-btn-danger:hover:not(:disabled),
+  .optical-btn[data-variant="danger"]:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--opt-status-danger) 24%, transparent);
+  }
+  .optical-btn-icon,
+  .optical-btn[data-icon-only="true"],
+  .optical-btn[data-variant="icon"] {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+  }
+  .optical-btn-sm.optical-btn-icon,
+  .optical-btn-sm[data-icon-only="true"],
+  .optical-btn[data-size="sm"][data-icon-only="true"],
+  .optical-btn[data-size="sm"][data-variant="icon"] {
+    width: 28px;
+    height: 28px;
+  }
+  .optical-btn-lg.optical-btn-icon,
+  .optical-btn-lg[data-icon-only="true"],
+  .optical-btn[data-size="lg"][data-icon-only="true"],
+  .optical-btn[data-size="lg"][data-variant="icon"] {
+    width: 36px;
+    height: 36px;
+  }
+  .optical-btn:not(.optical-btn-icon):not([data-icon-only="true"]):not([data-variant="icon"]),
+  .optical-badge {
+    padding-top: 1px;
+  }
+
+  /* --- Restrained Template Status Badges (Solid surface-2 + Semantic Tone Tokens) --- */
+  .optical-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    box-sizing: border-box;
+    height: 22px;
+    padding: 0 9px;
+    border-radius: 9999px;
+    background-color: var(--opt-surface-2);
+    color: var(--opt-status-neutral-fg);
+    font-family: var(--opt-font-body, var(--opt-font-sans));
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.15;
+    white-space: nowrap;
+    box-shadow: inset 0 0 0 1px var(--opt-status-neutral-border);
+    transition:
+      background-color var(--opt-duration-fast) var(--opt-ease),
+      color var(--opt-duration-fast) var(--opt-ease),
+      box-shadow var(--opt-duration-fast) var(--opt-ease);
+  }
+  .optical-badge-sm {
+    height: 20px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+  .optical-badge[data-tone="neutral"] {
+    background-color: var(--opt-status-neutral-bg);
+    color: var(--opt-status-neutral-fg);
+    box-shadow: inset 0 0 0 1px var(--opt-status-neutral-border);
+  }
+  .optical-badge[data-tone="info"] {
+    background-color: var(--opt-status-info-bg);
+    color: var(--opt-status-info-fg);
+    box-shadow: inset 0 0 0 1px var(--opt-status-info-border);
+  }
+  .optical-badge[data-tone="success"] {
+    background-color: var(--opt-status-success-bg);
+    color: var(--opt-status-success-fg);
+    box-shadow: inset 0 0 0 1px var(--opt-status-success-border);
+  }
+  .optical-badge[data-tone="warning"] {
+    background-color: var(--opt-status-warning-bg);
+    color: var(--opt-status-warning-fg);
+    box-shadow: inset 0 0 0 1px var(--opt-status-warning-border);
+  }
+  .optical-badge[data-tone="danger"] {
+    background-color: var(--opt-status-danger-bg);
+    color: var(--opt-status-danger-fg);
+    box-shadow: inset 0 0 0 1px var(--opt-status-danger-border);
+  }
+
+  /* --- SSOT 2-Column Inline Pair Grid (Center Hairline Divider + Full Span + Orphan Handling) --- */
+  .optical-pair-grid,
+  .optical-pair-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--opt-pair-gap-y, 0.875rem);
+    align-items: start;
+  }
+  .optical-pair-grid {
+    column-gap: var(--opt-pair-gap-x, 2rem);
+  }
+  .optical-pair-grid[data-density="tight"] {
+    --opt-pair-gap-y: 0.75rem;
+  }
+  .optical-pair-grid[data-density="relaxed"] {
+    --opt-pair-gap-y: 1rem;
+  }
+  .optical-pair-full,
+  .optical-pair-grid > [data-span="full"],
+  .optical-pair-grid > [data-full-span="true"],
+  .optical-pair-row > [data-span="full"],
+  .optical-pair-row > [data-full-span="true"] {
+    grid-column: 1 / -1;
+  }
+  @media (min-width: 768px) {
+    .optical-pair-grid,
+    .optical-pair-row {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: var(--opt-pair-gap-x, 2rem);
+    }
+    .optical-pair-row[data-pair="true"]::before {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 1rem;
+      width: 1px;
+      height: 0.875rem;
+      transform: translate(-50%, -50%);
+      border-radius: 9999px;
+      background-color: color-mix(in srgb, var(--opt-text-muted) 24%, transparent);
+      pointer-events: none;
+    }
+    .optical-pair-grid > :last-child:nth-child(odd):not(.optical-pair-full):not([data-span="full"]):not([data-full-span="true"]),
+    .optical-pair-row > :last-child:nth-child(odd):not(.optical-pair-full):not([data-span="full"]):not([data-full-span="true"]) {
+      grid-column: 1 / -1;
+    }
+  }
+
+  /* --- Split-Slab Settings List & Setting Rows --- */
+  .optical-setting-list {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    overflow: hidden;
+    border-radius: var(--opt-radius-lg);
+    background-color: var(--opt-setting-slab-bg, var(--opt-surface-slab));
+  }
+  .optical-setting-row {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    padding: 14px 16px;
+    background-color: var(--opt-setting-slab-bg, var(--opt-surface-slab));
+  }
+  .optical-setting-list > .optical-setting-row + .optical-setting-row,
+  .optical-setting-list > .optical-setting-row ~ .optical-setting-row {
+    border-top: 1px solid var(--opt-divider);
+  }
+  @media (min-width: 768px) {
+    .optical-setting-row {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+  }
+  .optical-setting-row-title {
+    font-family: var(--opt-font-body, var(--opt-font-sans));
+    font-size: 13.5px;
+    line-height: 20px;
+    letter-spacing: -0.005em;
+    font-weight: 500;
+    color: var(--opt-text-primary);
+  }
+  .optical-setting-row-desc {
+    font-family: var(--opt-font-body, var(--opt-font-sans));
+    font-size: 11px;
+    line-height: 16px;
+    color: var(--opt-text-muted);
+  }
+  .optical-setting-list .optical-input,
+  .optical-setting-list .optical-textarea,
+  .optical-setting-list .optical-input-shell,
+  .optical-setting-list .optical-segmented-input,
+  .optical-setting-row .optical-input,
+  .optical-setting-row .optical-textarea,
+  .optical-setting-row .optical-input-shell,
+  .optical-setting-row .optical-segmented-input {
+    background-color: var(--opt-setting-well-bg, var(--opt-surface-well));
+    box-shadow: var(--opt-setting-well-shadow);
+  }
+  .optical-setting-list .optical-input:hover:not(:disabled),
+  .optical-setting-list .optical-textarea:hover:not(:disabled),
+  .optical-setting-list .optical-input-shell:hover:not(:has(:disabled)),
+  .optical-setting-list .optical-segmented-input:hover:not(:has(:disabled)),
+  .optical-setting-row .optical-input:hover:not(:disabled),
+  .optical-setting-row .optical-textarea:hover:not(:disabled),
+  .optical-setting-row .optical-input-shell:hover:not(:has(:disabled)),
+  .optical-setting-row .optical-segmented-input:hover:not(:has(:disabled)) {
+    background-color: var(--opt-setting-well-hover, var(--opt-surface-hover));
+  }
+  .optical-setting-list .optical-input:focus,
+  .optical-setting-list .optical-textarea:focus,
+  .optical-setting-list .optical-input-shell:focus-within,
+  .optical-setting-list .optical-segmented-input:focus-within,
+  .optical-setting-row .optical-input:focus,
+  .optical-setting-row .optical-textarea:focus,
+  .optical-setting-row .optical-input-shell:focus-within,
+  .optical-setting-row .optical-segmented-input:focus-within {
+    background-color: var(--opt-setting-well-focus, var(--opt-surface-3));
+  }
+  .optical-setting-list .optical-prism.prism-focus-within,
+  .optical-setting-list button[role="combobox"][aria-haspopup="listbox"],
+  .optical-setting-row .optical-prism.prism-focus-within,
+  .optical-setting-row button[role="combobox"][aria-haspopup="listbox"] {
+    background-color: var(--opt-setting-well-bg, var(--opt-surface-well));
+    box-shadow: var(--opt-setting-well-shadow);
+  }
+  .optical-setting-list .optical-prism.prism-focus-within:hover:not(:has(:disabled)),
+  .optical-setting-list button[role="combobox"][aria-haspopup="listbox"]:hover:not(:disabled),
+  .optical-setting-row .optical-prism.prism-focus-within:hover:not(:has(:disabled)),
+  .optical-setting-row button[role="combobox"][aria-haspopup="listbox"]:hover:not(:disabled) {
+    background-color: var(--opt-setting-well-hover, var(--opt-surface-hover));
+  }
+  .optical-setting-list .optical-prism.prism-focus-within:focus-within,
+  .optical-setting-list button[role="combobox"][aria-haspopup="listbox"][aria-expanded="true"],
+  .optical-setting-row .optical-prism.prism-focus-within:focus-within,
+  .optical-setting-row button[role="combobox"][aria-haspopup="listbox"][aria-expanded="true"] {
+    background-color: var(--opt-setting-well-focus, var(--opt-surface-3));
+  }
+  .optical-setting-list .optical-seg-group,
+  .optical-setting-row .optical-seg-group {
+    background-color: var(--opt-setting-seg-track-bg, var(--opt-surface-well));
+    box-shadow: var(--opt-setting-well-shadow);
+  }
+  .optical-setting-list .optical-seg-indicator,
+  .optical-setting-row .optical-seg-indicator {
+    background-color: var(--opt-setting-pill-bg, var(--opt-surface-pill));
+  }
+  .optical-setting-list .optical-switch[aria-checked="false"],
+  .optical-setting-row .optical-switch[aria-checked="false"] {
+    background-color: var(--opt-setting-switch-off-bg, var(--opt-surface-well));
+    box-shadow: var(--opt-setting-well-shadow);
+  }
+  .optical-setting-list .optical-btn-secondary,
+  .optical-setting-list .optical-btn[data-variant="secondary"],
+  .optical-setting-row .optical-btn-secondary,
+  .optical-setting-row .optical-btn[data-variant="secondary"] {
+    background-color: var(--opt-setting-btn-bg, var(--opt-surface-2));
+  }
+  .optical-setting-list .optical-btn-secondary:hover:not(:disabled),
+  .optical-setting-list .optical-btn[data-variant="secondary"]:hover:not(:disabled),
+  .optical-setting-row .optical-btn-secondary:hover:not(:disabled),
+  .optical-setting-row .optical-btn[data-variant="secondary"]:hover:not(:disabled) {
+    background-color: var(--opt-setting-btn-hover, var(--opt-surface-3));
+  }
+
+  /* --- Inline Field, Custom Optical Checkbox & Switch Row --- */
+  .optical-inline-field {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 0;
+  }
+  .optical-inline-field-label {
+    min-width: 0;
+    font-family: var(--opt-font-body, var(--opt-font-sans));
+    font-size: 13px;
+    line-height: 19px;
+    font-weight: 500;
+    color: var(--opt-text-primary);
+  }
+  .optical-inline-field-control {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .optical-checkbox {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    font-family: var(--opt-font-body, var(--opt-font-sans));
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--opt-text-primary);
+  }
+  .optical-checkbox-input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  .optical-checkbox-box {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    border-radius: 5px;
+    background-color: var(--opt-surface-3);
+    color: transparent;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--opt-text-muted) 32%, transparent);
+    transition:
+      background-color var(--opt-duration-fast) var(--opt-ease),
+      color var(--opt-duration-fast) var(--opt-ease),
+      box-shadow var(--opt-duration-fast) var(--opt-ease);
+  }
+  .optical-checkbox-input:checked + .optical-checkbox-box {
+    background-color: var(--opt-btn-primary-bg);
+    color: var(--opt-btn-primary-fg);
+    box-shadow: inset 0 0 0 1px var(--opt-btn-primary-bg);
+  }
+  .optical-checkbox-input:focus-visible + .optical-checkbox-box {
+    outline: 1.5px solid var(--opt-focus-outline);
+    outline-offset: 2px;
+  }
+  .optical-checkbox-input:disabled + .optical-checkbox-box {
+    opacity: 0.45;
+  }
+  .optical-switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-width: 0;
+  }
+  .optical-switch-row > :first-child {
+    min-width: 0;
+  }
+  .optical-switch-row .optical-switch {
+    margin-left: auto;
+  }
+  .optical-switch-row-title {
+    font-family: var(--opt-font-body, var(--opt-font-sans));
+    font-size: 13.5px;
+    line-height: 20px;
+    font-weight: 500;
+    color: var(--opt-text-primary);
+  }
+  .optical-switch-row-desc {
+    font-family: var(--opt-font-body, var(--opt-font-sans));
+    font-size: 11px;
+    line-height: 16px;
+    color: var(--opt-text-muted);
+  }
+
+  /* --- Balanced Frosted Glass Dialog & Left-Side Drawer Complement --- */
+  .optical-dialog-glass .optical-dialog-surface,
+  .optical-dialog.optical-dialog-frosted.optical-dialog-glass .optical-dialog-surface,
+  .optical-dialog.optical-dialog-glass.optical-dialog-frosted .optical-dialog-surface {
+    background: var(--opt-glass-dialog-bg);
+  }
+  .optical-dialog.optical-dialog-glass.optical-dialog-glass[data-open="true"],
+  .optical-dialog.optical-dialog-glass.optical-dialog-frosted[data-open="true"],
+  .optical-dialog.optical-dialog-glass.optical-liquid-glass[data-open="true"],
+  html.supports-svg-refract:not([data-optical-reduced="true"])
+    .optical-dialog.optical-dialog-glass.optical-dialog-glass[data-open="true"],
+  html.supports-svg-refract:not([data-optical-reduced="true"])
+    .optical-dialog.optical-dialog-glass.optical-dialog-frosted[data-open="true"],
+  html.supports-svg-refract:not([data-optical-reduced="true"])
+    .optical-dialog.optical-dialog-glass.optical-liquid-glass[data-open="true"] {
+    background: transparent;
+    -webkit-backdrop-filter: blur(22px) saturate(165%);
+    backdrop-filter: blur(22px) saturate(165%);
+    box-shadow: inset 0 0 0 1px var(--opt-divider), var(--opt-toast-shadow);
+  }
+  .optical-dialog-layer.optical-modal-layer {
+    align-items: center;
+    overflow-y: auto;
+    padding: 1rem;
+  }
+  .optical-drawer-left,
+  .optical-drawer[data-side="left"] {
+    right: auto;
+    left: 12px;
+    transform: translateX(calc(-100% - 24px));
+  }
+  .optical-drawer-left[data-open="true"],
+  .optical-drawer[data-side="left"][data-open="true"] {
+    transform: translateX(0);
+  }
+
+  /* --- Console Layout, Rail Resizer, Inline Sheet & Scrollbar Utilities --- */
+  .optical-view-container {
+    width: 100%;
+    max-width: var(--opt-view-max-width);
+    margin-inline: auto;
+  }
+  .optical-rail-glass {
+    background-color: var(--opt-surface-rail);
+  }
+  .optical-rail-resizer {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 25;
+    width: 7px;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .optical-rail-resizer::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 2px;
+    background-color: transparent;
+    transition: background-color 0.16s var(--opt-ease);
+  }
+  .optical-rail-resizer:hover::after,
+  .optical-rail-resizer:focus-visible::after,
+  .optical-rail-resizer[data-resizing="true"]::after {
+    background-color: var(--opt-accent-fg);
+  }
+  .optical-rail-resizer:focus-visible {
+    outline: none;
+  }
+  .optical-inline-sheet,
+  .optical-inline-sheet-grid {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transform: translate3d(0, -10px, 0);
+    transition:
+      grid-template-rows 0.34s var(--opt-ease),
+      opacity 0.24s var(--opt-ease),
+      transform 0.32s var(--opt-ease);
+  }
+  .optical-inline-sheet[data-open="true"],
+  .optical-inline-sheet-grid[data-open="true"] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  .optical-inline-sheet > .optical-inline-sheet-inner,
+  .optical-inline-sheet-inner {
+    overflow: hidden;
+    min-height: 0;
+  }
+  .optical-inline-sheet[data-settled="true"] > .optical-inline-sheet-inner,
+  .optical-inline-sheet-grid[data-settled="true"] .optical-inline-sheet-inner {
+    overflow: visible;
+  }
+  .optical-scroll-thin {
+    scrollbar-width: thin;
+    scrollbar-color: var(--opt-scroll-thumb) transparent;
+  }
+  .optical-scroll-thin::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .optical-scroll-thin::-webkit-scrollbar-track,
+  .optical-scroll-thin::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  .optical-scroll-thin::-webkit-scrollbar-thumb {
+    background: var(--opt-scroll-thumb);
+    border-radius: 9999px;
+  }
+  .optical-scroll-thin::-webkit-scrollbar-thumb:hover {
+    background: var(--opt-scroll-thumb-hover);
+  }
+  .optical-scroll-stable {
+    scrollbar-gutter: stable;
+  }
+  .optical-no-scrollbar {
+    scrollbar-width: none;
+  }
+  .optical-no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* --- Refined Browser-Style File Tab Concave Fillets (Opt-In, Preview-Safe) --- */
+  .optical-file-tab[data-fillets="true"][aria-selected="true"],
+  .optical-file-tab-fillets[aria-selected="true"] {
+    position: relative;
+    z-index: 2;
+    border-radius: 8px 8px 0 0;
+    background-color: var(--opt-file-tab-bg, var(--opt-seg-bg));
+  }
+  .optical-file-tab[data-fillets="true"][aria-selected="true"]::before,
+  .optical-file-tab[data-fillets="true"][aria-selected="true"]::after,
+  .optical-file-tab-fillets[aria-selected="true"]::before,
+  .optical-file-tab-fillets[aria-selected="true"]::after {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    width: 5px;
+    height: 5px;
+    pointer-events: none;
+  }
+  .optical-file-tab[data-fillets="true"][aria-selected="true"]::before,
+  .optical-file-tab-fillets[aria-selected="true"]::before {
+    left: -5px;
+    background: radial-gradient(
+      circle at 0 0,
+      transparent 4.5px,
+      var(--opt-file-tab-bg, var(--opt-seg-bg)) 5px
+    );
+  }
+  .optical-file-tab[data-fillets="true"][aria-selected="true"]::after,
+  .optical-file-tab-fillets[aria-selected="true"]::after {
+    right: -5px;
+    background: radial-gradient(
+      circle at 100% 0,
+      transparent 4.5px,
+      var(--opt-file-tab-bg, var(--opt-seg-bg)) 5px
+    );
+  }
+}
+
+@layer utilities {
+  /* Override Tailwind bg-surface-* utilities inside Split-Slab setting lists via cascade layers */
+  .optical-setting-list button[role="combobox"][aria-haspopup="listbox"],
+  .optical-setting-list .optical-prism.prism-focus-within,
+  .optical-setting-row button[role="combobox"][aria-haspopup="listbox"],
+  .optical-setting-row .optical-prism.prism-focus-within {
+    background-color: var(--opt-setting-well-bg, var(--opt-surface-well));
+    box-shadow: var(--opt-setting-well-shadow);
+  }
+  .optical-setting-list button[role="combobox"][aria-haspopup="listbox"]:hover:not(:disabled),
+  .optical-setting-list .optical-prism.prism-focus-within:hover:not(:has(:disabled)),
+  .optical-setting-row button[role="combobox"][aria-haspopup="listbox"]:hover:not(:disabled),
+  .optical-setting-row .optical-prism.prism-focus-within:hover:not(:has(:disabled)) {
+    background-color: var(--opt-setting-well-hover, var(--opt-surface-hover));
+  }
+  .optical-setting-list button[role="combobox"][aria-haspopup="listbox"][aria-expanded="true"],
+  .optical-setting-list .optical-prism.prism-focus-within:focus-within,
+  .optical-setting-row button[role="combobox"][aria-haspopup="listbox"][aria-expanded="true"],
+  .optical-setting-row .optical-prism.prism-focus-within:focus-within {
+    background-color: var(--opt-setting-well-focus, var(--opt-surface-3));
+  }
 }
 
 /* ============================================================================
@@ -2232,11 +3457,34 @@ html[data-optical-reduced="true"] .optical-collapsible-grid,
 html[data-optical-reduced="true"] .optical-collapsible-chevron,
 html[data-optical-reduced="true"] .optical-popover,
 html[data-optical-reduced="true"] .optical-spatial-dock,
-html[data-optical-reduced="true"] .optical-rail-dock {
+html[data-optical-reduced="true"] .optical-rail-dock,
+html[data-optical-reduced="true"] .optical-inline-sheet,
+html[data-optical-reduced="true"] .optical-inline-sheet-grid,
+html[data-optical-reduced="true"] .optical-rail-resizer::after,
+html[data-optical-reduced="true"] .optical-input,
+html[data-optical-reduced="true"] .optical-textarea,
+html[data-optical-reduced="true"] .optical-input-shell,
+html[data-optical-reduced="true"] .optical-segmented-input,
+html[data-optical-reduced="true"] .optical-btn,
+html[data-optical-reduced="true"] .optical-badge,
+html[data-optical-reduced="true"] .optical-checkbox-box,
+html[data-optical-reduced="true"] .optical-focus-text {
   transition: none !important;
 }
-html[data-optical-reduced="true"] .optical-slide-pane {
+html[data-optical-reduced="true"] .optical-slide-pane,
+html[data-optical-reduced="true"] .optical-prism.optical-active-beam::after {
   animation: none !important;
+}
+html[data-optical-reduced="true"] .optical-dialog.optical-dialog-glass[data-open="true"],
+html[data-optical-reduced="true"].supports-svg-refract .optical-dialog.optical-dialog-glass[data-open="true"],
+html[data-optical-reduced="true"] .optical-dialog-glass .optical-dialog-surface,
+html[data-optical-reduced="true"] .optical-dialog.optical-dialog-frosted.optical-dialog-glass .optical-dialog-surface {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: var(--opt-surface-2);
+}
+html[data-optical-reduced="true"] .optical-rail-glass {
+  background-color: var(--opt-surface-rail);
 }
 
 html[data-optical-reduced="true"] *,
@@ -2305,6 +3553,37 @@ html[data-optical-reduced="true"] input[type="range"].optical-slider::-moz-range
     backdrop-filter: none;
     background: var(--opt-surface-1);
     box-shadow: inset 0 -1px 0 0 var(--opt-divider);
+  }
+
+  .optical-inline-sheet,
+  .optical-inline-sheet-grid,
+  .optical-rail-resizer::after,
+  .optical-input,
+  .optical-textarea,
+  .optical-input-shell,
+  .optical-segmented-input,
+  .optical-btn,
+  .optical-badge,
+  .optical-checkbox-box,
+  .optical-focus-text {
+    transition: none;
+  }
+
+  .optical-prism.optical-active-beam::after {
+    animation: none;
+  }
+
+  .optical-dialog.optical-dialog-glass[data-open="true"],
+  html.supports-svg-refract .optical-dialog.optical-dialog-glass[data-open="true"],
+  .optical-dialog-glass .optical-dialog-surface,
+  .optical-dialog.optical-dialog-frosted.optical-dialog-glass .optical-dialog-surface {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: var(--opt-surface-2);
+  }
+
+  .optical-rail-glass {
+    background-color: var(--opt-surface-rail);
   }
 
   *,

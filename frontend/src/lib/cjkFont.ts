@@ -1,13 +1,20 @@
 /**
  * Typography persona preference (3-Track Semantic Font System: Display x UI Sans x Tech Mono).
  * Persists independently in localStorage and applies `data-gab-cjk-font` on <html>
- * so upstream `frontend/src/optical/` remains 100% untouched.
+ * while mapping onto upstream Optical Lens typography helpers (`editorial` <-> `editorial`,
+ * `optical` <-> `technical`) via `applyOpticalTypography`.
  *
  * Two focused presets:
  * - `editorial` (default, inspired by BBChannel-plus Chaldea): Serif Display titles
  *   (Source Han Serif / Noto Serif SC) x Clean Sans UI body x Technical Mono data.
  * - `optical` (refined original): Geometric Sans Display titles x Clean Sans UI body x Mono data.
  */
+
+import {
+  applyOpticalTypography,
+  readOpticalTypography,
+  type OpticalTypographyMode,
+} from "../optical/core/optical-typography.js";
 
 export type CjkFontTheme = "editorial" | "optical";
 
@@ -35,6 +42,16 @@ export const CJK_FONT_OPTIONS: readonly CjkFontOption[] = [
 
 const VALID_THEMES = new Set<string>(CJK_FONT_OPTIONS.map((o) => o.id));
 
+const THEME_TO_OPTICAL: Record<CjkFontTheme, OpticalTypographyMode> = {
+  editorial: "editorial",
+  optical: "technical",
+};
+
+const OPTICAL_TO_THEME: Record<OpticalTypographyMode, CjkFontTheme> = {
+  editorial: "editorial",
+  technical: "optical",
+};
+
 export function isCjkFontTheme(value: unknown): value is CjkFontTheme {
   return typeof value === "string" && VALID_THEMES.has(value);
 }
@@ -48,13 +65,14 @@ export function getStoredCjkFontTheme(): CjkFontTheme {
   } catch {
     // Ignore restricted storage access.
   }
-  return DEFAULT_CJK_FONT_THEME;
+  return OPTICAL_TO_THEME[readOpticalTypography()] ?? DEFAULT_CJK_FONT_THEME;
 }
 
 export function applyCjkFontTheme(theme: CjkFontTheme, persist = true): CjkFontTheme {
   const normalized: CjkFontTheme = isCjkFontTheme(theme)
     ? theme
     : DEFAULT_CJK_FONT_THEME;
+  applyOpticalTypography(THEME_TO_OPTICAL[normalized], persist);
   if (typeof document !== "undefined") {
     document.documentElement.dataset.gabCjkFont = normalized;
   }

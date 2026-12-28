@@ -891,10 +891,8 @@
     z-index: 15;
     width: auto;
     margin-inline: -14px;
-    padding: 8px 14px;
-    background: var(--gab-rail-sticky-bg);
-    -webkit-backdrop-filter: blur(12px) saturate(140%);
-    backdrop-filter: blur(12px) saturate(140%);
+    padding: 10px 14px;
+    background: var(--gab-surface-rail);
   }
   html[data-optical-reduced="true"]
     .gab-rail-section
@@ -1052,7 +1050,7 @@
     .gab-rail-section .optical-collapsible-card[data-surface="plain"] > .optical-collapsible-header {
       -webkit-backdrop-filter: none;
       backdrop-filter: none;
-      background: var(--opt-surface-1);
+      background: var(--gab-surface-rail);
     }
   }
   html[data-optical-reduced="true"] .gab-rail-dock,

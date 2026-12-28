@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { OpticalPageHeader } from "../../optical/react/index.js";
 
 export interface PageHeaderProps {
   title: ReactNode;
@@ -12,6 +13,7 @@ export interface PageHeaderProps {
  * Unified single-row Optical page header shared across all 4 primary views
  * (Dashboard / Tools / WebUI / Settings) to guarantee pixel-identical vertical
  * alignment and zero jump when switching top-bar views.
+ * Thin GAB adapter over upstream `OpticalPageHeader`.
  */
 export function PageHeader({
   title,
@@ -20,27 +22,19 @@ export function PageHeader({
   className = "",
   dataToolbarAttr = false,
 }: PageHeaderProps) {
-  return (
-    <header
-      className={`flex min-h-9 flex-wrap items-center justify-between gap-3 ${className}`.trim()}
-      {...(dataToolbarAttr ? { "data-tools-global-toolbar": "true" } : {})}
-    >
-      <div className="flex min-w-0 flex-wrap items-baseline gap-2.5">
-        <h1 className="gab-type-page optical-display-cjk min-w-0 truncate text-ink-primary">
-          {title}
-        </h1>
-        {meta ? (
-          <div className="gab-type-meta optical-tabular flex shrink-0 items-center gap-2 text-ink-muted">
-            {meta}
-          </div>
-        ) : null}
-      </div>
-      {actions ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {actions}
-        </div>
-      ) : null}
-    </header>
+  const header = (
+    <OpticalPageHeader
+      title={title}
+      meta={meta}
+      actions={actions}
+      className={className}
+    />
+  );
+
+  return dataToolbarAttr ? (
+    <div data-tools-global-toolbar="true">{header}</div>
+  ) : (
+    header
   );
 }
 

@@ -212,8 +212,7 @@ export function DiagnosticsRail({
       const top =
         el.getBoundingClientRect().top -
         container.getBoundingClientRect().top +
-        container.scrollTop -
-        8;
+        container.scrollTop;
       const clampedTop = Math.max(0, top);
       if (typeof container.scrollTo === "function") {
         try {
@@ -270,9 +269,9 @@ export function DiagnosticsRail({
             : undefined
         }
         title={!open ? "点击展开诊断侧栏" : undefined}
-        className={`optical-rail-dock gab-rail-dock gab-rail-glass relative flex w-full min-w-0 shrink-0 flex-col border-t border-divider lg:h-full lg:border-l lg:border-t-0 ${
+        className={`optical-rail-dock gab-rail-dock gab-rail-glass relative flex w-full min-w-0 shrink-0 flex-col border-t border-divider lg:h-full lg:max-h-[calc(100dvh-3rem)] lg:border-l lg:border-t-0 ${
           open
-            ? "max-h-[45dvh] lg:max-h-none lg:w-[var(--gab-rail-width)] lg:max-w-[55vw]"
+            ? "max-h-[45dvh] lg:w-[var(--gab-rail-width)] lg:max-w-[55vw]"
             : "cursor-pointer lg:w-11"
         }`}
       >
@@ -352,10 +351,12 @@ export function DiagnosticsRail({
                 : "pointer-events-none opacity-0"
             }`}
           >
-            {/* Single-stream vertical stack — borderless flat sections with sticky headers. */}
+            {/* Single-stream vertical stack — borderless flat sections with sticky headers.
+                Zero top padding on the scrollport (`pt-0`) so Chromium's `position: sticky; top: 0`
+                pins flush against the TopBar bottom edge with zero text-bleed slit above headers. */}
             <div
               ref={scrollRef}
-              className="gab-scroll-thin gab-scroll-stable relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3.5 pt-1.5 pb-4"
+              className="gab-scroll-thin gab-scroll-stable relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3.5 pt-0 pb-4"
             >
               <div className="flex min-w-0 flex-col divide-y divide-divider">
                 <div
@@ -372,7 +373,7 @@ export function DiagnosticsRail({
                     sectionRefs.current.processes = node;
                   }}
                   data-rail-section="processes"
-                  className="gab-rail-section min-w-0 shrink-0 py-2.5"
+                  className="gab-rail-section min-w-0 shrink-0 pb-2.5"
                 >
                   <ProcessMonitorPanel isVisible={open} />
                 </div>
@@ -381,7 +382,7 @@ export function DiagnosticsRail({
                     sectionRefs.current.terminal = node;
                   }}
                   data-rail-section="terminal"
-                  className="gab-rail-section min-w-0 shrink-0 py-2.5"
+                  className="gab-rail-section min-w-0 shrink-0 pb-2.5"
                 >
                   <TerminalPanel />
                 </div>
@@ -390,7 +391,7 @@ export function DiagnosticsRail({
                     sectionRefs.current.diagnostics = node;
                   }}
                   data-rail-section="diagnostics"
-                  className="gab-rail-section min-w-0 shrink-0 pt-2.5"
+                  className="gab-rail-section min-w-0 shrink-0 pb-1"
                 >
                   <AnomaliesPanel onOpenHistoryLog={handleOpenHistoryLog} />
                 </div>

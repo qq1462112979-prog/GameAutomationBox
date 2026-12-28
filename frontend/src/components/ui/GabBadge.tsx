@@ -1,4 +1,8 @@
 import type { ReactNode } from "react";
+import {
+  OpticalBadge,
+  type OpticalBadgeTone,
+} from "../../optical/react/index.js";
 
 export type GabBadgeTone =
   | "running"
@@ -19,16 +23,18 @@ export interface GabBadgeProps {
   children?: ReactNode;
 }
 
-const TONE_CLASSES: Record<GabBadgeTone, string> = {
-  running: "gab-badge-tone-running",
-  success: "gab-badge-tone-success",
-  warning: "gab-badge-tone-warning",
-  danger: "gab-badge-tone-danger",
-  neutral: "gab-badge-tone-neutral",
+const TONE_MAP: Record<GabBadgeTone, OpticalBadgeTone> = {
+  running: "info",
+  success: "success",
+  warning: "warning",
+  danger: "danger",
+  neutral: "neutral",
 };
 
 /**
  * Restrained low-saturation status badge (4-theme parity via derived GAB tokens).
+ * Thin GAB adapter over upstream `OpticalBadge`, preserving GAB tone aliases
+ * (`running` -> `info`) and `.gab-badge*` compatibility hooks.
  */
 export function GabBadge({
   tone = "neutral",
@@ -39,26 +45,26 @@ export function GabBadge({
   title,
   children,
 }: GabBadgeProps) {
-  const classes = [
-    "gab-badge pt-px leading-[1.15]",
+  const compatClassName = [
+    "gab-badge",
     size === "sm" ? "gab-badge-sm" : "",
-    TONE_CLASSES[tone],
-    mono ? "optical-tabular font-mono tabular-nums" : "",
+    `gab-badge-tone-${tone}`,
     className,
   ]
     .filter(Boolean)
     .join(" ");
 
   return (
-    <span className={classes} title={title}>
-      {dot ? (
-        <span
-          className="h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-80"
-          aria-hidden="true"
-        />
-      ) : null}
+    <OpticalBadge
+      tone={TONE_MAP[tone]}
+      size={size}
+      dot={dot}
+      mono={mono}
+      title={title}
+      className={compatClassName}
+    >
       {children}
-    </span>
+    </OpticalBadge>
   );
 }
 

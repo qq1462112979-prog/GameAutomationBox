@@ -1,22 +1,14 @@
+import { useMemo, type ReactElement, type ReactNode } from "react";
 import {
-  createContext,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  type ReactElement,
-  type ReactNode,
-} from "react";
-import { createPortal } from "react-dom";
-import {
-  createToastStackController,
+  OpticalToastProvider,
+  showOpticalToast,
+  useOpticalToast,
   type OpticalToastAction,
-  type OpticalToastController,
   type OpticalToastPayload,
-  type OpticalToastType,
-} from "../../optical/core/optical-engine.js";
+  type OpticalToastTone,
+} from "../../optical/react/index.js";
 
-export type ToastTone = OpticalToastType;
+export type ToastTone = OpticalToastTone;
 export type ToastAction = OpticalToastAction;
 
 export interface ToastOptions {
@@ -38,43 +30,14 @@ export interface ToastApi {
   info: (message: string, description?: string) => void;
 }
 
-let activeController: OpticalToastController | null = null;
-
-function normalizePayload(
-  messageOrOptions: string | ToastOptions,
-  toneArg?: ToastTone,
-  durationMsArg?: number,
-): OpticalToastPayload | null {
-  if (typeof messageOrOptions === "string") {
-    const trimmed = messageOrOptions.trim();
-    if (!trimmed) return null;
-    return {
-      title: trimmed,
-      type: toneArg ?? "info",
-      durationMs: durationMsArg,
-    };
-  }
-
-  const title = (messageOrOptions.title ?? "").trim();
-  const description = messageOrOptions.description?.trim() || undefined;
-  const resolvedTitle = title || description || "";
-  if (!resolvedTitle) return null;
-
+function toPayload(options: ToastOptions): OpticalToastPayload {
   return {
-    title: resolvedTitle,
-    description: title ? description : undefined,
-    type: messageOrOptions.tone ?? messageOrOptions.type ?? "info",
-    durationMs: messageOrOptions.durationMs,
-    action: messageOrOptions.action,
+    title: options.title ?? "",
+    description: options.description,
+    type: options.tone ?? options.type ?? "info",
+    durationMs: options.durationMs,
+    action: options.action,
   };
-}
-
-function dispatchToController(
-  controller: OpticalToastController | null,
-  payload: OpticalToastPayload | null,
-): void {
-  if (!controller || !payload) return;
-  controller.push(payload);
 }
 
 /**
@@ -92,110 +55,59 @@ export function toast(
   tone?: ToastTone,
   durationMs?: number,
 ): void {
-  const payload = normalizePayload(messageOrOptions, tone, durationMs);
-  dispatchToController(activeController, payload);
+  if (typeof messageOrOptions === "string") {
+    showOpticalToast(messageOrOptions, tone, durationMs);
+  } else {
+    showOpticalToast(toPayload(messageOrOptions));
+  }
 }
-
-function createToastApi(getController: () => OpticalToastController | null): ToastApi {
-  return {
-    show: (message, tone = "info", durationMs) => {
-      dispatchToController(
-        getController(),
-        normalizePayload(message, tone, durationMs),
-      );
-    },
-    push: (options) => {
-      dispatchToController(getController(), normalizePayload(options));
-    },
-    success: (message, description) => {
-      dispatchToController(
-        getController(),
-        normalizePayload({ title: message, description, tone: "success" }),
-      );
-    },
-    error: (message, description) => {
-      dispatchToController(
-        getController(),
-        normalizePayload({ title: message, description, tone: "error" }),
-      );
-    },
-    warning: (message, description) => {
-      dispatchToController(
-        getController(),
-        normalizePayload({ title: message, description, tone: "warning" }),
-      );
-    },
-    info: (message, description) => {
-      dispatchToController(
-        getController(),
-        normalizePayload({ title: message, description, tone: "info" }),
-      );
-    },
-  };
-}
-
-const FALLBACK_TOAST_API: ToastApi = createToastApi(() => activeController);
-const ToastContext = createContext<ToastApi>(FALLBACK_TOAST_API);
 
 /**
- * Mounts the upstream Optical Lens v3.0 `.optical-toast-stack` (z-index 90)
- * in a `document.body` portal outside `#optical-viewport` so toasts remain
- * sharp and interactive even when Filter L2 DOF scaling is active.
+ * Mounts upstream `OpticalToastProvider` (`.optical-toast-stack`, z-index 90)
+ * with GAB's Chinese default accessibility labels.
  */
 export function ToastProvider({
   children,
 }: {
   children: ReactNode;
 }): ReactElement {
-  const stackRef = useRef<HTMLDivElement | null>(null);
-  const controllerRef = useRef<OpticalToastController | null>(null);
-
-  useEffect(() => {
-    const el = stackRef.current;
-    if (!el) return;
-    const controller = createToastStackController(el, {
-      maxVisible: 3,
-      closeLabel: "关闭通知",
-      regionLabel: "系统通知",
-    });
-    controllerRef.current = controller;
-    activeController = controller;
-
-    return () => {
-      controller.destroy();
-      if (controllerRef.current === controller) {
-        controllerRef.current = null;
-      }
-      if (activeController === controller) {
-        activeController = null;
-      }
-    };
-  }, []);
-
-  const api = useMemo<ToastApi>(
-    () => createToastApi(() => controllerRef.current ?? activeController),
-    [],
-  );
-
-  const portalHost =
-    typeof document !== "undefined"
-      ? createPortal(
-          <div ref={stackRef} className="optical-toast-stack" />,
-          document.body,
-        )
-      : null;
-
   return (
-    <ToastContext.Provider value={api}>
+    <OpticalToastProvider
+      maxVisible={3}
+      closeLabel="关闭通知"
+      regionLabel="系统通知"
+    >
       {children}
-      {portalHost}
-    </ToastContext.Provider>
+    </OpticalToastProvider>
   );
 }
 
-/** Returns the shared toast API backed by `<ToastProvider>`. */
+/** Returns the shared GAB toast API backed by `<ToastProvider>`. */
 export function useToast(): ToastApi {
-  return useContext(ToastContext);
+  const upstream = useOpticalToast();
+  return useMemo<ToastApi>(
+    () => ({
+      show: (message, tone = "info", durationMs) => {
+        upstream.show(message, tone, durationMs);
+      },
+      push: (options) => {
+        upstream.show(toPayload(options));
+      },
+      success: (message, description) => {
+        upstream.success(message, description);
+      },
+      error: (message, description) => {
+        upstream.error(message, description);
+      },
+      warning: (message, description) => {
+        upstream.warning(message, description);
+      },
+      info: (message, description) => {
+        upstream.info(message, description);
+      },
+    }),
+    [upstream],
+  );
 }
 
 export default ToastProvider;

@@ -7,7 +7,10 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
-import { X } from "lucide-react";
+import {
+  OpticalFileTabs,
+  type OpticalFileTabItem,
+} from "../../optical/react/index.js";
 
 export interface GabTabItem {
   id: string;
@@ -44,26 +47,88 @@ interface IndicatorRect {
   height: number;
 }
 
-/**
- * GabTabs — SSOT Optical Lens tabs component.
- * - `segmented`: Exact Optical `.optical-seg-group` track (`--opt-seg-track`,
- *   rounded-full, 0px border) with gliding pill (`--opt-seg-bg` + `--opt-seg-shadow`).
- * - `browser`: Chrome/Edge-style folder tabs with rounded top corners, concave
- *   bottom corner fillets, optional inline close button, and a full-width
- *   lightweight bottom hairline divider (`--opt-divider`).
- * - `underline`: Borderless Optical `.optical-file-tab` fallback.
- * Full keyboard navigation: ArrowLeft / ArrowRight / Home / End.
- */
-export function GabTabs({
+interface BrowserTabsProps {
+  items: readonly GabTabItem[];
+  value: string;
+  onChange: (id: string) => void;
+  size: GabTabsSize;
+  trailing?: ReactNode;
+  className?: string;
+  ariaLabel?: string;
+}
+
+function BrowserTabs({
   items,
   value,
   onChange,
-  variant = "underline",
-  size = "md",
+  size,
   trailing,
   className = "",
   ariaLabel,
-}: GabTabsProps) {
+}: BrowserTabsProps) {
+  const opticalItems = items.map<OpticalFileTabItem>((item) => ({
+    id: item.id,
+    label: (
+      <span className="inline-flex min-w-0 items-center gap-1.5">
+        <span className="min-w-0 truncate">{item.label}</span>
+        {item.badgeDot ? (
+          <span
+            className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-info"
+            aria-hidden="true"
+          />
+        ) : null}
+        {item.count !== undefined && item.count !== null ? (
+          <span className="optical-tabular shrink-0 font-mono text-[11px] tabular-nums opacity-65">
+            {item.count}
+          </span>
+        ) : null}
+      </span>
+    ),
+    icon: item.icon,
+    disabled: item.disabled,
+    onClose: item.onClose,
+    closeAriaLabel: item.onClose
+      ? (item.closeAriaLabel ?? "关闭标签页")
+      : item.closeAriaLabel,
+  }));
+
+  return (
+    <OpticalFileTabs
+      items={opticalItems}
+      value={value}
+      onChange={onChange}
+      trailing={trailing}
+      size={size}
+      ariaLabel={ariaLabel ?? "标签页"}
+      className={[
+        "gab-browser-tab max-w-none rounded-none",
+        className,
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    />
+  );
+}
+
+interface InlineTabsProps {
+  items: readonly GabTabItem[];
+  value: string;
+  onChange: (id: string) => void;
+  variant: "underline" | "segmented";
+  size: GabTabsSize;
+  className?: string;
+  ariaLabel?: string;
+}
+
+function InlineTabs({
+  items,
+  value,
+  onChange,
+  variant,
+  size,
+  className = "",
+  ariaLabel,
+}: InlineTabsProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [indicator, setIndicator] = useState<IndicatorRect>({
@@ -74,14 +139,9 @@ export function GabTabs({
   });
   const [measured, setMeasured] = useState(false);
 
-  const isBrowser = variant === "browser";
   const activeIndex = items.findIndex((item) => item.id === value);
 
   const measure = useCallback(() => {
-    if (isBrowser) {
-      setMeasured(true);
-      return;
-    }
     const container = containerRef.current;
     const activeButton =
       activeIndex >= 0 ? buttonRefs.current[activeIndex] : null;
@@ -102,14 +162,13 @@ export function GabTabs({
         : { left, width, top, height },
     );
     setMeasured(width > 0);
-  }, [activeIndex, isBrowser]);
+  }, [activeIndex]);
 
   useLayoutEffect(() => {
     measure();
   }, [measure, items.length, variant, size]);
 
   useEffect(() => {
-    if (isBrowser) return;
     const container = containerRef.current;
     if (!container || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => measure());
@@ -118,14 +177,14 @@ export function GabTabs({
       activeIndex >= 0 ? buttonRefs.current[activeIndex] : null;
     if (activeButton) ro.observe(activeButton);
     return () => ro.disconnect();
-  }, [measure, activeIndex, isBrowser]);
+  }, [measure, activeIndex]);
 
   useEffect(() => {
-    if (isBrowser || typeof window === "undefined") return;
+    if (typeof window === "undefined") return;
     const handleResize = () => measure();
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
-  }, [measure, isBrowser]);
+  }, [measure]);
 
   const focusTab = (index: number) => {
     const total = items.length;
@@ -161,96 +220,6 @@ export function GabTabs({
     }
   };
 
-  if (isBrowser) {
-    const tabHeightClass = size === "sm" ? "h-8 text-xs" : "h-9 text-[13px]";
-    return (
-      <div
-        className={`gab-browser-tabs-bar ${className}`.trim()}
-        data-size={size}
-      >
-        <div
-          ref={containerRef}
-          role="tablist"
-          aria-label={ariaLabel}
-          data-variant="browser"
-          className="gab-browser-tabs-list gab-scroll-thin flex min-w-0 flex-1 items-end overflow-x-auto pl-2.5 pr-2 pt-0.5"
-        >
-          {items.map((item, index) => {
-            const selected = item.id === value;
-            const hasClose = Boolean(item.onClose);
-            return (
-              <div
-                key={item.id}
-                data-active={selected ? "true" : "false"}
-                className={`gab-browser-tab ${tabHeightClass}`}
-              >
-                <button
-                  ref={(node) => {
-                    buttonRefs.current[index] = node;
-                  }}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  aria-current={selected ? "page" : undefined}
-                  data-active={selected ? "true" : undefined}
-                  disabled={item.disabled}
-                  tabIndex={selected ? 0 : -1}
-                  onClick={() => {
-                    if (!item.disabled && item.id !== value) onChange(item.id);
-                  }}
-                  onKeyDown={(event) => handleKeyDown(event, index)}
-                  className={`gab-browser-tab-btn inline-flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 whitespace-nowrap font-medium focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-45 ${
-                    hasClose ? "pl-3 pr-1.5" : "px-3.5"
-                  }`}
-                >
-                  {item.icon ? (
-                    <span
-                      className="inline-flex h-4 w-4 shrink-0 items-center justify-center"
-                      aria-hidden="true"
-                    >
-                      {item.icon}
-                    </span>
-                  ) : null}
-                  <span className="min-w-0 truncate">{item.label}</span>
-                  {item.badgeDot ? (
-                    <span
-                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-info"
-                      aria-hidden="true"
-                    />
-                  ) : null}
-                  {item.count !== undefined && item.count !== null ? (
-                    <span className="optical-tabular shrink-0 font-mono text-[11px] tabular-nums opacity-65">
-                      {item.count}
-                    </span>
-                  ) : null}
-                </button>
-                {hasClose ? (
-                  <button
-                    type="button"
-                    aria-label={item.closeAriaLabel ?? "关闭标签页"}
-                    title={item.closeAriaLabel ?? "关闭标签页"}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      item.onClose?.();
-                    }}
-                    className="gab-browser-tab-close mr-1.5 inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-[var(--opt-surface-hover)] hover:text-ink-primary focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--opt-focus-outline)]"
-                  >
-                    <X className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
-        {trailing ? (
-          <div className="flex shrink-0 items-center gap-1 pb-1 pr-1">
-            {trailing}
-          </div>
-        ) : null}
-      </div>
-    );
-  }
-
   const isSegmented = variant === "segmented";
   const tabSizeClass =
     size === "sm"
@@ -271,19 +240,6 @@ export function GabTabs({
     .filter(Boolean)
     .join(" ");
 
-  const indicatorNode = (
-    <span
-      aria-hidden="true"
-      className="gab-tabs-indicator absolute left-0 top-0 z-0"
-      style={{
-        width: `${indicator.width}px`,
-        height: `${indicator.height}px`,
-        transform: `translate3d(${indicator.left}px, ${indicator.top}px, 0)`,
-        borderRadius: isSegmented ? "9999px" : "var(--opt-radius-sm)",
-      }}
-    />
-  );
-
   const tablistNode = (
     <div
       ref={containerRef}
@@ -293,7 +249,16 @@ export function GabTabs({
       data-ready={measured ? "true" : "false"}
       className={containerClasses}
     >
-      {indicatorNode}
+      <span
+        aria-hidden="true"
+        className="gab-tabs-indicator absolute left-0 top-0 z-0"
+        style={{
+          width: `${indicator.width}px`,
+          height: `${indicator.height}px`,
+          transform: `translate3d(${indicator.left}px, ${indicator.top}px, 0)`,
+          borderRadius: isSegmented ? "9999px" : "var(--opt-radius-sm)",
+        }}
+      />
       {items.map((item, index) => {
         const selected = item.id === value;
         const tabClasses = [
@@ -351,6 +316,50 @@ export function GabTabs({
   }
 
   return tablistNode;
+}
+
+/**
+ * GabTabs — SSOT Optical Lens tabs adapter.
+ * - `browser`: delegates to upstream `OpticalFileTabs` while composing GAB's
+ *   count/badge-dot metadata, Chinese close labels, and `trailing` slot.
+ * - `segmented`: exact Optical track + gliding pill with GAB role="tab" semantics.
+ * - `underline`: borderless `.optical-file-tab` fallback.
+ */
+export function GabTabs({
+  items,
+  value,
+  onChange,
+  variant = "underline",
+  size = "md",
+  trailing,
+  className = "",
+  ariaLabel,
+}: GabTabsProps) {
+  if (variant === "browser") {
+    return (
+      <BrowserTabs
+        items={items}
+        value={value}
+        onChange={onChange}
+        size={size}
+        trailing={trailing}
+        className={className}
+        ariaLabel={ariaLabel}
+      />
+    );
+  }
+
+  return (
+    <InlineTabs
+      items={items}
+      value={value}
+      onChange={onChange}
+      variant={variant}
+      size={size}
+      className={className}
+      ariaLabel={ariaLabel}
+    />
+  );
 }
 
 export default GabTabs;

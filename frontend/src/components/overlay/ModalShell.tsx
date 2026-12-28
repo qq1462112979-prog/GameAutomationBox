@@ -11,6 +11,7 @@ import { createPortal } from "react-dom";
 import {
   getNestedOverlayZIndices,
   isTopOverlay,
+  registerEscapeHandler,
   useOverlayLock,
   useOverlayStackDepth,
 } from "./overlayLock.js";
@@ -72,10 +73,69 @@ const FOCUSABLE_SELECTOR = [
   "[contenteditable='true']",
 ].join(",");
 
-function getFocusableElements(container: HTMLElement): HTMLElement[] {
+export function getOverlayFocusableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
     (el) => !el.hasAttribute("disabled") && el.getAttribute("aria-hidden") !== "true",
   );
+}
+
+export function handleOverlayFocusTrapKeyDown(
+  event: ReactKeyboardEvent<HTMLElement>,
+  container: HTMLElement | null,
+): void {
+  if (event.key !== "Tab" || !container) return;
+  const focusables = getOverlayFocusableElements(container);
+  if (focusables.length === 0) {
+    event.preventDefault();
+    container.focus();
+    return;
+  }
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  if (event.shiftKey) {
+    if (!active || active === first || !container.contains(active)) {
+      event.preventDefault();
+      last?.focus();
+    }
+  } else if (!active || active === last || !container.contains(active)) {
+    event.preventDefault();
+    first?.focus();
+  }
+}
+
+/**
+ * Shared overlay focus management: moves focus into the surface on open (or to
+ * `initialFocusRef`) and restores focus to the previously active element on close.
+ */
+export function useOverlayFocusTrap(
+  open: boolean,
+  containerRef: RefObject<HTMLElement | null>,
+  initialFocusRef?: RefObject<HTMLElement | null>,
+): void {
+  useEffect(() => {
+    if (!open) return;
+    const active = document.activeElement;
+    const previous = active instanceof HTMLElement ? active : null;
+
+    const target = initialFocusRef?.current;
+    if (target && typeof target.focus === "function") {
+      target.focus();
+    } else if (containerRef.current) {
+      const firstFocusable = getOverlayFocusableElements(containerRef.current)[0];
+      if (firstFocusable) {
+        firstFocusable.focus();
+      } else {
+        containerRef.current.focus();
+      }
+    }
+
+    return () => {
+      if (previous && previous.isConnected && typeof previous.focus === "function") {
+        previous.focus();
+      }
+    };
+  }, [open, containerRef, initialFocusRef]);
 }
 
 /**
@@ -84,7 +144,8 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
  * - Uses upstream `.optical-backdrop` (Filter L2 continuous DOF) + `.optical-dialog-layer.gab-modal-layer`
  *   + `.optical-dialog[data-open="true"]` with `pointer-events-auto`.
  * - Fixed header/footer with natively scrollable body (`min-h-0 flex-1 overflow-y-auto overscroll-contain`).
- * - Reference-counted `overlayLock`, topmost Escape stack, focus trap, and focus restoration.
+ * - Delegates presence, reference-counted overlay lock, and topmost Escape stack
+ *   to upstream v3.1 primitives, plus focus trap and focus restoration.
  */
 export function ModalShell({
   open,
@@ -116,9 +177,10 @@ export function ModalShell({
   const descId = `${overlayId}-desc`;
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
+  const busyRef = useRef(busy);
   onCloseRef.current = onClose;
+  busyRef.current = busy;
 
   const { mounted, visible } = usePresence(open, 360);
 
@@ -126,47 +188,18 @@ export function ModalShell({
   const depth = useOverlayStackDepth(overlayId, open);
   const { backdropZIndex, surfaceZIndex } = getNestedOverlayZIndices(depth);
 
-  // Topmost Escape handling.
+  useOverlayFocusTrap(open, dialogRef, initialFocusRef);
+
+  // Topmost Escape handling delegated to the upstream nested Escape stack.
   useEffect(() => {
     if (!open || !closeOnEscape) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (busy || !isTopOverlay(overlayId)) return;
+    return registerEscapeHandler((event) => {
+      if (busyRef.current) return;
       event.preventDefault();
       event.stopPropagation();
       onCloseRef.current();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, closeOnEscape, busy, overlayId]);
-
-  // Initial focus + focus restoration on close/unmount.
-  useEffect(() => {
-    if (!open) return;
-    const active = document.activeElement;
-    previousFocusRef.current = active instanceof HTMLElement ? active : null;
-
-    const target = initialFocusRef?.current;
-    if (target && typeof target.focus === "function") {
-      target.focus();
-    } else if (dialogRef.current) {
-      const focusables = getFocusableElements(dialogRef.current);
-      const firstFocusable = focusables[0];
-      if (firstFocusable) {
-        firstFocusable.focus();
-      } else {
-        dialogRef.current.focus();
-      }
-    }
-
-    return () => {
-      const prev = previousFocusRef.current;
-      previousFocusRef.current = null;
-      if (prev && prev.isConnected && typeof prev.focus === "function") {
-        prev.focus();
-      }
-    };
-  }, [open, initialFocusRef]);
+    });
+  }, [open, closeOnEscape]);
 
   if (!mounted || typeof document === "undefined") {
     return null;
@@ -175,28 +208,6 @@ export function ModalShell({
   const handleBackdropClick = () => {
     if (!closeOnBackdrop || busy || !isTopOverlay(overlayId)) return;
     onCloseRef.current();
-  };
-
-  const handleDialogKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Tab" || !dialogRef.current) return;
-    const focusables = getFocusableElements(dialogRef.current);
-    if (focusables.length === 0) {
-      event.preventDefault();
-      dialogRef.current.focus();
-      return;
-    }
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
-    const active = document.activeElement as HTMLElement | null;
-    if (event.shiftKey) {
-      if (!active || active === first || !dialogRef.current.contains(active)) {
-        event.preventDefault();
-        last?.focus();
-      }
-    } else if (!active || active === last || !dialogRef.current.contains(active)) {
-      event.preventDefault();
-      first?.focus();
-    }
   };
 
   const isGlassVariant = variant === "glass" || variant === "frosted";
@@ -300,7 +311,7 @@ export function ModalShell({
           aria-busy={busy || undefined}
           data-open={visible ? "true" : "false"}
           data-testid={panelTestId}
-          onKeyDown={handleDialogKeyDown}
+          onKeyDown={(event) => handleOverlayFocusTrapKeyDown(event, dialogRef.current)}
           style={
             heightMode === "fixed" && typeof fixedHeight === "number" && fixedHeight > 0
               ? { height: `min(${fixedHeight}px, calc(100dvh - 2.5rem))` }
