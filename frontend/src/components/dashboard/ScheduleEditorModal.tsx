@@ -9,7 +9,6 @@ import {
 } from "react";
 import type {
   ActionCondition,
-  AppConfigSummary,
   PostAction,
   ScheduleItem,
   ScheduleMode,
@@ -17,12 +16,17 @@ import type {
   TaskQueueConfig,
 } from "../../api/types.js";
 import { useAutoSave } from "../../hooks/useAutoSave.js";
-import { OpticalSelect, OpticalSlideView } from "../../optical/react/index.js";
+import {
+  OpticalCollapse,
+  OpticalSelect,
+  OpticalSlideView,
+} from "../../optical/react/index.js";
 import {
   FlowPicker,
   type FlowPickerAdapter,
   type FlowPickerGame,
   type FlowPickerSelection,
+  type FlowPickerTool,
 } from "../common/FlowPicker.js";
 import { TimePicker, normalizeTimeStr } from "../common/TimePicker.js";
 import { ModalShell, useToast } from "../overlay/index.js";
@@ -41,7 +45,7 @@ import {
   createEmptySchedule,
 } from "./dashboardConstants.js";
 
-export type ScheduleToolSummary = NonNullable<AppConfigSummary["tools"]>[number];
+export type ScheduleToolSummary = FlowPickerTool;
 export type ScheduleSavePayload = ScheduleItem;
 
 export interface ScheduleEditorModalProps {
@@ -371,8 +375,13 @@ export function ScheduleEditorModal({
   const toolsRef = useRef(tools);
   toolsRef.current = tools;
 
+  const baseScheduleRef = useRef<ScheduleItem>(baseSchedule);
+  baseScheduleRef.current = baseSchedule;
+  const targetScheduleId = initialSchedule?.id ?? null;
+
   const autoSave = useAutoSave<ScheduleDraft>({
     debounceMs: 500,
+    rollbackOnValidationError: false,
     validate: (value) => {
       const result = buildSchedulePayload(value, lastSavedRef.current);
       return typeof result === "string" ? result : null;
@@ -401,14 +410,20 @@ export function ScheduleEditorModal({
   const {
     schedule: scheduleAutoSave,
     flush: flushAutoSave,
+    cancel: cancelAutoSave,
     status: autoSaveStatus,
     errorMessage: autoSaveError,
     clearStatus: clearAutoSaveStatus,
   } = autoSave;
 
   useEffect(() => {
-    if (!open) return;
-    const next = buildScheduleDraft(baseSchedule);
+    if (!open) {
+      cancelAutoSave();
+      return;
+    }
+    cancelAutoSave();
+    const targetSchedule = baseScheduleRef.current;
+    const next = buildScheduleDraft(targetSchedule);
     if (!next.target_id) {
       if (next.target_type === "queue" && queuesRef.current[0]?.id) {
         next.target_id = queuesRef.current[0].id;
@@ -417,12 +432,12 @@ export function ScheduleEditorModal({
         next.target_id = toolsRef.current[0].id;
       }
     }
-    lastSavedRef.current = baseSchedule;
+    lastSavedRef.current = targetSchedule;
     draftRef.current = next;
     setDraft(next);
     setError(null);
     clearAutoSaveStatus();
-  }, [open, baseSchedule, clearAutoSaveStatus]);
+  }, [open, targetScheduleId, isNew, cancelAutoSave, clearAutoSaveStatus]);
 
   const pushDraft = (
     patch: Partial<ScheduleDraft>,
@@ -616,7 +631,7 @@ export function ScheduleEditorModal({
               role="status"
               aria-live="polite"
               data-testid="schedule-autosave-status"
-              className={`gab-type-meta ${
+              className={`gab-type-meta inline-block min-w-[5rem] shrink-0 text-right ${
                 autoSaveStatus === "error"
                   ? "text-status-danger"
                   : "text-ink-muted"
@@ -628,11 +643,11 @@ export function ScheduleEditorModal({
         )
       }
     >
-      <form id={formId} onSubmit={handleSubmit} noValidate className="space-y-5">
+      <form id={formId} onSubmit={handleSubmit} noValidate className="optical-section-scope space-y-5">
         <SectionGroup
-          index="01"
+          indexed
           title="基本信息"
-          bodyClassName="grid max-w-lg grid-cols-1 gap-3 sm:grid-cols-2"
+          bodyClassName="grid grid-cols-1 gap-3 sm:grid-cols-2"
         >
           <Field label="计划名称" htmlFor={nameId} required>
             <OpticalInput
@@ -671,7 +686,7 @@ export function ScheduleEditorModal({
         </SectionGroup>
 
         <SectionGroup
-          index="02"
+          indexed
           title="触发周期"
           divider
           actions={
@@ -685,10 +700,16 @@ export function ScheduleEditorModal({
             />
           }
         >
-          <OpticalSlideView
-            activeKey={draft.schedule_mode}
-            order={SCHEDULE_MODE_ORDER}
+          <OpticalCollapse
+            open
+            contentKey={draft.schedule_mode}
+            className="-mx-1"
+            contentClassName="px-1 py-0.5"
           >
+            <OpticalSlideView
+              activeKey={draft.schedule_mode}
+              order={SCHEDULE_MODE_ORDER}
+            >
             {draft.schedule_mode === "daily" ? (
               <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[156px_minmax(0,1fr)]">
                 <Field label="每日触发时间" htmlFor={dailyTimeId}>
@@ -815,7 +836,7 @@ export function ScheduleEditorModal({
                   </Field>
                 </div>
 
-                <div className="border-t border-divider pt-2">
+                <div className="pt-1">
                   <SwitchRow
                     label="限定触发时段"
                     checked={draft.interval_window_enabled}
@@ -824,8 +845,8 @@ export function ScheduleEditorModal({
                     }
                     disabled={saving}
                   />
-                  {draft.interval_window_enabled ? (
-                    <div className="mt-2.5 space-y-2">
+                  <OpticalCollapse open={draft.interval_window_enabled}>
+                    <div className="space-y-2 pt-2.5">
                       <div className="grid grid-cols-2 gap-3">
                         <Field label="时段开始" htmlFor={windowStartId}>
                           <TimePicker
@@ -854,7 +875,7 @@ export function ScheduleEditorModal({
                         </p>
                       ) : null}
                     </div>
-                  ) : null}
+                  </OpticalCollapse>
                 </div>
               </div>
             ) : null}
@@ -917,7 +938,7 @@ export function ScheduleEditorModal({
                   </div>
                 </Field>
 
-                <div className="space-y-3 border-t border-divider pt-2">
+                <div className="space-y-3 pt-1">
                   <SwitchRow
                     label="月末最后一天"
                     checked={draft.monthly_last_day}
@@ -967,16 +988,17 @@ export function ScheduleEditorModal({
                 </div>
               </div>
             ) : null}
-          </OpticalSlideView>
+            </OpticalSlideView>
+          </OpticalCollapse>
         </SectionGroup>
 
         <SectionGroup
-          index="03"
+          indexed
           title="终局与系统托管"
           divider
           bodyClassName="space-y-3"
         >
-          <div className="grid max-w-lg gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             <Field label="完成后动作">
               <OpticalSelect<PostAction>
                 options={POST_ACTION_OPTIONS}
@@ -1007,7 +1029,7 @@ export function ScheduleEditorModal({
             </Field>
           </div>
 
-          <div className="divide-y divide-divider border-t border-divider pt-1">
+          <div className="space-y-1.5">
             <SwitchRow
               label="启用定时计划"
               checked={draft.enabled}

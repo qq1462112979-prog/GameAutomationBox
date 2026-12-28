@@ -13,7 +13,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import psutil
 
 from gab.core.config import LOGS_DIR, config_manager
-from gab.core.models import GameEntry, TaskRunRecord, ToolConfig
+from gab.core.models import GameEntry, ResolvedProcess, TaskRunRecord
 from gab.core.win_utils import (
     DETACHED_FLAGS,
     NO_WINDOW_FLAGS,
@@ -42,7 +42,7 @@ from gab.services.web_takeover import web_takeover_service
 
 
 def resolve_execution_target(
-    tool: ToolConfig,
+    tool: ResolvedProcess,
     override_args: str = "",
     use_gui: bool = False,
     force_override_args: bool = False,
@@ -81,7 +81,7 @@ def format_mode_label(exec_mode: str, use_gui: bool, run_kind: str) -> str:
     return "GUI模式" if use_gui else "直连"
 
 
-def preflight_check(tool: ToolConfig, exec_path: str) -> Optional[str]:
+def preflight_check(tool: ResolvedProcess, exec_path: str) -> Optional[str]:
     """启动前体检：校验目标可执行程序路径与管理员权限"""
     if not exec_path:
         return "未配置可执行程序路径，请先绑定脚本路径"
@@ -115,7 +115,7 @@ def _resolve_shortcut_target_and_cwd(
 
 def _build_adapter_env_and_cwd(
     adapter: Any,
-    tool: ToolConfig,
+    tool: ResolvedProcess,
     target_path: str,
 ) -> Tuple[Dict[str, str], str]:
     """构建工具独立运行环境变量并解析默认工作目录"""
@@ -127,7 +127,7 @@ def _build_adapter_env_and_cwd(
 
 
 def build_launch_command(
-    tool: ToolConfig,
+    tool: ResolvedProcess,
     exec_path: str,
     args_str: str,
     default_cwd: str,
@@ -207,7 +207,7 @@ def terminate_process_tree(
                 pass
 
 
-def launch_tool_client(tool: ToolConfig, runner: Any, background: bool = False) -> Dict[str, Any]:
+def launch_tool_client(tool: ResolvedProcess, runner: Any, background: bool = False) -> Dict[str, Any]:
     """无参拉起第三方工具前端/客户端（供脚本卡片桌面按钮与 GUI 型 Web 服务复用）"""
     from gab.adapters.registry import adapter_registry
 
@@ -290,7 +290,7 @@ def launch_tool_client(tool: ToolConfig, runner: Any, background: bool = False) 
 def _adopt_existing_instance_if_needed(
     runner: Any,
     ctx: ActiveProcessContext,
-    tool: ToolConfig,
+    tool: ResolvedProcess,
     exec_path: str,
     proc_pid: int,
     exit_code: Optional[int],
@@ -349,7 +349,7 @@ def _adopt_existing_instance_if_needed(
 def _finalize_attempt_record(
     runner: Any,
     ctx: ActiveProcessContext,
-    tool: ToolConfig,
+    tool: ResolvedProcess,
     record: TaskRunRecord,
     exit_code: Optional[int],
     runtime_sec: float,
@@ -443,7 +443,7 @@ def _finalize_attempt_record(
     )
     if will_retry:
         tool.last_status = "running"
-    config_manager.patch_tool_fields(tool.id, last_status=tool.last_status)
+    config_manager.update_process_status(tool.id, tool.last_status)
     runner.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "record": record.model_dump()})
     if own_ctx:
         runner.broadcast_event("process_refresh", {"tool_id": tool.id, "status": tool.last_status})
@@ -452,7 +452,7 @@ def _finalize_attempt_record(
 
 def execute_single_attempt(
     runner: Any,
-    tool: ToolConfig,
+    tool: ResolvedProcess,
     override_args: str,
     use_gui: bool,
     attempt: int = 1,
@@ -482,7 +482,7 @@ def execute_single_attempt(
 
     tool.last_run_time = record.start_time
     tool.last_status = "running"
-    config_manager.patch_tool_fields(tool.id, last_run_time=record.start_time, last_status="running")
+    config_manager.update_process_status(tool.id, "running", last_run_time=record.start_time)
     runner.broadcast_event("status_change", {"tool_id": tool.id, "status": "running", "record": record.model_dump()})
 
     def _mark_launch_aborted() -> Tuple[TaskRunRecord, Dict[str, Any]]:
@@ -490,7 +490,7 @@ def execute_single_attempt(
         record.status = "terminated"
         tool.last_status = "idle"
         config_manager.add_history_record(record)
-        config_manager.patch_tool_fields(tool.id, last_status="idle")
+        config_manager.update_process_status(tool.id, "idle")
         runner.emit_system_log(f"[{tool.name}] 在启动进程阶段已收到停止指令，已取消本次启动。", tool.id)
         runner.broadcast_event("status_change", {"tool_id": tool.id, "status": "idle", "record": record.model_dump()})
         runner.broadcast_event("process_refresh", {"tool_id": tool.id, "status": "idle"})

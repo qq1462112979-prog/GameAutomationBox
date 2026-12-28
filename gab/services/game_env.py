@@ -13,7 +13,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 import psutil
 
-from gab.core.models import GameEntry, ToolConfig, WindowControlConfig
+from gab.core.models import GameEntry, ResolvedProcess, WindowControlConfig
 from gab.core.win_utils import NO_WINDOW_FLAGS, split_safe_command
 from gab.services.adb_helper import AdbHelper
 from gab.services.emulator_driver import emulator_driver_manager
@@ -53,7 +53,7 @@ __all__ = [
 
 def resolve_effective_window_control(
     game: Optional[GameEntry],
-    tool: Optional[ToolConfig] = None,
+    tool: Optional[ResolvedProcess] = None,
 ) -> WindowControlConfig:
     """解析生效窗口控制配置：流程卡级覆盖 > 所属游戏默认"""
     if tool is not None:
@@ -82,7 +82,7 @@ class GameEnvironmentManager:
     @staticmethod
     def resolve_game_policy(
         game: Optional[GameEntry],
-        tool: Optional[ToolConfig] = None,
+        tool: Optional[ResolvedProcess] = None,
     ) -> Dict[str, Any]:
         """解析生效的进程管控策略：流程卡级覆盖 > 所属游戏默认（预设与自定义互不污染）"""
         policy_override = tool.process_policy_override if tool is not None else None
@@ -155,7 +155,7 @@ class GameEnvironmentManager:
             "game_procs": game_procs,
         }
 
-    def check_game_alive(self, game: Optional[GameEntry], tool: ToolConfig) -> Optional[bool]:
+    def check_game_alive(self, game: Optional[GameEntry], tool: ResolvedProcess) -> Optional[bool]:
         """探测所属游戏或模拟器进程是否存活；支持模拟器多开实例与 ADB 内部包名精准探测"""
         policy = self.resolve_game_policy(game, tool)
         platform = policy.get("platform", "emulator")
@@ -261,7 +261,7 @@ class GameEnvironmentManager:
     def launch_pc_game_client(
         self,
         game: GameEntry,
-        tool: ToolConfig,
+        tool: ResolvedProcess,
         wait_sec: int,
         ctx: Any,
         emit_log: Callable[[str, str], None],
@@ -302,7 +302,7 @@ class GameEnvironmentManager:
 
     def ensure_emulator_ready(
         self,
-        tool: ToolConfig,
+        tool: ResolvedProcess,
         wait_sec: int,
         game: Optional[GameEntry],
         ctx: Any,
@@ -333,7 +333,7 @@ class GameEnvironmentManager:
     def prepare_game_environment(
         self,
         game: Optional[GameEntry],
-        tool: ToolConfig,
+        tool: ResolvedProcess,
         force_restart: bool,
         ctx: Any,
         emit_log: Callable[[str, str], None],
@@ -416,12 +416,12 @@ class GameEnvironmentManager:
         self,
         game: GameEntry,
         final_status: str,
-        tool: Optional[ToolConfig],
+        tool: Optional[ResolvedProcess],
         emit_log: Callable[[str], None],
         terminate_fn: Callable[[int, Optional[List[str]]], None],
     ) -> None:
         """根据脚本最终终态由游戏层统一执行进程管控策略"""
-        dummy_tool = tool or ToolConfig(name=game.name)
+        dummy_tool = tool or ResolvedProcess(name=game.name)
         policy = self.resolve_game_policy(game, dummy_tool)
         game_procs = policy["game_procs"]
         delay_sec = policy["post_delay_sec"]
@@ -484,7 +484,7 @@ game_env_manager = GameEnvironmentManager()
 
 def resolve_game_policy(
     game: Optional[GameEntry],
-    tool: Optional[ToolConfig] = None,
+    tool: Optional[ResolvedProcess] = None,
 ) -> Dict[str, Any]:
     """模块级便捷入口：解析生效的进程管控策略"""
     return GameEnvironmentManager.resolve_game_policy(game, tool)

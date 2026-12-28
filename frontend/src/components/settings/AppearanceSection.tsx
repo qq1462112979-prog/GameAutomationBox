@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
-import { Check, RotateCcw } from "lucide-react";
+import { Check, ChevronDown, RotateCcw } from "lucide-react";
 import {
+  CJK_FONT_OPTIONS,
+  DEFAULT_CJK_FONT_THEME,
+  applyCjkFontTheme,
+  getStoredCjkFontTheme,
+  type CjkFontTheme,
+} from "../../lib/cjkFont.js";
+import {
+  OpticalCollapse,
   useOpticalConfig,
   type OpticalAmbientMode,
   type OpticalConfig,
@@ -9,7 +17,11 @@ import {
   type OpticalTheme,
 } from "../../optical/react/index.js";
 import { updateOpticalSync } from "../../store/index.js";
-import { SectionGroup } from "../ui/FormPrimitives.js";
+import {
+  InlinePairGrid,
+  InlineSettingRow,
+  SectionGroup,
+} from "../ui/FormPrimitives.js";
 import { GabButton, GabTabs, type GabTabItem } from "../ui/index.js";
 
 interface ThemePresetOption {
@@ -78,16 +90,15 @@ const AMBIENT_TAB_ITEMS: readonly GabTabItem[] = [
   { id: "off", label: "静音省电" },
 ];
 
-const PRESET_TAB_ITEMS: readonly GabTabItem[] = [
-  { id: "balanced", label: "BALANCED" },
-  { id: "quiet", label: "QUIET" },
-  { id: "apo", label: "APO" },
-];
-
 const FONT_TAB_ITEMS: readonly GabTabItem[] = [
   { id: "geist", label: "Geist" },
   { id: "inter", label: "Inter" },
 ];
+
+const CJK_FONT_TAB_ITEMS: readonly GabTabItem[] = CJK_FONT_OPTIONS.map((opt) => ({
+  id: opt.id,
+  label: opt.label,
+}));
 
 const MOTION_TAB_ITEMS: readonly GabTabItem[] = [
   { id: "standard", label: "标准" },
@@ -190,8 +201,10 @@ function sliderStyle(value: number, min: number, max: number): CSSProperties {
  * vendored `frontend/src/optical/`.
  */
 export function AppearanceSection() {
-  const { config, updateConfig, refractionMode } = useOpticalConfig();
+  const { config, updateConfig } = useOpticalConfig();
   const [tuning, setTuning] = useState<OpticalTuningState>(() => readStoredTuning());
+  const [cjkFont, setCjkFont] = useState<CjkFontTheme>(() => getStoredCjkFontTheme());
+  const [tuningOpen, setTuningOpen] = useState(false);
 
   const isDefaultTuning =
     tuning.glassBlurPx === DEFAULT_TUNING.glassBlurPx &&
@@ -203,8 +216,14 @@ export function AppearanceSection() {
     config.prism === DEFAULT_OPTICAL_CONFIG.prism &&
     config.ambient === DEFAULT_OPTICAL_CONFIG.ambient &&
     config.font === DEFAULT_OPTICAL_CONFIG.font &&
+    cjkFont === DEFAULT_CJK_FONT_THEME &&
     config.reduced === DEFAULT_OPTICAL_CONFIG.reduced &&
     isDefaultTuning;
+
+  const handleCjkFontChange = useCallback((id: string) => {
+    const applied = applyCjkFontTheme(id as CjkFontTheme, true);
+    setCjkFont(applied);
+  }, []);
 
   useEffect(() => {
     applyOpticalTuningToDom(tuning, config.theme);
@@ -215,61 +234,30 @@ export function AppearanceSection() {
     updateOpticalSync({ theme: config.theme });
   }, [config.theme]);
 
-  const activePreset =
-    config.prism === "apo"
-      ? "apo"
-      : config.ambient === "off"
-        ? "quiet"
-        : "balanced";
-
-  const handlePresetChange = useCallback(
-    (presetId: string) => {
-      if (presetId === "apo") {
-        updateConfig({ prism: "apo", ambient: "off" });
-      } else if (presetId === "quiet") {
-        updateConfig({ prism: "on", ambient: "off" });
-      } else {
-        updateConfig({ prism: "on", ambient: "on" });
-      }
-    },
-    [updateConfig]
-  );
-
   const handleResetDefaults = useCallback(() => {
     updateConfig(DEFAULT_OPTICAL_CONFIG);
     setTuning({ ...DEFAULT_TUNING });
     applyOpticalTuningToDom(DEFAULT_TUNING, DEFAULT_OPTICAL_CONFIG.theme);
     persistTuning(DEFAULT_TUNING, true);
+    const resetCjk = applyCjkFontTheme(DEFAULT_CJK_FONT_THEME, true);
+    setCjkFont(resetCjk);
   }, [updateConfig]);
 
   return (
     <div data-testid="appearance-section">
       <SectionGroup
-        index="01"
-        title="外观与 4D 光学主题"
+        indexed
+        title="外观与主题"
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="gab-type-code text-ink-muted">
-              {refractionMode}
-            </span>
-            <GabTabs
-              items={PRESET_TAB_ITEMS}
-              value={activePreset}
-              onChange={handlePresetChange}
-              variant="segmented"
-              size="sm"
-              ariaLabel="光学预设模式"
-            />
-            <GabButton
-              size="sm"
-              variant="ghost"
-              disabled={isAllDefault}
-              onClick={handleResetDefaults}
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              恢复默认
-            </GabButton>
-          </div>
+          <GabButton
+            size="sm"
+            variant="ghost"
+            disabled={isAllDefault}
+            onClick={handleResetDefaults}
+          >
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            恢复默认
+          </GabButton>
         }
         bodyClassName="space-y-3"
       >
@@ -313,10 +301,10 @@ export function AppearanceSection() {
                   ) : null}
                 </div>
                 <span className="min-w-0">
-                  <span className="block truncate text-xs font-semibold text-ink-primary">
+                  <span className="block truncate gab-type-row-title">
                     {opt.label}
                   </span>
-                  <span className="mt-0.5 block truncate text-[11px] text-ink-muted">
+                  <span className="mt-0.5 block truncate gab-type-desc">
                     {opt.sublabel}
                   </span>
                 </span>
@@ -325,167 +313,213 @@ export function AppearanceSection() {
           })}
         </div>
 
-        {/* Dimensions 2–4: Upstream 4D Orthogonal Controls */}
-        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-          <div className="gab-panel p-3.5">
-            <p className="gab-type-card text-ink-primary">棱镜色散模式</p>
-            <div className="mt-2.5">
-              <GabTabs
-                items={PRISM_TAB_ITEMS}
-                value={config.prism}
-                onChange={(id) =>
-                  updateConfig({ prism: id as OpticalPrismMode })
-                }
-                variant="segmented"
-                size="sm"
-                ariaLabel="棱镜色散模式"
-              />
-            </div>
-          </div>
+        {/* Dimensions 2–4: Canvas-blended Optical & Typography Controls */}
+        <div className="space-y-3.5 pt-1">
+          <h4 className="gab-type-subhead">光学与排版偏好</h4>
+          <InlinePairGrid density="relaxed">
+            <InlineSettingRow
+              label="棱镜色散"
+              description="边缘折射色散效果"
+              control={
+                <GabTabs
+                  items={PRISM_TAB_ITEMS}
+                  value={config.prism}
+                  onChange={(id) =>
+                    updateConfig({ prism: id as OpticalPrismMode })
+                  }
+                  variant="segmented"
+                  size="sm"
+                  ariaLabel="棱镜色散模式"
+                />
+              }
+            />
 
-          <div className="gab-panel p-3.5">
-            <p className="gab-type-card text-ink-primary">常驻流光</p>
-            <div className="mt-2.5">
-              <GabTabs
-                items={AMBIENT_TAB_ITEMS}
-                value={config.ambient}
-                onChange={(id) =>
-                  updateConfig({ ambient: id as OpticalAmbientMode })
-                }
-                variant="segmented"
-                size="sm"
-                ariaLabel="环境光晕渲染"
-              />
-            </div>
-          </div>
+            <InlineSettingRow
+              label="常驻流光"
+              description="运行态卡片柔和微光"
+              control={
+                <GabTabs
+                  items={AMBIENT_TAB_ITEMS}
+                  value={config.ambient}
+                  onChange={(id) =>
+                    updateConfig({ ambient: id as OpticalAmbientMode })
+                  }
+                  variant="segmented"
+                  size="sm"
+                  ariaLabel="环境光晕渲染"
+                />
+              }
+            />
 
-          <div className="gab-panel p-3.5">
-            <p className="gab-type-card text-ink-primary">字体体系</p>
-            <div className="mt-2.5">
-              <GabTabs
-                items={FONT_TAB_ITEMS}
-                value={config.font}
-                onChange={(id) =>
-                  updateConfig({ font: id as OpticalFontPreset })
-                }
-                variant="segmented"
-                size="sm"
-                ariaLabel="字体体系"
-              />
-            </div>
-          </div>
+            <InlineSettingRow
+              label="西文字体"
+              description="英文与等宽数字字族"
+              control={
+                <GabTabs
+                  items={FONT_TAB_ITEMS}
+                  value={config.font}
+                  onChange={(id) =>
+                    updateConfig({ font: id as OpticalFontPreset })
+                  }
+                  variant="segmented"
+                  size="sm"
+                  ariaLabel="字体体系"
+                />
+              }
+            />
 
-          <div className="gab-panel p-3.5">
-            <p className="gab-type-card text-ink-primary">动效与减弱视觉</p>
-            <div className="mt-2.5">
-              <GabTabs
-                items={MOTION_TAB_ITEMS}
-                value={config.reduced ? "reduced" : "standard"}
-                onChange={(id) =>
-                  updateConfig({ reduced: id === "reduced" })
-                }
-                variant="segmented"
-                size="sm"
-                ariaLabel="动效与减弱视觉"
-              />
-            </div>
-          </div>
+            <InlineSettingRow
+              label="排版风格"
+              description={
+                CJK_FONT_OPTIONS.find((o) => o.id === cjkFont)?.hint ?? ""
+              }
+              control={
+                <GabTabs
+                  items={CJK_FONT_TAB_ITEMS}
+                  value={cjkFont}
+                  onChange={handleCjkFontChange}
+                  variant="segmented"
+                  size="sm"
+                  ariaLabel="排版风格"
+                />
+              }
+            />
+
+            <InlineSettingRow
+              label="动效减弱"
+              description="降低动画与滤镜开销"
+              control={
+                <GabTabs
+                  items={MOTION_TAB_ITEMS}
+                  value={config.reduced ? "reduced" : "standard"}
+                  onChange={(id) =>
+                    updateConfig({ reduced: id === "reduced" })
+                  }
+                  variant="segmented"
+                  size="sm"
+                  ariaLabel="动效与减弱视觉"
+                />
+              }
+            />
+          </InlinePairGrid>
         </div>
 
-        {/* Fine-Grained Optical Surface Sliders */}
-        <div className="gab-panel grid grid-cols-1 gap-3 p-3.5 md:grid-cols-3">
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <label
-                htmlFor="opt-slider-glass-blur"
-                className="font-medium text-ink-primary"
-              >
-                玻璃模糊度
-              </label>
-              <span className="optical-tabular font-mono text-[11px] text-ink-muted">
-                {tuning.glassBlurPx}px
-              </span>
-            </div>
-            <input
-              id="opt-slider-glass-blur"
-              type="range"
-              min={8}
-              max={32}
-              step={1}
-              disabled={config.reduced}
-              value={tuning.glassBlurPx}
-              style={sliderStyle(tuning.glassBlurPx, 8, 32)}
-              onChange={(event) =>
-                setTuning((prev) => ({
-                  ...prev,
-                  glassBlurPx: Number(event.target.value),
-                }))
-              }
-              className="optical-slider w-full disabled:cursor-not-allowed disabled:opacity-45"
-            />
+        {/* Fine-Grained Optical Surface Sliders (collapsed by default to keep settings scannable) */}
+        <div className="pt-1">
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="gab-type-subhead">光学表面微调</h4>
+            <GabButton
+              size="sm"
+              variant="ghost"
+              aria-expanded={tuningOpen}
+              onClick={() => setTuningOpen((prev) => !prev)}
+            >
+              <span>{tuningOpen ? "收起" : "展开"}</span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                  tuningOpen ? "rotate-180" : ""
+                }`}
+                aria-hidden="true"
+              />
+            </GabButton>
           </div>
+          <OpticalCollapse open={tuningOpen}>
+            <div className="pt-3">
+              <InlinePairGrid density="relaxed">
+                <InlineSettingRow
+                  label="玻璃模糊度"
+                  htmlFor="opt-slider-glass-blur"
+                  disabled={config.reduced}
+                  control={
+                    <div className="flex items-center gap-3">
+                      <input
+                        id="opt-slider-glass-blur"
+                        type="range"
+                        min={8}
+                        max={32}
+                        step={1}
+                        disabled={config.reduced}
+                        value={tuning.glassBlurPx}
+                        style={sliderStyle(tuning.glassBlurPx, 8, 32)}
+                        onChange={(event) =>
+                          setTuning((prev) => ({
+                            ...prev,
+                            glassBlurPx: Number(event.target.value),
+                          }))
+                        }
+                        className="optical-slider w-32 sm:w-36 disabled:cursor-not-allowed disabled:opacity-45"
+                      />
+                      <span className="gab-type-code w-10 text-right text-ink-secondary">
+                        {tuning.glassBlurPx}px
+                      </span>
+                    </div>
+                  }
+                />
 
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <label
-                htmlFor="opt-slider-prism-intensity"
-                className="font-medium text-ink-primary"
-              >
-                棱镜折射强度
-              </label>
-              <span className="optical-tabular font-mono text-[11px] text-ink-muted">
-                {Math.round(tuning.prismIntensity * 100)}%
-              </span>
-            </div>
-            <input
-              id="opt-slider-prism-intensity"
-              type="range"
-              min={0.2}
-              max={1.2}
-              step={0.05}
-              disabled={config.reduced}
-              value={tuning.prismIntensity}
-              style={sliderStyle(tuning.prismIntensity, 0.2, 1.2)}
-              onChange={(event) =>
-                setTuning((prev) => ({
-                  ...prev,
-                  prismIntensity: Number(Number(event.target.value).toFixed(2)),
-                }))
-              }
-              className="optical-slider w-full disabled:cursor-not-allowed disabled:opacity-45"
-            />
-          </div>
+                <InlineSettingRow
+                  label="棱镜强度"
+                  htmlFor="opt-slider-prism-intensity"
+                  disabled={config.reduced}
+                  control={
+                    <div className="flex items-center gap-3">
+                      <input
+                        id="opt-slider-prism-intensity"
+                        type="range"
+                        min={0.2}
+                        max={1.2}
+                        step={0.05}
+                        disabled={config.reduced}
+                        value={tuning.prismIntensity}
+                        style={sliderStyle(tuning.prismIntensity, 0.2, 1.2)}
+                        onChange={(event) =>
+                          setTuning((prev) => ({
+                            ...prev,
+                            prismIntensity: Number(
+                              Number(event.target.value).toFixed(2)
+                            ),
+                          }))
+                        }
+                        className="optical-slider w-32 sm:w-36 disabled:cursor-not-allowed disabled:opacity-45"
+                      />
+                      <span className="gab-type-code w-10 text-right text-ink-secondary">
+                        {Math.round(tuning.prismIntensity * 100)}%
+                      </span>
+                    </div>
+                  }
+                />
 
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <label
-                htmlFor="opt-slider-dof-blur"
-                className="font-medium text-ink-primary"
-              >
-                弹层景深模糊
-              </label>
-              <span className="optical-tabular font-mono text-[11px] text-ink-muted">
-                {tuning.dofBlurPx}px
-              </span>
+                <InlineSettingRow
+                  label="弹层景深"
+                  htmlFor="opt-slider-dof-blur"
+                  disabled={config.reduced}
+                  control={
+                    <div className="flex items-center gap-3">
+                      <input
+                        id="opt-slider-dof-blur"
+                        type="range"
+                        min={0}
+                        max={10}
+                        step={1}
+                        disabled={config.reduced}
+                        value={tuning.dofBlurPx}
+                        style={sliderStyle(tuning.dofBlurPx, 0, 10)}
+                        onChange={(event) =>
+                          setTuning((prev) => ({
+                            ...prev,
+                            dofBlurPx: Number(event.target.value),
+                          }))
+                        }
+                        className="optical-slider w-32 sm:w-36 disabled:cursor-not-allowed disabled:opacity-45"
+                      />
+                      <span className="gab-type-code w-10 text-right text-ink-secondary">
+                        {tuning.dofBlurPx}px
+                      </span>
+                    </div>
+                  }
+                />
+              </InlinePairGrid>
             </div>
-            <input
-              id="opt-slider-dof-blur"
-              type="range"
-              min={0}
-              max={10}
-              step={1}
-              disabled={config.reduced}
-              value={tuning.dofBlurPx}
-              style={sliderStyle(tuning.dofBlurPx, 0, 10)}
-              onChange={(event) =>
-                setTuning((prev) => ({
-                  ...prev,
-                  dofBlurPx: Number(event.target.value),
-                }))
-              }
-              className="optical-slider w-full disabled:cursor-not-allowed disabled:opacity-45"
-            />
-          </div>
+          </OpticalCollapse>
         </div>
       </SectionGroup>
     </div>

@@ -34,11 +34,18 @@ class TestPcLaunchInspector(unittest.TestCase):
         self.assertFalse(should_apply_window_control(game.window_control, is_automation=False))
 
         always_cfg = WindowControlConfig(apply_scope="always")
-        self.assertTrue(should_apply_window_control(always_cfg, is_automation=False))
+        self.assertEqual(always_cfg.apply_scope, "automation_only")
+        self.assertFalse(should_apply_window_control(always_cfg, is_automation=False))
+        self.assertTrue(should_apply_window_control(always_cfg, is_automation=True))
+
+        # 即使内存中绕过校验器写入历史值 always，手动单启游戏仍必须拦截
+        always_cfg.apply_scope = "always"
+        self.assertFalse(should_apply_window_control(always_cfg, is_automation=False))
         self.assertTrue(should_apply_window_control(always_cfg, is_automation=True))
 
         off_cfg = WindowControlConfig(apply_scope="off")
         self.assertFalse(should_apply_window_control(off_cfg, is_automation=True))
+        self.assertFalse(should_apply_window_control(off_cfg, is_automation=False))
 
     def test_detect_unity_and_launcher_risk(self):
         with tempfile.TemporaryDirectory() as tmp:

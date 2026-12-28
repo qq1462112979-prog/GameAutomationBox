@@ -615,6 +615,208 @@
   .optical-display-cjk { letter-spacing: -0.02em;  line-height: 1.22; font-weight: 500; }
   .optical-tabular     { font-variant-numeric: tabular-nums; }
 
+  /* --- Automatic Hierarchical Section & Subhead Counters (SSOT) --- */
+  .optical-section-scope {
+    counter-reset: optical-section 0 optical-subhead 0;
+  }
+  .optical-section {
+    counter-increment: optical-section;
+    counter-reset: optical-subhead 0;
+  }
+  .optical-subhead-scope {
+    counter-reset: optical-subhead 0;
+  }
+  .optical-section-eyebrow {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.45em;
+  }
+  .optical-section-eyebrow::before {
+    content: counter(optical-section, decimal-leading-zero) var(--opt-section-sep, " /");
+    font-family: var(--opt-font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    font-variant-numeric: tabular-nums;
+    color: var(--opt-text-subtle);
+    flex-shrink: 0;
+  }
+  .optical-subhead {
+    counter-increment: optical-subhead;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.45em;
+    font-family: var(--opt-font-sans);
+    font-size: 13px;
+    line-height: 20px;
+    letter-spacing: 0.01em;
+    font-weight: 600;
+    color: var(--opt-text-secondary);
+  }
+  .optical-subhead::before {
+    content: counter(optical-subhead, lower-alpha) ".";
+    font-family: var(--opt-font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.04em;
+    color: var(--opt-text-subtle);
+    flex-shrink: 0;
+  }
+  .optical-subhead[data-unnumbered="true"],
+  .optical-subhead-plain {
+    counter-increment: none;
+  }
+  .optical-subhead[data-unnumbered="true"]::before,
+  .optical-subhead-plain::before {
+    content: none;
+  }
+
+  /* --- Vertical Anchor Navigation Rail (Gliding Pill + Left Accent Bar) --- */
+  .optical-anchor-nav {
+    min-width: 0;
+  }
+  .optical-anchor-mobile {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    overflow-x: auto;
+    padding-bottom: 0.25rem;
+    scrollbar-width: none;
+  }
+  .optical-anchor-mobile::-webkit-scrollbar {
+    display: none;
+  }
+  .optical-anchor-desktop {
+    display: none;
+  }
+  .optical-anchor-nav[data-mobile-fallback="false"] .optical-anchor-desktop {
+    display: block;
+  }
+  @media (min-width: 768px) {
+    .optical-anchor-mobile {
+      display: none;
+    }
+    .optical-anchor-desktop {
+      display: block;
+    }
+  }
+  .optical-anchor-chip {
+    display: inline-flex;
+    flex-shrink: 0;
+    cursor: pointer;
+    align-items: center;
+    gap: 0.375rem;
+    border-radius: 9999px;
+    padding: 0.375rem 0.75rem;
+    font-family: var(--opt-font-sans);
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 400;
+    color: var(--opt-text-muted);
+    background-color: transparent;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .optical-anchor-chip:hover {
+    background-color: var(--opt-surface-hover);
+    color: var(--opt-text-secondary);
+  }
+  .optical-anchor-chip[data-active="true"] {
+    background-color: var(--opt-surface-2);
+    font-weight: 500;
+    color: var(--opt-text-primary);
+  }
+  .optical-anchor-chip:focus-visible,
+  .optical-anchor-item:focus-visible {
+    outline: 1.5px solid var(--opt-focus-outline);
+    outline-offset: 2px;
+  }
+  .optical-anchor-rail {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    border-left: 1px solid var(--opt-divider);
+    padding-left: 0.625rem;
+  }
+  .optical-anchor-pill {
+    pointer-events: none;
+    position: absolute;
+    left: 0.625rem;
+    right: 0;
+    top: 0;
+    border-radius: var(--opt-radius-md);
+    background-color: var(--opt-surface-2);
+    will-change: transform, height;
+    transition:
+      transform 0.32s var(--opt-ease),
+      height 0.24s var(--opt-ease),
+      opacity 0.18s ease;
+  }
+  .optical-anchor-bar {
+    pointer-events: none;
+    position: absolute;
+    left: -1px;
+    top: 0;
+    width: 2px;
+    border-radius: 9999px;
+    background-color: var(--opt-text-primary);
+    will-change: transform, height;
+    transition:
+      transform 0.32s var(--opt-ease),
+      height 0.24s var(--opt-ease),
+      opacity 0.18s ease;
+  }
+  .optical-anchor-item {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    width: 100%;
+    cursor: pointer;
+    align-items: center;
+    gap: 0.5rem;
+    border-radius: var(--opt-radius-md);
+    padding: 0.5rem 0.625rem;
+    text-align: left;
+    font-family: var(--opt-font-sans);
+    font-size: 13px;
+    line-height: 20px;
+    font-weight: 400;
+    color: var(--opt-text-muted);
+    transition: color 0.15s ease;
+  }
+  .optical-anchor-item:hover {
+    color: var(--opt-text-secondary);
+  }
+  .optical-anchor-item[data-active="true"] {
+    font-weight: 500;
+    color: var(--opt-text-primary);
+  }
+  .optical-anchor-index {
+    flex-shrink: 0;
+    font-family: var(--opt-font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.04em;
+    color: var(--opt-text-subtle);
+    transition: color 0.15s ease;
+  }
+  .optical-anchor-item[data-active="true"] .optical-anchor-index,
+  .optical-anchor-chip[data-active="true"] .optical-anchor-index {
+    color: var(--opt-text-secondary);
+  }
+  .optical-anchor-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  html[data-optical-reduced="true"] .optical-anchor-pill,
+  html[data-optical-reduced="true"] .optical-anchor-bar {
+    transition: none;
+  }
+
   .optical-surface-1 { background-color: var(--opt-surface-1); }
   .optical-surface-2 { background-color: var(--opt-surface-2); }
   .optical-surface-3 { background-color: var(--opt-surface-3); }
@@ -630,9 +832,19 @@
   }
 
   /* Gliding Segmented Control Group & Indicator Pill */
+  .optical-seg-scroll {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .optical-seg-scroll::-webkit-scrollbar {
+    display: none;
+  }
   .optical-seg-group {
     position: relative;
     display: inline-flex;
+    width: max-content;
     align-items: center;
     padding: 3px;
     border-radius: 9999px;
@@ -860,8 +1072,14 @@
   }
 
   /* --- Z1-EDGE & Z2: Progressive Blur (3 Balanced GPU Layers), Flat Nav & Liquid Glass --- */
-  /* IMPORTANT: Vendor-prefixed -webkit-* MUST precede standard properties so LightningCSS
-     (Tailwind v4) preserves standard unprefixed `backdrop-filter` and `mask-image`. */
+  /* IMPORTANT:
+     1. Vendor-prefixed -webkit-* MUST precede standard properties so LightningCSS
+        (Tailwind v4) preserves standard unprefixed `backdrop-filter` and `mask-image`.
+     2. NEVER animate `opacity` on `.optical-pb-top` / `.optical-pb-bottom` wrapper itself!
+        An ancestor with `opacity < 1` creates a Chromium Backdrop Root that blocks descendant
+        `backdrop-filter` layers from sampling outside content until opacity reaches `1`,
+        causing a 0-transition snap. Transition `opacity` directly on leaf `.optical-pb-layer`
+        children (driven by `data-visible="true|false"` and optional `--opt-pb-opacity`). */
   .optical-pb-top {
     position: fixed;
     top: 0;
@@ -870,7 +1088,6 @@
     height: 96px;
     z-index: var(--opt-z-progressive-blur);
     pointer-events: none;
-    transition: opacity 0.3s ease;
   }
   .optical-pb-bottom {
     position: fixed;
@@ -880,12 +1097,32 @@
     height: 56px;
     z-index: var(--opt-z-progressive-blur);
     pointer-events: none;
-    transition: opacity 0.3s ease;
+  }
+  .optical-pb-scoped {
+    position: absolute;
+    left: 0;
+    right: var(--opt-pb-right-inset, 0px);
+    z-index: 15;
+    pointer-events: none;
+  }
+  .optical-pb-scoped.optical-pb-top {
+    top: 0;
+    height: 44px;
+  }
+  .optical-pb-scoped.optical-pb-bottom {
+    bottom: 0;
+    height: 40px;
   }
   .optical-pb-layer {
     position: absolute;
     inset: 0;
     pointer-events: none;
+    opacity: var(--opt-pb-opacity, 1);
+    transition: opacity 0.26s var(--opt-ease);
+  }
+  .optical-pb-top[data-visible="false"] > .optical-pb-layer,
+  .optical-pb-bottom[data-visible="false"] > .optical-pb-layer {
+    opacity: 0;
   }
 
   /* Balanced 3-step top progressive blur (cuts GPU fill-rate cost by 50% vs 6 layers) */
@@ -1274,6 +1511,9 @@
     overflow: hidden;
     transition: width 0.32s var(--opt-ease);
   }
+  .optical-rail-dock[data-resizing="true"] {
+    transition: none;
+  }
 
   /* Directional Horizontal Slide Transition (Tab Panels & Whole-Page View Switches) */
   @keyframes optical-slide-in-right {
@@ -1451,6 +1691,29 @@
     white-space: nowrap;
   }
 
+  .optical-toast-action {
+    font-size: 11.5px;
+    font-weight: 500;
+    line-height: 1;
+    padding: 5px 10px;
+    border: 0;
+    border-radius: 9999px;
+    background-color: var(--opt-accent-bg);
+    color: var(--opt-text-primary);
+    cursor: pointer;
+    flex-shrink: 0;
+    white-space: nowrap;
+    transition:
+      color var(--opt-duration-fast) ease,
+      background-color var(--opt-duration-fast) ease,
+      opacity 0.24s var(--opt-ease);
+  }
+  .optical-toast-action:hover,
+  .optical-toast-action:focus-visible {
+    background-color: var(--opt-surface-hover);
+    color: var(--opt-text-primary);
+  }
+
   .optical-toast-close {
     font-size: 14px;
     line-height: 1;
@@ -1490,10 +1753,12 @@
   }
 
   .optical-toast-slot[data-index="1"] .optical-toast-body,
+  .optical-toast-slot[data-index="1"] .optical-toast-action,
   .optical-toast-slot[data-index="1"] .optical-toast-close {
     opacity: 0.20;
   }
   .optical-toast-slot[data-index="2"] .optical-toast-body,
+  .optical-toast-slot[data-index="2"] .optical-toast-action,
   .optical-toast-slot[data-index="2"] .optical-toast-close {
     opacity: 0.06;
   }
@@ -1503,14 +1768,17 @@
     --toast-scale: 1;
   }
   .optical-toast-stack[data-expanded="true"] .optical-toast-body,
+  .optical-toast-stack[data-expanded="true"] .optical-toast-action,
   .optical-toast-stack[data-expanded="true"] .optical-toast-close {
     opacity: 1;
   }
 
   /* Higher specificity than [data-expanded="true"] so dismissing while expanded still fades content smoothly */
   .optical-toast-stack .optical-toast-slot[data-state="entering"] .optical-toast-body,
+  .optical-toast-stack .optical-toast-slot[data-state="entering"] .optical-toast-action,
   .optical-toast-stack .optical-toast-slot[data-state="entering"] .optical-toast-close,
   .optical-toast-stack .optical-toast-slot[data-state="leaving"] .optical-toast-body,
+  .optical-toast-stack .optical-toast-slot[data-state="leaving"] .optical-toast-action,
   .optical-toast-stack .optical-toast-slot[data-state="leaving"] .optical-toast-close {
     opacity: 0;
   }
@@ -1590,7 +1858,7 @@
   /* Two-Tier Dialog Height Contract: lock height for multi-mode / tabbed editor dialogs so switching
      modes never causes vertical window jumps; compact confirmations remain content-fit (height: auto). */
   .optical-dialog-fixed {
-    height: min(640px, calc(100dvh - 3rem));
+    height: min(var(--opt-dialog-fixed-height, 720px), calc(100dvh - 2.5rem));
   }
 
   /* Unified Borderless Translucent Frosted Dialog (converged onto toast/frosted glass clarity, 0px static rim) */
@@ -1650,15 +1918,20 @@
     transform: translateX(0);
   }
 
-  /* Anchored Floating Popover (Portal Dropdowns / Comboboxes)
-     NEVER transitions top, left, width, or all — only opacity + transform animate so
-     position updates from getBoundingClientRect() land instantly at the anchor. */
+  /* Anchored Floating Glass Popover (Portal Dropdowns / Comboboxes / Split Menus)
+     - Uses borderless frosted glass (`--opt-glass-filter` + blended `--opt-surface-2` / `--opt-glass-bg`
+       for high legibility over dense forms across all 4 themes) and zero static outer grey border;
+       pair with `.optical-prism.prism-hover` for flush specular rim on hover.
+     - NEVER transitions top, left, width, or all — only opacity + transform animate so
+       position updates from getBoundingClientRect() land instantly at the anchor. */
   .optical-popover {
     position: fixed;
     z-index: var(--opt-z-popover);
     border-radius: var(--opt-radius-lg);
-    background-color: var(--opt-surface-2);
-    box-shadow: var(--opt-toast-shadow);
+    background-color: color-mix(in srgb, var(--opt-surface-2) 52%, var(--opt-glass-bg));
+    -webkit-backdrop-filter: var(--opt-glass-filter);
+    backdrop-filter: var(--opt-glass-filter);
+    box-shadow: var(--opt-glass-shadow);
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
@@ -1682,6 +1955,38 @@
       opacity 0.18s var(--opt-ease),
       transform 0.18s var(--opt-ease),
       visibility 0s linear 0s;
+  }
+
+  /* Formalized Top/Bottom Split Popover Header (hairline separates top controls from list below) */
+  .optical-popover-split-y-header {
+    padding: 2px 4px 8px;
+    margin-bottom: 6px;
+    border-bottom: 1px solid var(--opt-divider);
+  }
+
+  /* Formalized Left/Right Split Multi-Pane Popover (hairline separates category rail from options) */
+  .optical-popover-split-x {
+    display: flex;
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+  }
+  .optical-popover-pane {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+    gap: 2px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+  .optical-popover-divider-x {
+    width: 1px;
+    flex-shrink: 0;
+    align-self: stretch;
+    margin: 2px 6px;
+    background-color: var(--opt-divider);
   }
 
   /* --- Optical Shimmer Skeleton & Breathing Eclipse Loader --- */
@@ -1785,7 +2090,7 @@
     user-select: none;
   }
   .optical-collapsible-card[data-surface="plain"] > .optical-collapsible-header {
-    padding: 6px 0;
+    padding: 10px 0;
     border-radius: 0;
   }
   .optical-collapsible-header:focus-visible {
@@ -1849,8 +2154,16 @@
     grid-template-rows: 1fr;
     opacity: 1;
   }
+  /* Strict Zero-Padding Grid Clip Shell: consumer `bodyClassName` padding MUST live on
+     `.optical-collapsible-body` inside `.optical-collapsible-inner`, NEVER on the grid child
+     itself, so `grid-template-rows: 0fr` collapses to exact 0px with symmetric collapsed rhythm. */
   .optical-collapsible-grid > .optical-collapsible-inner {
     overflow: hidden;
+    min-height: 0;
+    padding: 0;
+    margin: 0;
+  }
+  .optical-collapsible-body {
     min-height: 0;
   }
 }
@@ -1871,7 +2184,8 @@ html[data-optical-reduced="true"] .optical-pb-bottom {
 
 html[data-optical-reduced="true"] .optical-liquid-glass,
 html[data-optical-reduced="true"][data-optical-refract="svg"] .optical-liquid-glass,
-html[data-optical-reduced="true"] .optical-toast-item.optical-liquid-glass {
+html[data-optical-reduced="true"] .optical-toast-item.optical-liquid-glass,
+html[data-optical-reduced="true"] .optical-popover {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   background: var(--opt-surface-2);
@@ -1953,7 +2267,8 @@ html[data-optical-reduced="true"] input[type="range"].optical-slider::-moz-range
 
   .optical-liquid-glass,
   html[data-optical-refract="svg"] .optical-liquid-glass,
-  .optical-toast-item.optical-liquid-glass {
+  .optical-toast-item.optical-liquid-glass,
+  .optical-popover {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     background: var(--opt-surface-2);

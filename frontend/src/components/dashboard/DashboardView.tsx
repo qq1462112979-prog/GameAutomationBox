@@ -30,6 +30,8 @@ import {
   useQueueState,
   useRunHistory,
   useSchedules,
+  useProcesses,
+  useResolvedProcesses,
   useTools,
   useToolStates,
   useWatchdogAlerts,
@@ -173,6 +175,8 @@ export function DashboardView({
   onNavigateTab,
 }: DashboardViewProps = {}) {
   const tools = useTools();
+  const processes = useProcesses();
+  const resolvedProcesses = useResolvedProcesses();
   const games = useGames();
   const queues = useQueues();
   const schedules = useSchedules();
@@ -246,10 +250,10 @@ export function DashboardView({
   const visibleHistory = useMemo(() => history.slice(0, 20), [history]);
 
   const toolMap = useMemo(() => {
-    const map = new Map<string, (typeof tools)[number]>();
-    for (const tool of tools) map.set(tool.id, tool);
+    const map = new Map<string, (typeof resolvedProcesses)[number]>();
+    for (const proc of resolvedProcesses) map.set(proc.id, proc);
     return map;
-  }, [tools]);
+  }, [resolvedProcesses]);
 
   const handleOpenHistory = (runId: string) => {
     if (onOpenHistoryLog) {
@@ -358,7 +362,7 @@ export function DashboardView({
         <MetricTile
           label="已纳管工具"
           value={String(tools.length)}
-          subtitle={`${games.length} 个游戏`}
+          subtitle={`${processes.length} 个流程 · ${games.length} 个游戏`}
           icon={<Terminal className="h-[18px] w-[18px]" aria-hidden="true" />}
           tone="blue"
           onClick={handleNavigateTools}
@@ -405,21 +409,21 @@ export function DashboardView({
       </section>
 
       <div className="divide-y divide-divider">
-        <div className="pb-3 first:pt-0">
+        <div className="pb-2 first:pt-0">
           <PipelineSection
             open={pipelineOpen}
             onOpenChange={setPipelineOpen}
             sectionRef={pipelineRef}
           />
         </div>
-        <div className="py-3">
+        <div className="py-2">
           <SchedulesSection
             open={schedulesOpen}
             onOpenChange={setSchedulesOpen}
             sectionRef={schedulesRef}
           />
         </div>
-        <div className="pt-3">
+        <div className="pt-2">
           <GabCollapsible
             title="运行历史记录"
             icon={<History className="h-4 w-4" />}

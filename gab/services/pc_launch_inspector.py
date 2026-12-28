@@ -86,15 +86,14 @@ _UNREAL_SAFE_SUGGESTIONS = [
 
 
 def should_apply_window_control(win_cfg: Optional[WindowControlConfig], is_automation: bool) -> bool:
-    """判断当前启动上下文是否应应用窗口与 CLI 控制预设"""
-    if win_cfg is None:
+    """判断当前启动上下文是否应应用窗口与 CLI 控制预设。
+
+    硬约束：从 GAB 手动启动单个游戏（is_automation=False）永远不应用窗口控制。
+    """
+    if win_cfg is None or not is_automation:
         return False
     scope = (win_cfg.apply_scope or "automation_only").strip().lower()
-    if scope == "off":
-        return False
-    if scope == "always":
-        return True
-    return is_automation
+    return scope != "off"
 
 
 def resolve_pc_launch_target(exec_path: str) -> Dict[str, str]:

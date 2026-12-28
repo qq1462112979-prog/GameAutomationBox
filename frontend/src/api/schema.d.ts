@@ -399,6 +399,359 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/processes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Processes */
+        get: operations["list_processes_api_processes_get"];
+        put?: never;
+        /** Save Process Config */
+        post: operations["save_process_config_api_processes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/processes/{process_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Process Config */
+        get: operations["get_process_config_api_processes__process_id__get"];
+        put?: never;
+        post?: never;
+        /** Remove Process Config */
+        delete: operations["remove_process_config_api_processes__process_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/processes/{process_id}/blackbox-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Capture Process Blackbox Profile Compat */
+        post: operations["capture_process_blackbox_profile_compat_api_processes__process_id__blackbox_profile_post"];
+        /**
+         * Clear Process Blackbox Profile
+         * @description 清除流程的黑盒配置模板（不动工具磁盘源文件）
+         */
+        delete: operations["clear_process_blackbox_profile_api_processes__process_id__blackbox_profile_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/processes/{process_id}/blackbox-profile/capture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Capture Process Blackbox Profile
+         * @description 只读捕获工具当前磁盘配置文件为流程黑盒模板（运行前快照替换，结束后无损还原）
+         */
+        post: operations["capture_process_blackbox_profile_api_processes__process_id__blackbox_profile_capture_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/processes/{process_id}/config-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Process Config File Slot */
+        get: operations["read_process_config_file_slot_api_processes__process_id__config_file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/processes/{process_id}/config-preset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Process Config Preset */
+        get: operations["get_process_config_preset_api_processes__process_id__config_preset_get"];
+        put?: never;
+        /**
+         * Save Process Config Preset
+         * @description 保存或清除流程预设的任务序列沙盒（仅写入 GAB 配置，不动工具磁盘源文件）
+         */
+        post: operations["save_process_config_preset_api_processes__process_id__config_preset_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/processes/{process_id}/config-schema": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Probe Process Config Schema */
+        get: operations["probe_process_config_schema_api_processes__process_id__config_schema_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/processes/{process_id}/config-snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Process Config Snapshot */
+        get: operations["get_process_config_snapshot_api_processes__process_id__config_snapshot_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/processes/{process_id}/config-snapshot/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Process Config Snapshot */
+        post: operations["restore_process_config_snapshot_api_processes__process_id__config_snapshot_restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/processes/{process_id}/config-snapshot/{snapshot_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Process Config Snapshot By Path */
+        post: operations["restore_process_config_snapshot_by_path_api_processes__process_id__config_snapshot__snapshot_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/processes/{process_id}/config-snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Process Config Snapshots Compat */
+        get: operations["list_process_config_snapshots_compat_api_processes__process_id__config_snapshots_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/processes/{process_id}/config-snapshots/{snapshot_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Process Config Snapshot Compat */
+        post: operations["restore_process_config_snapshot_compat_api_processes__process_id__config_snapshots__snapshot_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/processes/{process_id}/launch-gui": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Launch Process Gui */
+        post: operations["launch_process_gui_api_processes__process_id__launch_gui_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/processes/{process_id}/preset-sequence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save Process Preset Sequence Compat */
+        post: operations["save_process_preset_sequence_compat_api_processes__process_id__preset_sequence_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/processes/{process_id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run Process */
+        post: operations["run_process_api_processes__process_id__run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/processes/{process_id}/stdin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send Process Stdin */
+        post: operations["send_process_stdin_api_processes__process_id__stdin_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/processes/{process_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop Process */
+        post: operations["stop_process_api_processes__process_id__stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/processes/{process_id}/stop-web-service": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop Process Web Service */
+        post: operations["stop_process_web_service_api_processes__process_id__stop_web_service_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/processes/{process_id}/web-takeover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Takeover Process Web Service */
+        post: operations["takeover_process_web_service_api_processes__process_id__web_takeover_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/processes/{process_id}/window-takeover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Takeover Process Native Window */
+        post: operations["takeover_process_native_window_api_processes__process_id__window_takeover_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/queues": {
         parameters: {
             query?: never;
@@ -428,6 +781,23 @@ export interface paths {
         /** Stop Task Queue */
         post: operations["stop_task_queue_api_queues_stop_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/queues/{queue_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Task Queue */
+        delete: operations["delete_task_queue_api_queues__queue_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -975,10 +1345,28 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List Tools */
+        get: operations["list_tools_api_tools_get"];
+        put?: never;
+        /** Save Tool Entry */
+        post: operations["save_tool_entry_api_tools_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tools/check-updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
         get?: never;
         put?: never;
-        /** Save Tool Config */
-        post: operations["save_tool_config_api_tools_post"];
+        /** Check All Tools Update */
+        post: operations["check_all_tools_update_api_tools_check_updates_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1013,6 +1401,23 @@ export interface paths {
         put?: never;
         /** Inspect Tool Cli Options */
         post: operations["inspect_tool_cli_options_api_tools_inspect_cli_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tools/local-discovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Local Discovery Tools */
+        get: operations["list_local_discovery_tools_api_tools_local_discovery_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1104,75 +1509,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/tools/managed": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Managed Tools */
-        get: operations["list_managed_tools_api_tools_managed_get"];
-        put?: never;
-        post?: never;
-        /** Delete Managed Tool */
-        delete: operations["delete_managed_tool_api_tools_managed_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/tools/managed/check-update": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Check Managed Tool Update */
-        post: operations["check_managed_tool_update_api_tools_managed_check_update_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/tools/managed/execute-update": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Execute Managed Tool Update */
-        post: operations["execute_managed_tool_update_api_tools_managed_execute_update_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/tools/managed/save": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Save Managed Tool */
-        post: operations["save_managed_tool_api_tools_managed_save_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/tools/{tool_id}": {
         parameters: {
             query?: never;
@@ -1183,32 +1519,8 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove Tool Config */
-        delete: operations["remove_tool_config_api_tools__tool_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/tools/{tool_id}/blackbox-profile": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Capture Tool Blackbox Profile
-         * @description 只读捕获工具当前磁盘配置文件为卡片黑盒模板（运行前快照替换，结束后无损还原）
-         */
-        post: operations["capture_tool_blackbox_profile_api_tools__tool_id__blackbox_profile_post"];
-        /**
-         * Clear Tool Blackbox Profile
-         * @description 清除脚本卡片的黑盒配置模板（不动工具磁盘源文件）
-         */
-        delete: operations["clear_tool_blackbox_profile_api_tools__tool_id__blackbox_profile_delete"];
+        /** Remove Tool Entry */
+        delete: operations["remove_tool_entry_api_tools__tool_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1231,74 +1543,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/tools/{tool_id}/config-file": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read Tool Config File Slot */
-        get: operations["read_tool_config_file_slot_api_tools__tool_id__config_file_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/tools/{tool_id}/config-schema": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Probe Tool Config Schema */
-        get: operations["probe_tool_config_schema_api_tools__tool_id__config_schema_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/tools/{tool_id}/config-snapshots": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Tool Config Snapshots */
-        get: operations["list_tool_config_snapshots_api_tools__tool_id__config_snapshots_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/tools/{tool_id}/config-snapshots/{snapshot_id}/restore": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Restore Tool Config Snapshot */
-        post: operations["restore_tool_config_snapshot_api_tools__tool_id__config_snapshots__snapshot_id__restore_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/tools/{tool_id}/execute-update": {
         parameters: {
             query?: never;
@@ -1308,8 +1552,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Execute Tool Update */
-        post: operations["execute_tool_update_api_tools__tool_id__execute_update_post"];
+        /** Execute Tool Update Compat */
+        post: operations["execute_tool_update_compat_api_tools__tool_id__execute_update_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1333,94 +1577,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/tools/{tool_id}/launch-gui": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Launch Tool Gui */
-        post: operations["launch_tool_gui_api_tools__tool_id__launch_gui_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/tools/{tool_id}/preset-sequence": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Save Tool Preset Sequence
-         * @description 保存或清除脚本卡片的非破坏性任务序列预设（仅写入 GAB 配置，不动工具磁盘源文件）
-         */
-        post: operations["save_tool_preset_sequence_api_tools__tool_id__preset_sequence_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/tools/{tool_id}/run": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Run Single Tool */
-        post: operations["run_single_tool_api_tools__tool_id__run_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/tools/{tool_id}/stdin": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Send Tool Stdin */
-        post: operations["send_tool_stdin_api_tools__tool_id__stdin_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/tools/{tool_id}/stop": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Stop Single Tool */
-        post: operations["stop_single_tool_api_tools__tool_id__stop_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/tools/{tool_id}/stop-web-service": {
         parameters: {
             query?: never;
@@ -1438,6 +1594,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tools/{tool_id}/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Execute Tool Update */
+        post: operations["execute_tool_update_api_tools__tool_id__update_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tools/{tool_id}/update-progress": {
         parameters: {
             query?: never;
@@ -1445,8 +1618,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Tool Update Progress */
-        get: operations["get_tool_update_progress_api_tools__tool_id__update_progress_get"];
+        /** Get Tool Update Progress Compat */
+        get: operations["get_tool_update_progress_compat_api_tools__tool_id__update_progress_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tools/{tool_id}/update-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Tool Update Status */
+        get: operations["get_tool_update_status_api_tools__tool_id__update_status_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1466,23 +1656,6 @@ export interface paths {
         put?: never;
         /** Takeover Tool Web Service */
         post: operations["takeover_tool_web_service_api_tools__tool_id__web_takeover_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/tools/{tool_id}/window-takeover": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Takeover Tool Native Window */
-        post: operations["takeover_tool_native_window_api_tools__tool_id__window_takeover_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1818,6 +1991,14 @@ export interface components {
         BlackboxProfileCaptureRequest: {
             /** Rel Paths */
             rel_paths?: string[];
+        };
+        /** ConfigSnapshotRestoreRequest */
+        ConfigSnapshotRestoreRequest: {
+            /**
+             * Snapshot Id
+             * @default
+             */
+            snapshot_id: string;
         };
         /** DialogPickRequest */
         DialogPickRequest: {
@@ -2277,6 +2458,8 @@ export interface components {
              * @default
              */
             adapter_id: string;
+            /** Create Default Process */
+            create_default_process?: boolean | null;
             /** Folder Name */
             folder_name: string;
             /**
@@ -2292,6 +2475,11 @@ export interface components {
         };
         /** LocalDiscoveryImportRequest */
         LocalDiscoveryImportRequest: {
+            /**
+             * Create Default Process
+             * @default false
+             */
+            create_default_process: boolean;
             /** Items */
             items?: components["schemas"]["LocalDiscoveryImportItem"][];
         };
@@ -2301,138 +2489,6 @@ export interface components {
             adapter_id?: string | null;
             /** Folder Name */
             folder_name: string;
-        };
-        /** ManagedToolActionRequest */
-        ManagedToolActionRequest: {
-            /** Representative Tool Id */
-            representative_tool_id: string;
-        };
-        /** ManagedToolDeleteResponse */
-        ManagedToolDeleteResponse: {
-            /**
-             * Deleted Count
-             * @default 0
-             */
-            deleted_count: number;
-            /** Deleted Tool Ids */
-            deleted_tool_ids?: string[];
-            /**
-             * Removed Queue Steps
-             * @default 0
-             */
-            removed_queue_steps: number;
-            /**
-             * Removed Schedules
-             * @default 0
-             */
-            removed_schedules: number;
-            /** Success */
-            success: boolean;
-        };
-        /** ManagedToolListResponse */
-        ManagedToolListResponse: {
-            /** Count */
-            count: number;
-            /** Managed Tools */
-            managed_tools: components["schemas"]["ManagedToolUnitResponse"][];
-            /** Success */
-            success: boolean;
-            /** Tools */
-            tools: components["schemas"]["ManagedToolUnitResponse"][];
-        };
-        /** ManagedToolProcessSummary */
-        ManagedToolProcessSummary: {
-            /** Enabled */
-            enabled: boolean;
-            /**
-             * Execution Mode Override
-             * @default
-             */
-            execution_mode_override: string;
-            /**
-             * Has Policy Override
-             * @default false
-             */
-            has_policy_override: boolean;
-            /**
-             * Has Window Override
-             * @default false
-             */
-            has_window_override: boolean;
-            /** Id */
-            id: string;
-            /** Last Run Time */
-            last_run_time?: string | null;
-            /**
-             * Last Status
-             * @default idle
-             */
-            last_status: string;
-            /** Name */
-            name: string;
-        };
-        /** ManagedToolSaveRequest */
-        ManagedToolSaveRequest: {
-            /** Adapter Id */
-            adapter_id?: string | null;
-            /** Cli Exec Path */
-            cli_exec_path?: string | null;
-            /** Gui Exec Path */
-            gui_exec_path?: string | null;
-            /** Representative Tool Id */
-            representative_tool_id: string;
-            /** Require Admin */
-            require_admin?: boolean | null;
-            /** Root Dir */
-            root_dir?: string | null;
-            update?: components["schemas"]["UpdateConfig"] | null;
-            /** Web Ui Url */
-            web_ui_url?: string | null;
-        };
-        /** ManagedToolSaveResponse */
-        ManagedToolSaveResponse: {
-            /**
-             * Root Dir
-             * @default
-             */
-            root_dir: string;
-            /** Success */
-            success: boolean;
-            /** Synced Tool Ids */
-            synced_tool_ids?: string[];
-            tool_unit?: components["schemas"]["ManagedToolUnitResponse"] | null;
-        };
-        /** ManagedToolUnitResponse */
-        ManagedToolUnitResponse: {
-            /** Adapter Id */
-            adapter_id: string;
-            /** Cli Exec Path */
-            cli_exec_path: string;
-            /** Display Name */
-            display_name: string;
-            /** Game Id */
-            game_id: string;
-            /** Group Key */
-            group_key: string;
-            /** Gui Exec Path */
-            gui_exec_path: string;
-            /** Is In Tools Dir */
-            is_in_tools_dir: boolean;
-            /** Process Count */
-            process_count: number;
-            /** Process Ids */
-            process_ids: string[];
-            /** Processes */
-            processes: components["schemas"]["ManagedToolProcessSummary"][];
-            /** Representative Tool Id */
-            representative_tool_id: string;
-            /** Require Admin */
-            require_admin: boolean;
-            /** Root Dir */
-            root_dir: string;
-            update: components["schemas"]["UpdateConfig"];
-            /** Web Ui Url */
-            web_ui_url: string;
         };
         /**
          * OnRetryGameAction
@@ -2480,11 +2536,131 @@ export interface components {
             with_pairing_code: boolean;
         };
         /**
+         * ProcessConfig
+         * @description 流程预设 (独立一等公民，仅保存运行流程字段，不承载工具本体属性)
+         */
+        ProcessConfig: {
+            /** Blackbox Profile Files */
+            blackbox_profile_files?: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Cli Args
+             * @default
+             */
+            cli_args: string;
+            /**
+             * Config Instance Id
+             * @default
+             */
+            config_instance_id: string;
+            /**
+             * Config Override Enabled
+             * @default false
+             */
+            config_override_enabled: boolean;
+            /**
+             * Config Override Mode
+             * @default sequence
+             */
+            config_override_mode: string;
+            /**
+             * Config Sequence Key
+             * @default
+             */
+            config_sequence_key: string;
+            /** Emulator Index Override */
+            emulator_index_override?: number | null;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * Execution Mode Override
+             * @description 可选：流程执行模式覆盖（为空则跟随适配器契约，支持 cli / config_driven / gui_observe）
+             * @default
+             */
+            execution_mode_override: string;
+            /**
+             * External Log Path
+             * @default
+             */
+            external_log_path: string;
+            /**
+             * Gui Args
+             * @default
+             */
+            gui_args: string;
+            /** Id */
+            id?: string;
+            /** Last Run Time */
+            last_run_time?: string | null;
+            /**
+             * Last Status
+             * @default idle
+             */
+            last_status: string;
+            /**
+             * Name
+             * @description 流程显示名称
+             */
+            name: string;
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
+            /** Policy Custom Config Override */
+            policy_custom_config_override?: {
+                [key: string]: unknown;
+            } | null;
+            process_policy_override?: components["schemas"]["ProcessControlPolicy"] | null;
+            /** Task Overrides */
+            task_overrides?: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Tool Id
+             * @description 所属工具本体 ToolEntry ID
+             * @default
+             */
+            tool_id: string;
+            watchdog?: components["schemas"]["WatchdogConfig"];
+            window_control_override?: components["schemas"]["WindowControlConfig"] | null;
+        };
+        /**
          * ProcessControlPolicy
          * @description 游戏与模拟器进程管控策略预设
          * @enum {string}
          */
         ProcessControlPolicy: "standard" | "pipeline" | "keep_alive" | "custom";
+        /** ProcessPresetSequenceRequest */
+        ProcessPresetSequenceRequest: {
+            /** Cli Args */
+            cli_args?: string | null;
+            /**
+             * Config Override Enabled
+             * @default true
+             */
+            config_override_enabled: boolean;
+            /** Gui Args */
+            gui_args?: string | null;
+            /**
+             * Instance Id
+             * @default
+             */
+            instance_id: string;
+            /**
+             * Sequence Key
+             * @default
+             */
+            sequence_key: string;
+            /** Tasks */
+            tasks?: {
+                [key: string]: unknown;
+            }[];
+        };
         /** ProcessSummaryModel */
         ProcessSummaryModel: {
             /**
@@ -2549,8 +2725,8 @@ export interface components {
              */
             remember: boolean;
         };
-        /** RunToolRequest */
-        RunToolRequest: {
+        /** RunProcessRequest */
+        RunProcessRequest: {
             /** Config Override */
             config_override?: {
                 [key: string]: unknown;
@@ -2798,49 +2974,17 @@ export interface components {
             name: string;
             window_control?: components["schemas"]["WindowControlConfig"];
         };
-        /** ToolBlackboxProfileResponse */
-        ToolBlackboxProfileResponse: {
-            /** Blackbox Status */
-            blackbox_status?: {
-                [key: string]: unknown;
-            }[];
-            /** Success */
-            success: boolean;
-            /** Tool */
-            tool: {
-                [key: string]: unknown;
-            };
-        };
         /**
-         * ToolConfig
-         * @description 单个第三方自动化工具配置 (二级条目，挂载于 GameEntry)
+         * ToolEntry
+         * @description 工具本体 (一级独立实体，不承载具体运行流程预设)
          */
-        ToolConfig: {
+        ToolEntry: {
             /**
              * Adapter Id
-             * @description 绑定的脚本适配器 ID (默认 generic 通用基准适配器)
+             * @description 绑定的脚本适配器 ID
              * @default generic
              */
             adapter_id: string;
-            /**
-             * Auto Start Emulator
-             * @description 任务启动前若模拟器未运行，是否自动启动并等待 ADB 就绪
-             * @default false
-             */
-            auto_start_emulator: boolean;
-            /**
-             * Blackbox Profile Files
-             * @description 黑盒配置模板文件快照 [{rel_path, content_b64, sha256, size_bytes, captured_at}]
-             */
-            blackbox_profile_files?: {
-                [key: string]: unknown;
-            }[];
-            /**
-             * Cli Args
-             * @description 自动化执行启动参数
-             * @default
-             */
-            cli_args: string;
             /**
              * Cli Exec Path
              * @description 自动化无头/任务执行程序路径
@@ -2848,87 +2992,11 @@ export interface components {
              */
             cli_exec_path: string;
             /**
-             * Close Emulator After
-             * @description 任务完成后是否自动关闭模拟器释放内存
-             * @default false
-             */
-            close_emulator_after: boolean;
-            /**
-             * Config Instance Id
-             * @description 目标账号/配置实例 ID (留空跟随工具默认)
-             * @default
-             */
-            config_instance_id: string;
-            /**
-             * Config Override Enabled
-             * @description 是否启用卡片级配置沙盒预设（运行前临时覆写，跑完还原）
-             * @default false
-             */
-            config_override_enabled: boolean;
-            /**
-             * Config Override Mode
-             * @description 沙盒预设模式: sequence (结构化序列) | blackbox (黑盒文件模板)
-             * @default sequence
-             */
-            config_override_mode: string;
-            /**
-             * Config Sequence Key
-             * @description 目标任务序列契约 key (留空使用默认)
-             * @default
-             */
-            config_sequence_key: string;
-            /**
-             * Emulator Dir
-             * @description 关联模拟器目录，如 J:\leidian\LDPlayer14
-             * @default
-             */
-            emulator_dir: string;
-            /**
-             * Emulator Index
-             * @description 模拟器多开索引号，默认 0
-             * @default 0
-             */
-            emulator_index: number;
-            /**
-             * Emulator Index Override
-             * @description 可选：脚本卡片覆盖所属游戏默认模拟器实例索引
-             */
-            emulator_index_override?: number | null;
-            /**
-             * Enabled
-             * @default true
-             */
-            enabled: boolean;
-            /**
-             * Execution Mode Override
-             * @description 可选：单卡执行模式覆盖（为空则跟随适配器契约，支持 cli / config_driven / gui_observe）
-             * @default
-             */
-            execution_mode_override: string;
-            /**
-             * External Log Path
-             * @description 第三方工具自身的日志文件路径 (选填，留空则完全走控制台流)
-             * @default
-             */
-            external_log_path: string;
-            /**
              * Game Id
              * @description 所属游戏条目 ID
              * @default
              */
             game_id: string;
-            /**
-             * Game Name
-             * @description 对应游戏名称
-             * @default
-             */
-            game_name: string;
-            /**
-             * Gui Args
-             * @description 图形界面启动参数
-             * @default
-             */
-            gui_args: string;
             /**
              * Gui Exec Path
              * @description 图形界面程序路径
@@ -2937,13 +3005,6 @@ export interface components {
             gui_exec_path: string;
             /** Id */
             id?: string;
-            /** Last Run Time */
-            last_run_time?: string | null;
-            /**
-             * Last Status
-             * @default idle
-             */
-            last_status: string;
             /**
              * Name
              * @description 工具显示名称
@@ -2955,21 +3016,6 @@ export interface components {
              */
             notes: string;
             /**
-             * Policy Custom Config Override
-             * @description 可选：流程卡级自定义进程管控细节覆盖（仅生效策略为 custom 时使用）
-             */
-            policy_custom_config_override?: {
-                [key: string]: unknown;
-            } | null;
-            /**
-             * Process Policy
-             * @description 进程管控策略预设 (standard/pipeline/keep_alive/night_idle/custom)
-             * @default standard
-             */
-            process_policy: string;
-            /** @description 可选：流程卡级进程管控策略覆盖（为空则跟随所属游戏默认） */
-            process_policy_override?: components["schemas"]["ProcessControlPolicy"] | null;
-            /**
              * Require Admin
              * @default false
              */
@@ -2980,63 +3026,13 @@ export interface components {
              * @default
              */
             root_dir: string;
-            /**
-             * Task Overrides
-             * @description 卡片预设的任务顺序与启用清单 [{id, name?, label?, enabled}]
-             */
-            task_overrides?: {
-                [key: string]: unknown;
-            }[];
             update?: components["schemas"]["UpdateConfig"];
-            watchdog?: components["schemas"]["WatchdogConfig"];
             /**
              * Web Ui Url
-             * @description 若工具带有本地 Web 前端，可配置其 URL 直接内嵌到 GAB
+             * @description 本地 Web 前端 URL
              * @default
              */
             web_ui_url: string;
-            /** @description 可选：流程卡级窗口控制与自启动参数覆盖（为空则跟随所属游戏默认） */
-            window_control_override?: components["schemas"]["WindowControlConfig"] | null;
-        };
-        /** ToolConfigSnapshotsResponse */
-        ToolConfigSnapshotsResponse: {
-            /** Snapshots */
-            snapshots?: {
-                [key: string]: unknown;
-            }[];
-            /** Success */
-            success: boolean;
-        };
-        /** ToolDeleteResponse */
-        ToolDeleteResponse: {
-            /** Success */
-            success: boolean;
-        };
-        /** ToolPresetSequenceRequest */
-        ToolPresetSequenceRequest: {
-            /** Cli Args */
-            cli_args?: string | null;
-            /**
-             * Config Override Enabled
-             * @default true
-             */
-            config_override_enabled: boolean;
-            /** Gui Args */
-            gui_args?: string | null;
-            /**
-             * Instance Id
-             * @default
-             */
-            instance_id: string;
-            /**
-             * Sequence Key
-             * @default
-             */
-            sequence_key: string;
-            /** Tasks */
-            tasks?: {
-                [key: string]: unknown;
-            }[];
         };
         /** ToolSaveResponse */
         ToolSaveResponse: {
@@ -4052,6 +4048,799 @@ export interface operations {
             };
         };
     };
+    list_processes_api_processes_get: {
+        parameters: {
+            query?: {
+                tool_id?: string | null;
+                game_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_process_config_api_processes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProcessConfig"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_process_config_api_processes__process_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                process_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_process_config_api_processes__process_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                process_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    capture_process_blackbox_profile_compat_api_processes__process_id__blackbox_profile_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                process_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BlackboxProfileCaptureRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_process_blackbox_profile_api_processes__process_id__blackbox_profile_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                process_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    capture_process_blackbox_profile_api_processes__process_id__blackbox_profile_capture_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                process_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BlackboxProfileCaptureRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_process_config_file_slot_api_processes__process_id__config_file_get: {
+        parameters: {
+            query: {
+                key: string;
+            };
+            header?: never;
+            path: {
+                process_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_process_config_preset_api_processes__process_id__config_preset_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                process_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_process_config_preset_api_processes__process_id__config_preset_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                process_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProcessPresetSequenceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    probe_process_config_schema_api_processes__process_id__config_schema_get: {
+        parameters: {
+            query?: {
+                instance_id?: string;
+                sequence_key?: string;
+            };
+            header?: never;
+            path: {
+                process_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_process_config_snapshot_api_processes__process_id__config_snapshot_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                process_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_process_config_snapshot_api_processes__process_id__config_snapshot_restore_post: {
+        parameters: {
+            query?: {
+                snapshot_id?: string;
+            };
+            header?: never;
+            path: {
+                process_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ConfigSnapshotRestoreRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_process_config_snapshot_by_path_api_processes__process_id__config_snapshot__snapshot_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                process_id: string;
+                snapshot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_process_config_snapshots_compat_api_processes__process_id__config_snapshots_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                process_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_process_config_snapshot_compat_api_processes__process_id__config_snapshots__snapshot_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                process_id: string;
+                snapshot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    launch_process_gui_api_processes__process_id__launch_gui_post: {
+        parameters: {
+            query?: {
+                background?: boolean;
+            };
+            header?: never;
+            path: {
+                process_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_process_preset_sequence_compat_api_processes__process_id__preset_sequence_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                process_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProcessPresetSequenceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_process_api_processes__process_id__run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                process_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunProcessRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_process_stdin_api_processes__process_id__stdin_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                process_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StdinRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_process_api_processes__process_id__stop_post: {
+        parameters: {
+            query?: {
+                kill_game?: boolean;
+            };
+            header?: never;
+            path: {
+                process_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_process_web_service_api_processes__process_id__stop_web_service_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                process_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    takeover_process_web_service_api_processes__process_id__web_takeover_post: {
+        parameters: {
+            query?: {
+                auto_start?: boolean;
+            };
+            header?: never;
+            path: {
+                process_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    takeover_process_native_window_api_processes__process_id__window_takeover_post: {
+        parameters: {
+            query?: {
+                action?: string;
+                auto_start?: boolean;
+            };
+            header?: never;
+            path: {
+                process_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     save_task_queue_api_queues_post: {
         parameters: {
             query?: never;
@@ -4101,6 +4890,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    delete_task_queue_api_queues__queue_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                queue_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -4894,7 +5714,38 @@ export interface operations {
             };
         };
     };
-    save_tool_config_api_tools_post: {
+    list_tools_api_tools_get: {
+        parameters: {
+            query?: {
+                game_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_tool_entry_api_tools_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -4903,7 +5754,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ToolConfig"];
+                "application/json": components["schemas"]["ToolEntry"];
             };
         };
         responses: {
@@ -4923,6 +5774,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_all_tools_update_api_tools_check_updates_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };
@@ -4989,6 +5860,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_local_discovery_tools_api_tools_local_discovery_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };
@@ -5119,80 +6010,16 @@ export interface operations {
             };
         };
     };
-    list_managed_tools_api_tools_managed_get: {
-        parameters: {
-            query?: {
-                game_id?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ManagedToolListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_managed_tool_api_tools_managed_delete: {
-        parameters: {
-            query: {
-                representative_tool_id: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ManagedToolDeleteResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    check_managed_tool_update_api_tools_managed_check_update_post: {
+    remove_tool_entry_api_tools__tool_id__delete: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                tool_id: string;
+            };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ManagedToolActionRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -5201,169 +6028,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    execute_managed_tool_update_api_tools_managed_execute_update_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ManagedToolActionRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    save_managed_tool_api_tools_managed_save_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ManagedToolSaveRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ManagedToolSaveResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    remove_tool_config_api_tools__tool_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tool_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ToolDeleteResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    capture_tool_blackbox_profile_api_tools__tool_id__blackbox_profile_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tool_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BlackboxProfileCaptureRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ToolBlackboxProfileResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    clear_tool_blackbox_profile_api_tools__tool_id__blackbox_profile_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tool_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ToolBlackboxProfileResponse"];
                 };
             };
             /** @description Validation Error */
@@ -5408,137 +6072,7 @@ export interface operations {
             };
         };
     };
-    read_tool_config_file_slot_api_tools__tool_id__config_file_get: {
-        parameters: {
-            query: {
-                key: string;
-            };
-            header?: never;
-            path: {
-                tool_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    probe_tool_config_schema_api_tools__tool_id__config_schema_get: {
-        parameters: {
-            query?: {
-                instance_id?: string;
-                sequence_key?: string;
-            };
-            header?: never;
-            path: {
-                tool_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_tool_config_snapshots_api_tools__tool_id__config_snapshots_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tool_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ToolConfigSnapshotsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    restore_tool_config_snapshot_api_tools__tool_id__config_snapshots__snapshot_id__restore_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tool_id: string;
-                snapshot_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    execute_tool_update_api_tools__tool_id__execute_update_post: {
+    execute_tool_update_compat_api_tools__tool_id__execute_update_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -5603,177 +6137,6 @@ export interface operations {
             };
         };
     };
-    launch_tool_gui_api_tools__tool_id__launch_gui_post: {
-        parameters: {
-            query?: {
-                background?: boolean;
-            };
-            header?: never;
-            path: {
-                tool_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    save_tool_preset_sequence_api_tools__tool_id__preset_sequence_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tool_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ToolPresetSequenceRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ToolSaveResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    run_single_tool_api_tools__tool_id__run_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tool_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RunToolRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    send_tool_stdin_api_tools__tool_id__stdin_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tool_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["StdinRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    stop_single_tool_api_tools__tool_id__stop_post: {
-        parameters: {
-            query?: {
-                kill_game?: boolean;
-            };
-            header?: never;
-            path: {
-                tool_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     stop_tool_web_service_api_tools__tool_id__stop_web_service_post: {
         parameters: {
             query?: never;
@@ -5805,7 +6168,69 @@ export interface operations {
             };
         };
     };
-    get_tool_update_progress_api_tools__tool_id__update_progress_get: {
+    execute_tool_update_api_tools__tool_id__update_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_tool_update_progress_compat_api_tools__tool_id__update_progress_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_tool_update_status_api_tools__tool_id__update_status_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -5839,40 +6264,6 @@ export interface operations {
     takeover_tool_web_service_api_tools__tool_id__web_takeover_post: {
         parameters: {
             query?: {
-                auto_start?: boolean;
-            };
-            header?: never;
-            path: {
-                tool_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    takeover_tool_native_window_api_tools__tool_id__window_takeover_post: {
-        parameters: {
-            query?: {
-                action?: string;
                 auto_start?: boolean;
             };
             header?: never;

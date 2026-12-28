@@ -530,7 +530,7 @@ export function ToolDiscoveryModal({
         </div>
       }
     >
-      <div className="rounded-opt-md bg-surface-3/45 p-3.5">
+      <div className="rounded-opt-md bg-surface-2 p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="min-w-0 flex-1">
             <p className="text-xs font-medium text-ink-muted">扫描目录</p>
@@ -646,7 +646,7 @@ export function ToolDiscoveryModal({
           ) : null}
         </div>
       ) : (
-        <div className="divide-y divide-divider rounded-opt-lg bg-surface-1">
+        <div className="flex flex-col gap-1.5">
           {visibleCandidates.map((candidate, index) => {
             const draft = drafts[candidate.folder_name];
             const selected = draft?.selected ?? false;
@@ -667,7 +667,7 @@ export function ToolDiscoveryModal({
             return (
               <div
                 key={candidate.folder_name}
-                className="px-3.5 py-3"
+                className="rounded-opt-lg bg-surface-1 px-3.5 py-3"
               >
                 <div className="flex items-start gap-3">
                   <OpticalCheckbox
@@ -742,7 +742,7 @@ export function ToolDiscoveryModal({
 
                     {candidate.already_managed && managedToolCount > 0 ? (
                       <p className="mt-1 break-words text-xs leading-4 text-ink-muted">
-                        已有卡片：
+                        已有工具：
                         {candidate.managed_tools
                           .map((tool) => tool.name || tool.id)
                           .join("、")}

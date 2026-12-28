@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from gab.core.models import GameEntry, ToolConfig, WindowControlConfig
+from gab.core.models import GameEntry, ResolvedProcess, WindowControlConfig
 from gab.services.adb_helper import AdbHelper
 from gab.services.emulator_driver import emulator_driver_manager
 from gab.services.pc_game_launcher import IMAGE_EXTS, SHORTCUT_EXTS, GameLaunchError
@@ -278,7 +278,7 @@ def launch_emulator_game_entry(
 
 def ensure_emulator_ready(
     policy: Dict[str, Any],
-    tool: ToolConfig,
+    tool: ResolvedProcess,
     wait_sec: int,
     game: Optional[GameEntry],
     ctx: Any,

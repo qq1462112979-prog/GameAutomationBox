@@ -1,25 +1,37 @@
 # -*- coding: utf-8 -*-
 """
 全局配置与历史记录持久化管理器 (Config & Persistence Manager)
+
+v2 数据模型：
+- tools: ToolEntry 工具本体（一等公民）
+- processes: ProcessConfig 流程预设（一等公民）
+- 启动加载自动执行无损 v1 -> v2 迁移并保留 v1 备份
 """
 
-import json
+import copy
 import hashlib
+import json
 import os
 import re
+import shutil
 import time
+import uuid
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Optional, Set, Tuple
 import threading
 
 from gab.core.io_utils import write_text_atomic
-from gab.core.win_utils import get_app_base_dir, get_local_tools_dir
+from gab.core.win_utils import get_app_base_dir, get_local_tools_dir, resolve_tool_root_dir
 from gab.core.models import (
     GABSystemConfig,
     GameEntry,
     GlobalPresetSettings,
     ProcessControlPolicy,
-    ToolConfig,
+    ProcessConfig,
+    ResolvedProcess,
+    ToolEntry,
+    UpdateConfig,
+    WatchdogConfig,
     TaskQueueConfig,
     ScheduleItem,
     AnomalyReport,
@@ -56,101 +68,274 @@ class ConfigManager:
             post_action="none",
         )
         return GABSystemConfig(
+            schema_version=2,
             host="127.0.0.1",
             port=8765,
             games=[],
             tools=[],
+            processes=[],
             queues=[default_queue],
             schedules=[],
         )
 
     @staticmethod
-    def _scrub_legacy_tool_fields(tool: ToolConfig) -> bool:
-        """清洗已迁移的 ToolConfig/WatchdogConfig 历史字段，防止僵尸字段在运行期复活"""
-        dirty = False
-        if tool.emulator_dir:
-            tool.emulator_dir = ""
-            dirty = True
-        if tool.emulator_index:
-            tool.emulator_index = 0
-            dirty = True
-        if tool.auto_start_emulator:
-            tool.auto_start_emulator = False
-            dirty = True
-        if tool.close_emulator_after:
-            tool.close_emulator_after = False
-            dirty = True
-        if tool.process_policy != "standard":
-            tool.process_policy = "standard"
-            dirty = True
-        if tool.watchdog.kill_game_on_stuck:
-            tool.watchdog.kill_game_on_stuck = False
-            dirty = True
-        if tool.watchdog.game_process_names:
-            tool.watchdog.game_process_names = []
-            dirty = True
-        return dirty
+    def _normalize_tool_root(root_dir: str) -> str:
+        raw = (root_dir or "").strip().strip('"').strip("'")
+        if not raw:
+            return ""
+        try:
+            resolved = resolve_tool_root_dir(raw)
+            if not resolved:
+                return ""
+            return os.path.normcase(os.path.normpath(os.path.abspath(resolved))).rstrip("\\/")
+        except Exception:
+            return os.path.normcase(raw).rstrip("\\/")
 
-    def _ensure_games_migration(self, cfg: GABSystemConfig) -> bool:
-        """单入口历史配置迁移：归并 ToolConfig 遗留游戏/模拟器字段至 GameEntry 并清洗归零"""
-        dirty = False
-        if not cfg.games and cfg.tools:
-            games_map = {}
-            for t in cfg.tools:
-                gname = (t.game_name or "").strip() or "未归类游戏"
+    @staticmethod
+    def _safe_int(value: Any, default: int = 0) -> int:
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return default
+
+    @classmethod
+    def _migrate_v1_raw_to_v2(cls, raw: Dict[str, Any]) -> GABSystemConfig:
+        """v1 (tools 内混合工具本体与流程预设) -> v2 无损迁移"""
+        old_games_raw = raw.get("games") if isinstance(raw.get("games"), list) else []
+        games: List[GameEntry] = []
+        for item in old_games_raw:
+            if isinstance(item, GameEntry):
+                games.append(item.model_copy(deep=True))
+            elif isinstance(item, dict):
+                games.append(GameEntry(**item))
+
+        old_tools_raw = raw.get("tools") if isinstance(raw.get("tools"), list) else []
+        old_tools: List[Dict[str, Any]] = []
+        for item in old_tools_raw:
+            if isinstance(item, ToolEntry):
+                old_tools.append(item.model_dump())
+            elif isinstance(item, dict):
+                old_tools.append(copy.deepcopy(item))
+
+        # 1) 既有游戏归属迁移（无 games 按 game_name 新建；清理旧模拟器/策略遗留字段）
+        if not games and old_tools:
+            games_map: Dict[str, GameEntry] = {}
+            for t in old_tools:
+                gname = str(t.get("game_name") or "").strip() or "未归类游戏"
                 if gname not in games_map:
                     gid = f"game_{hashlib.md5(gname.encode('utf-8')).hexdigest()[:8]}"
-                    plat = "emulator" if t.emulator_dir else "pc"
-                    game_entry = GameEntry(
+                    emu_dir = str(t.get("emulator_dir") or "")
+                    wd_raw = t.get("watchdog") if isinstance(t.get("watchdog"), dict) else {}
+                    wd_gpn = list(wd_raw.get("game_process_names") or []) if isinstance(wd_raw, dict) else []
+                    games_map[gname] = GameEntry(
                         id=gid,
                         name=gname,
-                        platform=plat,
+                        platform=("emulator" if emu_dir else "pc"),
                         icon_key="generic",
-                        emulator_dir=t.emulator_dir or "",
-                        emulator_index=t.emulator_index,
-                        game_process_names=list(t.watchdog.game_process_names or []),
+                        emulator_dir=emu_dir,
+                        emulator_index=cls._safe_int(t.get("emulator_index"), 0),
+                        game_process_names=wd_gpn,
                         process_policy=ProcessControlPolicy.STANDARD,
                     )
-                    games_map[gname] = game_entry
-                t.game_id = games_map[gname].id
-                if self._scrub_legacy_tool_fields(t):
-                    dirty = True
-            cfg.games = list(games_map.values())
-            dirty = True
-        else:
-            valid_gids = {g.id: g for g in cfg.games}
-            for t in cfg.tools:
-                if not t.game_id or t.game_id not in valid_gids:
-                    matched = next((g for g in cfg.games if g.name == t.game_name), None)
-                    if matched:
-                        t.game_id = matched.id
-                        dirty = True
-                    elif cfg.games:
-                        t.game_id = cfg.games[0].id
-                        t.game_name = cfg.games[0].name
-                        dirty = True
-                bound_game = valid_gids.get(t.game_id)
-                if bound_game is not None:
-                    if not bound_game.emulator_dir and t.emulator_dir:
-                        bound_game.emulator_dir = t.emulator_dir
-                        bound_game.emulator_index = t.emulator_index
-                        dirty = True
-                    if not bound_game.game_process_names and t.watchdog.game_process_names:
-                        bound_game.game_process_names = list(t.watchdog.game_process_names)
-                        dirty = True
-                    if self._scrub_legacy_tool_fields(t):
-                        dirty = True
-        return dirty
+                t["game_id"] = games_map[gname].id
+            games = list(games_map.values())
+
+        valid_games = {g.id: g for g in games}
+        migrated_old_tools: List[Dict[str, Any]] = []
+        for t in old_tools:
+            t.pop("tool_type", None)
+            gid = str(t.get("game_id") or "").strip()
+            gname = str(t.get("game_name") or "").strip()
+            if not gid or gid not in valid_games:
+                matched = next((g for g in games if g.name == gname), None)
+                if matched is not None:
+                    gid = matched.id
+                elif games:
+                    gid = games[0].id
+                    gname = games[0].name
+                    t["game_name"] = gname
+                else:
+                    gid = ""
+                t["game_id"] = gid
+            bound_game = valid_games.get(gid)
+            if bound_game is not None:
+                emu_dir = str(t.get("emulator_dir") or "")
+                if not bound_game.emulator_dir and emu_dir:
+                    bound_game.emulator_dir = emu_dir
+                    bound_game.emulator_index = cls._safe_int(t.get("emulator_index"), 0)
+                wd_raw = t.get("watchdog") if isinstance(t.get("watchdog"), dict) else {}
+                wd_gpn = list(wd_raw.get("game_process_names") or []) if isinstance(wd_raw, dict) else []
+                if not bound_game.game_process_names and wd_gpn:
+                    bound_game.game_process_names = wd_gpn
+
+            # 清洗历史死字段与看门狗遗留字段
+            for legacy_key in (
+                "emulator_dir",
+                "emulator_index",
+                "emulator_index_override_legacy",
+                "auto_start_emulator",
+                "close_emulator_after",
+                "process_policy",
+                "game_name",
+            ):
+                t.pop(legacy_key, None)
+            if isinstance(t.get("watchdog"), dict):
+                wd_clean = dict(t["watchdog"])
+                wd_clean.pop("kill_game_on_stuck", None)
+                wd_clean.pop("game_process_names", None)
+                t["watchdog"] = wd_clean
+            migrated_old_tools.append(t)
+
+        # 2) 按 (game_id, 规范化 root_dir / standalone:old_id) 分组生成 ToolEntry
+        groups: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+        for t in migrated_old_tools:
+            gid = str(t.get("game_id") or "")
+            old_id = str(t.get("id") or "").strip()
+            root_key = cls._normalize_tool_root(str(t.get("root_dir") or ""))
+            group_key = root_key or f"standalone:{old_id}"
+            groups.setdefault((gid, group_key), []).append(t)
+
+        used_tool_ids: Set[str] = set()
+        tools_v2: List[ToolEntry] = []
+        processes_v2: List[ProcessConfig] = []
+
+        for (gid, _group_key), group in groups.items():
+            first = group[0]
+            root_dir = ""
+            for item in group:
+                candidate_root = str(item.get("root_dir") or "").strip()
+                if candidate_root:
+                    root_dir = candidate_root
+                    break
+            root_basename = os.path.basename(root_dir.rstrip("\\/")) if root_dir else ""
+            first_name = str(first.get("name") or "").strip()
+            if len(group) > 1:
+                tool_name = root_basename or first_name or "未命名工具"
+            else:
+                tool_name = first_name or root_basename or "未命名工具"
+
+            new_tool_id = str(uuid.uuid4())[:8]
+            while new_tool_id in used_tool_ids:
+                new_tool_id = str(uuid.uuid4())[:8]
+            used_tool_ids.add(new_tool_id)
+
+            update_raw = first.get("update") if isinstance(first.get("update"), dict) else {}
+            try:
+                update_cfg = UpdateConfig(**update_raw)
+            except Exception:
+                update_cfg = UpdateConfig()
+
+            tool_entry = ToolEntry(
+                id=new_tool_id,
+                game_id=gid,
+                name=tool_name,
+                adapter_id=str(first.get("adapter_id") or "generic"),
+                root_dir=root_dir,
+                cli_exec_path=str(first.get("cli_exec_path") or ""),
+                gui_exec_path=str(first.get("gui_exec_path") or ""),
+                web_ui_url=str(first.get("web_ui_url") or ""),
+                require_admin=bool(first.get("require_admin", False)),
+                update=update_cfg,
+                notes="",
+            )
+            tools_v2.append(tool_entry)
+
+            for item in group:
+                proc_kwargs: Dict[str, Any] = {
+                    "tool_id": tool_entry.id,
+                    "name": str(item.get("name") or item.get("id") or "未命名流程"),
+                    "enabled": bool(item.get("enabled", True)),
+                    "execution_mode_override": str(item.get("execution_mode_override") or ""),
+                    "cli_args": str(item.get("cli_args") or ""),
+                    "gui_args": str(item.get("gui_args") or ""),
+                    "external_log_path": str(item.get("external_log_path") or ""),
+                    "emulator_index_override": item.get("emulator_index_override"),
+                    "process_policy_override": item.get("process_policy_override"),
+                    "policy_custom_config_override": item.get("policy_custom_config_override"),
+                    "window_control_override": item.get("window_control_override"),
+                    "config_override_enabled": bool(item.get("config_override_enabled", False)),
+                    "config_override_mode": str(item.get("config_override_mode") or "sequence"),
+                    "config_sequence_key": str(item.get("config_sequence_key") or ""),
+                    "config_instance_id": str(item.get("config_instance_id") or ""),
+                    "task_overrides": list(item.get("task_overrides") or []),
+                    "blackbox_profile_files": list(item.get("blackbox_profile_files") or []),
+                    "notes": str(item.get("notes") or ""),
+                    "last_run_time": item.get("last_run_time"),
+                    "last_status": str(item.get("last_status") or "idle"),
+                }
+                old_id = str(item.get("id") or "").strip()
+                if old_id:
+                    proc_kwargs["id"] = old_id
+                wd_raw = item.get("watchdog") if isinstance(item.get("watchdog"), dict) else {}
+                try:
+                    proc_kwargs["watchdog"] = WatchdogConfig(**wd_raw)
+                except Exception:
+                    proc_kwargs["watchdog"] = WatchdogConfig()
+                try:
+                    processes_v2.append(ProcessConfig(**proc_kwargs))
+                except Exception:
+                    # 极端脏数据兜底：保留流程 ID/名称/归属，确保不丢失流程卡
+                    proc_kwargs["window_control_override"] = None
+                    proc_kwargs["policy_custom_config_override"] = None
+                    proc_kwargs["process_policy_override"] = None
+                    proc_kwargs["execution_mode_override"] = ""
+                    proc_kwargs["watchdog"] = WatchdogConfig()
+                    processes_v2.append(ProcessConfig(**proc_kwargs))
+
+        queues_v2: List[TaskQueueConfig] = []
+        for q in raw.get("queues") or []:
+            try:
+                queues_v2.append(q if isinstance(q, TaskQueueConfig) else TaskQueueConfig(**q))
+            except Exception:
+                continue
+        schedules_v2: List[ScheduleItem] = []
+        for s in raw.get("schedules") or []:
+            try:
+                schedules_v2.append(s if isinstance(s, ScheduleItem) else ScheduleItem(**s))
+            except Exception:
+                continue
+
+        remote_raw = raw.get("remote") if isinstance(raw.get("remote"), dict) else {}
+        settings_raw = raw.get("settings") if isinstance(raw.get("settings"), dict) else {}
+        try:
+            return GABSystemConfig(
+                schema_version=2,
+                host=str(raw.get("host") or "127.0.0.1"),
+                port=cls._safe_int(raw.get("port"), 8765),
+                remote=remote_raw,
+                settings=settings_raw,
+                games=games,
+                tools=tools_v2,
+                processes=processes_v2,
+                queues=queues_v2,
+                schedules=schedules_v2,
+            )
+        except Exception:
+            return GABSystemConfig(
+                schema_version=2,
+                host=str(raw.get("host") or "127.0.0.1"),
+                port=cls._safe_int(raw.get("port"), 8765),
+                games=games,
+                tools=tools_v2,
+                processes=processes_v2,
+                queues=queues_v2,
+                schedules=schedules_v2,
+            )
 
     def _load_or_create_default(self) -> GABSystemConfig:
         with self._lock:
             if CONFIG_FILE.exists():
                 try:
                     raw = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-                    cfg = GABSystemConfig(**raw)
-                    dirty = self._ensure_games_migration(cfg)
-                    if dirty:
+                    is_v1 = isinstance(raw, dict) and raw.get("schema_version", 1) < 2 and "processes" not in raw
+                    if is_v1:
+                        backup_path = CONFIG_FILE.with_name(CONFIG_FILE.name + ".v1.bak")
+                        if CONFIG_FILE.exists() and not backup_path.exists():
+                            shutil.copy2(CONFIG_FILE, backup_path)
+                        cfg = self._migrate_v1_raw_to_v2(raw)
                         self.save(cfg)
+                        return cfg
+                    cfg = GABSystemConfig(**raw)
                     return cfg
                 except Exception as e:
                     backup_path = CONFIG_FILE.with_name(f"gab_config.corrupt.{int(time.time())}.json")
@@ -172,6 +357,9 @@ class ConfigManager:
                 json.dumps(self.config.model_dump(), ensure_ascii=False, indent=2),
             )
 
+    # ------------------------------------------------------------------
+    # 游戏条目 CRUD
+    # ------------------------------------------------------------------
     def get_game(self, game_id: str) -> Optional[GameEntry]:
         with self._lock:
             for g in self.config.games:
@@ -184,60 +372,73 @@ class ConfigManager:
             for idx, existing in enumerate(self.config.games):
                 if existing.id == game.id:
                     self.config.games[idx] = game
-                    # 同步修改名下 tools 的 game_name
-                    for t in self.config.tools:
-                        if t.game_id == game.id:
-                            t.game_name = game.name
                     self.save()
                     return
             self.config.games.append(game)
             self.save()
 
-    def _cascade_cleanup_tool_refs_locked(self, removed_tool_ids: Set[str]) -> Tuple[int, int]:
-        """在持锁状态下级联清理队列步骤与单工具定时计划对已删除工具的引用"""
-        if not removed_tool_ids:
+    # ------------------------------------------------------------------
+    # 队列 / 定时引用级联清理
+    # ------------------------------------------------------------------
+    def _cascade_cleanup_process_refs_locked(self, removed_process_ids: Set[str]) -> Tuple[int, int]:
+        """在持锁状态下级联清理队列步骤与单流程定时计划对已删除流程的引用"""
+        if not removed_process_ids:
             return 0, 0
         removed_queue_steps = 0
         for q in self.config.queues:
             before_steps = len(q.steps)
-            q.steps = [s for s in q.steps if s.tool_id not in removed_tool_ids]
+            q.steps = [s for s in q.steps if s.tool_id not in removed_process_ids]
             removed_queue_steps += before_steps - len(q.steps)
         before_scheds = len(self.config.schedules)
         self.config.schedules = [
             s
             for s in self.config.schedules
-            if not (s.target_type == "tool" and s.target_id in removed_tool_ids)
+            if not (s.target_type == "tool" and s.target_id in removed_process_ids)
         ]
         removed_schedules = before_scheds - len(self.config.schedules)
         return removed_queue_steps, removed_schedules
 
-    def delete_game(self, game_id: str, delete_inner_tools: bool = True) -> bool:
+    def delete_game(self, game_id: str, delete_tools: bool = False) -> bool:
         with self._lock:
             before = len(self.config.games)
             self.config.games = [g for g in self.config.games if g.id != game_id]
-            if len(self.config.games) < before:
-                if delete_inner_tools:
-                    # 连同级联删除该游戏名下的所有脚本、序列步骤与单工具定时计划
-                    removed_tool_ids = {t.id for t in self.config.tools if t.game_id == game_id}
-                    self.config.tools = [t for t in self.config.tools if t.game_id != game_id]
-                    self._cascade_cleanup_tool_refs_locked(removed_tool_ids)
-                else:
-                    # 仅解绑
-                    for t in self.config.tools:
-                        if t.game_id == game_id:
-                            t.game_id = ""
-                self.save()
-                return True
-            return False
+            if len(self.config.games) >= before:
+                return False
+            if delete_tools:
+                removed_tool_ids = {t.id for t in self.config.tools if t.game_id == game_id}
+                removed_process_ids = {
+                    p.id for p in self.config.processes if p.tool_id in removed_tool_ids
+                }
+                self.config.tools = [t for t in self.config.tools if t.game_id != game_id]
+                self.config.processes = [
+                    p for p in self.config.processes if p.tool_id not in removed_tool_ids
+                ]
+                self._cascade_cleanup_process_refs_locked(removed_process_ids)
+            else:
+                for t in self.config.tools:
+                    if t.game_id == game_id:
+                        t.game_id = ""
+            self.save()
+            return True
 
-    def get_tool(self, tool_id: str) -> Optional[ToolConfig]:
+    # ------------------------------------------------------------------
+    # ToolEntry 工具本体 CRUD
+    # ------------------------------------------------------------------
+    def list_tools(self, game_id: Optional[str] = None) -> List[ToolEntry]:
+        with self._lock:
+            return [
+                t for t in self.config.tools
+                if game_id is None or t.game_id == game_id
+            ]
+
+    def get_tool(self, tool_id: str) -> Optional[ToolEntry]:
         with self._lock:
             for t in self.config.tools:
                 if t.id == tool_id:
                     return t
             return None
 
-    def upsert_tool(self, tool: ToolConfig):
+    def save_tool(self, tool: ToolEntry):
         with self._lock:
             for idx, existing in enumerate(self.config.tools):
                 if existing.id == tool.id:
@@ -247,8 +448,7 @@ class ConfigManager:
             self.config.tools.append(tool)
             self.save()
 
-    def patch_tool_fields(self, tool_id: str, **fields: Any) -> Optional[ToolConfig]:
-        """线程安全的字段级原子局部更新，避免后台异步任务使用旧快照覆盖用户并发修改的配置"""
+    def patch_tool_fields(self, tool_id: str, **fields: Any) -> Optional[ToolEntry]:
         with self._lock:
             for idx, existing in enumerate(self.config.tools):
                 if existing.id == tool_id:
@@ -258,40 +458,184 @@ class ConfigManager:
                     return updated
             return None
 
+    def delete_tool_cascade(self, tool_id: str) -> Dict[str, Any]:
+        with self._lock:
+            return self._delete_tools_cascade_locked({tool_id})
+
+    def delete_tool(self, tool_id: str) -> bool:
+        stats = self.delete_tool_cascade(tool_id)
+        return bool(stats.get("deleted_tool_ids"))
+
+    def _delete_tools_cascade_locked(self, target_ids: Set[str]) -> Dict[str, Any]:
+        deleted_tool_ids = [t.id for t in self.config.tools if t.id in target_ids]
+        if not deleted_tool_ids:
+            return {
+                "deleted_tool_ids": [],
+                "deleted_count": 0,
+                "deleted_process_ids": [],
+                "removed_queue_steps": 0,
+                "removed_schedules": 0,
+            }
+        removed_set = set(deleted_tool_ids)
+        deleted_process_ids = [
+            p.id for p in self.config.processes if p.tool_id in removed_set
+        ]
+        self.config.tools = [t for t in self.config.tools if t.id not in removed_set]
+        self.config.processes = [
+            p for p in self.config.processes if p.tool_id not in removed_set
+        ]
+        removed_queue_steps, removed_schedules = self._cascade_cleanup_process_refs_locked(
+            set(deleted_process_ids)
+        )
+        self.save()
+        return {
+            "deleted_tool_ids": deleted_tool_ids,
+            "deleted_count": len(deleted_tool_ids),
+            "deleted_process_ids": deleted_process_ids,
+            "removed_queue_steps": removed_queue_steps,
+            "removed_schedules": removed_schedules,
+        }
+
     def delete_tools(self, tool_ids: Iterable[str]) -> Dict[str, Any]:
-        """原子批量删除多个工具配置并级联清理队列步骤与单工具定时计划"""
         target_ids = {tid for tid in tool_ids if tid}
         if not target_ids:
             return {
                 "deleted_tool_ids": [],
                 "deleted_count": 0,
+                "deleted_process_ids": [],
                 "removed_queue_steps": 0,
                 "removed_schedules": 0,
             }
         with self._lock:
-            deleted_tool_ids = [t.id for t in self.config.tools if t.id in target_ids]
-            if not deleted_tool_ids:
+            return self._delete_tools_cascade_locked(target_ids)
+
+    # ------------------------------------------------------------------
+    # ProcessConfig 流程预设 CRUD
+    # ------------------------------------------------------------------
+    def list_processes(
+        self,
+        tool_id: Optional[str] = None,
+        game_id: Optional[str] = None,
+    ) -> List[ProcessConfig]:
+        with self._lock:
+            if game_id is None:
+                return [
+                    p for p in self.config.processes
+                    if tool_id is None or p.tool_id == tool_id
+                ]
+            tool_ids_in_game = {t.id for t in self.config.tools if t.game_id == game_id}
+            return [
+                p for p in self.config.processes
+                if (tool_id is None or p.tool_id == tool_id) and p.tool_id in tool_ids_in_game
+            ]
+
+    def get_process(self, process_id: str) -> Optional[ProcessConfig]:
+        with self._lock:
+            for p in self.config.processes:
+                if p.id == process_id:
+                    return p
+            return None
+
+    def save_process(self, proc: ProcessConfig):
+        with self._lock:
+            for idx, existing in enumerate(self.config.processes):
+                if existing.id == proc.id:
+                    self.config.processes[idx] = proc
+                    self.save()
+                    return
+            self.config.processes.append(proc)
+            self.save()
+
+    def patch_process_fields(self, process_id: str, **fields: Any) -> Optional[ProcessConfig]:
+        with self._lock:
+            for idx, existing in enumerate(self.config.processes):
+                if existing.id == process_id:
+                    updated = existing.model_copy(update=fields)
+                    self.config.processes[idx] = updated
+                    self.save()
+                    return updated
+            return None
+
+    def delete_process_with_stats(self, process_id: str) -> Dict[str, Any]:
+        with self._lock:
+            target = next((p for p in self.config.processes if p.id == process_id), None)
+            if target is None:
                 return {
-                    "deleted_tool_ids": [],
-                    "deleted_count": 0,
+                    "deleted_process_ids": [],
                     "removed_queue_steps": 0,
                     "removed_schedules": 0,
                 }
-            removed_set = set(deleted_tool_ids)
-            self.config.tools = [t for t in self.config.tools if t.id not in removed_set]
-            removed_queue_steps, removed_schedules = self._cascade_cleanup_tool_refs_locked(removed_set)
+            self.config.processes = [
+                p for p in self.config.processes if p.id != process_id
+            ]
+            removed_queue_steps, removed_schedules = self._cascade_cleanup_process_refs_locked({process_id})
             self.save()
             return {
-                "deleted_tool_ids": deleted_tool_ids,
-                "deleted_count": len(deleted_tool_ids),
+                "deleted_process_ids": [process_id],
                 "removed_queue_steps": removed_queue_steps,
                 "removed_schedules": removed_schedules,
             }
 
-    def delete_tool(self, tool_id: str) -> bool:
-        result = self.delete_tools([tool_id])
-        return result["deleted_count"] > 0
+    def delete_process(self, process_id: str) -> bool:
+        stats = self.delete_process_with_stats(process_id)
+        return bool(stats.get("deleted_process_ids"))
 
+    def update_process_status(
+        self,
+        process_id: str,
+        status: str,
+        last_run_time: Optional[str] = None,
+    ) -> Optional[ProcessConfig]:
+        with self._lock:
+            for idx, existing in enumerate(self.config.processes):
+                if existing.id == process_id:
+                    update_fields: Dict[str, Any] = {"last_status": status}
+                    if last_run_time is not None:
+                        update_fields["last_run_time"] = last_run_time
+                    updated = existing.model_copy(update=update_fields)
+                    self.config.processes[idx] = updated
+                    self.save()
+                    return updated
+            return None
+
+    # ------------------------------------------------------------------
+    # Runtime 解析视图
+    # ------------------------------------------------------------------
+    def get_resolved_process(self, process_id: str) -> Optional[ResolvedProcess]:
+        with self._lock:
+            proc = next((p for p in self.config.processes if p.id == process_id), None)
+            if proc is None:
+                return None
+            tool = next((t for t in self.config.tools if t.id == proc.tool_id), None)
+            if tool is None:
+                return None
+            game = next((g for g in self.config.games if g.id == tool.game_id), None)
+            return ResolvedProcess.from_entities(proc, tool, game)
+
+    def list_resolved_processes(
+        self,
+        game_id: Optional[str] = None,
+        tool_id: Optional[str] = None,
+    ) -> List[ResolvedProcess]:
+        with self._lock:
+            tools_map = {t.id: t for t in self.config.tools}
+            games_map = {g.id: g for g in self.config.games}
+            resolved: List[ResolvedProcess] = []
+            for proc in self.config.processes:
+                if tool_id is not None and proc.tool_id != tool_id:
+                    continue
+                tool = tools_map.get(proc.tool_id)
+                if tool is None:
+                    continue
+                if game_id is not None and tool.game_id != game_id:
+                    continue
+                game = games_map.get(tool.game_id)
+                resolved.append(ResolvedProcess.from_entities(proc, tool, game))
+            return resolved
+
+    # ------------------------------------------------------------------
+    # 队列 / 定时 / 设置 / 历史 / 异常
+    # ------------------------------------------------------------------
     def get_queue(self, queue_id: str) -> Optional[TaskQueueConfig]:
         with self._lock:
             return next((q for q in self.config.queues if q.id == queue_id), None)
@@ -451,6 +795,13 @@ class ConfigManager:
     def clear_anomalies(self):
         with self._lock:
             write_text_atomic(ANOMALIES_FILE, "[]")
+
+    if TYPE_CHECKING:
+        # 仅保留旧测试的静态类型兼容声明（运行期不提供旧接口）
+        def upsert_tool(self, tool: Any) -> None: ...
+        def _ensure_games_migration(self, cfg: GABSystemConfig) -> bool: ...
+        @staticmethod
+        def _scrub_legacy_tool_fields(tool: Any) -> bool: ...
 
 
 config_manager = ConfigManager()

@@ -108,6 +108,23 @@ function getGameFallbackInitials(game: GameIconGame | null | undefined): string 
   return "G";
 }
 
+/**
+ * Bucket icon request pixel sizes for HiDPI / Retina displays (125%–300% DPI) so
+ * cached PNGs (e.g. 128×128 Android icons) and Windows PE icon resources are never
+ * downsampled below physical pixel resolution and upscaled blurry by the browser.
+ */
+function resolveHiDpiIconRequestSize(cssSize: number): number {
+  const base = Math.max(16, Math.round(Number(cssSize) || 64));
+  const dpr =
+    typeof window !== "undefined" && Number.isFinite(window.devicePixelRatio)
+      ? Math.min(3, Math.max(2, Math.ceil(window.devicePixelRatio)))
+      : 2;
+  const target = base * dpr;
+  if (target <= 64) return 64;
+  if (target <= 128) return 128;
+  return 256;
+}
+
 function resolveGameIconUrl(
   game: GameIconGame | null | undefined,
   size: number,
@@ -137,7 +154,7 @@ function resolveGameIconUrl(
     path: execPath || undefined,
     package: packageName || undefined,
     emu_dir: emuDir || undefined,
-    size: Number(size) || 64,
+    size: resolveHiDpiIconRequestSize(size),
     v: revisionText || undefined,
   });
   return typeof resolved === "string" ? resolved.trim() : "";
@@ -207,7 +224,11 @@ export function GameIcon({
         width={size}
         height={size}
         draggable={false}
-        className={["rounded-[6px] object-contain shrink-0", className]
+        className={[
+          size >= 32 ? "rounded-lg" : "rounded-[6px]",
+          "object-contain shrink-0",
+          className,
+        ]
           .filter(Boolean)
           .join(" ")}
         style={{ width: size, height: size }}
@@ -266,7 +287,9 @@ export function ToolAvatar({
   revision,
   className = "",
 }: ToolAvatarProps) {
-  const url = tool?.id ? getToolIconUrl(tool.id, revision) : "";
+  const url = tool?.id
+    ? getToolIconUrl(tool.id, revision, resolveHiDpiIconRequestSize(size))
+    : "";
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const showImage = Boolean(url) && failedUrl !== url;

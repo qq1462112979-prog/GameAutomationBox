@@ -7,6 +7,7 @@ import {
   STORAGE_RIGHT_COLLAPSED,
   STORAGE_RIGHT_TAB,
   STORAGE_RIGHT_WIDE,
+  STORAGE_RIGHT_WIDTH,
   STORAGE_SIDEBAR_COLLAPSED,
   STORAGE_TOOLS_VIEW_MODE,
   writeStorageBool,
@@ -44,6 +45,7 @@ export interface UiStoreState {
   sidebarCollapsed: boolean;
   rightRailOpen: boolean;
   rightRailWide: boolean;
+  rightRailWidth: number;
   rightRailTab: RightRailTab;
   /** Monotonic nonce incremented on every `focusRightRail` call (repeated jumps always fire). */
   focusRailSeq: number;
@@ -55,6 +57,9 @@ export interface UiStoreState {
 }
 
 const ACTIVE_TAB_STORAGE_KEY = "gab_next_active_view";
+export const DEFAULT_RIGHT_RAIL_WIDTH = 420;
+export const MIN_RIGHT_RAIL_WIDTH = 280;
+export const MAX_RIGHT_RAIL_WIDTH = 680;
 const DEFAULT_TERMINAL_FONT_SIZE = 13;
 const MIN_TERMINAL_FONT_SIZE = 10;
 const MAX_TERMINAL_FONT_SIZE = 20;
@@ -109,12 +114,30 @@ function normalizeTerminalFontSize(value: unknown): number {
   );
 }
 
+function normalizeRightRailWidth(value: unknown, legacyWide: boolean): number {
+  const parsed =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && value.trim()
+        ? Number(value)
+        : Number.NaN;
+  if (!Number.isFinite(parsed)) {
+    return legacyWide ? 560 : DEFAULT_RIGHT_RAIL_WIDTH;
+  }
+  return Math.min(
+    MAX_RIGHT_RAIL_WIDTH,
+    Math.max(MIN_RIGHT_RAIL_WIDTH, Math.round(parsed)),
+  );
+}
+
 function readInitialUiState(): UiStoreState {
   const savedTab = readStorageString(ACTIVE_TAB_STORAGE_KEY);
   const savedGame = readStorageString(STORAGE_ACTIVE_GAME);
   const savedViewMode = readStorageString(STORAGE_TOOLS_VIEW_MODE);
   const savedRightTab = readStorageString(STORAGE_RIGHT_TAB);
   const rightCollapsed = readStorageBool(STORAGE_RIGHT_COLLAPSED, false);
+  const rightWide = readStorageBool(STORAGE_RIGHT_WIDE, false);
+  const savedRightWidth = readStorageString(STORAGE_RIGHT_WIDTH);
 
   return {
     activeTab: isNavView(savedTab) ? savedTab : "dashboard",
@@ -124,7 +147,8 @@ function readInitialUiState(): UiStoreState {
     toolsViewMode: normalizeToolsViewMode(savedViewMode),
     sidebarCollapsed: readStorageBool(STORAGE_SIDEBAR_COLLAPSED, false),
     rightRailOpen: !rightCollapsed,
-    rightRailWide: readStorageBool(STORAGE_RIGHT_WIDE, false),
+    rightRailWide: rightWide,
+    rightRailWidth: normalizeRightRailWidth(savedRightWidth, rightWide),
     rightRailTab: normalizeRightRailTab(savedRightTab),
     focusRailSeq: 0,
     focusRailTarget: null,
@@ -299,6 +323,16 @@ export function setRightRailWide(wide: boolean): void {
   );
 }
 
+export function setRightRailWidth(width: number): void {
+  const clamped = normalizeRightRailWidth(width, false);
+  writeStorageString(STORAGE_RIGHT_WIDTH, String(clamped));
+  setState((prev) =>
+    prev.rightRailWidth === clamped
+      ? prev
+      : { ...prev, rightRailWidth: clamped },
+  );
+}
+
 export function setRightRailTab(tab: RightRailTab): void {
   const normalized = normalizeRightRailTab(tab);
   writeStorageString(STORAGE_RIGHT_TAB, normalized);
@@ -408,6 +442,7 @@ export function resetUiStore(): void {
     sidebarCollapsed: false,
     rightRailOpen: true,
     rightRailWide: false,
+    rightRailWidth: DEFAULT_RIGHT_RAIL_WIDTH,
     rightRailTab: "all",
     focusRailSeq: 0,
     focusRailTarget: null,
@@ -480,12 +515,14 @@ export function useActiveWebuiToolId(): string | null {
 export function useRightRailState(): {
   open: boolean;
   wide: boolean;
+  width: number;
   tab: RightRailTab;
 } {
   return useUiSelector(
     (s) => ({
       open: s.rightRailOpen,
       wide: s.rightRailWide,
+      width: s.rightRailWidth,
       tab: s.rightRailTab,
     }),
     shallowEqual,
@@ -522,6 +559,7 @@ export const uiStore = {
   setRightRailOpen,
   toggleRightRail,
   setRightRailWide,
+  setRightRailWidth,
   setRightRailTab,
   focusRightRail,
   setSettingsSubTab,

@@ -5,6 +5,29 @@
 
 ---
 
+## [v1.1.0] - 2026-12-28 (Tool/Process 三层实体彻底解耦、典雅排印体系与 Optical Lens 交互精修)
+
+### 1. 后端 Schema v2：Game → Tool → Process 一等公民彻底解耦
+* **独立实体与自动迁移**：在 `gab/core/models.py` 与 `gab/core/config.py` 中将 `ToolEntry`（工具本体：`id`、`name`、`game_id`、`adapter_id`、`root_dir`、`cli_exec_path`、`gui_exec_path`、`web_ui_url`、`require_admin`、`update`、`notes`）与 `ProcessConfig`（运行流程预设：外键 `tool_id`、独立 `name`、启动参数、内部任务覆写、Watchdog、启停与窗口覆盖）彻底拆分为一等公民，运行时统一解析为 `ResolvedProcess`；旧版配置启动时自动备份 `.v1.bak` 并无损保留全部原流程 ID。
+* **路由分权与服务治理**：新增 `gab/api/routers/processes.py` 承接 `/api/processes/*` 全量流程与运行接口；`/api/tools/*` 回归纯粹的 `ToolEntry` CRUD 与统一更新；`tool_manager.py` 支持 0 流程新建保存、跨游戏各自指向同一 `root_dir`、工具级联删除与删除最后一条流程保留工具本体；同步重新导出 `frontend/src/api/openapi.json` 与 TS 类型。
+* **窗口控制生效范围与沙盒配置收敛**：移除冗余的「生效范围」选项，改为永远仅在自动化运行流程时生效（从 GAB 直接手动启动游戏本体绝不触发窗口干预，旧 `always` 自动迁移至 `automation_only`）；内部任务/附属配置文件收敛为单向只读采集 + 运行时快照覆写 + `finally` 无损还原的统一体验。
+
+### 2. 前端排版体系、颜色层级与 Optical Lens 组件深度收敛
+* **三轨语义排印与 CJK 典雅编排**：新增 `frontend/src/lib/cjkFont.ts` 与双排版风格切换（默认「典雅编排」：宋体大标题与小标题 × 干净无衬线 UI × 等宽表格数字；备选「光学精密」），全局禁用伪粗体并校准 Windows 混合中英文基线对齐。
+* **多级表面色阶与阅读宽度约束**：建立 6 级无描边表面阶梯与 Split-Slab 割块式分区；收敛主视图阅读宽度上限（`--gab-view-max-width: 960px`），保持 WebUI 满宽豁免与外层滚动槽贴边。
+* **上游 Optical Lens v3.0 组件拓展与同步**：将 `OpticalAnchorNav`（左侧瀑布流锚点导航 + 滚动监听）、`OpticalPopover`（玻璃悬浮面板与 1:1 触发器等宽锁）、`OpticalScrollEdgeFade`（带平滑过渡动画的滚动边缘渐隐）、`OpticalSelect`（可编辑组合框 + 上下/左右分隔扩展）与 `OpticalCollapsibleCard` 收敛写回上游模板并保持 17/17 文件 SHA-256 一致。
+* **核心业务表单与弹窗原语**：新增 `ResolutionInput`（宽高/DPI 分段输入框 + 玻璃预设下拉）、`CliArgsCombobox`（快捷参数多选开关 + 单列预设菜单）、`InlinePairGrid`（双列对称行与中置短竖线分隔）、`ModalShell` 固定高度支持（`fixedHeight` 消除切换跳动）及均衡磨砂玻璃弹层（`.gab-dialog-glass`）。
+
+### 3. 全站界面重构与交互稳定性修复
+* **工作区与编辑器单流瀑布化**：重构 `ProcessDetailView`（5 大自动编号分区 + 左侧锚点导航 + 单流任务覆写与原文档玻璃预览 + 可折叠精简 Watchdog + 恢复默认）、`GameModal`（3 大分区合并 + 左侧锚点导航 + 内部独立滚动）与 `GeneralSettingsTab`（6 大分区瀑布流 + 精简文案与强对比度副标题）；游戏/工具整行点击展开编辑，右侧诊断栏支持自由拖拽边界调宽。
+* **窗口控制与静默保存防闪烁**：将「窗口控制」开关整合进模式下拉首项（「不启用」），探测与测试结果改为规范弹窗报告；修复全站 `useAutoSave` 同步时因状态位回写导致的窗口闪烁问题；流水线「添加步骤」改为底部低亮度虚线占位行。
+
+### 4. 品牌视觉与测试覆盖
+* **纯白透明 Split Beam 图标与构建修复**：全套 SVG/ICO/PWA 图标升级为透明底纯白矢量并修复 Tauri/Launcher `build.rs` 图标变更重编译触发。
+* **验证基线**：Python `unittest` **201/201** 通过、`pyrefly check --min-severity warn` **0 告警**、前端 Vitest **12 套 / 151 项**通过、TypeScript 零错误、Route A 样式检查零违规（`!important=0`, `--opt-*` 覆写 `0`）。
+
+---
+
 ## [v1.0.0] - 2026-12-27 (Optical Lens v3.0 新一代控制台、三层架构重塑与极简三角光学 Logo)
 
 ### 1. 全新一代 Optical Lens v3.0 前端控制台与移动端 PWA 默认上线

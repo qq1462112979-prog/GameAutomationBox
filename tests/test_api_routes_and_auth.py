@@ -274,7 +274,13 @@ class TestAdaptersAndScheduleRouters(unittest.TestCase):
 
             r_s = client.post(
                 "/api/schedules",
-                json=ScheduleItem(id="sched_ut", name="UT Sched", sync_to_windows=False).model_dump(),
+                json=ScheduleItem(
+                    id="sched_ut",
+                    name="UT Sched",
+                    sync_to_windows=False,
+                    target_type="queue",
+                    target_id="q_ut",
+                ).model_dump(),
             )
             self.assertEqual(r_s.status_code, 200)
 

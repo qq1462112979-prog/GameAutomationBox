@@ -38,6 +38,8 @@ export interface ModalShellProps {
   variant?: ModalVariant;
   /** `fixed` locks viewport-clamped height (.optical-dialog-fixed) + stable scroll gutter for multi-mode editors; `auto` content-fits compact dialogs. */
   heightMode?: ModalHeightMode;
+  /** Optional custom fixed height in px (clamped by `100dvh - 2.5rem`) when `heightMode="fixed"`. */
+  fixedHeight?: number;
   role?: "dialog" | "alertdialog";
   ariaLabel?: string;
   closeOnBackdrop?: boolean;
@@ -97,6 +99,7 @@ export function ModalShell({
   size = "md",
   variant = "glass",
   heightMode = "auto",
+  fixedHeight,
   role = "dialog",
   ariaLabel,
   closeOnBackdrop = true,
@@ -221,7 +224,7 @@ export function ModalShell({
             {title ? (
               <h2
                 id={titleId}
-                className={`${eyebrow ? "mt-1 " : ""}truncate text-base font-medium text-ink-primary optical-display-cjk`}
+                className={`${eyebrow ? "mt-1 " : ""}gab-type-section truncate`}
               >
                 {title}
               </h2>
@@ -298,6 +301,11 @@ export function ModalShell({
           data-open={visible ? "true" : "false"}
           data-testid={panelTestId}
           onKeyDown={handleDialogKeyDown}
+          style={
+            heightMode === "fixed" && typeof fixedHeight === "number" && fixedHeight > 0
+              ? { height: `min(${fixedHeight}px, calc(100dvh - 2.5rem))` }
+              : undefined
+          }
           className={[
             "optical-dialog flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-opt-xl outline-none",
             visible ? "pointer-events-auto" : "pointer-events-none",

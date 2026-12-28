@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  checkManagedToolUpdate,
-  executeManagedToolUpdate,
+  checkAllToolsUpdate,
+  checkToolUpdate,
+  executeToolUpdate,
   getToolUpdateProgress,
 } from "../api/client.js";
 import type {
-  ToolConfig,
+  ToolEntry,
   ToolUpdateProgressResponse,
 } from "../api/types.js";
 import { toast } from "../components/overlay/index.js";
@@ -47,17 +48,14 @@ export interface UseToolUpdateRunnerResult {
   isUpdating: (repToolId: string) => boolean;
   getProgress: (repToolId: string) => ToolUpdateProgressState | null;
   checkUpdate: (
-    representativeTool: Pick<ToolConfig, "id" | "name">
+    representativeTool: Pick<ToolEntry, "id" | "name">
   ) => Promise<ToolUpdateCheckResult>;
   executeUpdate: (
-    representativeTool: Pick<ToolConfig, "id" | "name">,
+    representativeTool: Pick<ToolEntry, "id" | "name">,
     callbacks?: ExecuteToolUpdateCallbacks
   ) => Promise<boolean>;
   checkAllUpdates: (
-    groups: ReadonlyArray<{
-      groupKey: string;
-      representativeTool: Pick<ToolConfig, "id" | "name">;
-    }>
+    tools?: ReadonlyArray<Pick<ToolEntry, "id" | "name">>
   ) => Promise<void>;
   cancelUpdate: (repToolId?: string) => void;
 }
@@ -174,7 +172,7 @@ export function useToolUpdateRunner(): UseToolUpdateRunnerResult {
 
   const checkUpdate = useCallback(
     async (
-      representativeTool: Pick<ToolConfig, "id" | "name">
+      representativeTool: Pick<ToolEntry, "id" | "name">
     ): Promise<ToolUpdateCheckResult> => {
       const repId = representativeTool.id;
       const toolLabel = (representativeTool.name || repId || "工具").trim();
@@ -193,7 +191,7 @@ export function useToolUpdateRunner(): UseToolUpdateRunnerResult {
       }
 
       try {
-        const res = await checkManagedToolUpdate(repId);
+        const res = await checkToolUpdate(repId);
         if (!mountedRef.current) {
           return {
             success: false,
@@ -276,7 +274,7 @@ export function useToolUpdateRunner(): UseToolUpdateRunnerResult {
 
   const executeUpdate = useCallback(
     async (
-      representativeTool: Pick<ToolConfig, "id" | "name">,
+      representativeTool: Pick<ToolEntry, "id" | "name">,
       callbacks?: ExecuteToolUpdateCallbacks
     ): Promise<boolean> => {
       const repId = representativeTool.id;
@@ -304,7 +302,7 @@ export function useToolUpdateRunner(): UseToolUpdateRunnerResult {
       }
 
       try {
-        const res = await executeManagedToolUpdate(repId);
+        const res = await executeToolUpdate(repId);
         if (signal.aborted || !mountedRef.current) return false;
 
         if (res.success === false || res.error) {
@@ -475,68 +473,67 @@ export function useToolUpdateRunner(): UseToolUpdateRunnerResult {
   );
 
   const checkAllUpdates = useCallback(
-    async (
-      groups: ReadonlyArray<{
-        groupKey: string;
-        representativeTool: Pick<ToolConfig, "id" | "name">;
-      }>
-    ) => {
+    async (tools?: ReadonlyArray<Pick<ToolEntry, "id" | "name">>) => {
       if (checkingAll) return;
-      if (groups.length === 0) {
+      if (tools && tools.length === 0) {
         toast({
           tone: "info",
           title: "没有可检测更新的工具",
-          description: "请先添加工具流程或扫描本地 tools/ 目录",
+          description: "请先添加工具或扫描本地 tools/ 目录",
         });
         return;
       }
 
       setCheckingAll(true);
-      let checked = 0;
-      let updatesAvailable = 0;
-      let failed = 0;
-
       try {
-        const seenKeys = new Set<string>();
-        for (const group of groups) {
-          if (seenKeys.has(group.groupKey)) continue;
-          seenKeys.add(group.groupKey);
-          const repId = group.representativeTool.id;
-          if (!repId) continue;
-          try {
-            const res = await checkManagedToolUpdate(repId);
-            if (res.success === false || res.error) {
-              failed += 1;
-              continue;
-            }
-            checked += 1;
-            if (res.has_update) updatesAvailable += 1;
-          } catch {
-            failed += 1;
-          }
-        }
-
+        const res = await checkAllToolsUpdate();
         await refreshStoreAfterUpdate();
         if (!mountedRef.current) return;
 
-        const failedHint = failed > 0 ? `，${failed} 个失败` : "";
+        const updatedTools = Array.isArray(res.updated_tools)
+          ? (res.updated_tools as Array<Record<string, unknown>>)
+          : [];
+        const errors = Array.isArray(res.errors) ? (res.errors as unknown[]) : [];
+        const checked =
+          typeof res.checked_count === "number"
+            ? res.checked_count
+            : tools?.length ?? 0;
+        const updatesAvailable = updatedTools.length;
+        const failed = errors.length;
+
+        if (res.success === false) {
+          toast({
+            tone: "error",
+            title: "检测更新失败",
+            description: "未能完成全量更新检测",
+          });
+          return;
+        }
         if (updatesAvailable > 0) {
           toast({
             tone: "info",
             title: `发现 ${updatesAvailable} 个可更新工具`,
-            description: `已检测 ${checked} 个工具${failedHint}`,
+            description: `已检测 ${checked} 个工具${failed > 0 ? `，${failed} 个失败` : ""}`,
           });
-        } else if (checked > 0) {
+        } else if (checked > 0 || failed === 0) {
           toast({
             tone: "success",
             title: "全部工具已是最新版本",
-            description: `已检测 ${checked} 个工具${failedHint}`,
+            description: `已检测 ${checked} 个工具`,
           });
         } else {
           toast({
             tone: "error",
             title: "检测更新失败",
-            description: failed > 0 ? `${failed} 个工具检测失败` : "未能检测任何工具",
+            description: "未能检测任何工具",
+          });
+        }
+      } catch (err) {
+        if (mountedRef.current) {
+          toast({
+            tone: "error",
+            title: "检测更新失败",
+            description: describeError(err, "无法检测工具更新"),
           });
         }
       } finally {

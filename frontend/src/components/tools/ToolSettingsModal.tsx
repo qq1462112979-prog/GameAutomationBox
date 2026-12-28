@@ -2,14 +2,13 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { RefreshCw, Search, Trash2 } from "lucide-react";
 import {
   ApiError,
-  deleteManagedTool,
-  inspectToolDir as inspectToolDirectory,
-  saveManagedTool,
+  deleteTool,
+  inspectTool,
+  saveTool,
 } from "../../api/client.js";
 import type {
   AdapterSummaryItem,
-  ManagedToolSavePayload,
-  ToolConfig,
+  ToolEntry,
   ToolUpdateConfig,
   UpdateMethod,
 } from "../../api/types.js";
@@ -27,19 +26,29 @@ import { AutoSaveStatusIndicator } from "./AutoSaveStatus.js";
 import {
   UPDATE_METHOD_OPTIONS,
   createDefaultToolUpdate,
+  formatVersionDisplay,
   formatVersionLabel,
+  generateToolShortId,
+  isNewerVersion,
+  rootDirBasename,
 } from "./toolsConstants.js";
 
 export type AdapterSummary = AdapterSummaryItem;
 
 export interface ToolSettingsModalProps {
   open: boolean;
-  representativeTool: ToolConfig | null;
-  siblingCount: number;
+  mode?: "edit" | "create";
+  tool?: ToolEntry | null;
+  /** Backward-compatible alias for the target tool. */
+  representativeTool?: ToolEntry | null;
+  initialGameId?: string;
+  processCount?: number;
+  /** Backward-compatible alias for processCount. */
+  siblingCount?: number;
   adapters: AdapterSummary[];
   onClose: () => void;
-  onSaved?: () => void;
-  onDeleted?: (representativeToolId: string) => void;
+  onSaved?: (tool?: ToolEntry) => void;
+  onDeleted?: (toolId: string) => void;
 }
 
 const UPDATE_STATUS_LABELS: Record<string, string> = {
@@ -90,20 +99,29 @@ function mergeUpdateConfig(
 }
 
 /**
- * Tool-level shared settings modal (Tool layer SSOT).
- * Uses `ModalShell`, shared `useToolUpdateRunner` (graceful initial-idle polling),
- * and exposes P0 **Delete Tool Group** danger action in footer.
+ * Tool-entity settings modal (ToolEntry SSOT).
+ * Create mode requires an explicit `创建工具` submit and creates 0 processes.
+ * Edit mode keeps debounced auto-save for tool-level metadata.
  */
 export function ToolSettingsModal({
   open,
+  mode = "edit",
+  tool: toolProp,
   representativeTool,
+  initialGameId = "",
+  processCount: processCountProp,
   siblingCount,
   adapters,
   onClose,
   onSaved,
   onDeleted,
 }: ToolSettingsModalProps) {
+  const tool = toolProp ?? representativeTool ?? null;
+  const isCreate = mode === "create";
+  const processCount = processCountProp ?? siblingCount ?? 0;
+
   const idPrefix = useId();
+  const nameId = `${idPrefix}-tool-name`;
   const rootDirId = `${idPrefix}-root-dir`;
   const cliExecId = `${idPrefix}-cli-exec`;
   const guiExecId = `${idPrefix}-gui-exec`;
@@ -120,38 +138,45 @@ export function ToolSettingsModal({
   const settings = useSettings();
   const updateRunner = useToolUpdateRunner();
 
+  const [name, setName] = useState("");
   const [adapter, setAdapter] = useState("generic");
   const [rootDir, setRootDir] = useState("");
   const [cliExecPath, setCliExecPath] = useState("");
   const [guiExecPath, setGuiExecPath] = useState("");
   const [webUiUrl, setWebUiUrl] = useState("");
   const [requireAdmin, setRequireAdmin] = useState(false);
+  const [notes, setNotes] = useState("");
   const [updateConfig, setUpdateConfig] = useState<ToolUpdateConfig>(() =>
     createDefaultToolUpdate()
   );
 
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [inspecting, setInspecting] = useState(false);
   const [hasUpdate, setHasUpdate] = useState(false);
   const skipAutoSaveRef = useRef(true);
   const immediateSaveRef = useRef(false);
 
-  const toolId = representativeTool?.id ?? "";
+  const toolId = tool?.id ?? "";
   const checkingUpdate = toolId ? updateRunner.isChecking(toolId) : false;
   const updating = toolId ? updateRunner.isUpdating(toolId) : false;
   const progress = toolId ? updateRunner.getProgress(toolId) : null;
 
-  const buildPayload = useCallback((): ManagedToolSavePayload | null => {
-    if (!representativeTool) return null;
+  const buildPayload = useCallback((): (Partial<ToolEntry> & Pick<ToolEntry, "name">) | null => {
+    const trimmedName = name.trim();
+    if (!trimmedName) return null;
     return {
-      representative_tool_id: representativeTool.id,
+      id: tool?.id || generateToolShortId("tool_"),
+      game_id: isCreate ? initialGameId : tool?.game_id ?? "",
+      name: trimmedName,
       adapter_id: adapter.trim() || "generic",
       root_dir: rootDir.trim(),
       cli_exec_path: cliExecPath.trim(),
       gui_exec_path: guiExecPath.trim(),
       web_ui_url: webUiUrl.trim(),
       require_admin: requireAdmin,
+      notes,
       update: {
         ...updateConfig,
         method: updateConfig.method,
@@ -164,9 +189,14 @@ export function ToolSettingsModal({
     adapter,
     cliExecPath,
     guiExecPath,
-    representativeTool,
+    initialGameId,
+    isCreate,
+    name,
+    notes,
     requireAdmin,
     rootDir,
+    tool?.game_id,
+    tool?.id,
     updateConfig,
     webUiUrl,
   ]);
@@ -174,36 +204,44 @@ export function ToolSettingsModal({
   const {
     schedule: scheduleSave,
     flush: flushSave,
+    cancel: cancelSave,
     status: saveStatus,
     errorMessage: saveError,
     clearStatus: clearSaveStatus,
-  } = useAutoSave<ManagedToolSavePayload>({
-    save: async (payload) => {
-      const response = await saveManagedTool(payload);
+  } = useAutoSave<Partial<ToolEntry> & Pick<ToolEntry, "name">>({
+    save: async (payload, ctx) => {
+      const response = await saveTool(payload);
       if (response.success === false) {
-        throw new Error("保存工具设置失败");
+        throw new Error(response.error || "保存工具设置失败");
       }
-      const savedUpdate = response.tool_unit?.update;
+      const savedTool = response.tool;
+      if (savedTool) {
+        configStore.upsertTool(savedTool);
+      }
+      if (!ctx.isLatest()) return;
+      const savedUpdate = savedTool?.update;
       if (savedUpdate) {
         skipAutoSaveRef.current = true;
         setUpdateConfig(mergeUpdateConfig(savedUpdate));
       }
-      await configStore.refreshAll({ force: true });
-      onSaved?.();
+      onSaved?.(savedTool);
     },
     debounceMs: 450,
+    rollbackOnValidationError: false,
     onRollback: () => {
-      if (!representativeTool) return;
-      const rawAdapter = (representativeTool.adapter_id ?? "").trim();
+      if (!tool) return;
+      setName(tool.name ?? "");
+      const rawAdapter = (tool.adapter_id ?? "").trim();
       setAdapter(
         rawAdapter && rawAdapter !== "generic" ? rawAdapter : "generic"
       );
-      setRootDir(representativeTool.root_dir ?? "");
-      setCliExecPath(representativeTool.cli_exec_path ?? "");
-      setGuiExecPath(representativeTool.gui_exec_path ?? "");
-      setWebUiUrl(representativeTool.web_ui_url ?? "");
-      setRequireAdmin(Boolean(representativeTool.require_admin));
-      setUpdateConfig(mergeUpdateConfig(representativeTool.update));
+      setRootDir(tool.root_dir ?? "");
+      setCliExecPath(tool.cli_exec_path ?? "");
+      setGuiExecPath(tool.gui_exec_path ?? "");
+      setWebUiUrl(tool.web_ui_url ?? "");
+      setRequireAdmin(Boolean(tool.require_admin));
+      setNotes(tool.notes ?? "");
+      setUpdateConfig(mergeUpdateConfig(tool.update));
     },
     onError: (err) => {
       const message = describeError(err, "保存工具设置失败");
@@ -216,8 +254,6 @@ export function ToolSettingsModal({
     },
   });
 
-  const saving = saveStatus === "saving";
-
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -228,35 +264,62 @@ export function ToolSettingsModal({
 
   // Hydrate form state when opened or switching target tool.
   useEffect(() => {
-    if (!open || !representativeTool) return;
+    if (!open) {
+      cancelSave();
+      return;
+    }
+    cancelSave();
     skipAutoSaveRef.current = true;
     clearSaveStatus();
-    const rawAdapter = (representativeTool.adapter_id ?? "").trim();
+    if (isCreate) {
+      setName("");
+      setAdapter("generic");
+      setRootDir("");
+      setCliExecPath("");
+      setGuiExecPath("");
+      setWebUiUrl("");
+      setRequireAdmin(false);
+      setNotes("");
+      setUpdateConfig(createDefaultToolUpdate());
+      setHasUpdate(false);
+      setError(null);
+      setDeleting(false);
+      setCreating(false);
+      setInspecting(false);
+      inspectSeqRef.current += 1;
+      return;
+    }
+    if (!tool) return;
+    setName(tool.name ?? "");
+    const rawAdapter = (tool.adapter_id ?? "").trim();
     setAdapter(rawAdapter && rawAdapter !== "generic" ? rawAdapter : "generic");
-    setRootDir(representativeTool.root_dir ?? "");
-    setCliExecPath(representativeTool.cli_exec_path ?? "");
-    setGuiExecPath(representativeTool.gui_exec_path ?? "");
-    setWebUiUrl(representativeTool.web_ui_url ?? "");
-    setRequireAdmin(Boolean(representativeTool.require_admin));
-    const mergedUpdate = mergeUpdateConfig(representativeTool.update);
+    setRootDir(tool.root_dir ?? "");
+    setCliExecPath(tool.cli_exec_path ?? "");
+    setGuiExecPath(tool.gui_exec_path ?? "");
+    setWebUiUrl(tool.web_ui_url ?? "");
+    setRequireAdmin(Boolean(tool.require_admin));
+    setNotes(tool.notes ?? "");
+    const mergedUpdate = mergeUpdateConfig(tool.update);
     setUpdateConfig(mergedUpdate);
-    const current = formatVersionLabel(mergedUpdate.current_version);
-    const latest = formatVersionLabel(mergedUpdate.latest_version);
-    setHasUpdate(Boolean(latest && current && latest !== current));
+    setHasUpdate(
+      isNewerVersion(mergedUpdate.current_version, mergedUpdate.latest_version)
+    );
     setError(null);
     setDeleting(false);
+    setCreating(false);
     setInspecting(false);
     inspectSeqRef.current += 1;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, toolId]);
+  }, [open, toolId, isCreate]);
 
-  // Auto-save non-destructive tool settings (debounced for text, immediate for toggles/selects).
+  // Auto-save non-destructive tool settings in edit mode only.
   useEffect(() => {
-    if (!open || !representativeTool) return;
+    if (!open || isCreate || !tool) return;
     if (skipAutoSaveRef.current) {
       skipAutoSaveRef.current = false;
       return;
     }
+    if (!name.trim()) return;
     const payload = buildPayload();
     if (!payload) return;
     const immediate = immediateSaveRef.current;
@@ -272,11 +335,14 @@ export function ToolSettingsModal({
     cliExecPath,
     flushSave,
     guiExecPath,
+    isCreate,
+    name,
+    notes,
     open,
-    representativeTool,
     requireAdmin,
     rootDir,
     scheduleSave,
+    tool,
     updateConfig,
     webUiUrl,
   ]);
@@ -287,7 +353,6 @@ export function ToolSettingsModal({
 
   const { cancelUpdate } = updateRunner;
 
-  // Cancel active modal-local update poll if modal closes.
   useEffect(() => {
     if (open) return;
     cancelUpdate();
@@ -300,10 +365,10 @@ export function ToolSettingsModal({
     for (const item of adapters ?? []) {
       const id = (item.adapter_id ?? "").trim();
       if (!id || id === "generic") continue;
-      const name = (item.name ?? "").trim();
+      const label = (item.name ?? "").trim();
       options.push({
         value: id,
-        label: name && name !== id ? `${name} (${id})` : name || id,
+        label: label && label !== id ? `${label} (${id})` : label || id,
       });
     }
     const current = adapter.trim();
@@ -313,7 +378,7 @@ export function ToolSettingsModal({
     return options;
   }, [adapters, adapter]);
 
-  const localVersionLabel = formatVersionLabel(updateConfig.current_version);
+  const localVersionLabel = formatVersionDisplay(updateConfig.current_version);
   const latestVersionLabel = formatVersionLabel(updateConfig.latest_version);
   const progressPercent = progress ? Math.round(progress.percent) : 0;
   const progressIsError = progress?.isError === true;
@@ -324,11 +389,12 @@ export function ToolSettingsModal({
       (updating ? "正在更新…" : "更新任务已结束")
     : "";
 
-  const busy = saving || deleting;
-  const canOperate = Boolean(representativeTool) && !busy;
+  // Background auto-save never disables inputs or dims ModalShell (prevents sync flicker).
+  const busy = deleting || creating;
+  const canOperate = Boolean(tool) && !isCreate && !busy;
 
   const handleInspectDirectory = async () => {
-    if (!representativeTool || inspecting || busy) return;
+    if (isCreate ? busy : !tool || inspecting || busy) return;
     const trimmedRoot = rootDir.trim();
     if (!trimmedRoot) {
       setError("请先填写脚本根目录");
@@ -342,7 +408,7 @@ export function ToolSettingsModal({
         ? adapter.trim()
         : undefined;
     try {
-      const response = await inspectToolDirectory(trimmedRoot, explicitAdapter);
+      const response = await inspectTool(trimmedRoot, explicitAdapter);
       if (!mountedRef.current || inspectSeqRef.current !== seq) return;
       if (!response.valid) {
         const message = response.error || "目录探测未通过校验";
@@ -386,6 +452,18 @@ export function ToolSettingsModal({
           setHasUpdate(false);
         }
       }
+      setName((prev) => {
+        if (prev.trim()) return prev;
+        const folderName = rootDirBasename(
+          response.resolved_root_dir || trimmedRoot
+        );
+        return (
+          folderName ||
+          response.adapter_name?.trim() ||
+          response.adapter_id?.trim() ||
+          prev
+        );
+      });
       toast.push({
         tone: "success",
         title: "目录探测完成",
@@ -406,9 +484,9 @@ export function ToolSettingsModal({
   };
 
   const handleCheckUpdate = async () => {
-    if (!representativeTool || !canOperate || checkingUpdate || updating) return;
+    if (!tool || !canOperate || checkingUpdate || updating) return;
     setError(null);
-    const result = await updateRunner.checkUpdate(representativeTool);
+    const result = await updateRunner.checkUpdate(tool);
     if (!mountedRef.current || !result.success) return;
     skipAutoSaveRef.current = true;
     setUpdateConfig((prev) => ({
@@ -420,9 +498,9 @@ export function ToolSettingsModal({
   };
 
   const handleExecuteUpdate = async () => {
-    if (!representativeTool || !canOperate || updating || checkingUpdate) return;
+    if (!tool || !canOperate || updating || checkingUpdate) return;
     setError(null);
-    await updateRunner.executeUpdate(representativeTool, {
+    await updateRunner.executeUpdate(tool, {
       onComplete: (_snapshot, succeeded) => {
         if (!mountedRef.current || !succeeded) return;
         skipAutoSaveRef.current = true;
@@ -435,39 +513,78 @@ export function ToolSettingsModal({
     });
   };
 
-  const handleDeleteToolGroup = async () => {
-    if (!representativeTool || busy) return;
-    const toolName = (
-      representativeTool.name ||
-      representativeTool.id ||
-      "未命名工具"
-    ).trim();
+  const handleCreateTool = async () => {
+    if (!isCreate || busy) return;
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setError("请输入工具名称");
+      return;
+    }
+    const payload = buildPayload();
+    if (!payload) {
+      setError("请输入工具名称");
+      return;
+    }
+    setCreating(true);
+    setError(null);
+    try {
+      const res = await saveTool(payload);
+      if (res.success === false) {
+        const errMsg = res.error || "创建工具失败";
+        setError(errMsg);
+        toast.push({ tone: "error", title: "创建工具失败", description: errMsg });
+        return;
+      }
+      await configStore.refreshAll({ force: true });
+      toast.push({
+        tone: "success",
+        title: "已创建工具",
+        description: res.tool?.name || trimmedName,
+      });
+      onSaved?.(res.tool);
+      onClose();
+    } catch (err: unknown) {
+      const errMsg = describeError(err, "创建工具失败");
+      setError(errMsg);
+      toast.push({ tone: "error", title: "创建工具失败", description: errMsg });
+    } finally {
+      if (mountedRef.current) setCreating(false);
+    }
+  };
+
+  const handleDeleteTool = async () => {
+    if (!tool || busy || isCreate) return;
+    const toolName = (tool.name || tool.id || "未命名工具").trim();
     const needConfirm = settings.confirm_before_delete !== false;
     if (needConfirm) {
       const confirmed = await confirm({
-        title: "删除整个工具组？",
-        description: `确定删除工具「${toolName}」及其全部 ${siblingCount} 个流程配置吗？此操作不会删除磁盘上的工具本体文件，但会移除关联的流水线步骤与定时引用。`,
+        title: "删除工具？",
+        description:
+          processCount > 0
+            ? `确定删除工具「${toolName}」及其全部 ${processCount} 个流程配置吗？此操作不会删除磁盘上的工具本体文件，但会一并移除关联的流水线步骤与定时引用。`
+            : `确定删除工具「${toolName}」吗？此操作不会删除磁盘上的工具本体文件，但会一并移除关联的流水线步骤与定时引用。`,
         details: [
-          `工具根目录：${(representativeTool.root_dir ?? "").trim() || "未绑定"}`,
+          `工具根目录：${(tool.root_dir ?? "").trim() || "未绑定"}`,
           `适配器：${adapter}`,
-          `包含流程：${siblingCount} 个`,
+          `包含流程：${processCount} 个`,
         ],
-        confirmLabel: "删除工具组",
+        confirmLabel: "删除工具",
         tone: "danger",
       });
       if (!confirmed) return;
     }
 
+    cancelSave();
     setDeleting(true);
     setError(null);
     try {
-      const res = await deleteManagedTool(representativeTool.id);
+      const res = await deleteTool(tool.id);
       if (res.success === false || res.error) {
-        const errMsg = res.error || "服务端未确认删除工具组";
+        const errMsg = res.error || "服务端未确认删除工具";
         setError(errMsg);
         toast.push({
           tone: "error",
-          title: "删除工具组失败",
+          title: "删除工具失败",
           description: errMsg,
         });
         return;
@@ -475,20 +592,22 @@ export function ToolSettingsModal({
       await configStore.refreshAll({ force: true });
       toast.push({
         tone: "success",
-        title: "工具组已删除",
-        description: `已删除「${toolName}」（共移除 ${res.deleted_count || siblingCount} 个流程）`,
+        title: "工具已删除",
+        description: `已删除「${toolName}」${
+          processCount > 0 ? `（连同 ${processCount} 个流程）` : ""
+        }`,
       });
-      onDeleted?.(representativeTool.id);
+      onDeleted?.(tool.id);
       onClose();
     } catch (err: unknown) {
       const isConflict = err instanceof ApiError && err.status === 409;
       const errMsg = isConflict
-        ? err.message || "该工具组下仍有正在运行的流程，请先停止后再删除"
-        : describeError(err, "删除工具组失败");
+        ? err.message || "该工具下仍有正在运行的流程，请先停止后再删除"
+        : describeError(err, "删除工具失败");
       setError(errMsg);
       toast.push({
         tone: "error",
-        title: isConflict ? "无法删除：存在运行中的流程" : "删除工具组失败",
+        title: isConflict ? "无法删除：存在运行中的流程" : "删除工具失败",
         description: errMsg,
       });
     } finally {
@@ -496,64 +615,116 @@ export function ToolSettingsModal({
     }
   };
 
+  const modalTitle = isCreate
+    ? "新建工具"
+    : (tool?.name || name.trim() || tool?.id || "工具设置");
+
+  const formId = `${idPrefix}-tool-form`;
+
   return (
     <ModalShell
       open={open}
       onClose={onClose}
       size="lg"
       heightMode="fixed"
+      fixedHeight={790}
       busy={busy}
-      eyebrow="TOOL SETTINGS · 工具设置"
-      title={representativeTool?.name || representativeTool?.id || "工具设置"}
+      eyebrow={isCreate ? "NEW TOOL · 新建工具" : "TOOL SETTINGS · 工具设置"}
+      title={modalTitle}
       footer={
-        <div className="flex w-full flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            {representativeTool ? (
-              <GabButton
-                size="sm"
-                variant="danger"
-                onClick={() => void handleDeleteToolGroup()}
-                disabled={busy || updating}
-              >
-                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                {deleting ? "删除中…" : "删除工具组"}
-              </GabButton>
-            ) : null}
-            {error || saveError ? (
+        isCreate ? (
+          <div className="flex w-full flex-wrap items-center justify-end gap-2">
+            {error ? (
               <span
                 role="alert"
-                title={error ?? saveError ?? undefined}
+                title={error}
                 className="optical-field-error min-w-0 flex-1 truncate text-xs"
               >
-                {error ?? saveError}
+                {error}
               </span>
             ) : null}
+            <GabButton
+              size="md"
+              variant="ghost"
+              onClick={onClose}
+              disabled={busy}
+            >
+              取消
+            </GabButton>
+            <GabButton
+              size="md"
+              variant="primary"
+              type="submit"
+              form={formId}
+              disabled={busy}
+            >
+              {creating ? "创建中…" : "创建工具"}
+            </GabButton>
           </div>
-          <AutoSaveStatusIndicator
-            status={saveStatus}
-            errorMessage={saveError}
-          />
-        </div>
+        ) : (
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              {tool ? (
+                <GabButton
+                  size="sm"
+                  variant="danger"
+                  onClick={() => void handleDeleteTool()}
+                  disabled={busy || updating}
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  {deleting ? "删除中…" : "删除工具"}
+                </GabButton>
+              ) : null}
+              {error || saveError ? (
+                <span
+                  role="alert"
+                  title={error ?? saveError ?? undefined}
+                  className="optical-field-error min-w-0 flex-1 truncate text-xs"
+                >
+                  {error ?? saveError}
+                </span>
+              ) : null}
+            </div>
+            <AutoSaveStatusIndicator
+              status={saveStatus}
+              errorMessage={saveError}
+            />
+          </div>
+        )
       }
     >
       <form
-        onSubmit={(event) => event.preventDefault()}
+        id={formId}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (isCreate) void handleCreateTool();
+        }}
         noValidate
-        className="gab-form-shell space-y-5"
+        className="optical-section-scope gab-form-shell space-y-5"
       >
-        {siblingCount > 1 ? (
-          <div className="flex items-center gap-2 rounded-opt-md bg-surface-3/45 px-3 py-2">
-            <span className="gab-type-meta leading-5 text-ink-secondary">
-              {`修改将自动保存并同步至同目录下的 ${siblingCount} 个流程卡`}
-            </span>
-          </div>
-        ) : null}
-
         <SectionGroup
-          index="01"
+          indexed
           title="工具本体"
           bodyClassName="space-y-4"
         >
+          <Field label="工具名称" htmlFor={nameId} required>
+            <OpticalInput
+              id={nameId}
+              type="text"
+              surface="z3"
+              aria-label="工具名称 (name)"
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value);
+                if (error) setError(null);
+              }}
+              disabled={busy}
+              spellCheck={false}
+              autoComplete="off"
+              placeholder="例如：MaaFgo 脚本工具"
+            />
+          </Field>
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="适配器" className="max-w-xs">
               <OpticalSelect
@@ -664,21 +835,19 @@ export function ToolSettingsModal({
             </Field>
           </div>
 
-          <div className="border-t border-divider">
-            <SwitchRow
-              label="需要管理员权限"
-              checked={requireAdmin}
-              disabled={busy}
-              onChange={(checked) => {
-                markImmediate();
-                setRequireAdmin(checked);
-              }}
-            />
-          </div>
+          <SwitchRow
+            label="需要管理员权限"
+            checked={requireAdmin}
+            disabled={busy}
+            onChange={(checked) => {
+              markImmediate();
+              setRequireAdmin(checked);
+            }}
+          />
         </SectionGroup>
 
         <SectionGroup
-          index="02"
+          indexed
           title="统一更新"
           divider
           actions={
@@ -693,46 +862,42 @@ export function ToolSettingsModal({
               >
                 {`最新: ${latestVersionLabel || "未知"}`}
               </span>
+              <GabButton
+                size="sm"
+                variant="secondary"
+                onClick={() => void handleCheckUpdate()}
+                disabled={!canOperate || checkingUpdate || updating}
+                aria-busy={checkingUpdate || undefined}
+              >
+                {checkingUpdate ? (
+                  <RefreshCw
+                    className="h-3.5 w-3.5 animate-spin"
+                    aria-hidden="true"
+                  />
+                ) : null}
+                检测更新
+              </GabButton>
+              <GabButton
+                size="sm"
+                variant="primary"
+                onClick={() => void handleExecuteUpdate()}
+                disabled={!canOperate || updating || checkingUpdate}
+                aria-busy={updating || undefined}
+              >
+                {updating ? (
+                  <RefreshCw
+                    className="h-3.5 w-3.5 animate-spin"
+                    aria-hidden="true"
+                  />
+                ) : null}
+                {updating ? "更新中…" : "立即更新"}
+              </GabButton>
             </div>
           }
           bodyClassName="space-y-4"
         >
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <GabButton
-              size="md"
-              variant="secondary"
-              onClick={() => void handleCheckUpdate()}
-              disabled={!canOperate || checkingUpdate || updating}
-              aria-busy={checkingUpdate || undefined}
-            >
-              {checkingUpdate ? (
-                <RefreshCw
-                  className="h-3.5 w-3.5 animate-spin"
-                  aria-hidden="true"
-                />
-              ) : null}
-              检测更新
-            </GabButton>
-            <GabButton
-              size="md"
-              variant="primary"
-              onClick={() => void handleExecuteUpdate()}
-              disabled={!canOperate || updating || checkingUpdate}
-              aria-busy={updating || undefined}
-            >
-              {updating ? (
-                <RefreshCw
-                  className="h-3.5 w-3.5 animate-spin"
-                  aria-hidden="true"
-                />
-              ) : null}
-              {updating ? "更新中…" : "立即更新"}
-            </GabButton>
-          </div>
-
           {progress ? (
-            <div className="rounded-opt-md bg-surface-3/45 px-3 py-2.5">
+            <div className="rounded-opt-md bg-surface-2 px-3 py-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span
                   className={`min-w-0 truncate ${
@@ -802,10 +967,7 @@ export function ToolSettingsModal({
                 className="font-mono text-xs"
               />
             </Field>
-            <Field
-              label="内置更新命令"
-              htmlFor={builtinCmdId}
-            >
+            <Field label="内置更新命令" htmlFor={builtinCmdId}>
               <OpticalInput
                 id={builtinCmdId}
                 type="text"

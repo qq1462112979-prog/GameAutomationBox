@@ -12,7 +12,7 @@ import threading
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from gab.core.models import AnomalyReport, GameEntry, TaskRunRecord, ToolConfig
+from gab.core.models import AnomalyReport, GameEntry, ResolvedProcess, TaskRunRecord
 from gab.core.win_utils import decode_console_bytes
 
 MAX_STDOUT_LINE_CHARS = 4096
@@ -41,7 +41,7 @@ class ActiveProcessContext:
 
     def __init__(
         self,
-        tool: ToolConfig,
+        tool: ResolvedProcess,
         run_record: TaskRunRecord,
         process: Optional[subprocess.Popen],
         use_gui: bool = False,
@@ -446,7 +446,7 @@ def monitor_active_context(
     ctx: ActiveProcessContext,
     is_proc_alive_fn: Callable[[], bool],
     game: Optional[GameEntry],
-    check_alive_fn: Callable[[Optional[GameEntry], ToolConfig], Optional[bool]],
+    check_alive_fn: Callable[[Optional[GameEntry], ResolvedProcess], Optional[bool]],
     on_stuck_fn: Callable[[ActiveProcessContext, str, str], None],
     on_finish_resident_fn: Callable[[ActiveProcessContext], None],
     on_tick_fn: Callable[[], None],

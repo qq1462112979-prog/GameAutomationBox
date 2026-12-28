@@ -206,8 +206,7 @@ def save_remote_access_config(req: RemoteConfigRequest, request: Request):
 
         if rc.enabled and rc.require_pin and not (rc.pin_code or "").strip():
             remote_auth_manager.ensure_pin_initialized()
-        else:
-            config_manager.save()
+        config_manager.save()
 
     runner_service.emit_system_log(
         f"[安卓远程入口] 配置已更新: 远程监听={'开启(0.0.0.0)' if enabled else '关闭(仅本机)'}, 口令保护={'开启' if require_pin else '关闭'}"

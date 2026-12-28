@@ -214,7 +214,7 @@ class QueueSchedulerService:
                     runner_service.emit_system_log(f"序列 【{queue.name}】 已被手动中止。")
                     break
 
-                tool = config_manager.get_tool(step.tool_id)
+                tool = config_manager.get_resolved_process(step.tool_id)
                 if not tool:
                     runner_service.emit_system_log(f"[跳过] 步骤 {idx + 1}: 找不到关联的工具 (ID={step.tool_id})")
                     self._update_step_status(idx, "skipped")
@@ -301,7 +301,7 @@ class QueueSchedulerService:
                     wait_sec = max(0, step.wait_after_seconds or 0)
                     if wait_sec > 0:
                         next_step = steps[idx + 1]
-                        next_tool = config_manager.get_tool(next_step.tool_id)
+                        next_tool = config_manager.get_resolved_process(next_step.tool_id)
                         next_name = next_tool.name if next_tool else next_step.tool_id
                         runner_service.emit_system_log(f"等待 {wait_sec} 秒后启动下一项任务: {next_name}...")
                         if schedule_id:
@@ -629,7 +629,7 @@ class QueueSchedulerService:
             return {"success": True, "message": f"已启动定时计划 【{sched.name}】"}
 
         if sched.target_type == "tool":
-            tool = config_manager.get_tool(sched.target_id)
+            tool = config_manager.get_resolved_process(sched.target_id)
             if not tool:
                 self._clear_schedule_state(sched.id)
                 err_msg = f"找不到对应脚本工具: {sched.target_id}"

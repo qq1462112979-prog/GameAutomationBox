@@ -7,14 +7,14 @@ import {
 import {
   killAllGameProcesses,
   killManagedProcess,
-  takeoverToolWeb,
-  takeoverToolWindow,
+  takeoverProcessWeb,
+  takeoverProcessWindow,
 } from "../../api/client.js";
 import type {
   AdapterSummaryItem,
   GameEntry,
   GameProcessItem,
-  ToolConfigSummary,
+  ResolvedProcess,
 } from "../../api/types.js";
 import { GameIcon, type GameIconGame } from "../../lib/icons.js";
 import { formatMemoryMb } from "../../lib/logFormat.js";
@@ -26,11 +26,11 @@ import {
   useConfigSelector,
   useGames,
   useProcessMonitor,
-  useTools,
+  useResolvedProcesses,
 } from "../../store/index.js";
 import { useConfirm, useToast } from "../overlay/index.js";
 import { describeError } from "../ui/FormPrimitives.js";
-import { GabBadge, GabButton, GabCollapsible } from "../ui/index.js";
+import { GabButton, GabCollapsible } from "../ui/index.js";
 
 export interface ProcessMonitorPanelProps {
   /** Whether this panel is currently visible in the rail (controls shared poller ref-count). */
@@ -58,14 +58,14 @@ function isWebServiceRunning(presence: unknown): boolean {
 }
 
 function resolveTakeoverMode(
-  tool: ToolConfigSummary | null,
+  tool: ResolvedProcess | null,
   adapters: readonly AdapterSummaryItem[],
   item: GameProcessItem,
 ): TakeoverMode {
   if (tool) {
     const aid = tool.adapter_id || "generic";
     const adapter = adapters.find((a) => a.adapter_id === aid) ?? null;
-    const declared = String(adapter?.takeover_mode ?? tool.takeover_mode ?? "auto")
+    const declared = String(adapter?.takeover_mode ?? "auto")
       .trim()
       .toLowerCase();
     if (declared === "webui" || declared === "native_window" || declared === "none") {
@@ -140,7 +140,7 @@ export function ProcessMonitorPanel({
 }: ProcessMonitorPanelProps) {
   const toast = useToast();
   const confirm = useConfirm();
-  const tools = useTools();
+  const tools = useResolvedProcesses();
   const games = useGames();
   const adapters = useAdapters();
   const gameIconRevision = useConfigSelector((s) => s.gameIconRevision);
@@ -236,7 +236,7 @@ export function ProcessMonitorPanel({
       setPendingAction(`web:${toolId}`);
       openWebuiForTool(toolId);
       try {
-        const res = await takeoverToolWeb(toolId, false);
+        const res = await takeoverProcessWeb(toolId, false);
         if (res && res.success === false) {
           toast.push({
             tone: "error",
@@ -269,7 +269,7 @@ export function ProcessMonitorPanel({
       if (!toolId) return;
       setPendingAction(`window:${toolId}:${action}`);
       try {
-        const res = await takeoverToolWindow(toolId, action, false);
+        const res = await takeoverProcessWindow(toolId, action, false);
         if (res && res.success === false) {
           toast.push({
             tone: "error",
@@ -314,22 +314,35 @@ export function ProcessMonitorPanel({
   return (
     <GabCollapsible
       title="进程监控"
-      icon={<Cpu className="h-[15px] w-[15px]" aria-hidden="true" />}
+      icon={<Cpu className="h-4 w-4" aria-hidden="true" />}
       ariaLabel="游戏与进程监控"
-      surface="card"
+      surface="plain"
       open={open}
       onOpenChange={setOpen}
       meta={
-        <GabBadge
-          tone={totalRunning > 0 ? "success" : "neutral"}
-          size="sm"
-          mono
+        <span
+          className={`optical-tabular font-mono ${
+            totalRunning > 0 ? "text-status-success" : ""
+          }`}
         >
           {totalRunning} 运行 · {formatMemoryMb(totalMemory)}
-        </GabBadge>
+        </span>
       }
       actions={
-        <>
+        <div className="flex items-center gap-0.5">
+          <GabButton
+            variant="ghost"
+            size="sm"
+            iconOnly
+            onClick={() => {
+              void requestKillAll();
+            }}
+            aria-label="清理残留"
+            title="清理全部游戏与模拟器残留进程"
+            className="text-ink-muted hover:bg-[var(--gab-status-danger-bg)] hover:text-status-danger"
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+          </GabButton>
           <GabButton
             variant="ghost"
             size="sm"
@@ -346,19 +359,11 @@ export function ProcessMonitorPanel({
               aria-hidden="true"
             />
           </GabButton>
-          <GabButton
-            variant="danger"
-            size="sm"
-            onClick={requestKillAll}
-            title="清理全部游戏与模拟器进程"
-          >
-            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-            清理残留
-          </GabButton>
-        </>
+        </div>
       }
+      bodyClassName="pt-1.5"
     >
-      <div className="px-3 pb-3 pt-0.5">
+      <div className="pb-1">
         {error ? (
           <p className="mb-2 text-xs text-status-danger" role="status">
             {error}
@@ -371,9 +376,9 @@ export function ProcessMonitorPanel({
             <div className="optical-shimmer h-10 rounded-opt-md" />
           </div>
         ) : grouped.length === 0 ? (
-          <p className="px-2 py-3 text-center text-xs text-ink-muted">
-            当前未检测到相关进程
-          </p>
+          <div className="py-1">
+            <p className="text-xs text-ink-muted">当前未检测到相关进程</p>
+          </div>
         ) : (
           <div className="space-y-3">
             {grouped.map((group) => (

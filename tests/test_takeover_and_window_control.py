@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from gab.adapters.registry import adapter_registry
 from gab.core.config import ConfigManager
-from gab.core.models import GameEntry, ToolConfig
+from gab.core.models import GameEntry, ProcessConfig, ResolvedProcess, ToolConfig, ToolEntry
 from gab.services.process_monitor import ProcessMonitorService
 
 
@@ -102,9 +102,16 @@ class TestTakeoverContractAndWindowControl(unittest.TestCase):
             },
         )
         ad_multi = YamlDeclarativeAdapter(spec=spec_multi, raw_yaml="", file_path="")
-        tool = ToolConfig(
+        owner_entry = ToolEntry(
             id="t_dyn",
             name="DynWeb",
+            adapter_id="multi_dyn_web",
+            web_ui_url="http://127.0.0.1:18000",
+        )
+        tool = ToolConfig(
+            id="p_dyn",
+            tool_id=owner_entry.id,
+            name="DynWebFlow",
             adapter_id="multi_dyn_web",
             web_ui_url="http://127.0.0.1:18000",
         )
@@ -215,6 +222,7 @@ class TestTakeoverContractAndWindowControl(unittest.TestCase):
             patch("gab.adapters.registry.adapter_registry.get_adapter", return_value=ad_multi),
             patch.object(svc, "_resolve_active_tool_endpoint", return_value=(8899, [19432])),
             patch.object(svc, "probe_http_web_endpoint", side_effect=_fake_probe),
+            patch("gab.services.web_takeover.config_manager.get_tool", return_value=owner_entry),
             patch("gab.services.web_takeover.config_manager.patch_tool_fields") as mock_patch,
         ):
             res = svc.takeover_web_service(tool, runner, auto_start=False)
@@ -269,16 +277,19 @@ class TestTakeoverContractAndWindowControl(unittest.TestCase):
             self.assertTrue(min_res["success"])
             mock_win32.ShowWindow.assert_called_once()
 
-        sample_tool = ToolConfig(id="t_win", name="ZZZAuto", adapter_id="zzzauto")
+        sample_tool = ResolvedProcess.from_entities(
+            ProcessConfig(id="p_win", tool_id="t_win", name="ZZZAutoFlow"),
+            ToolEntry(id="t_win", name="ZZZAuto", adapter_id="zzzauto"),
+        )
         with (
-            patch("gab.api.routers.tools.config_manager.get_tool", return_value=sample_tool),
+            patch("gab.api.routers.processes.config_manager.get_resolved_process", return_value=sample_tool),
             patch(
-                "gab.api.routers.tools.runner_service.takeover_tool_window",
+                "gab.api.routers.processes.runner_service.takeover_tool_window",
                 return_value={"success": True, "ready": True, "found": True, "hwnd": 100200, "pid": 4567, "message": "ok"},
             ) as mock_takeover,
         ):
             client = TestClient(server_mod.app)
-            resp = client.post("/api/tools/t_win/window-takeover?action=focus&auto_start=false")
+            resp = client.post("/api/processes/p_win/window-takeover?action=focus&auto_start=false")
             self.assertEqual(resp.status_code, 200)
             body = resp.json()
             self.assertTrue(body["success"])

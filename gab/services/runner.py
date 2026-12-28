@@ -17,14 +17,14 @@ from typing import Dict, List, Optional, Callable, Any, Tuple
 import psutil
 
 from gab.core.models import (
-    ToolConfig,
+    ResolvedProcess,
     AnomalyReport,
     TaskRunRecord,
     OnStuckPolicy,
     OnRetryGameAction,
 )
 from gab.core.config import config_manager
-from gab.core.win_utils import GENERIC_SHELL_EXES, resolve_tool_root_dir
+from gab.core.win_utils import GENERIC_SHELL_EXES
 from gab.services.game_env import game_env_manager
 from gab.services.log_watchdog import ActiveProcessContext, build_running_tool_summary
 from gab.services.process_launcher import (
@@ -36,6 +36,7 @@ from gab.services.process_launcher import (
     terminate_process_tree as launcher_terminate_process_tree,
 )
 from gab.services.process_monitor import KNOWN_EMULATOR_EXES
+from gab.services.tool_manager import normalize_tool_root
 from gab.services.web_takeover import web_takeover_service
 
 
@@ -102,18 +103,12 @@ class RunnerService:
 
     @staticmethod
     def _normalize_root_dir(root_dir: str) -> str:
-        raw = (root_dir or "").strip()
-        if not raw:
-            return ""
-        try:
-            resolved = resolve_tool_root_dir(raw)
-            return os.path.normcase(os.path.normpath(os.path.abspath(resolved)))
-        except Exception:
-            return os.path.normcase(raw)
+        """使用工具根目录规范化键做同目录并发互斥（跨游戏同 root_dir 亦互斥）"""
+        return normalize_tool_root(root_dir)
 
     @staticmethod
     def resolve_effective_config_override(
-        tool: ToolConfig,
+        tool: ResolvedProcess,
         config_override: Optional[Dict[str, Any]] = None,
     ) -> Optional[Dict[str, Any]]:
         """解析实际生效的运行前临时配置覆写：显式入参 > 卡片级预设 (结构化序列/黑盒模板) > 无覆写"""
@@ -121,25 +116,44 @@ class RunnerService:
             return config_override if config_override.get("enabled") else None
         if getattr(tool, "config_override_enabled", False):
             mode = (getattr(tool, "config_override_mode", "sequence") or "sequence").strip().lower()
-            if mode == "blackbox" and getattr(tool, "blackbox_profile_files", None):
+            tasks = list(getattr(tool, "task_overrides", None) or [])
+            blackbox_files = list(getattr(tool, "blackbox_profile_files", None) or [])
+            if mode == "blackbox" and blackbox_files:
                 return {
                     "enabled": True,
                     "mode": "blackbox",
-                    "blackbox_profile_files": list(getattr(tool, "blackbox_profile_files", None) or []),
+                    "blackbox_profile_files": blackbox_files,
                 }
-            if getattr(tool, "task_overrides", None):
+            if tasks and blackbox_files:
+                inst_id = getattr(tool, "config_instance_id", "") or ""
+                return {
+                    "enabled": True,
+                    "mode": "composite",
+                    "sequence_key": getattr(tool, "config_sequence_key", "") or "",
+                    "instance_id": inst_id,
+                    "tasks": tasks,
+                    "set_active": bool(inst_id),
+                    "blackbox_profile_files": blackbox_files,
+                }
+            if tasks:
                 inst_id = getattr(tool, "config_instance_id", "") or ""
                 return {
                     "enabled": True,
                     "mode": "sequence",
                     "sequence_key": getattr(tool, "config_sequence_key", "") or "",
                     "instance_id": inst_id,
-                    "tasks": list(getattr(tool, "task_overrides", None) or []),
+                    "tasks": tasks,
                     "set_active": bool(inst_id),
+                }
+            if blackbox_files:
+                return {
+                    "enabled": True,
+                    "mode": "blackbox",
+                    "blackbox_profile_files": blackbox_files,
                 }
         return None
 
-    def _find_root_conflict_locked(self, tool: ToolConfig) -> Optional[ActiveProcessContext]:
+    def _find_root_conflict_locked(self, tool: ResolvedProcess) -> Optional[ActiveProcessContext]:
         target_root = self._normalize_root_dir(getattr(tool, "root_dir", ""))
         if not target_root:
             return None
@@ -150,7 +164,7 @@ class RunnerService:
                 return ctx
         return None
 
-    def find_root_conflict(self, tool: ToolConfig) -> Optional[Dict[str, str]]:
+    def find_root_conflict(self, tool: ResolvedProcess) -> Optional[Dict[str, str]]:
         """检查同工具根目录是否有其他兄弟流程卡正在执行真实任务"""
         with self._lock:
             ctx = self._find_root_conflict_locked(tool)
@@ -210,7 +224,7 @@ class RunnerService:
             pass
 
     @staticmethod
-    def _compute_max_attempts(tool: ToolConfig) -> int:
+    def _compute_max_attempts(tool: ResolvedProcess) -> int:
         wd = tool.watchdog
         if not wd.enabled or wd.on_stuck_policy == OnStuckPolicy.IGNORE:
             return 1
@@ -218,7 +232,7 @@ class RunnerService:
 
     def try_reserve_tool(
         self,
-        tool: ToolConfig,
+        tool: ResolvedProcess,
         use_gui: bool = False,
         max_attempts: int = 1,
         trigger_source: str = "manual",
@@ -279,7 +293,7 @@ class RunnerService:
 
     def start_tool_async(
         self,
-        tool: ToolConfig,
+        tool: ResolvedProcess,
         override_args: str = "",
         use_gui: bool = False,
         trigger_source: str = "manual",
@@ -374,9 +388,9 @@ class RunnerService:
         with self._lock:
             ctx = self.active_contexts.get(tool_id)
 
-        tool = ctx.tool if ctx else config_manager.get_tool(tool_id)
+        tool = ctx.tool if ctx else config_manager.get_resolved_process(tool_id)
         if not tool:
-            return {"success": False, "error": f"未找到工具配置: {tool_id}"}
+            return {"success": False, "error": f"未找到流程配置: {tool_id}"}
 
         from gab.adapters.registry import adapter_registry
 
@@ -442,7 +456,7 @@ class RunnerService:
 
     def _record_start_failure(
         self,
-        tool: ToolConfig,
+        tool: ResolvedProcess,
         summary: str,
         cmd_display: str = "",
         record: Optional[TaskRunRecord] = None,
@@ -468,7 +482,7 @@ class RunnerService:
         tool.last_run_time = record.start_time
         tool.last_status = "error"
         config_manager.add_history_record(record)
-        config_manager.patch_tool_fields(tool.id, last_run_time=record.start_time, last_status="error")
+        config_manager.update_process_status(tool.id, "error", last_run_time=record.start_time)
         if log_prefix:
             self.emit_system_log(f"{log_prefix} {summary}", tool.id)
         self._handle_anomaly(
@@ -485,7 +499,7 @@ class RunnerService:
 
     def run_tool_sync(
         self,
-        tool: ToolConfig,
+        tool: ResolvedProcess,
         override_args: str = "",
         use_gui: bool = False,
         reserved_ctx: Optional[ActiveProcessContext] = None,
@@ -601,7 +615,7 @@ class RunnerService:
                     )
                     tool.last_status = "idle"
                     config_manager.add_history_record(rec)
-                    config_manager.patch_tool_fields(tool.id, last_status="idle")
+                    config_manager.update_process_status(tool.id, "idle")
                     self.emit_system_log(f"[{tool.name}] 在准备环境阶段已手动取消启动。", tool.id)
                     self.broadcast_event("status_change", {"tool_id": tool.id, "status": "idle", "record": rec.model_dump()})
                     return rec
@@ -748,7 +762,7 @@ class RunnerService:
 
     def _handle_anomaly(
         self,
-        tool: ToolConfig,
+        tool: ResolvedProcess,
         record: TaskRunRecord,
         anomaly_type: str,
         summary: str,
@@ -771,16 +785,16 @@ class RunnerService:
         self.broadcast_event("anomaly", report.model_dump())
         return report
 
-    def launch_tool_client(self, tool: ToolConfig, background: bool = False) -> Dict[str, Any]:
+    def launch_tool_client(self, tool: ResolvedProcess, background: bool = False) -> Dict[str, Any]:
         return launcher_launch_tool_client(tool, self, background=background)
 
-    def takeover_web_service(self, tool: ToolConfig, auto_start: bool = True) -> Dict[str, Any]:
+    def takeover_web_service(self, tool: ResolvedProcess, auto_start: bool = True) -> Dict[str, Any]:
         return web_takeover_service.takeover_web_service(tool, self, auto_start=auto_start)
 
-    def stop_web_service(self, tool: ToolConfig) -> Dict[str, Any]:
+    def stop_web_service(self, tool: ResolvedProcess) -> Dict[str, Any]:
         return web_takeover_service.stop_web_service(tool, self)
 
-    def takeover_tool_window(self, tool: ToolConfig, action: str = "focus", auto_start: bool = True) -> Dict[str, Any]:
+    def takeover_tool_window(self, tool: ResolvedProcess, action: str = "focus", auto_start: bool = True) -> Dict[str, Any]:
         from gab.services.window_manager import window_manager
 
         return window_manager.takeover_tool_window(tool, self, action=action, auto_start=auto_start)

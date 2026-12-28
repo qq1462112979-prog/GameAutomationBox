@@ -18,6 +18,12 @@ router = APIRouter()
 
 @router.post("/api/queues")
 def save_task_queue(queue: TaskQueueConfig):
+    for step in queue.steps:
+        if not config_manager.get_process(step.tool_id):
+            raise HTTPException(
+                status_code=400,
+                detail=f"步骤关联的流程预设不存在: {step.tool_id}",
+            )
     config_manager.upsert_queue(queue)
     return {"success": True, "queue": queue.model_dump()}
 
@@ -49,6 +55,16 @@ def stop_task_queue():
 
 @router.post("/api/schedules")
 def save_schedule_item(item: ScheduleItem):
+    if item.target_type == "tool" and not config_manager.get_process(item.target_id):
+        raise HTTPException(
+            status_code=400,
+            detail=f"定时计划关联的流程预设不存在: {item.target_id}",
+        )
+    if item.target_type == "queue" and config_manager.get_queue(item.target_id) is None:
+        raise HTTPException(
+            status_code=400,
+            detail=f"定时计划关联的队列不存在: {item.target_id}",
+        )
     saved_item = config_manager.upsert_schedule(item)
 
     if getattr(saved_item, "sync_to_windows", False) and saved_item.enabled:

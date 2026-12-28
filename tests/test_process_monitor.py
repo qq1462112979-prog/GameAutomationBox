@@ -253,6 +253,7 @@ class TestPhase1ProcessAndAdapterHardening(unittest.TestCase):
         self.assertNotIn("secretword", zzz.get_process_hints(tool_with_args))
 
         orig_tools = list(config_manager.config.tools)
+        orig_processes = list(config_manager.config.processes)
         client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
         try:
             with patch.object(config_manager, "save"):
@@ -260,12 +261,20 @@ class TestPhase1ProcessAndAdapterHardening(unittest.TestCase):
                     "/api/tools",
                     json={"id": "t_be_dw_test", "name": "BattleEd", "adapter_id": "maafgo_battle_editor"},
                 )
-            self.assertEqual(r.status_code, 200)
-            wd = r.json()["tool"]["watchdog"]
+                self.assertEqual(r.status_code, 200)
+                self.assertEqual(r.json()["tool"]["process_count"], 0)
+
+                r_proc = client.post(
+                    "/api/processes",
+                    json={"id": "p_be_dw_test", "tool_id": "t_be_dw_test", "name": "BattleEdFlow"},
+                )
+            self.assertEqual(r_proc.status_code, 200)
+            wd = r_proc.json()["process"]["watchdog"]
             self.assertEqual(wd["max_duration_minutes"], 480)
             self.assertEqual(wd["on_stuck_policy"], "ignore")
         finally:
             config_manager.config.tools = orig_tools
+            config_manager.config.processes = orig_processes
 
         maafgo = adapter_registry.get_adapter("maafgo")
         with tempfile.TemporaryDirectory() as tmp:
@@ -370,7 +379,7 @@ class TestProcessMonitorAdbCache(unittest.TestCase):
 
 class TestProcessMonitorClassification(unittest.TestCase):
     def test_emulator_and_game_names_not_overwritten_by_tool_or_adapter(self):
-        from gab.core.models import WatchdogConfig
+        from gab.core.models import ToolEntry
         from gab.services import process_monitor as pm_mod
         from gab.services.process_monitor import KNOWN_EMULATOR_EXES
 
@@ -395,28 +404,25 @@ class TestProcessMonitorClassification(unittest.TestCase):
             ),
         ]
         tools = [
-            ToolConfig(
+            ToolEntry(
                 id="t_maafgo",
                 game_id="game_fgo",
                 name="MaaFgo",
                 adapter_id="maafgo",
                 cli_exec_path=r"C:\Tools\MaaFgo\MaaFgo.exe",
-                watchdog=WatchdogConfig(game_process_names=["Ld9BoxHeadless.exe", "dnplayer.exe", "LegacyOnly.exe"]),
             ),
-            ToolConfig(
+            ToolEntry(
                 id="t_zzz",
                 game_id="game_zzz",
                 name="ZZZAuto",
                 adapter_id="zzzauto",
                 cli_exec_path=r"C:\Tools\ZZZ\OneDragon-Launcher.exe",
             ),
-            ToolConfig(
+            ToolEntry(
                 id="t_orphan",
                 game_id="",
-                game_name="旧游戏",
                 name="OrphanTool",
                 adapter_id="generic",
-                watchdog=WatchdogConfig(game_process_names=["OrphanGame.exe", "dnplayer.exe"]),
             ),
         ]
 
@@ -426,10 +432,9 @@ class TestProcessMonitorClassification(unittest.TestCase):
         self.assertEqual(targets["zenlesszonezero.exe"], "绝区零 游戏客户端")
         self.assertEqual(targets["customclient.exe"], "FGO 游戏客户端")
         self.assertNotIn("starrail.exe", targets)
-        # 已绑定 GameEntry 的工具，其废弃 watchdog.game_process_names 不应再污染目标表
         self.assertNotIn("legacyonly.exe", targets)
-        # 未绑定 GameEntry 的孤立工具仍保留向下兼容，且归类为游戏客户端而不覆盖已知模拟器
-        self.assertEqual(targets["orphangame.exe"], "旧游戏 游戏客户端")
+        # 未绑定 GameEntry 的孤立工具不得再读取任何遗留流程字段充当游戏进程
+        self.assertNotIn("orphangame.exe", targets)
         self.assertEqual(targets["bbchannel.exe"], "MaaFgo 关联进程")
 
     def test_record_process_item_routes_ld9box_and_custom_games_correctly(self):

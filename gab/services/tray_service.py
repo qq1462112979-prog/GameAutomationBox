@@ -200,13 +200,18 @@ class SystemTrayService:
         items.append({"kind": "submenu", "label": "定时计划", "children": sched_children})
 
         tool_children: List[Dict[str, Any]] = []
-        for t in [t for t in cfg.tools if t.enabled][:20]:
-            is_run = t.id in running_map and running_map[t.id].get("run_kind") != "service"
-            prefix = f"[{t.game_name}] " if t.game_name else ""
+        tools_by_id = {t.id: t for t in cfg.tools}
+        games_by_id = {g.id: g for g in cfg.games}
+        enabled_processes = [p for p in cfg.processes if p.enabled][:20]
+        for proc in enabled_processes:
+            is_run = proc.id in running_map and running_map[proc.id].get("run_kind") != "service"
+            owner = tools_by_id.get(proc.tool_id)
+            game = games_by_id.get(owner.game_id) if owner is not None else None
+            prefix = f"[{game.name}] " if game is not None and game.name else ""
             if is_run:
-                tool_children.append({"kind": "item", "label": f"停止: {prefix}{t.name}", "action": "stop_tool", "payload": t.id, "enabled": True})
+                tool_children.append({"kind": "item", "label": f"停止: {prefix}{proc.name}", "action": "stop_tool", "payload": proc.id, "enabled": True})
             else:
-                tool_children.append({"kind": "item", "label": f"运行: {prefix}{t.name}", "action": "run_tool", "payload": t.id, "enabled": True})
+                tool_children.append({"kind": "item", "label": f"运行: {prefix}{proc.name}", "action": "run_tool", "payload": proc.id, "enabled": True})
         if not tool_children:
             tool_children.append({"kind": "item", "label": "暂无已纳管脚本", "enabled": False})
         items.append({"kind": "submenu", "label": "快捷运行脚本", "children": tool_children})
@@ -311,7 +316,7 @@ class SystemTrayService:
             return res
 
         if action_id == "run_tool":
-            tool = config_manager.get_tool(str(payload or ""))
+            tool = config_manager.get_resolved_process(str(payload or ""))
             if not tool:
                 return {"success": False, "error": "未找到对应脚本"}
             res = runner_service.start_tool_async(

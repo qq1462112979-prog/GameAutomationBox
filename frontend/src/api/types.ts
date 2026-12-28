@@ -489,70 +489,175 @@ export interface CliInspectResult {
   raw_help?: string;
 }
 
-export interface ToolConfigSummary {
+export interface ToolProcessSummary {
   id: string;
   name: string;
-  game_id?: string;
-  game_name?: string;
-  adapter_id?: string;
-  execution_mode?: string;
-  effective_execution_mode?: string;
-  execution_mode_override?: ExecutionModeOverride;
-  use_gui_mode?: boolean;
-  takeover_mode?: string;
-  icon_key?: string;
-  args?: string;
-  root_dir?: string;
-  exec_path?: string;
-  cli_exec_path?: string;
-  cli_args?: string;
-  gui_exec_path?: string;
-  gui_args?: string;
-  web_ui_url?: string;
-  external_log_path?: string;
-  emulator_dir?: string;
-  emulator_index?: number | null;
-  emulator_index_override?: number | null;
-  auto_start_emulator?: boolean;
-  close_emulator_after?: boolean;
-  process_policy?: ProcessControlPolicy;
-  process_policy_override?: ProcessPolicyKey | "" | null;
-  policy_custom_config_override?: Record<string, unknown> | null;
-  window_control_override?: WindowControlConfig | null;
-  config_override_enabled?: boolean;
-  config_override_mode?: ConfigOverrideMode;
-  config_sequence_key?: string;
-  config_instance_id?: string;
-  task_overrides?: TaskOverrideItem[];
-  blackbox_profile?: Record<string, unknown> | null;
-  cli_presets?: ToolCliPreset[];
-  cli_options?: ToolCliOption[];
-  supported_modes?: string[];
-  blackbox_profile_files?: string[];
-  watchdog?: Partial<WatchdogConfig>;
-  update?: Partial<ToolUpdateConfig>;
-  enabled?: boolean;
-  require_admin?: boolean;
-  notes?: string;
-  last_run_time?: string | null;
-  last_status?: string;
+  enabled: boolean;
+  execution_mode_override: ExecutionModeOverride;
+  last_status: string;
+  last_run_time: string | null;
+  has_policy_override: boolean;
+  has_window_override: boolean;
 }
 
-export type ToolConfig = ToolConfigSummary;
+/** Tool entity (工具本体) — stored in `config.tools`; never carries process-only fields. */
+export interface ToolEntry {
+  id: string;
+  game_id: string;
+  name: string;
+  adapter_id: string;
+  root_dir: string;
+  cli_exec_path: string;
+  gui_exec_path: string;
+  web_ui_url: string;
+  require_admin: boolean;
+  update: ToolUpdateConfig;
+  notes: string;
+  is_in_tools_dir?: boolean;
+  process_ids?: string[];
+  process_count?: number;
+  processes?: ToolProcessSummary[];
+}
 
-export interface SaveGameResponse {
-  success: boolean;
-  game?: GameEntry;
+/** Process preset (流程预设) — stored in `config.processes`, always belongs to a ToolEntry. */
+export interface ProcessConfig {
+  id: string;
+  tool_id: string;
+  name: string;
+  enabled: boolean;
+  execution_mode_override: ExecutionModeOverride;
+  effective_execution_mode?: string;
+  cli_args: string;
+  gui_args: string;
+  external_log_path: string;
+  emulator_index_override: number | null;
+  process_policy_override: ProcessPolicyKey | "" | null;
+  policy_custom_config_override: Record<string, unknown> | null;
+  window_control_override: WindowControlConfig | null;
+  config_override_enabled: boolean;
+  config_override_mode: ConfigOverrideMode;
+  config_sequence_key: string;
+  config_instance_id: string;
+  task_overrides: TaskOverrideItem[];
+  blackbox_profile_files: Array<Record<string, unknown>>;
+  watchdog: WatchdogConfig;
+  notes: string;
+  last_run_time: string | null;
+  last_status: string;
+}
+
+/** Runtime-combined view of a ProcessConfig + its parent ToolEntry (+ optional GameEntry). */
+export interface ResolvedProcess extends ProcessConfig {
+  tool_name: string;
+  game_id: string;
+  game_name: string;
+  adapter_id: string;
+  root_dir: string;
+  cli_exec_path: string;
+  gui_exec_path: string;
+  web_ui_url: string;
+  require_admin: boolean;
+  update: ToolUpdateConfig;
+}
+
+export function resolveProcessView(
+  process: ProcessConfig,
+  tool?: ToolEntry | null,
+  game?: GameEntry | null
+): ResolvedProcess {
+  const update: ToolUpdateConfig = tool?.update ?? {
+    method: "github_release",
+    github_repo: "",
+    builtin_updater_cmd: "",
+    branch: "main",
+    current_version: "未知",
+    latest_version: "未知",
+    last_check_time: null,
+  };
+  return {
+    ...process,
+    tool_name: tool?.name ?? "",
+    game_id: tool?.game_id ?? "",
+    game_name: game?.name ?? "",
+    adapter_id: tool?.adapter_id || "generic",
+    root_dir: tool?.root_dir ?? "",
+    cli_exec_path: tool?.cli_exec_path ?? "",
+    gui_exec_path: tool?.gui_exec_path ?? "",
+    web_ui_url: tool?.web_ui_url ?? "",
+    require_admin: Boolean(tool?.require_admin),
+    update,
+  };
 }
 
 export interface SaveToolResponse {
   success: boolean;
-  tool?: ToolConfig & { effective_execution_mode?: string };
+  tool?: ToolEntry;
   error?: string;
 }
 
-export interface SaveToolBlackboxProfileResponse extends SaveToolResponse {
+export interface ToolsListResponse {
+  success: boolean;
+  tools: ToolEntry[];
+  count: number;
+}
+
+export interface DeleteToolResponse {
+  success: boolean;
+  deleted_tool_id?: string;
+  deleted_tool_ids?: string[];
+  deleted_process_ids?: string[];
+  deleted_count?: number;
+  removed_queue_steps?: number;
+  removed_schedules?: number;
+  error?: string;
+}
+
+export interface SaveProcessResponse {
+  success: boolean;
+  process?: ProcessConfig;
+  error?: string;
+}
+
+export interface ProcessesListResponse {
+  success: boolean;
+  processes: ProcessConfig[];
+  count: number;
+}
+
+export interface DeleteProcessResponse {
+  success: boolean;
+  deleted_process_id?: string;
+  deleted_process_ids?: string[];
+  removed_queue_steps?: number;
+  removed_schedules?: number;
+  error?: string;
+}
+
+export interface ProcessConfigPreset {
+  config_override_enabled: boolean;
+  config_override_mode: ConfigOverrideMode;
+  config_sequence_key: string;
+  config_instance_id: string;
+  task_overrides: TaskOverrideItem[];
+  blackbox_profile_files: Array<Record<string, unknown>>;
+  cli_args: string;
+  gui_args: string;
+}
+
+export interface ProcessConfigPresetResponse {
+  success: boolean;
+  process?: ProcessConfig;
+  config_preset?: ProcessConfigPreset;
+  error?: string;
+}
+
+export interface SaveToolBlackboxProfileResponse extends SaveProcessResponse {
   blackbox_status?: ConfigSchemaBlackboxStatus[];
+}
+
+export interface SaveGameResponse {
+  success: boolean;
+  game?: GameEntry;
 }
 
 export interface DeleteGameResponse {
@@ -794,6 +899,8 @@ export interface ConfigSchemaTaskSequence {
   instance_label?: string;
   cli_instance_hint?: string;
   source_path?: string;
+  index_path?: string;
+  label_source_paths?: string[];
   format?: string;
   tasks?: ConfigSchemaTask[];
   available_sequences?: Array<{ key: string; label: string }>;
@@ -828,6 +935,7 @@ export interface ToolConfigFileResponse {
   label?: string;
   path?: string;
   format?: string;
+  size_bytes?: number;
   content?: unknown;
   raw_text?: string;
 }
@@ -892,75 +1000,6 @@ export interface ToolUpdateExecuteResponse {
   message?: string;
   error?: string;
 }
-
-export interface ManagedToolProcessSummary {
-  id: string;
-  name: string;
-  enabled: boolean;
-  execution_mode_override: ExecutionModeOverride;
-  last_status: string;
-  last_run_time: string | null;
-  has_policy_override: boolean;
-  has_window_override: boolean;
-}
-
-export interface ManagedToolUnit {
-  group_key: string;
-  game_id: string;
-  display_name: string;
-  adapter_id: string;
-  root_dir: string;
-  is_in_tools_dir: boolean;
-  cli_exec_path: string;
-  gui_exec_path: string;
-  web_ui_url: string;
-  require_admin: boolean;
-  update: ToolUpdateConfig;
-  representative_tool_id: string;
-  process_ids: string[];
-  process_count: number;
-  processes: ManagedToolProcessSummary[];
-}
-
-export interface ManagedToolsListResponse {
-  success: boolean;
-  tools: ManagedToolUnit[];
-  managed_tools: ManagedToolUnit[];
-  count: number;
-}
-
-export interface ManagedToolSavePayload {
-  representative_tool_id: string;
-  adapter_id?: string | null;
-  root_dir?: string | null;
-  cli_exec_path?: string | null;
-  gui_exec_path?: string | null;
-  web_ui_url?: string | null;
-  require_admin?: boolean | null;
-  update?: ToolUpdateConfig | null;
-}
-
-export interface ManagedToolSaveResponse {
-  success: boolean;
-  synced_tool_ids: string[];
-  root_dir: string;
-  tool_unit: ManagedToolUnit | null;
-}
-
-export interface ManagedToolDeleteResponse {
-  success: boolean;
-  deleted_tool_ids: string[];
-  deleted_count: number;
-  removed_queue_steps: number;
-  removed_schedules: number;
-  error?: string;
-}
-
-export interface ManagedToolUpdateCheckResponse extends ToolUpdateCheckResponse {
-  synced_tool_ids: string[];
-}
-
-export type ManagedToolUpdateExecuteResponse = ToolUpdateExecuteResponse;
 
 export interface ToolLaunchGuiResponse {
   success: boolean;
@@ -1096,7 +1135,7 @@ export interface LocalDiscoveryImportError {
 
 export interface LocalDiscoveryImportResponse {
   success: boolean;
-  imported: ToolConfig[];
+  imported: ToolEntry[];
   imported_count: number;
   errors: LocalDiscoveryImportError[];
   summary: LocalDiscoverySummary;
@@ -1332,40 +1371,8 @@ export interface AdapterTestResponse {
 
 export interface AppConfigSummary {
   games?: GameEntry[];
-  tools?: Array<{
-    id: string;
-    name: string;
-    game_id?: string;
-    game_name?: string;
-    adapter_id?: string;
-    execution_mode?: string;
-    effective_execution_mode?: string;
-    execution_mode_override?: ExecutionModeOverride;
-    use_gui_mode?: boolean;
-    takeover_mode?: string;
-    icon_key?: string;
-    args?: string;
-    root_dir?: string;
-    exec_path?: string;
-    cli_exec_path?: string;
-    cli_args?: string;
-    gui_exec_path?: string;
-    gui_args?: string;
-    web_ui_url?: string;
-    last_status?: string;
-    emulator_dir?: string;
-    emulator_index?: number | null;
-    task_overrides?: Array<Record<string, unknown>>;
-    blackbox_profile?: Record<string, unknown> | null;
-    cli_presets?: Array<{
-      name?: string;
-      label?: string;
-      args?: string;
-      desc?: string;
-      description?: string;
-    }>;
-    supported_modes?: string[];
-  }>;
+  tools?: ToolEntry[];
+  processes?: ProcessConfig[];
   queues?: Array<Partial<TaskQueueConfig> & Pick<TaskQueueConfig, "id" | "name">>;
   schedules?: Array<{ id: string; name: string; enabled?: boolean }>;
   remote?: { enabled?: boolean; require_pin?: boolean };

@@ -338,7 +338,7 @@ function AppShell() {
 
       <div
         id="optical-viewport"
-        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pt-12"
       >
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden lg:flex-row">
           <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -346,14 +346,23 @@ function AppShell() {
               ref={mainRef}
               className="gab-workspace-main gab-scroll-thin gab-scroll-stable min-h-0 min-w-0 flex-1 overflow-x-clip overflow-y-auto lg:h-full"
             >
-              <ShutdownBanner />
+              <div className="gab-view-container shrink-0">
+                <ShutdownBanner />
+              </div>
             <OpticalSlideView
               activeKey={activeTab}
               order={["dashboard", "tools", "webui", "settings"]}
               className="min-w-0"
               paneClassName="min-w-0"
             >
-              <div className="min-w-0" data-active-view={activeTab}>
+              <div
+                className={
+                  activeTab === "webui"
+                    ? "min-w-0 w-full"
+                    : "gab-view-container min-w-0"
+                }
+                data-active-view={activeTab}
+              >
                 {activeTab === "dashboard" ? (
                   <DashboardView
                     onOpenHistoryLog={handleOpenHistoryLog}
@@ -371,8 +380,9 @@ function AppShell() {
             </main>
             <ScrollEdgeFade
               targetRef={mainRef}
-              topHeight={84}
-              bottomHeight={48}
+              topHeight={40}
+              bottomHeight={40}
+              rightInset={8}
             />
           </div>
 

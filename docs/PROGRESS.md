@@ -1,21 +1,21 @@
 # GAB 迭代进展与工程红线看板 (PROGRESS)
 
-> 当前版本基线：`v0.7.3`（2026-12-22）。本文件为滚动状态板，详细变更见 [`CHANGELOG.md`](../CHANGELOG.md)，产品边界见 [`PRD.md`](./PRD.md)。
+> 当前版本基线：`v1.1.0`（2026-12-28）。本文件为滚动状态板，详细变更见 [`CHANGELOG.md`](../CHANGELOG.md)，产品边界见 [`PRD.md`](./PRD.md)。
 
-## 1. 当前交付状态（v0.7.3）
+## 1. 当前交付状态（v1.1.0）
 
 | 领域 | 状态 | 说明 |
 | :--- | :--- | :--- |
 | 声明式适配器体系 | 已稳定 | 7 大契约维度、YAML 覆盖层、目录探测草稿与 CLI 参数实测核实红线 |
-| 两级模型与非破坏性沙盒 | 已稳定 | `GameEntry -> ToolConfig`、`task_overrides` 快照覆写与 `finally` 还原、同目录互斥锁 |
-| Watchdog 闭环 | 已稳定 | `Monitor -> Judge -> Action`，stdout 完整闭环，外部日志选填 |
+| 三层模型与非破坏性沙盒 | 已稳定 | `schema_version=2` 一等公民解耦（`GameEntry -> ToolEntry -> ProcessConfig`）、0 流程工具保存、单向采集 + 运行时快照覆写与 `finally` 无损还原、同目录并发互斥 |
+| Watchdog 闭环 | 已稳定 | `Monitor -> Judge -> Action`，stdout 完整闭环，外部日志选填，精简默认项折叠与一键恢复默认 |
 | 多周期定时调度 | 已稳定 | `daily` / `weekly` / `interval` / `monthly` / `once`，同步 Windows 任务计划 `\GAB` 目录 |
-| PC / 模拟器窗口控制 | 已稳定 | 引擎指纹与窗口参数注入、多品牌模拟器驱动与冷启动分辨率同步 |
+| PC / 模拟器窗口控制 | 已稳定 | 引擎指纹与窗口参数注入、多品牌模拟器驱动与冷启动分辨率同步；仅自动化流程生效（手动启动游戏不干预）；统一 `ResolutionInput` 分段控件 |
 | 系统托盘与远程 PWA | 已稳定 | 托盘保活、配对码/口令鉴权、`/m` 移动端与二维码配对 |
 | 版本根启动器与自更新 | 已稳定 | `versions/vX.Y.Z/` + `current.txt` 无锁切换、校验摘要、旧版本自动清理 |
 | 本地 `tools/` 发现导入 | 已稳定 | 启动摘要探测、批量导入弹窗重做、便携相对路径规范化 |
 | 开源仓库与文档卫生 | 已稳定 | 根目录文档白名单、LICENSE、个人路径禁令与 `audit_repo.py` 自动守卫 |
-| 新前端重构（Frontend Refactor） | 已完成 | `frontend/`（Vercel × Optical Lens v3.0）默认接管 `/` 与 `/m`；旧 `gab/web/` 仅作 `/legacy` 应急回退；详见第 2 节里程碑 |
+| 新前端控制台（Optical Lens v3.0） | 已完成 | `frontend/` 默认接管 `/` 与 `/m`；三轨 CJK 典雅排印、单流瀑布 + 左侧 `VerticalAnchorNav`、统一弹层玻璃与静默无闪烁保存；旧 `gab/web/` 仅作 `/legacy` 应急回退 |
 
 ## 2. 前端重构里程碑（Frontend Refactor，已完成）
 

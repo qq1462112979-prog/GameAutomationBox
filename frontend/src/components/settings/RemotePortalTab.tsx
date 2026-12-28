@@ -39,11 +39,13 @@ import { configStore, runtimeStore } from "../../store/index.js";
 import { AutoSaveStatusIndicator } from "../tools/AutoSaveStatus.js";
 import { useConfirm, useToast } from "../overlay/index.js";
 import {
-  Field,
+  InlinePairGrid,
+  InlineSettingRow,
+  InlineSwitchField,
   SectionGroup,
-  SwitchRow,
   describeError,
   openExternalUrl,
+  type SettingPresetOption,
 } from "../ui/FormPrimitives.js";
 import { GabBadge, GabButton, OpticalInput } from "../ui/index.js";
 
@@ -53,6 +55,12 @@ import { GabBadge, GabButton, OpticalInput } from "../ui/index.js";
  * - Properly handles TTL expiry (no bogus `0s` badge when TTL is absent or expired).
  * - Immediately synchronizes `configStore` and `runtimeStore` after mutations/logout.
  */
+const REMOTE_TTL_PRESETS: readonly SettingPresetOption[] = [
+  { value: 24, label: "24h" },
+  { value: 168, label: "7天" },
+  { value: 720, label: "30天" },
+];
+
 export function RemotePortalTab() {
   const confirm = useConfirm();
   const toast = useToast();
@@ -223,16 +231,15 @@ export function RemotePortalTab() {
     endpoints[0] ??
     null;
 
-  const hasUnsavedChanges = useMemo(() => {
-    if (!info) return false;
-    return (
-      enabled !== Boolean(info.enabled) ||
-      requirePin !== Boolean(info.require_pin) ||
-      pinCode.trim() !== (info.pin_code ?? "").trim() ||
-      ttlDraft.trim() !== String(info.token_ttl_hours ?? 168) ||
-      customUrl.trim() !== (info.custom_remote_url ?? "").trim()
-    );
-  }, [customUrl, enabled, info, pinCode, requirePin, ttlDraft]);
+  const pinValidationError = useMemo(() => {
+    const trimmed = pinCode.trim();
+    if (trimmed && (trimmed.length < 4 || trimmed.length > 16)) {
+      return "访问 PIN 码需 4–16 位字符，补全后将自动保存";
+    }
+    return null;
+  }, [pinCode]);
+
+  const remoteOpSeqRef = useRef(0);
 
   const listenAddress = info
     ? `${info.runtime_listen_host ?? "—"}:${info.runtime_port ?? "—"}`
@@ -330,6 +337,8 @@ export function RemotePortalTab() {
   const {
     schedule: scheduleRemoteSave,
     flush: flushRemoteSave,
+    cancel: cancelRemoteSave,
+    clearStatus: clearRemoteSaveStatus,
     status: saveStatus,
     errorMessage: saveError,
   } = useAutoSave<{
@@ -340,6 +349,7 @@ export function RemotePortalTab() {
     customUrl: string;
   }>({
     save: async (values) => {
+      const opSeq = ++remoteOpSeqRef.current;
       const parsedTtl = Number.parseInt(values.ttlDraft.trim(), 10);
       const ttl = Number.isFinite(parsedTtl)
         ? Math.min(8760, Math.max(1, parsedTtl))
@@ -355,6 +365,7 @@ export function RemotePortalTab() {
       if (res.success === false) {
         throw new Error(res.error || "后端返回失败");
       }
+      if (opSeq !== remoteOpSeqRef.current) return;
       const currentInfo = infoRef.current;
       const merged: RemoteInfoResponse = currentInfo
         ? { ...currentInfo, ...res }
@@ -363,6 +374,7 @@ export function RemotePortalTab() {
       await configStore.refreshConfig().catch(() => null);
     },
     debounceMs: 450,
+    rollbackOnValidationError: false,
     validate: (values) => {
       const pin = values.pinCode.trim();
       if (pin && (pin.length < 4 || pin.length > 16)) {
@@ -431,6 +443,9 @@ export function RemotePortalTab() {
 
   const handleGeneratePin = useCallback(async () => {
     if (!isLocal || generatingPin) return;
+    cancelRemoteSave();
+    clearRemoteSaveStatus();
+    const opSeq = ++remoteOpSeqRef.current;
     setGeneratingPin(true);
     try {
       const res = await generateRemotePin();
@@ -442,7 +457,11 @@ export function RemotePortalTab() {
         });
         return;
       }
-      const merged: RemoteInfoResponse = info ? { ...info, ...res } : res;
+      if (opSeq !== remoteOpSeqRef.current) return;
+      const currentInfo = infoRef.current;
+      const merged: RemoteInfoResponse = currentInfo
+        ? { ...currentInfo, ...res }
+        : res;
       infoRef.current = merged;
       setInfo(merged);
       runtimeStore.setRemoteStatus(merged);
@@ -464,7 +483,7 @@ export function RemotePortalTab() {
     } finally {
       setGeneratingPin(false);
     }
-  }, [generatingPin, info, isLocal, toast]);
+  }, [cancelRemoteSave, clearRemoteSaveStatus, generatingPin, isLocal, toast]);
 
   const handleAllowFirewall = useCallback(async () => {
     if (!isLocal || allowingFirewall) return;
@@ -619,10 +638,13 @@ export function RemotePortalTab() {
   }, [info?.runtime_port, toast]);
 
   return (
-    <div className="flex flex-col gap-8" data-testid="remote-portal-tab">
+    <div
+      className="optical-section-scope flex flex-col gap-8"
+      data-testid="remote-portal-tab"
+    >
       {/* Top status overview */}
       <SectionGroup
-        index="01"
+        indexed
         title="远程访问与移动端配对"
         actions={
           <GabButton
@@ -753,91 +775,102 @@ export function RemotePortalTab() {
 
       {/* Configuration section */}
       <SectionGroup
-        index="02"
+        indexed
         title="远程访问与 PIN 安全配置"
         divider
         actions={
           !isLocal ? (
             <GabBadge size="sm">仅本机可编辑</GabBadge>
-          ) : hasUnsavedChanges ? (
-            <GabBadge size="sm" tone="warning">
-              有未保存修改
-            </GabBadge>
-          ) : undefined
+          ) : (
+            <AutoSaveStatusIndicator
+              status={saveStatus}
+              errorMessage={saveError}
+            />
+          )
         }
-        bodyClassName="space-y-3"
+        bodyClassName="space-y-4"
       >
-          <SectionGroup surface="surface-1">
-            <div className="divide-y divide-divider">
-              <SwitchRow
-                label="启用局域网 / 远程控制台监听"
-                checked={enabled}
-                disabled={!isLocal}
-                onChange={(next) => commitFields({ enabled: next }, true)}
-              />
-              <SwitchRow
-                label="强制访问 PIN 码鉴权"
-                checked={requirePin}
-                disabled={!isLocal}
-                onChange={(next) => commitFields({ requirePin: next }, true)}
-              />
-            </div>
-          </SectionGroup>
+        <InlinePairGrid density="relaxed">
+          <InlineSwitchField
+            label="启用局域网 / 远程控制台监听"
+            description="允许局域网或穿透设备访问（切换需重启后端）"
+            checked={enabled}
+            disabled={!isLocal}
+            onChange={(next) => commitFields({ enabled: next }, true)}
+          />
 
-          <SectionGroup surface="surface-1">
-            <Field label="访问 PIN 码" htmlFor={pinInputId}>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex min-w-[200px] max-w-sm flex-1 items-center gap-1.5">
-                  <OpticalInput
-                    id={pinInputId}
-                    type={showPin ? "text" : "password"}
-                    surface="z3"
-                    value={pinCode}
-                    onChange={(event) =>
-                      commitFields({ pinCode: event.target.value })
-                    }
-                    disabled={!isLocal}
-                    autoComplete="off"
-                    spellCheck={false}
-                    placeholder="请输入或随机生成 PIN"
-                    wrapperClassName="min-w-0 flex-1"
-                    className="optical-tabular font-mono text-xs tracking-[0.15em] placeholder:font-sans placeholder:tracking-normal"
-                  />
-                  <GabButton
-                    variant="ghost"
-                    size="md"
-                    iconOnly
-                    aria-label={showPin ? "隐藏 PIN 码" : "显示 PIN 码"}
-                    title={showPin ? "隐藏 PIN 码" : "显示 PIN 码"}
-                    onClick={() => setShowPin((prev) => !prev)}
-                    disabled={!isLocal}
-                  >
-                    {showPin ? (
-                      <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-                    ) : (
-                      <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                    )}
-                  </GabButton>
-                  <GabButton
-                    variant="ghost"
-                    size="md"
-                    iconOnly
-                    aria-label="复制 PIN 码"
-                    title="复制 PIN 码"
-                    onClick={() => void handleCopy("pin", pinCode, "PIN 码")}
-                    disabled={!pinCode}
-                  >
-                    {copiedKey === "pin" ? (
-                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                    )}
-                  </GabButton>
-                </div>
+          <InlineSwitchField
+            label="强制访问 PIN 码鉴权"
+            description="非本机回环请求访问控制台或移动端必须验证 PIN"
+            checked={requirePin}
+            disabled={!isLocal}
+            onChange={(next) => commitFields({ requirePin: next }, true)}
+          />
 
+          <InlineSettingRow
+            label="访问 PIN 码"
+            description={
+              pinValidationError ? (
+                <span className="text-status-warning" role="status">
+                  {pinValidationError}
+                </span>
+              ) : (
+                "用于局域网及移动端 PWA 登录校验"
+              )
+            }
+            htmlFor={pinInputId}
+            disabled={!isLocal}
+            className="md:col-span-2"
+            control={
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                <OpticalInput
+                  id={pinInputId}
+                  type={showPin ? "text" : "password"}
+                  surface="z2"
+                  value={pinCode}
+                  onChange={(event) =>
+                    commitFields({ pinCode: event.target.value })
+                  }
+                  disabled={!isLocal}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="请输入或随机生成 PIN"
+                  wrapperClassName="w-40 sm:w-44"
+                  className="optical-tabular font-mono text-xs tracking-[0.15em] placeholder:font-sans placeholder:tracking-normal"
+                />
+                <GabButton
+                  variant="ghost"
+                  size="md"
+                  iconOnly
+                  aria-label={showPin ? "隐藏 PIN 码" : "显示 PIN 码"}
+                  title={showPin ? "隐藏 PIN 码" : "显示 PIN 码"}
+                  onClick={() => setShowPin((prev) => !prev)}
+                  disabled={!isLocal}
+                >
+                  {showPin ? (
+                    <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                </GabButton>
+                <GabButton
+                  variant="ghost"
+                  size="md"
+                  iconOnly
+                  aria-label="复制 PIN 码"
+                  title="复制 PIN 码"
+                  onClick={() => void handleCopy("pin", pinCode, "PIN 码")}
+                  disabled={!pinCode}
+                >
+                  {copiedKey === "pin" ? (
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                </GabButton>
                 <GabButton
                   variant="tonal"
-                  size="md"
+                  size="sm"
                   onClick={() => void handleGeneratePin()}
                   disabled={!isLocal || generatingPin}
                 >
@@ -846,15 +879,43 @@ export function RemotePortalTab() {
                   ) : (
                     <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                   )}
-                  随机生成 6 位 PIN
+                  随机生成
                 </GabButton>
               </div>
-            </Field>
-          </SectionGroup>
+            }
+          />
 
-          <SectionGroup surface="surface-1">
-            <div className="grid max-w-lg grid-cols-1 gap-3 sm:grid-cols-2">
-              <Field label="令牌有效期（小时）" htmlFor={ttlInputId}>
+          <InlineSettingRow
+            label="令牌有效期"
+            description="移动端配对或 PIN 登录后的凭据有效时长（1–8760 小时）"
+            htmlFor={ttlInputId}
+            disabled={!isLocal}
+            className="md:col-span-2"
+            control={
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                <div className="flex items-center gap-1">
+                  {REMOTE_TTL_PRESETS.map((preset) => {
+                    const active = Number(ttlDraft) === preset.value;
+                    return (
+                      <button
+                        key={preset.value}
+                        type="button"
+                        disabled={!isLocal}
+                        onClick={() =>
+                          commitFields({ ttlDraft: String(preset.value) }, true)
+                        }
+                        className={[
+                          "h-7 rounded-full px-2.5 gab-type-code transition-colors cursor-pointer disabled:cursor-not-allowed",
+                          active
+                            ? "bg-surface-3 font-medium text-ink-primary"
+                            : "text-ink-muted hover:bg-surface-2 hover:text-ink-secondary",
+                        ].join(" ")}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
                 <OpticalInput
                   id={ttlInputId}
                   type="number"
@@ -868,38 +929,48 @@ export function RemotePortalTab() {
                     commitFields({ ttlDraft: event.target.value })
                   }
                   disabled={!isLocal}
-                  className="optical-tabular font-mono text-xs"
+                  wrapperClassName="w-24 shrink-0"
+                  className="optical-tabular text-right font-mono text-xs"
                 />
-              </Field>
+                <span className="gab-type-meta shrink-0">小时</span>
+              </div>
+            }
+          />
 
-              <Field label="自定义远程地址（选填）" htmlFor={customUrlInputId}>
-                <OpticalInput
-                  id={customUrlInputId}
-                  type="text"
-                  surface="z2"
-                  value={customUrl}
-                  onChange={(event) =>
-                    commitFields({ customUrl: event.target.value })
-                  }
-                  disabled={!isLocal}
-                  placeholder="https://gab.example.com"
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="font-mono text-xs"
-                />
-              </Field>
-            </div>
-          </SectionGroup>
+          <InlineSettingRow
+            label="自定义远程地址"
+            description="使用反代域名、Tailscale 或公网端口映射时填写（选填）"
+            htmlFor={customUrlInputId}
+            disabled={!isLocal}
+            className="md:col-span-2"
+            control={
+              <OpticalInput
+                id={customUrlInputId}
+                type="text"
+                surface="z2"
+                value={customUrl}
+                onChange={(event) =>
+                  commitFields({ customUrl: event.target.value })
+                }
+                disabled={!isLocal}
+                placeholder="https://gab.example.com"
+                autoComplete="off"
+                spellCheck={false}
+                wrapperClassName="w-56 sm:w-72"
+                className="font-mono text-xs"
+              />
+            }
+          />
+        </InlinePairGrid>
 
-          <div className="gab-panel flex flex-wrap items-center gap-2 p-4">
-            <AutoSaveStatusIndicator
-              status={saveStatus}
-              errorMessage={saveError}
-            />
-
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <span className="gab-type-desc">
+            所有开关与参数修改自动保存；切换监听模式后需重启后端生效
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
             {isLocal ? (
               <GabButton
-                size="md"
+                size="sm"
                 variant="secondary"
                 onClick={() => void handleAllowFirewall()}
                 disabled={allowingFirewall}
@@ -914,7 +985,7 @@ export function RemotePortalTab() {
             ) : null}
 
             <GabButton
-              size="md"
+              size="sm"
               variant="secondary"
               onClick={() => void handleRequestRestart(false)}
               disabled={!isLocal || restarting}
@@ -931,21 +1002,32 @@ export function RemotePortalTab() {
                 : "重启后端服务"}
             </GabButton>
           </div>
+        </div>
       </SectionGroup>
 
       {/* Mobile PWA pairing & QR card */}
       <SectionGroup
-        index="03"
+        indexed
         title="移动端 PWA 扫码配对"
         divider
-        bodyClassName="space-y-3"
+        bodyClassName="space-y-4"
       >
-          <SectionGroup surface="surface-1">
-            <p className="text-[11px] font-medium text-ink-muted">
-              配对目标接入地址
-            </p>
-            {endpointOptions.length > 0 ? (
-              <>
+        <div className="space-y-3">
+          <InlineSettingRow
+            label="配对目标接入地址"
+            description={
+              selectedEndpoint ? (
+                <span className="font-mono text-[11px]">
+                  {selectedEndpoint.mobile_url}
+                </span>
+              ) : loading ? (
+                "正在探测可用接入地址…"
+              ) : (
+                "暂无可用的接入地址"
+              )
+            }
+            control={
+              endpointOptions.length > 0 ? (
                 <OpticalSelect
                   options={endpointOptions}
                   value={selectedEndpointId}
@@ -953,155 +1035,138 @@ export function RemotePortalTab() {
                   ariaLabel="配对目标接入地址"
                   placeholder="请选择接入地址"
                   size="md"
-                  className="mt-1.5 w-full max-w-md"
+                  className="w-full sm:w-72"
                   triggerClassName="w-full"
                 />
-                {selectedEndpoint ? (
-                  <div className="mt-2 grid grid-cols-1 gap-1 font-mono text-[10px] leading-4 text-ink-muted sm:grid-cols-2">
-                    <p className="break-all">
-                      <span className="text-ink-muted">接入地址</span>{" "}
-                      <span className="text-ink-secondary">
-                        {selectedEndpoint.base_url}
-                      </span>
-                    </p>
-                    <p className="break-all">
-                      <span className="text-ink-muted">移动端地址</span>{" "}
-                      <span className="text-ink-secondary">
-                        {selectedEndpoint.mobile_url}
-                      </span>
-                    </p>
-                  </div>
-                ) : null}
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <GabButton
-                    variant="tonal"
-                    size="md"
-                    onClick={() => void handleCopyMobileUrl()}
-                    disabled={!mobileTargetUrl}
-                  >
-                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                    复制移动访问地址
-                  </GabButton>
-                  <GabButton
-                    variant="ghost"
-                    size="md"
-                    onClick={() => void handlePreviewMobile()}
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                    本机预览移动端 (/m)
-                  </GabButton>
-                </div>
-              </>
-            ) : (
-              <p className="mt-1.5 text-xs text-ink-muted">
-                {loading ? "正在探测可用接入地址…" : "暂无可用的接入地址"}
-              </p>
-            )}
-          </SectionGroup>
+              ) : null
+            }
+          />
 
-          <SectionGroup surface="surface-1">
-            <SwitchRow
-              label="附带 5 分钟一次性免输 PIN 配对码"
-              checked={withPairingCode}
-              disabled={!isLocal}
-              onChange={setWithPairingCode}
-            />
+          <InlineSwitchField
+            label="附带 5 分钟一次性免输 PIN 配对码"
+            description="扫码后自动完成首登授权，无需在手机端手动输入 PIN 码"
+            checked={withPairingCode}
+            disabled={!isLocal}
+            onChange={setWithPairingCode}
+          />
 
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <GabButton
-                variant="primary"
-                size="md"
-                onClick={() => void handleGenerateQr()}
-                disabled={qrBusy || !selectedEndpoint}
-              >
-                {qrBusy ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                {qrBusy ? "生成中…" : "生成配对二维码"}
-              </GabButton>
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <GabButton
+              variant="primary"
+              size="md"
+              onClick={() => void handleGenerateQr()}
+              disabled={qrBusy || !selectedEndpoint}
+            >
+              {qrBusy ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              {qrBusy ? "生成中…" : "生成配对二维码"}
+            </GabButton>
 
-              {qrError ? (
-                <p
-                  className="min-w-0 text-[11px] leading-4 text-status-danger"
-                  role="alert"
+            {endpointOptions.length > 0 ? (
+              <>
+                <GabButton
+                  variant="tonal"
+                  size="md"
+                  onClick={() => void handleCopyMobileUrl()}
+                  disabled={!mobileTargetUrl}
                 >
-                  {qrError}
-                </p>
-              ) : null}
-            </div>
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  复制移动访问地址
+                </GabButton>
+                <GabButton
+                  variant="ghost"
+                  size="md"
+                  onClick={() => void handlePreviewMobile()}
+                >
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  本机预览移动端 (/m)
+                </GabButton>
+              </>
+            ) : null}
 
-            <OpticalCollapse open={Boolean(qrResult)}>
-              <div className="pt-3">
-                {qrResult ? (
-                  <div className="flex flex-col gap-4 pt-2 sm:flex-row sm:items-start">
-                    {qrSrc ? (
-                      <div className="inline-flex shrink-0 rounded-opt-md bg-white p-3">
-                        <img
-                          src={qrSrc}
-                          alt="移动端配对二维码"
-                          width={220}
-                          height={220}
-                          className="block h-[220px] w-[220px] max-w-full"
-                        />
-                      </div>
-                    ) : null}
-                    <div className="min-w-0 flex-1 rounded-opt-md bg-surface-3 p-4">
-                      <p className="text-[11px] font-medium text-ink-secondary">
-                        配对链接
+            {qrError ? (
+              <p
+                className="min-w-0 text-[11px] leading-4 text-status-danger"
+                role="alert"
+              >
+                {qrError}
+              </p>
+            ) : null}
+          </div>
+
+          <OpticalCollapse open={Boolean(qrResult)}>
+            <div className="pt-2">
+              {qrResult ? (
+                <div className="flex flex-col gap-4 pt-2 sm:flex-row sm:items-start">
+                  {qrSrc ? (
+                    <div className="inline-flex shrink-0 rounded-opt-md bg-white p-3">
+                      <img
+                        src={qrSrc}
+                        alt="移动端配对二维码"
+                        width={220}
+                        height={220}
+                        className="block h-[220px] w-[220px] max-w-full"
+                      />
+                    </div>
+                  ) : null}
+                  <div className="min-w-0 flex-1 rounded-opt-md bg-surface-1 p-4">
+                    <p className="text-[11px] font-medium text-ink-secondary">
+                      配对链接
+                    </p>
+                    <div className="mt-1.5 rounded-opt-sm bg-canvas px-2.5 py-2">
+                      <p className="break-all font-mono text-[11px] leading-4 text-ink-secondary">
+                        {qrResult.url || "—"}
                       </p>
-                      <div className="mt-1.5 rounded-opt-sm bg-canvas px-2.5 py-2">
-                        <p className="break-all font-mono text-[11px] leading-4 text-ink-secondary">
-                          {qrResult.url || "—"}
-                        </p>
-                      </div>
-                      <div className="mt-3 flex flex-wrap items-center gap-2">
-                        <GabButton
-                          variant="tonal"
-                          size="md"
-                          onClick={() =>
-                            void handleCopy(
-                              "pairing-url",
-                              qrResult.url ?? "",
-                              "配对链接"
-                            )
-                          }
-                          disabled={!qrResult.url}
-                          aria-label="复制配对链接"
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <GabButton
+                        variant="tonal"
+                        size="md"
+                        onClick={() =>
+                          void handleCopy(
+                            "pairing-url",
+                            qrResult.url ?? "",
+                            "配对链接"
+                          )
+                        }
+                        disabled={!qrResult.url}
+                        aria-label="复制配对链接"
+                      >
+                        {copiedKey === "pairing-url" ? (
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        复制配对链接
+                      </GabButton>
+
+                      {qrHasTtl && !qrExpired && qrRemaining !== null ? (
+                        <GabBadge
+                          size="sm"
+                          mono
+                          title="一次性配对码有效期"
                         >
-                          {copiedKey === "pairing-url" ? (
-                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                          ) : (
-                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                          )}
-                          复制配对链接
-                        </GabButton>
+                          剩余 {qrRemaining}s
+                        </GabBadge>
+                      ) : null}
 
-                        {qrHasTtl && !qrExpired && qrRemaining !== null ? (
-                          <GabBadge
-                            size="sm"
-                            mono
-                            title="一次性配对码有效期"
-                          >
-                            剩余 {qrRemaining}s
+                      {qrExpired ? (
+                        <span role="status">
+                          <GabBadge size="sm" tone="warning">
+                            配对码已过期，请重新生成
                           </GabBadge>
-                        ) : null}
-
-                        {qrExpired ? (
-                          <span role="status">
-                            <GabBadge size="sm" tone="warning">
-                              配对码已过期，请重新生成
-                            </GabBadge>
-                          </span>
-                        ) : null}
-                      </div>
+                        </span>
+                      ) : null}
                     </div>
                   </div>
-                ) : null}
-              </div>
-            </OpticalCollapse>
-          </SectionGroup>
+                </div>
+              ) : null}
+            </div>
+          </OpticalCollapse>
+        </div>
       </SectionGroup>
     </div>
   );

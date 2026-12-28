@@ -262,10 +262,10 @@ export function GabTabs({
         : "h-8 px-3 text-[13px]";
 
   const containerClasses = [
-    "gab-tabs-container relative inline-flex max-w-full items-center isolation-auto",
+    "gab-tabs-container relative inline-flex items-center isolate",
     isSegmented
-      ? "gap-0.5 rounded-full bg-[var(--opt-seg-track)] p-[3px]"
-      : "gap-1",
+      ? "gab-tabs-segmented w-max gap-0.5 rounded-full p-[3px]"
+      : "max-w-full gap-1",
     className,
   ]
     .filter(Boolean)
@@ -279,14 +279,12 @@ export function GabTabs({
         width: `${indicator.width}px`,
         height: `${indicator.height}px`,
         transform: `translate3d(${indicator.left}px, ${indicator.top}px, 0)`,
-        background: "var(--opt-seg-bg)",
-        boxShadow: isSegmented ? "var(--opt-seg-shadow)" : undefined,
         borderRadius: isSegmented ? "9999px" : "var(--opt-radius-sm)",
       }}
     />
   );
 
-  return (
+  const tablistNode = (
     <div
       ref={containerRef}
       role="tablist"
@@ -347,6 +345,12 @@ export function GabTabs({
       })}
     </div>
   );
+
+  if (isSegmented) {
+    return <div className="optical-seg-scroll">{tablistNode}</div>;
+  }
+
+  return tablistNode;
 }
 
 export default GabTabs;

@@ -323,18 +323,55 @@ class ConfigSnapshotService:
         if not touched:
             return {"success": False, "error": "未能定位到需要临时覆写的工具配置文件"}
 
+        aux_pairs: List[tuple[str, str, bytes]] = []
+        if mode == "composite":
+            seq_norm_set = {p.replace("\\", "/").strip().lower() for p in touched}
+            for rec in list(override_payload.get("blackbox_profile_files") or []):
+                rel = str(rec.get("rel_path") or "").strip() if isinstance(rec, dict) else ""
+                if not rel:
+                    continue
+                if rel.replace("\\", "/").lower() in seq_norm_set:
+                    # 主序列文件始终由结构化任务补丁接管，跳过同名黑盒覆写避免冲突
+                    continue
+                try:
+                    abs_p = resolve_safe_tool_path(root_dir, rel)
+                    raw = base64.b64decode(
+                        str(rec.get("content_b64") or "").encode("ascii"),
+                        validate=True,
+                    )
+                    aux_pairs.append((rel, abs_p, raw))
+                except Exception as exc:
+                    return {"success": False, "error": f"附属配置模板校验失败 ({rel}): {exc}"}
+
+        all_snapshot_paths: List[str] = list(touched)
+        for rel, _, _ in aux_pairs:
+            if rel not in all_snapshot_paths:
+                all_snapshot_paths.append(rel)
+
         with self._lock:
+            snap_note = (
+                f"临时任务序列+附属配置覆写 (实例: {instance_id or '当前'})"
+                if aux_pairs
+                else f"临时序列覆写 (实例: {instance_id or '当前'})"
+            )
             snap = self.create_snapshot(
                 tool_id=tool_id,
                 root_dir=root_dir,
-                rel_paths=touched,
+                rel_paths=all_snapshot_paths,
                 kind="override",
-                note=f"临时序列覆写 (实例: {instance_id or '当前'})",
+                note=snap_note,
             )
             if not snap.get("success"):
                 return snap
 
             snapshot_id = snap["snapshot_id"]
+            try:
+                for _, abs_p, raw in aux_pairs:
+                    write_bytes_atomic(abs_p, raw)
+            except Exception as exc:
+                self.restore_snapshot(snapshot_id, delete_after=True)
+                return {"success": False, "error": f"写入附属临时配置失败: {exc}"}
+
             upd = apply_task_sequence_update(
                 spec,
                 root_dir,
@@ -347,12 +384,17 @@ class ConfigSnapshotService:
                 self.restore_snapshot(snapshot_id, delete_after=True)
                 return {"success": False, "error": upd.get("error", "写入临时配置失败")}
 
+        merged_touched: List[str] = list(upd.get("touched_files", touched))
+        for rel, _, _ in aux_pairs:
+            if rel not in merged_touched:
+                merged_touched.append(rel)
+
         return {
             "success": True,
             "snapshot_id": snapshot_id,
-            "touched_files": upd.get("touched_files", touched),
+            "touched_files": merged_touched,
             "instance_id": upd.get("instance_id", instance_id),
-            "mode": "sequence",
+            "mode": "composite" if aux_pairs else "sequence",
         }
 
     def restore_all_stale_snapshots(

@@ -4,8 +4,9 @@ import type {
   GameEntry,
   GamePlatform,
   PostLaunchWindowState,
+  ProcessConfig,
   ProcessControlPolicy,
-  ToolConfig,
+  ToolEntry,
   ToolUpdateConfig,
   UpdateMethod,
   WatchdogBlockActionMode,
@@ -58,8 +59,7 @@ export const EXECUTION_MODE_OPTIONS: ToolOption<ExecutionModeOverride>[] = [
 
 export const WINDOW_SCOPE_OPTIONS: ToolOption<WindowApplyScope>[] = [
   { value: "off", label: "关闭", description: "不应用任何窗口控制" },
-  { value: "automation_only", label: "仅任务自动拉起时", description: "只在任务自动启动游戏时生效" },
-  { value: "always", label: "总是生效", description: "包括手动点击启动游戏时也生效" },
+  { value: "automation_only", label: "仅任务自动拉起时", description: "只在脚本任务自动启动游戏时生效" },
 ];
 
 export const WINDOW_MODE_OPTIONS: ToolOption<WindowMode>[] = [
@@ -252,32 +252,49 @@ export function createEmptyGame(platform: GamePlatform = "emulator"): GameEntry 
 
 function defaultToolName(gameName: string): string {
   const trimmed = gameName.trim();
-  if (!trimmed) return "新脚本";
+  if (!trimmed) return "新工具";
   const shortGameName = trimmed.split(/[\s(（]/)[0] || trimmed;
-  return `${shortGameName}新脚本`;
+  return `${shortGameName}工具`;
 }
 
-export function createEmptyTool(gameId = "", gameName = ""): ToolConfig {
+export function createEmptyToolEntry(
+  gameId = "",
+  gameName = ""
+): ToolEntry {
   return {
-    id: generateToolShortId(),
-    name: defaultToolName(gameName),
+    id: generateToolShortId("tool_"),
     game_id: gameId,
-    game_name: gameName,
+    name: defaultToolName(gameName),
     adapter_id: "generic",
-    execution_mode_override: "",
     root_dir: "",
     cli_exec_path: "",
-    cli_args: "",
     gui_exec_path: "",
-    gui_args: "",
     web_ui_url: "",
+    require_admin: false,
+    update: createDefaultToolUpdate(),
+    notes: "",
+  };
+}
+
+export const createEmptyTool = createEmptyToolEntry;
+
+export function createEmptyProcess(
+  toolId: string,
+  name?: string
+): ProcessConfig {
+  return {
+    id: generateToolShortId("proc_"),
+    tool_id: toolId,
+    name: name?.trim() || "新流程",
+    enabled: true,
+    execution_mode_override: "",
+    cli_args: "",
+    gui_args: "",
     external_log_path: "",
-    emulator_dir: "",
-    emulator_index: 0,
     emulator_index_override: null,
-    auto_start_emulator: false,
-    close_emulator_after: false,
-    process_policy: "standard",
+    process_policy_override: null,
+    policy_custom_config_override: null,
+    window_control_override: null,
     config_override_enabled: false,
     config_override_mode: "sequence",
     config_sequence_key: "",
@@ -285,9 +302,6 @@ export function createEmptyTool(gameId = "", gameName = ""): ToolConfig {
     task_overrides: [],
     blackbox_profile_files: [],
     watchdog: createDefaultWatchdog(),
-    update: createDefaultToolUpdate(),
-    enabled: true,
-    require_admin: false,
     notes: "",
     last_run_time: null,
     last_status: "idle",
@@ -311,48 +325,32 @@ function buildUniqueCloneName(rawName: string, existingNames: readonly string[])
   return candidate;
 }
 
-export function cloneSiblingTool(
-  source: ToolConfig,
+export function cloneSiblingProcess(
+  source: ProcessConfig,
   existingNames: readonly string[]
-): ToolConfig {
-  const watchdog: Partial<WatchdogConfig> | undefined = source.watchdog
-    ? {
-        ...source.watchdog,
-        ...(source.watchdog.success_exit_codes
-          ? { success_exit_codes: [...source.watchdog.success_exit_codes] }
-          : {}),
-        ...(source.watchdog.log_complete_keywords
-          ? { log_complete_keywords: [...source.watchdog.log_complete_keywords] }
-          : {}),
-        ...(source.watchdog.log_blocked_keywords
-          ? { log_blocked_keywords: [...source.watchdog.log_blocked_keywords] }
-          : {}),
-      }
-    : undefined;
-
-  const update: Partial<ToolUpdateConfig> | undefined = source.update
-    ? { ...source.update }
-    : undefined;
+): ProcessConfig {
+  const watchdog: WatchdogConfig = {
+    ...source.watchdog,
+    success_exit_codes: [...(source.watchdog?.success_exit_codes ?? [0])],
+    log_complete_keywords: [...(source.watchdog?.log_complete_keywords ?? [])],
+    log_blocked_keywords: [...(source.watchdog?.log_blocked_keywords ?? [])],
+  };
 
   return {
     ...source,
-    id: generateToolShortId(),
+    id: generateToolShortId("proc_"),
     name: buildUniqueCloneName(source.name, existingNames),
-    root_dir: source.root_dir ?? "",
     ...(source.task_overrides
       ? { task_overrides: source.task_overrides.map((item) => ({ ...item })) }
       : {}),
-    ...(source.cli_presets
-      ? { cli_presets: source.cli_presets.map((preset) => ({ ...preset })) }
-      : {}),
-    ...(source.supported_modes
-      ? { supported_modes: [...source.supported_modes] }
-      : {}),
     ...(source.blackbox_profile_files
-      ? { blackbox_profile_files: [...source.blackbox_profile_files] }
+      ? {
+          blackbox_profile_files: source.blackbox_profile_files.map((item) => ({
+            ...item,
+          })),
+        }
       : {}),
     watchdog,
-    update,
     last_run_time: null,
     last_status: "idle",
   };
@@ -431,7 +429,114 @@ export function formatVersionLabel(raw?: string | null): string {
   return `v${text}`;
 }
 
-export function computeToolGroupKey(tool: Pick<ToolConfig, "id" | "root_dir">): string {
+export function splitGitDescribeVersion(raw?: string | null): {
+  base: string;
+  ahead: number;
+  sha: string;
+} {
+  const cleaned = (raw ?? "").trim();
+  const match = cleaned.match(/^(.+?)-(\d+)-g([0-9a-fA-F]{4,40})(?:-dirty)?$/);
+  if (match && match[1] && match[2] && match[3]) {
+    return {
+      base: match[1].trim(),
+      ahead: Number.parseInt(match[2], 10) || 0,
+      sha: match[3].toLowerCase(),
+    };
+  }
+  return { base: cleaned, ahead: 0, sha: "" };
+}
+
+function extractCommitSha(raw?: string | null): string {
+  const cleaned = (raw ?? "").trim();
+  const gitMatch = cleaned.match(/^git@([0-9a-fA-F]{4,40})\b/i);
+  if (gitMatch && gitMatch[1]) return gitMatch[1].toLowerCase();
+  return splitGitDescribeVersion(cleaned).sha;
+}
+
+function isSameCommitSha(a: string, b: string): boolean {
+  const la = a.trim().toLowerCase();
+  const lb = b.trim().toLowerCase();
+  if (!la || !lb) return false;
+  if (Math.min(la.length, lb.length) >= 7) {
+    return la.startsWith(lb) || lb.startsWith(la);
+  }
+  return la === lb;
+}
+
+/**
+ * Semver + git-describe aware version comparison mirroring backend
+ * `gab/services/github_release_client.py:is_newer_version`.
+ * Prevents false "update available" warnings when local is ahead of the release
+ * tag (e.g. `v2.6.2-25-g0c8be82a` vs `v2.6.2`).
+ */
+export function isNewerVersion(
+  currentVer?: string | null,
+  latestVer?: string | null
+): boolean {
+  const cur = (currentVer ?? "").trim();
+  const lat = (latestVer ?? "").trim();
+  if (
+    !cur ||
+    cur === "未知" ||
+    cur === "未检测" ||
+    cur === "待导入目录检测" ||
+    !lat ||
+    lat === "未知" ||
+    lat === "未检测"
+  ) {
+    return false;
+  }
+
+  if (cur.toLowerCase().startsWith("git@")) {
+    if (lat.toLowerCase().startsWith("git@")) {
+      return !isSameCommitSha(extractCommitSha(cur), extractCommitSha(lat));
+    }
+    return true;
+  }
+
+  const { base: curBase } = splitGitDescribeVersion(cur);
+  const parseSemver = (
+    ver: string
+  ): { nums: number[]; suffix: string } | null => {
+    const match = ver.match(/^v?(\d+(?:\.\d+)*)(.*)$/i);
+    if (!match || !match[1]) return null;
+    const nums = match[1].split(".").map((n) => Number.parseInt(n, 10));
+    if (nums.some((n) => !Number.isFinite(n))) return null;
+    return { nums, suffix: (match[2] ?? "").trim() };
+  };
+
+  const cParsed = parseSemver(curBase);
+  const lParsed = parseSemver(lat);
+  if (cParsed && lParsed) {
+    const maxLen = Math.max(cParsed.nums.length, lParsed.nums.length);
+    for (let i = 0; i < maxLen; i += 1) {
+      const cVal = cParsed.nums[i] ?? 0;
+      const lVal = lParsed.nums[i] ?? 0;
+      if (lVal !== cVal) return lVal > cVal;
+    }
+    if (cParsed.suffix && !lParsed.suffix) return true;
+    if (!cParsed.suffix && lParsed.suffix) return false;
+    return lParsed.suffix !== cParsed.suffix;
+  }
+
+  return lat.replace(/^v/i, "") !== curBase.replace(/^v/i, "");
+}
+
+/**
+ * Formats git-describe strings (e.g. `v2.6.2-25-g0c8be82a`) into compact
+ * human-readable labels (`v2.6.2 (+25)`) while keeping regular tags untouched.
+ */
+export function formatVersionDisplay(raw?: string | null): string {
+  const labeled = formatVersionLabel(raw);
+  if (!labeled) return "";
+  const { base, ahead } = splitGitDescribeVersion(labeled);
+  if (ahead > 0 && base) {
+    return `${formatVersionLabel(base)} (+${ahead})`;
+  }
+  return labeled;
+}
+
+export function computeToolGroupKey(tool: { id: string; root_dir?: string | null }): string {
   const raw = (tool.root_dir ?? "").trim();
   if (!raw) return `standalone:${tool.id}`;
   const normalized = normalizeDirPath(raw)

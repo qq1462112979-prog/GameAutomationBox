@@ -2,7 +2,6 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import {
   FolderOpen,
   Loader2,
-  Monitor,
   TriangleAlert,
 } from "lucide-react";
 import { pickDialogPath, saveGlobalSettings } from "../../api/client.js";
@@ -15,7 +14,6 @@ import type {
 import { useAutoSave } from "../../hooks/useAutoSave.js";
 import { OpticalSelect, type OpticalSelectOption } from "../../optical/react/index.js";
 import {
-  configStore,
   logStore,
   setSettings,
   updateOpticalSync,
@@ -27,20 +25,27 @@ import {
 import { useToast } from "../overlay/index.js";
 import {
   Field,
+  InlinePairGrid,
+  InlineSettingRow,
+  InlineSwitchField,
   SectionGroup,
-  SwitchRow,
   describeError,
+  type SettingPresetOption,
 } from "../ui/FormPrimitives.js";
-import { GabButton, GabTabs, OpticalInput, type GabTabItem } from "../ui/index.js";
+import { GabButton, OpticalInput } from "../ui/index.js";
 
 type NormalizedSettings = Required<GlobalPresetSettings>;
 type UiDensityChoice = "comfortable" | "compact";
+
+export type PreferenceSectionKey = "tray" | "execution" | "paths";
 
 export interface PreferencesSectionProps {
   trayStatus: TrayStatus | null;
   autostartStatus: BootAutostartStatus | null;
   trayError: string | null;
   onRefreshTrayStatus: () => Promise<void>;
+  registerSection?: (id: PreferenceSectionKey) => (el: HTMLDivElement | null) => void;
+  arrivedSection?: string | null;
 }
 
 const DEFAULT_SETTINGS: NormalizedSettings = {
@@ -69,9 +74,11 @@ const CLOSE_BEHAVIOR_OPTIONS: readonly OpticalSelectOption<CloseToTrayBehavior>[
     { value: "exit", label: "直接退出应用" },
   ];
 
-const UI_DENSITY_TAB_ITEMS: readonly GabTabItem[] = [
-  { id: "comfortable", label: "舒适" },
-  { id: "compact", label: "紧凑" },
+const MAX_LOG_LINE_PRESETS: readonly SettingPresetOption[] = [
+  { value: 500, label: "500" },
+  { value: 1500, label: "1500" },
+  { value: 3000, label: "3000" },
+  { value: 5000, label: "5000" },
 ];
 
 const TERMINAL_FONT_SIZE_OPTIONS: readonly OpticalSelectOption<string>[] =
@@ -196,6 +203,8 @@ export function PreferencesSection({
   autostartStatus: _autostartStatus,
   trayError,
   onRefreshTrayStatus,
+  registerSection,
+  arrivedSection,
 }: PreferencesSectionProps) {
   const serverSettings = useSettings();
   const toast = useToast();
@@ -217,6 +226,8 @@ export function PreferencesSection({
   );
   const [pickingDir, setPickingDir] = useState(false);
   const [autostartWarning, setAutostartWarning] = useState<string | null>(null);
+  const [lastEditedSection, setLastEditedSection] =
+    useState<PreferenceSectionKey>("tray");
 
   const draftSignature = useMemo(() => JSON.stringify(draft), [draft]);
   const dirty = draftSignature !== serverSignature;
@@ -232,27 +243,25 @@ export function PreferencesSection({
     status: saveStatus,
     errorMessage: saveError,
   } = useAutoSave<NormalizedSettings>({
-    save: async (payload) => {
+    save: async (payload, ctx) => {
       const res = await saveGlobalSettings(payload);
       if (!res || res.success === false) {
         throw new Error(res?.error || "后端未确认保存结果");
       }
       const persisted = normalizeSettings(res.settings ?? payload);
-      committedRef.current = persisted;
-      draftRef.current = persisted;
-      setDraft(persisted);
-      setMaxLogLinesText(String(persisted.max_log_lines));
       setSettings(persisted);
       logStore.setMaxLogLines(persisted.max_log_lines);
       updateOpticalSync({
         uiDensity: persisted.ui_density,
         terminalFontSize: persisted.terminal_font_size,
       });
+      if (!ctx.isLatest()) return;
+      committedRef.current = persisted;
+      draftRef.current = persisted;
+      setDraft(persisted);
+      setMaxLogLinesText(String(persisted.max_log_lines));
 
-      await Promise.all([
-        configStore.refreshConfig().catch(() => null),
-        onRefreshTrayStatus().catch(() => undefined),
-      ]);
+      void onRefreshTrayStatus().catch(() => undefined);
 
       const autostartSync = res.autostart_sync;
       if (autostartSync && !autostartSync.success) {
@@ -332,6 +341,7 @@ export function PreferencesSection({
 
   const handleMaxLogLinesChange = useCallback(
     (raw: string) => {
+      setLastEditedSection("execution");
       setMaxLogLinesText(raw);
       if (raw.trim() === "") return;
       const parsed = Number(raw);
@@ -341,7 +351,17 @@ export function PreferencesSection({
     [patchDraft]
   );
 
+  const handleMaxLogLinesPreset = useCallback(
+    (presetValue: number) => {
+      setLastEditedSection("execution");
+      setMaxLogLinesText(String(presetValue));
+      patchDraft({ max_log_lines: presetValue }, true);
+    },
+    [patchDraft]
+  );
+
   const handleMaxLogLinesBlur = useCallback(() => {
+    setLastEditedSection("execution");
     if (maxLogLinesText.trim() === "" || !Number.isFinite(Number(maxLogLinesText))) {
       setMaxLogLinesText(String(draft.max_log_lines));
     }
@@ -357,6 +377,7 @@ export function PreferencesSection({
         title: "选择默认模拟器目录",
       });
       if (res?.success && res.path) {
+        setLastEditedSection("paths");
         patchDraft({ default_emulator_dir: res.path }, true);
       } else if (res?.error) {
         toast.push({
@@ -376,208 +397,302 @@ export function PreferencesSection({
     }
   }, [draft.default_emulator_dir, patchDraft, pickingDir, toast]);
 
+  const patchSectionDraft = useCallback(
+    (
+      section: PreferenceSectionKey,
+      patch: Partial<NormalizedSettings>,
+      immediate?: boolean
+    ) => {
+      setLastEditedSection(section);
+      patchDraft(patch, immediate);
+    },
+    [patchDraft]
+  );
+
+  const renderSectionSaveStatus = (section: PreferenceSectionKey) => (
+    <AutoSaveStatusIndicator
+      status={lastEditedSection === section ? saveStatus : "idle"}
+      errorMessage={lastEditedSection === section ? saveError : null}
+    />
+  );
+
   const maxLogId = `${baseId}-max-logs`;
   const emuDirId = `${baseId}-emu-dir`;
   const ghProxyId = `${baseId}-gh-proxy`;
   const httpProxyId = `${baseId}-http-proxy`;
 
   return (
-    <div data-testid="preferences-section">
-      <SectionGroup
-        index="02"
-        title="常规与系统托盘"
-        divider
-        bodyClassName="space-y-3"
+    <div className="space-y-8" data-testid="preferences-section">
+      {/* 02 / Tray & Boot Autostart */}
+      <div
+        ref={registerSection?.("tray")}
+        data-waterfall-section="tray"
+        data-arrived={arrivedSection === "tray" ? "true" : undefined}
+        className="gab-waterfall-section scroll-mt-2"
       >
-        {trayError ? (
-          <p className="flex items-center gap-1.5 rounded-opt-lg bg-surface-1 px-3.5 py-2.5 text-xs text-status-warning">
-            <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            {trayError}
-          </p>
-        ) : null}
-
-        {/* Tray & Boot Autostart */}
-        <SectionGroup surface="surface-1" title="托盘与开机自启">
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
-            <p className="flex items-center gap-1.5 text-xs font-medium text-ink-primary">
-              <Monitor className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
-              关闭窗口行为
+        <SectionGroup
+          indexed
+          title="托盘与开机自启"
+          divider
+          actions={renderSectionSaveStatus("tray")}
+          bodyClassName="space-y-4"
+        >
+          {trayError ? (
+            <p className="flex items-center gap-1.5 rounded-opt-lg bg-surface-1 px-3.5 py-2.5 gab-type-desc text-status-warning">
+              <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {trayError}
             </p>
-            <OpticalSelect<CloseToTrayBehavior>
-              options={CLOSE_BEHAVIOR_OPTIONS}
-              value={draft.close_to_tray_behavior}
-              onChange={(value) =>
-                patchDraft({ close_to_tray_behavior: value }, true)
-              }
-              ariaLabel="关闭窗口行为"
-              size="md"
-              minMenuWidth={200}
-            />
-          </div>
+          ) : null}
 
-          <div className="divide-y divide-divider">
-            <SwitchRow
+          <InlinePairGrid density="relaxed">
+            <InlineSettingRow
+              label="关闭窗口行为"
+              control={
+                <OpticalSelect<CloseToTrayBehavior>
+                  options={CLOSE_BEHAVIOR_OPTIONS}
+                  value={draft.close_to_tray_behavior}
+                  onChange={(value) =>
+                    patchSectionDraft("tray", { close_to_tray_behavior: value }, true)
+                  }
+                  ariaLabel="关闭窗口行为"
+                  size="md"
+                  triggerClassName="min-w-[184px]"
+                />
+              }
+            />
+            <InlineSwitchField
               label="启动时自动隐藏至托盘"
               checked={draft.start_minimized_to_tray}
               onChange={(next) =>
-                patchDraft({ start_minimized_to_tray: next }, true)
+                patchSectionDraft("tray", { start_minimized_to_tray: next }, true)
               }
             />
-            <SwitchRow
+            <InlineSwitchField
               label="定时任务静默后台唤醒"
               checked={draft.silent_schedule_wakeup}
               onChange={(next) =>
-                patchDraft({ silent_schedule_wakeup: next }, true)
+                patchSectionDraft("tray", { silent_schedule_wakeup: next }, true)
               }
             />
-            <SwitchRow
+            <InlineSwitchField
               label="允许系统托盘气泡通知"
               checked={draft.tray_notifications_enabled}
               onChange={(next) =>
-                patchDraft({ tray_notifications_enabled: next }, true)
+                patchSectionDraft("tray", { tray_notifications_enabled: next }, true)
               }
             />
-            <SwitchRow
-              label="开机自启动 GAB (计划任务)"
+            <InlineSwitchField
+              label="开机自启动 GAB"
+              description="通过计划任务高权限启动"
               checked={draft.auto_start_on_boot}
-              onChange={(next) => patchDraft({ auto_start_on_boot: next }, true)}
+              onChange={(next) =>
+                patchSectionDraft("tray", { auto_start_on_boot: next }, true)
+              }
             />
-          </div>
+          </InlinePairGrid>
+
+          {autostartWarning ? (
+            <p
+              className="flex items-start gap-1.5 rounded-opt-lg bg-surface-1 px-3.5 py-2.5 gab-type-desc text-status-warning"
+              role="status"
+            >
+              <TriangleAlert
+                className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                aria-hidden="true"
+              />
+              <span className="min-w-0 break-words">
+                开机自启动同步失败：{autostartWarning}
+              </span>
+            </p>
+          ) : null}
         </SectionGroup>
+      </div>
 
-        {/* Execution & Logging Preferences */}
-        <SectionGroup surface="surface-1" title="执行与日志偏好">
-          <div className="divide-y divide-divider">
-            <div className="flex flex-wrap items-center justify-between gap-3 py-2">
-              <p className="text-xs font-medium text-ink-primary">界面排版密度</p>
-              <GabTabs
-                items={UI_DENSITY_TAB_ITEMS}
-                value={
-                  normalizeUiDensity(draft.ui_density) === "compact"
-                    ? "compact"
-                    : "comfortable"
-                }
-                onChange={(id) =>
-                  patchDraft({ ui_density: id as UiDensityChoice }, true)
-                }
-                variant="segmented"
-                size="sm"
-                ariaLabel="界面排版密度"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 py-2">
-              <p className="text-xs font-medium text-ink-primary">终端字号</p>
-              <OpticalSelect<string>
-                options={TERMINAL_FONT_SIZE_OPTIONS}
-                value={String(clampTerminalFontSize(draft.terminal_font_size))}
-                onChange={(value) =>
-                  patchDraft({ terminal_font_size: Number(value) }, true)
-                }
-                ariaLabel="终端字号"
-                size="md"
-                minMenuWidth={110}
-              />
-            </div>
-
-            <SwitchRow
+      {/* 03 / Execution & Logging Preferences */}
+      <div
+        ref={registerSection?.("execution")}
+        data-waterfall-section="execution"
+        data-arrived={arrivedSection === "execution" ? "true" : undefined}
+        className="gab-waterfall-section scroll-mt-2"
+      >
+        <SectionGroup
+          indexed
+          title="执行与日志偏好"
+          divider
+          actions={renderSectionSaveStatus("execution")}
+          bodyClassName="space-y-4"
+        >
+          <InlinePairGrid density="relaxed">
+            <InlineSwitchField
               label="启动时检查更新"
               checked={draft.check_updates_on_startup}
               onChange={(next) =>
-                patchDraft({ check_updates_on_startup: next }, true)
+                patchSectionDraft(
+                  "execution",
+                  { check_updates_on_startup: next },
+                  true
+                )
               }
             />
-            <SwitchRow
+            <InlineSwitchField
               label="运行前自动清空日志"
               checked={draft.auto_clear_logs_on_run}
               onChange={(next) =>
-                patchDraft({ auto_clear_logs_on_run: next }, true)
+                patchSectionDraft(
+                  "execution",
+                  { auto_clear_logs_on_run: next },
+                  true
+                )
               }
             />
-            <SwitchRow
+            <InlineSwitchField
               label="运行时自动最小化"
               checked={draft.auto_minimize_on_run}
               onChange={(next) =>
-                patchDraft({ auto_minimize_on_run: next }, true)
+                patchSectionDraft("execution", { auto_minimize_on_run: next }, true)
               }
             />
-            <SwitchRow
+            <InlineSwitchField
               label="删除前二次确认"
               checked={draft.confirm_before_delete}
               onChange={(next) =>
-                patchDraft({ confirm_before_delete: next }, true)
+                patchSectionDraft("execution", { confirm_before_delete: next }, true)
               }
             />
-            <SwitchRow
+            <InlineSwitchField
               label="终端日志自动滚动"
               checked={draft.auto_scroll_terminal}
               onChange={(next) =>
-                patchDraft({ auto_scroll_terminal: next }, true)
+                patchSectionDraft("execution", { auto_scroll_terminal: next }, true)
+              }
+            />
+            <InlineSettingRow
+              label="终端字号"
+              control={
+                <OpticalSelect<string>
+                  options={TERMINAL_FONT_SIZE_OPTIONS}
+                  value={String(clampTerminalFontSize(draft.terminal_font_size))}
+                  onChange={(value) =>
+                    patchSectionDraft(
+                      "execution",
+                      { terminal_font_size: Number(value) },
+                      true
+                    )
+                  }
+                  ariaLabel="终端字号"
+                  size="md"
+                  triggerClassName="min-w-[110px]"
+                />
               }
             />
 
-            <div className="flex items-center justify-between gap-3 py-2">
-              <label
-                htmlFor={maxLogId}
-                className="min-w-0 flex-1 text-xs font-medium text-ink-primary"
-              >
-                最大日志行数
-              </label>
-              <OpticalInput
-                id={maxLogId}
-                type="number"
-                inputMode="numeric"
-                surface="z2"
-                min={1}
-                step={1}
-                value={maxLogLinesText}
-                onChange={(event) => handleMaxLogLinesChange(event.target.value)}
-                onBlur={handleMaxLogLinesBlur}
-                wrapperClassName="w-28 shrink-0"
-                className="optical-tabular text-right font-mono text-xs"
-              />
-            </div>
-          </div>
+            <InlineSettingRow
+              label="最大日志行数"
+              htmlFor={maxLogId}
+              className="md:col-span-2"
+              control={
+                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                  <div className="flex items-center gap-1">
+                    {MAX_LOG_LINE_PRESETS.map((preset) => {
+                      const active = draft.max_log_lines === preset.value;
+                      return (
+                        <button
+                          key={preset.value}
+                          type="button"
+                          onClick={() => handleMaxLogLinesPreset(preset.value)}
+                          className={[
+                            "h-7 rounded-full px-2.5 gab-type-code transition-colors cursor-pointer",
+                            active
+                              ? "bg-surface-3 font-medium text-ink-primary"
+                              : "text-ink-muted hover:bg-surface-2 hover:text-ink-secondary",
+                          ].join(" ")}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <OpticalInput
+                    id={maxLogId}
+                    type="number"
+                    inputMode="numeric"
+                    surface="z2"
+                    min={1}
+                    step={1}
+                    value={maxLogLinesText}
+                    onChange={(event) => handleMaxLogLinesChange(event.target.value)}
+                    onBlur={handleMaxLogLinesBlur}
+                    wrapperClassName="w-24 shrink-0"
+                    className="optical-tabular text-right font-mono text-xs"
+                  />
+                  <span className="gab-type-meta shrink-0">行</span>
+                </div>
+              }
+            />
+          </InlinePairGrid>
         </SectionGroup>
+      </div>
 
-        {/* Default Emulator Directory */}
-        <SectionGroup surface="surface-1">
-          <Field label="默认模拟器目录" htmlFor={emuDirId}>
-            <div className="flex flex-wrap items-center gap-2">
-              <OpticalInput
-                id={emuDirId}
-                type="text"
-                surface="z2"
-                value={draft.default_emulator_dir}
-                spellCheck={false}
-                placeholder="例如：D:\Emulators\MuMu"
-                onChange={(event) =>
-                  patchDraft({ default_emulator_dir: event.target.value })
-                }
-                wrapperClassName="min-w-[200px] max-w-lg flex-1"
-                className="font-mono text-xs"
-              />
-              <GabButton
-                size="md"
-                variant="secondary"
-                onClick={() => void handleBrowseDir()}
-                disabled={pickingDir}
-              >
-                {pickingDir ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                浏览目录
-              </GabButton>
-            </div>
-          </Field>
-        </SectionGroup>
+      {/* 04 / Paths & Network Proxy */}
+      <div
+        ref={registerSection?.("paths")}
+        data-waterfall-section="paths"
+        data-arrived={arrivedSection === "paths" ? "true" : undefined}
+        className="gab-waterfall-section scroll-mt-2"
+      >
+        <SectionGroup
+          indexed
+          title="路径与网络代理"
+          divider
+          actions={renderSectionSaveStatus("paths")}
+          bodyClassName="space-y-4"
+        >
+          <InlinePairGrid density="relaxed">
+            <Field
+              label="默认模拟器目录"
+              htmlFor={emuDirId}
+              layout="inline"
+              labelClassName="sm:w-28 whitespace-nowrap"
+              className="md:col-span-2"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <OpticalInput
+                  id={emuDirId}
+                  type="text"
+                  surface="z2"
+                  value={draft.default_emulator_dir}
+                  spellCheck={false}
+                  placeholder="例如：D:\Emulators\MuMu"
+                  onChange={(event) =>
+                    patchSectionDraft("paths", {
+                      default_emulator_dir: event.target.value,
+                    })
+                  }
+                  wrapperClassName="min-w-0 flex-1"
+                  className="font-mono text-xs"
+                />
+                <GabButton
+                  size="md"
+                  variant="secondary"
+                  onClick={() => void handleBrowseDir()}
+                  disabled={pickingDir}
+                >
+                  {pickingDir ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  浏览
+                </GabButton>
+              </div>
+            </Field>
 
-        {/* Network & Proxy */}
-        <SectionGroup surface="surface-1" title="网络加速与代理">
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <Field label="GitHub 加速前缀" htmlFor={ghProxyId}>
+            <Field
+              label="GitHub 加速前缀"
+              htmlFor={ghProxyId}
+              layout="inline"
+              labelClassName="sm:w-28 whitespace-nowrap"
+            >
               <OpticalInput
                 id={ghProxyId}
                 type="text"
@@ -586,13 +701,20 @@ export function PreferencesSection({
                 spellCheck={false}
                 placeholder="https://gh-proxy.com/"
                 onChange={(event) =>
-                  patchDraft({ github_proxy_prefix: event.target.value })
+                  patchSectionDraft("paths", {
+                    github_proxy_prefix: event.target.value,
+                  })
                 }
                 className="font-mono text-xs"
               />
             </Field>
 
-            <Field label="HTTP 代理" htmlFor={httpProxyId}>
+            <Field
+              label="HTTP 代理"
+              htmlFor={httpProxyId}
+              layout="inline"
+              labelClassName="sm:w-28 whitespace-nowrap"
+            >
               <OpticalInput
                 id={httpProxyId}
                 type="text"
@@ -601,38 +723,14 @@ export function PreferencesSection({
                 spellCheck={false}
                 placeholder="http://127.0.0.1:7890"
                 onChange={(event) =>
-                  patchDraft({ http_proxy: event.target.value })
+                  patchSectionDraft("paths", { http_proxy: event.target.value })
                 }
                 className="font-mono text-xs"
               />
             </Field>
-          </div>
+          </InlinePairGrid>
         </SectionGroup>
-
-        {autostartWarning ? (
-          <p
-            className="flex items-start gap-1.5 rounded-opt-lg bg-surface-1 px-3.5 py-2.5 text-xs leading-5 text-status-warning"
-            role="status"
-          >
-            <TriangleAlert
-              className="mt-0.5 h-3.5 w-3.5 shrink-0"
-              aria-hidden="true"
-            />
-            <span className="min-w-0 break-words">
-              开机自启动同步失败：{autostartWarning}
-            </span>
-          </p>
-        ) : null}
-
-        {saveStatus === "saving" || saveStatus === "error" ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <AutoSaveStatusIndicator
-              status={saveStatus}
-              errorMessage={saveError}
-            />
-          </div>
-        ) : null}
-      </SectionGroup>
+      </div>
     </div>
   );
 }

@@ -416,6 +416,13 @@ def probe_task_sequence(
     tasks = _extract_tasks_from_container(container, seq_spec, labels)
     cli_hint = _render_template(seq_spec.cli_instance_flag or "", inst_obj)
 
+    label_source_paths: List[str] = []
+    for ls in getattr(seq_spec, "label_sources", None) or []:
+        raw_ls_path = ls.get("path", "") if isinstance(ls, dict) else getattr(ls, "path", "")
+        ls_path = str(raw_ls_path or "").strip()
+        if ls_path and ls_path not in label_source_paths:
+            label_source_paths.append(ls_path)
+
     return {
         "supported": True,
         "found": True,
@@ -429,6 +436,8 @@ def probe_task_sequence(
         "instance_label": inst_obj.get("label", chosen_id) if inst_obj else chosen_id,
         "cli_instance_hint": cli_hint,
         "source_path": rel_path,
+        "index_path": str(getattr(seq_spec, "index_path", "") or ""),
+        "label_source_paths": label_source_paths,
         "format": fmt,
         "tasks": tasks,
         "available_sequences": [
@@ -701,6 +710,66 @@ def read_config_file_slot(spec: Any, root_dir: str, key: str) -> Dict[str, Any]:
         }
     except Exception as exc:
         return {"success": False, "error": f"读取或解析配置失败: {exc}"}
+
+
+def read_config_file_by_path(
+    spec: Any,
+    root_dir: str,
+    rel_path: str,
+    max_bytes: int = 2 * 1024 * 1024,
+) -> Dict[str, Any]:
+    """按工具根目录内安全相对路径只读读取原文档（用于动态实例文件、附属配置与自定义路径预览）"""
+    clean_rel = (rel_path or "").strip().replace("\\", "/")
+    if not clean_rel:
+        return {"success": False, "error": "缺少配置文件路径"}
+    root_dir = resolve_tool_root_dir(root_dir)
+    if not root_dir or not os.path.isdir(root_dir):
+        return {"success": False, "error": "工具根目录未绑定或不存在"}
+    try:
+        abs_p = resolve_safe_tool_path(root_dir, clean_rel)
+        if not os.path.isfile(abs_p):
+            return {"success": False, "error": f"配置文件不存在: {clean_rel}", "path": clean_rel}
+        size_bytes = os.path.getsize(abs_p)
+        if size_bytes > max_bytes:
+            return {
+                "success": False,
+                "error": f"文件体积过大 ({size_bytes} 字节)，超过只读预览上限",
+                "path": clean_rel,
+            }
+        with open(abs_p, "rb") as fh:
+            raw_bytes = fh.read()
+        if b"\x00" in raw_bytes[:4096]:
+            return {"success": False, "error": f"不支持预览二进制文件: {clean_rel}", "path": clean_rel}
+
+        matched_cf = next(
+            (
+                c
+                for c in (getattr(spec.config_schema, "config_files", None) or [])
+                if str(getattr(c, "path", "") or "").strip().replace("\\", "/").lower()
+                == clean_rel.lower()
+            ),
+            None,
+        )
+        fmt = normalize_format(getattr(matched_cf, "format", "") if matched_cf else "", abs_p)
+        try:
+            parsed, raw_text = read_structured_file(abs_p, fmt)
+        except Exception:
+            # 结构解析失败时仍降级返回纯文本原文，便于用户诊断配置文件语法错误
+            parsed = None
+            raw_text = raw_bytes.decode("utf-8-sig", errors="replace")
+            fmt = "text"
+        return {
+            "success": True,
+            "key": getattr(matched_cf, "key", "") if matched_cf else "",
+            "label": (getattr(matched_cf, "label", "") if matched_cf else "") or clean_rel,
+            "path": clean_rel,
+            "format": fmt,
+            "size_bytes": size_bytes,
+            "content": parsed,
+            "raw_text": raw_text,
+        }
+    except Exception as exc:
+        return {"success": False, "error": f"读取或解析配置失败: {exc}", "path": clean_rel}
 
 
 def write_config_file_slot(

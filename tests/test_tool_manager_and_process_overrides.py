@@ -1,258 +1,462 @@
 # -*- coding: utf-8 -*-
 """
-Issue #46 轻量工具中间管理层 (ToolManager) 与流程卡级进程/窗口覆盖测试
+ToolEntry / ProcessConfig 三层解耦、v1→v2 无损迁移、工具与流程路由契约测试
 """
 
+import json
 import os
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from fastapi.testclient import TestClient
+
+from gab.api.server import app
+from gab.core import config as cfg_mod
 from gab.core.config import ConfigManager, config_manager
 from gab.core.models import (
     GameEntry,
+    ProcessConfig,
     ProcessControlPolicy,
-    ToolConfig,
-    UpdateConfig,
-    UpdateMethod,
+    ResolvedProcess,
+    ScheduleItem,
+    SequenceStep,
+    TaskQueueConfig,
+    ToolEntry,
+    WatchdogConfig,
     WindowControlConfig,
 )
-from gab.services.game_env import (
-    game_env_manager,
-    resolve_effective_window_control,
-)
+from gab.services.game_env import game_env_manager, resolve_effective_window_control
+from gab.services.runner import runner_service
 from gab.services.tool_manager import (
-    SHARED_TOOL_FIELDS,
-    get_tool_group_key,
     normalize_tool_root,
     tool_manager,
 )
-from gab.services.updater import UpdaterService
 
 
 class ToolManagerTestBase(unittest.TestCase):
     def setUp(self):
         self._orig_games = [g.model_copy(deep=True) for g in config_manager.config.games]
         self._orig_tools = [t.model_copy(deep=True) for t in config_manager.config.tools]
-        self._orig_queues = list(config_manager.config.queues)
-        self._orig_schedules = list(config_manager.config.schedules)
+        self._orig_processes = [p.model_copy(deep=True) for p in config_manager.config.processes]
+        self._orig_queues = [q.model_copy(deep=True) for q in config_manager.config.queues]
+        self._orig_schedules = [s.model_copy(deep=True) for s in config_manager.config.schedules]
         config_manager.config.games = []
         config_manager.config.tools = []
-        self._save_patcher = patch.object(config_manager, "save", return_value=None)
-        self.mock_save = self._save_patcher.start()
+        config_manager.config.processes = []
+        config_manager.config.queues = []
+        config_manager.config.schedules = []
+        self.client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
 
     def tearDown(self):
-        self._save_patcher.stop()
         config_manager.config.games = self._orig_games
         config_manager.config.tools = self._orig_tools
+        config_manager.config.processes = self._orig_processes
         config_manager.config.queues = self._orig_queues
         config_manager.config.schedules = self._orig_schedules
+        with runner_service._lock:
+            runner_service.active_contexts.clear()
 
 
-class TestToolManagerGroupingAndSync(ToolManagerTestBase):
-    def test_grouping_case_insensitive_and_standalone_fallback(self):
+class TestV1ToV2MigrationAndPersistence(ToolManagerTestBase):
+    def test_v1_to_v2_auto_backup_and_lossless_migration(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "ToolA"
+            single_root = Path(tmp) / "single_tool"
+            shared_root = Path(tmp) / "shared_tool"
+            single_root.mkdir()
+            shared_root.mkdir()
+            cfg_path = Path(tmp) / "gab_config.json"
+            original_text = json.dumps(
+                {
+                    "host": "127.0.0.1",
+                    "port": 8765,
+                    "games": [],
+                    "tools": [
+                        {
+                            "id": "p_single",
+                            "name": "单流程脚本",
+                            "game_name": "GameA",
+                            "root_dir": str(single_root),
+                            "adapter_id": "generic",
+                            "cli_exec_path": "run.py",
+                            "cli_args": "--one",
+                            "emulator_dir": r"C:\LegacyLD",
+                            "emulator_index": 1,
+                            "auto_start_emulator": True,
+                            "close_emulator_after": True,
+                            "process_policy": "standard",
+                            "tool_type": "cli",
+                            "watchdog": {
+                                "enabled": True,
+                                "max_duration_minutes": 30,
+                                "kill_game_on_stuck": True,
+                                "game_process_names": ["LegacyGame.exe"],
+                            },
+                        },
+                        {
+                            "id": "p_multi_1",
+                            "name": "MultiFlow1",
+                            "game_name": "GameA",
+                            "root_dir": str(shared_root),
+                            "adapter_id": "generic",
+                            "cli_args": "--m1",
+                            "watchdog": {},
+                        },
+                        {
+                            "id": "p_multi_2",
+                            "name": "MultiFlow2",
+                            "game_name": "GameA",
+                            "root_dir": str(shared_root),
+                            "adapter_id": "generic",
+                            "cli_args": "--m2",
+                            "watchdog": {},
+                        },
+                    ],
+                    "queues": [
+                        {
+                            "id": "q_v1",
+                            "name": "V1队列",
+                            "steps": [
+                                {"step_id": "s1", "tool_id": "p_single", "wait_after_seconds": 0},
+                                {"step_id": "s2", "tool_id": "p_multi_1", "wait_after_seconds": 5},
+                            ],
+                        }
+                    ],
+                    "schedules": [
+                        {
+                            "id": "sc_v1_tool",
+                            "name": "V1单流程定时",
+                            "target_type": "tool",
+                            "target_id": "p_multi_2",
+                            "schedule_mode": "daily",
+                            "daily_time": "04:30",
+                        },
+                        {
+                            "id": "sc_v1_q",
+                            "name": "V1队列定时",
+                            "target_type": "queue",
+                            "target_id": "q_v1",
+                        },
+                    ],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+            cfg_path.write_text(original_text, encoding="utf-8")
+
+            with patch.object(cfg_mod, "CONFIG_FILE", cfg_path):
+                mgr = ConfigManager.__new__(ConfigManager)
+                mgr._lock = threading.RLock()
+                mgr.config = mgr._load_or_create_default()
+
+                backup_path = cfg_path.with_name(cfg_path.name + ".v1.bak")
+                self.assertTrue(backup_path.is_file())
+                self.assertEqual(backup_path.read_text(encoding="utf-8"), original_text)
+
+                loaded = mgr.config
+                self.assertEqual(loaded.schema_version, 2)
+                self.assertEqual(len(loaded.games), 1)
+                game = loaded.games[0]
+                self.assertEqual(game.name, "GameA")
+                self.assertEqual(game.platform, "emulator")
+                self.assertEqual(game.emulator_dir, r"C:\LegacyLD")
+                self.assertEqual(game.emulator_index, 1)
+                self.assertEqual(game.game_process_names, ["LegacyGame.exe"])
+
+                self.assertEqual(len(loaded.tools), 2)
+                self.assertEqual({p.id for p in loaded.processes}, {"p_single", "p_multi_1", "p_multi_2"})
+                tools_by_id = {t.id: t for t in loaded.tools}
+                procs_by_id = {p.id: p for p in loaded.processes}
+                self.assertEqual(procs_by_id["p_multi_1"].tool_id, procs_by_id["p_multi_2"].tool_id)
+                self.assertNotEqual(procs_by_id["p_single"].tool_id, procs_by_id["p_multi_1"].tool_id)
+                self.assertIn(procs_by_id["p_single"].tool_id, tools_by_id)
+                self.assertEqual(procs_by_id["p_single"].cli_args, "--one")
+                self.assertEqual(procs_by_id["p_multi_1"].cli_args, "--m1")
+                self.assertEqual(procs_by_id["p_multi_2"].cli_args, "--m2")
+                self.assertEqual(tools_by_id[procs_by_id["p_multi_1"].tool_id].name, "shared_tool")
+                self.assertEqual(len(loaded.queues), 1)
+                self.assertEqual(
+                    [s.tool_id for s in loaded.queues[0].steps],
+                    ["p_single", "p_multi_1"],
+                )
+                self.assertEqual(
+                    {s.id: s.target_id for s in loaded.schedules},
+                    {"sc_v1_tool": "p_multi_2", "sc_v1_q": "q_v1"},
+                )
+                for sched in loaded.schedules:
+                    if sched.target_type == "tool":
+                        self.assertIn(sched.target_id, procs_by_id)
+                    else:
+                        self.assertIn(sched.target_id, [q.id for q in loaded.queues])
+
+                persisted = json.loads(cfg_path.read_text(encoding="utf-8"))
+                self.assertEqual(persisted["schema_version"], 2)
+                self.assertIn("processes", persisted)
+                forbidden_tool_keys = {
+                    "emulator_dir",
+                    "emulator_index",
+                    "auto_start_emulator",
+                    "close_emulator_after",
+                    "process_policy",
+                    "game_name",
+                    "tool_type",
+                    "cli_args",
+                    "watchdog",
+                }
+                for tool_dict in persisted["tools"]:
+                    self.assertFalse(forbidden_tool_keys & set(tool_dict.keys()))
+                for proc_dict in persisted["processes"]:
+                    wd = proc_dict.get("watchdog") or {}
+                    self.assertNotIn("kill_game_on_stuck", wd)
+                    self.assertNotIn("game_process_names", wd)
+
+    def test_create_zero_process_tool_persists_across_reload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "gab_config.json"
+            root = Path(tmp) / "ZeroToolRoot"
             root.mkdir()
-            root_str = str(root)
-            alt = root_str.upper() if os.name == "nt" else root_str
+            with patch.object(cfg_mod, "CONFIG_FILE", cfg_path):
+                r_create = self.client.post(
+                    "/api/tools",
+                    json={
+                        "id": "t_zero_proc",
+                        "name": "ZeroProcTool",
+                        "adapter_id": "generic",
+                        "root_dir": str(root),
+                    },
+                )
+                self.assertEqual(r_create.status_code, 200)
+                body = r_create.json()
+                self.assertTrue(body["success"])
+                self.assertEqual(body["tool"]["id"], "t_zero_proc")
+                self.assertEqual(body["tool"]["process_count"], 0)
+                self.assertEqual(body["tool"]["process_ids"], [])
+                self.assertTrue(cfg_path.is_file())
 
-            t1 = ToolConfig(id="t1", name="P1", root_dir=root_str)
-            t2 = ToolConfig(id="t2", name="P2", root_dir=alt)
-            t3 = ToolConfig(id="t3", name="P3", root_dir="")
-            t4 = ToolConfig(id="t4", name="P4", root_dir="   ")
-            config_manager.config.tools = [t1, t2, t3, t4]
+                r_list = self.client.get("/api/tools")
+                self.assertEqual(r_list.status_code, 200)
+                listed = r_list.json()["tools"]
+                self.assertEqual(len(listed), 1)
+                self.assertEqual(listed[0]["id"], "t_zero_proc")
+                self.assertEqual(listed[0]["processes"], [])
 
-            self.assertEqual(normalize_tool_root(root_str), normalize_tool_root(alt))
-            self.assertEqual(get_tool_group_key(t1), get_tool_group_key(t2))
-            self.assertEqual(get_tool_group_key(t3), "standalone:t3")
-            self.assertEqual(get_tool_group_key(t4), "standalone:t4")
+                reloaded_mgr = ConfigManager.__new__(ConfigManager)
+                reloaded_mgr._lock = threading.RLock()
+                reloaded_mgr.config = reloaded_mgr._load_or_create_default()
+                self.assertEqual([t.id for t in reloaded_mgr.config.tools], ["t_zero_proc"])
+                self.assertEqual(reloaded_mgr.config.tools[0].name, "ZeroProcTool")
+                self.assertEqual(reloaded_mgr.config.processes, [])
 
-            units = tool_manager.list_managed_tools()
-            self.assertEqual(len(units), 3)
-            root_unit = next(u for u in units if u["process_count"] == 2)
-            self.assertEqual(set(root_unit["process_ids"]), {"t1", "t2"})
-            self.assertEqual(root_unit["representative_tool_id"], "t1")
-            self.assertIn("has_policy_override", root_unit["processes"][0])
-            self.assertIn("has_window_override", root_unit["processes"][0])
-            self.assertEqual(root_unit["group_key"], normalize_tool_root(root_str))
 
-    def test_update_check_and_execute_sync_across_siblings(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = str(Path(tmp) / "SharedTool")
-            Path(root).mkdir()
-            sibling_update = UpdateConfig(
-                method=UpdateMethod.GITHUB_RELEASE,
-                github_repo="owner/repo",
-                current_version="v1.0.0",
-                latest_version="未知",
+class TestToolProcessDecouplingApi(ToolManagerTestBase):
+    def test_process_rename_does_not_pollute_tool_name_and_vice_versa(self):
+        tool = ToolEntry(id="t_rename", name="OriginalTool", adapter_id="generic")
+        config_manager.config.tools = [tool]
+        with patch.object(config_manager, "save"):
+            r_create = self.client.post(
+                "/api/processes",
+                json={"id": "p_rename", "tool_id": tool.id, "name": "FlowOne", "cli_args": "--one"},
             )
-            t1 = ToolConfig(id="t1", name="P1", root_dir=root, update=sibling_update.model_copy(deep=True))
-            t2 = ToolConfig(id="t2", name="P2", root_dir=root.upper() if os.name == "nt" else root, update=sibling_update.model_copy(deep=True))
-            config_manager.config.tools = [t1, t2]
+            self.assertEqual(r_create.status_code, 200)
+            self.assertEqual(r_create.json()["process"]["name"], "FlowOne")
 
-            fake_release = {
-                "found": True,
-                "tag_name": "v2.0.0",
-                "release_url": "https://example.com/releases/v2.0.0",
-                "release_notes": "",
-                "assets": [],
-            }
-            svc = UpdaterService()
-            with (
-                patch("gab.services.updater.fetch_latest_github_release", return_value=fake_release),
-                patch("gab.services.updater.fetch_latest_github_commit"),
-            ):
-                res = svc.check_tool_update(t1)
-
-            self.assertTrue(res["success"])
-            self.assertEqual(t1.update.latest_version, "v2.0.0")
-            self.assertEqual(t2.update.latest_version, "v2.0.0")
-            self.assertEqual(t1.update.last_check_time, t2.update.last_check_time)
-            self.assertIsNotNone(t2.update.last_check_time)
-            self.assertIn("t1", res["synced_tool_ids"])
-            self.assertIn("t2", res["synced_tool_ids"])
-
-            # execute/update 释放版完成后同样同步至全部同目录兄弟卡
-            t1.update.current_version = "v1.0.0"
-            t2.update.current_version = "v1.0.0"
-            release_asset = {
-                "found": True,
-                "tag_name": "v3.0.0",
-                "assets": [
-                    {
-                        "name": "P1-win-x64.zip",
-                        "browser_download_url": "https://example.com/p1.zip",
-                        "size": 4,
-                    }
-                ],
-            }
-
-            def fake_download(**kwargs):
-                return {"downloaded_bytes": 4, "total_bytes": 4, "source_mode": "direct"}
-
-            with (
-                patch.object(svc, "release_dir_occupations"),
-                patch("gab.services.updater.fetch_latest_github_release", return_value=release_asset),
-                patch("gab.services.updater.download_github_release_asset", side_effect=fake_download),
-                patch("gab.services.updater.safe_extract_zip"),
-                patch.object(UpdaterService, "safe_extract_and_merge"),
-                patch("gab.services.updater.runner_service.emit_system_log"),
-            ):
-                svc._run_github_release_update(t1)
-
-            self.assertEqual(t1.update.current_version, "v3.0.0")
-            self.assertEqual(t2.update.current_version, "v3.0.0")
-            self.assertEqual(t1.update.latest_version, "v3.0.0")
-            self.assertEqual(t2.update.latest_version, "v3.0.0")
-            self.assertEqual(t1.update.last_check_time, t2.update.last_check_time)
-
-    def test_silent_check_deduplicates_by_root_dir_and_progress_shares(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = str(Path(tmp) / "DedupTool")
-            Path(root).mkdir()
-            shared_update = UpdateConfig(
-                method=UpdateMethod.GITHUB_RELEASE,
-                github_repo="owner/repo",
-                current_version="v1.0.0",
+            r_rename_proc = self.client.post(
+                "/api/processes",
+                json={"id": "p_rename", "tool_id": tool.id, "name": "FlowTwo", "cli_args": "--two"},
             )
-            t1 = ToolConfig(id="t1", name="P1", root_dir=root, update=shared_update.model_copy(deep=True))
-            t2 = ToolConfig(id="t2", name="P2", root_dir=root, update=shared_update.model_copy(deep=True))
-            config_manager.config.tools = [t1, t2]
+            self.assertEqual(r_rename_proc.status_code, 200)
+            self.assertEqual(r_rename_proc.json()["process"]["name"], "FlowTwo")
+            saved_tool = config_manager.get_tool(tool.id)
+            self.assertIsNotNone(saved_tool)
+            assert saved_tool is not None
+            self.assertEqual(saved_tool.name, "OriginalTool")
+            proc_renamed = config_manager.get_process("p_rename")
+            self.assertIsNotNone(proc_renamed)
+            assert proc_renamed is not None
+            self.assertEqual(proc_renamed.name, "FlowTwo")
 
-            svc = UpdaterService()
-            with patch.object(svc, "check_tool_update", return_value={"success": True, "has_update": False}) as mock_check:
-                res = svc.check_all_tools_updates_silent()
-            self.assertEqual(mock_check.call_count, 1)
-            self.assertEqual(res["checked_count"], 1)
+            r_list = self.client.get("/api/tools")
+            self.assertEqual(r_list.status_code, 200)
+            tool_item = r_list.json()["tools"][0]
+            self.assertEqual(tool_item["name"], "OriginalTool")
+            self.assertEqual(tool_item["processes"][0]["name"], "FlowTwo")
 
-            svc._tasks["t1"] = {
-                "status": "downloading",
-                "percent": 55,
-                "message": "下载中",
-                "error": None,
-            }
-            progress = svc.get_tool_update_progress("t2")
-            self.assertEqual(progress["status"], "downloading")
-            self.assertEqual(progress["percent"], 55)
+            r_rename_tool = self.client.post(
+                "/api/tools",
+                json={"id": tool.id, "name": "RenamedTool", "adapter_id": "generic"},
+            )
+            self.assertEqual(r_rename_tool.status_code, 200)
+            self.assertEqual(r_rename_tool.json()["tool"]["name"], "RenamedTool")
+            proc_after = config_manager.get_process("p_rename")
+            self.assertIsNotNone(proc_after)
+            assert proc_after is not None
+            self.assertEqual(proc_after.name, "FlowTwo")
+            self.assertEqual(proc_after.cli_args, "--two")
 
-    def test_save_managed_tool_updates_shared_fields_without_touching_process_private_fields(self):
+    def test_delete_last_process_keeps_tool_and_cleans_refs(self):
+        tool = ToolEntry(id="t_last", name="KeepTool", adapter_id="generic")
+        proc = ProcessConfig(id="p_last", tool_id=tool.id, name="OnlyFlow")
+        queue = TaskQueueConfig(
+            id="q_last",
+            name="Q",
+            steps=[SequenceStep(step_id="s1", tool_id=proc.id)],
+        )
+        sc_tool = ScheduleItem(id="sc_tool_last", name="S1", target_type="tool", target_id=proc.id)
+        sc_queue = ScheduleItem(id="sc_queue_last", name="SQ", target_type="queue", target_id=queue.id)
+        config_manager.config.tools = [tool]
+        config_manager.config.processes = [proc]
+        config_manager.config.queues = [queue]
+        config_manager.config.schedules = [sc_tool, sc_queue]
+
+        with patch.object(config_manager, "save"):
+            r_del = self.client.delete(f"/api/processes/{proc.id}")
+            self.assertEqual(r_del.status_code, 200)
+            body = r_del.json()
+            self.assertTrue(body["success"])
+            self.assertEqual(body["deleted_process_ids"], [proc.id])
+            self.assertEqual(body["removed_queue_steps"], 1)
+            self.assertEqual(body["removed_schedules"], 1)
+
+        self.assertIsNone(config_manager.get_process(proc.id))
+        kept_tool = config_manager.get_tool(tool.id)
+        self.assertIsNotNone(kept_tool)
+        assert kept_tool is not None
+        self.assertEqual(kept_tool.name, "KeepTool")
+        self.assertEqual(config_manager.config.processes, [])
+        self.assertEqual(config_manager.config.queues[0].steps, [])
+        self.assertEqual({s.id for s in config_manager.config.schedules}, {sc_queue.id})
+        summaries = tool_manager.list_tools_with_summary()
+        self.assertEqual(len(summaries), 1)
+        self.assertEqual(summaries[0]["process_count"], 0)
+
+    def test_delete_tool_running_guard_409_and_cascade_cleanup(self):
+        tool_target = ToolEntry(id="t_target", name="TargetTool", adapter_id="generic")
+        tool_other = ToolEntry(id="t_other", name="OtherTool", adapter_id="generic")
+        p1 = ProcessConfig(id="p_del_1", tool_id=tool_target.id, name="流程一")
+        p2 = ProcessConfig(id="p_del_2", tool_id=tool_target.id, name="运行中流程")
+        p_keep = ProcessConfig(id="p_del_keep", tool_id=tool_other.id, name="保留流程")
+        queue = TaskQueueConfig(
+            id="q_del",
+            name="Q",
+            steps=[
+                SequenceStep(step_id="s1", tool_id=p1.id),
+                SequenceStep(step_id="s2", tool_id=p2.id),
+                SequenceStep(step_id="s3", tool_id=p_keep.id),
+            ],
+        )
+        schedules = [
+            ScheduleItem(id="sc_p1", name="S1", target_type="tool", target_id=p1.id),
+            ScheduleItem(id="sc_p2", name="S2", target_type="tool", target_id=p2.id),
+            ScheduleItem(id="sc_keep", name="SK", target_type="tool", target_id=p_keep.id),
+            ScheduleItem(id="sc_q", name="SQ", target_type="queue", target_id=queue.id),
+        ]
+        config_manager.config.tools = [tool_target, tool_other]
+        config_manager.config.processes = [p1, p2, p_keep]
+        config_manager.config.queues = [queue]
+        config_manager.config.schedules = schedules
+
+        with patch.object(config_manager, "save"):
+            with patch.object(runner_service, "is_tool_running", side_effect=lambda pid: pid == p2.id):
+                r_409 = self.client.delete(f"/api/tools/{tool_target.id}")
+            self.assertEqual(r_409.status_code, 409)
+            self.assertIn("运行中流程", r_409.json()["detail"])
+            self.assertEqual(len(config_manager.config.tools), 2)
+            self.assertEqual(len(config_manager.config.processes), 3)
+            self.assertEqual(len(config_manager.config.queues[0].steps), 3)
+            self.assertEqual(len(config_manager.config.schedules), 4)
+
+            with patch.object(runner_service, "is_tool_running", return_value=False):
+                r_ok = self.client.delete(f"/api/tools/{tool_target.id}")
+            self.assertEqual(r_ok.status_code, 200)
+            body = r_ok.json()
+            self.assertTrue(body["success"])
+            self.assertEqual(body["deleted_tool_ids"], [tool_target.id])
+            self.assertEqual(set(body["deleted_process_ids"]), {p1.id, p2.id})
+            self.assertEqual(body["removed_queue_steps"], 2)
+            self.assertEqual(body["removed_schedules"], 2)
+
+            r_missing = self.client.delete("/api/tools/no_such_tool")
+            self.assertEqual(r_missing.status_code, 404)
+
+        self.assertEqual([t.id for t in config_manager.config.tools], [tool_other.id])
+        self.assertEqual([p.id for p in config_manager.config.processes], [p_keep.id])
+        self.assertEqual([s.tool_id for s in config_manager.config.queues[0].steps], [p_keep.id])
+        self.assertEqual({s.id for s in config_manager.config.schedules}, {"sc_keep", "sc_q"})
+
+    def test_cross_game_same_root_isolation_and_runtime_mutex(self):
         with tempfile.TemporaryDirectory() as tmp:
-            old_root = str(Path(tmp) / "OldTool")
-            new_root = str(Path(tmp) / "NewTool")
-            Path(old_root).mkdir()
-            Path(new_root).mkdir()
-
-            t1 = ToolConfig(
-                id="t1",
-                name="P1",
-                root_dir=old_root,
+            shared_root = Path(tmp) / "SharedRoot"
+            shared_root.mkdir()
+            g1 = GameEntry(id="g_iso_1", name="GameOne")
+            g2 = GameEntry(id="g_iso_2", name="GameTwo")
+            t_a = ToolEntry(
+                id="t_iso_a",
+                game_id=g1.id,
+                name="GameATool",
                 adapter_id="generic",
-                cli_args="--one",
-                gui_args="--gui-one",
-                task_overrides=[{"id": "task_a", "enabled": True}],
+                root_dir=str(shared_root),
             )
-            t1.watchdog.max_duration_minutes = 11
-            t2 = ToolConfig(
-                id="t2",
-                name="P2",
-                root_dir=old_root,
+            t_b = ToolEntry(
+                id="t_iso_b",
+                game_id=g2.id,
+                name="GameBTool",
                 adapter_id="generic",
-                cli_args="--two",
-                gui_args="--gui-two",
-                task_overrides=[{"id": "task_b", "enabled": False}],
+                root_dir=str(shared_root).upper() if os.name == "nt" else str(shared_root),
             )
-            t2.watchdog.max_duration_minutes = 22
-            config_manager.config.tools = [t1, t2]
+            p_a = ProcessConfig(id="p_iso_a", tool_id=t_a.id, name="GameAFlow")
+            p_b = ProcessConfig(id="p_iso_b", tool_id=t_b.id, name="GameBFlow")
+            config_manager.config.games = [g1, g2]
+            config_manager.config.tools = [t_a, t_b]
+            config_manager.config.processes = [p_a, p_b]
 
-            self.mock_save.reset_mock()
-            new_update = UpdateConfig(
-                method=UpdateMethod.GITHUB_RELEASE,
-                github_repo="owner/newrepo",
-                current_version="v9.0.0",
-            )
-            result = tool_manager.save_managed_tool(
-                representative_tool_id="t1",
-                adapter_id="maafgo",
-                root_dir=new_root,
-                cli_exec_path="run.py",
-                gui_exec_path="gui.py",
-                web_ui_url="http://127.0.0.1:9000",
-                require_admin=True,
-                update=new_update,
-            )
+            self.assertEqual(normalize_tool_root(str(shared_root)), normalize_tool_root(t_b.root_dir))
+            with patch.object(config_manager, "save"):
+                r_update = self.client.post(
+                    "/api/tools",
+                    json={
+                        "id": t_a.id,
+                        "game_id": g1.id,
+                        "name": "GameAToolRenamed",
+                        "adapter_id": "generic",
+                        "root_dir": str(shared_root),
+                        "web_ui_url": "http://127.0.0.1:19999",
+                    },
+                )
+                self.assertEqual(r_update.status_code, 200)
 
-            self.mock_save.assert_called_once()
-            self.assertEqual(set(result["synced_tool_ids"]), {"t1", "t2"})
-            self.assertEqual(result["root_dir"], new_root)
-            self.assertIsNotNone(result["tool_unit"])
-            self.assertEqual(result["tool_unit"]["process_count"], 2)
+                r_list = self.client.get("/api/tools")
+                self.assertEqual(r_list.status_code, 200)
+                by_id = {item["id"]: item for item in r_list.json()["tools"]}
+                self.assertEqual(by_id[t_a.id]["name"], "GameAToolRenamed")
+                self.assertEqual(by_id[t_a.id]["web_ui_url"], "http://127.0.0.1:19999")
+                self.assertEqual(by_id[t_a.id]["process_count"], 1)
+                self.assertEqual(by_id[t_b.id]["name"], "GameBTool")
+                self.assertEqual(by_id[t_b.id]["web_ui_url"], "")
+                self.assertEqual(by_id[t_b.id]["process_count"], 1)
+                other_tool = config_manager.get_tool(t_b.id)
+                self.assertIsNotNone(other_tool)
+                assert other_tool is not None
+                self.assertEqual(other_tool.name, "GameBTool")
+                self.assertEqual(other_tool.web_ui_url, "")
 
-            for tool in (t1, t2):
-                for field in SHARED_TOOL_FIELDS:
-                    self.assertEqual(getattr(tool, field), getattr(t1, field))
-                self.assertEqual(tool.adapter_id, "maafgo")
-                self.assertEqual(tool.root_dir, new_root)
-                self.assertEqual(tool.cli_exec_path, "run.py")
-                self.assertEqual(tool.gui_exec_path, "gui.py")
-                self.assertEqual(tool.web_ui_url, "http://127.0.0.1:9000")
-                self.assertTrue(tool.require_admin)
-                self.assertEqual(tool.update.github_repo, "owner/newrepo")
-
-            self.assertEqual(t1.cli_args, "--one")
-            self.assertEqual(t2.cli_args, "--two")
-            self.assertEqual(t1.gui_args, "--gui-one")
-            self.assertEqual(t2.gui_args, "--gui-two")
-            self.assertEqual(t1.watchdog.max_duration_minutes, 11)
-            self.assertEqual(t2.watchdog.max_duration_minutes, 22)
-            self.assertEqual(t1.task_overrides, [{"id": "task_a", "enabled": True}])
-            self.assertEqual(t2.task_overrides, [{"id": "task_b", "enabled": False}])
+                resolved_a = config_manager.get_resolved_process(p_a.id)
+                resolved_b = config_manager.get_resolved_process(p_b.id)
+                self.assertIsNotNone(resolved_a)
+                self.assertIsNotNone(resolved_b)
+                assert resolved_a is not None and resolved_b is not None
+                ctx_a = runner_service.try_reserve_tool(resolved_a, trigger_source="manual")
+                self.assertIsNotNone(ctx_a)
+                self.assertIsNone(runner_service.try_reserve_tool(resolved_b, trigger_source="manual"))
+                res_b = runner_service.start_tool_async(resolved_b, trigger_source="manual")
+                self.assertFalse(res_b["success"])
+                self.assertIn(resolved_a.name, res_b["error"])
 
 
-class TestProcessAndWindowOverrides(ToolManagerTestBase):
-    def test_resolve_policy_and_window_control_prefer_overrides_with_fallback(self):
+class TestProcessOverridesAndSummary(ToolManagerTestBase):
+    def test_resolve_policy_and_window_control_from_process_overrides(self):
         game = GameEntry(
             id="g1",
             name="G1",
@@ -263,13 +467,15 @@ class TestProcessAndWindowOverrides(ToolManagerTestBase):
             policy_custom_config={"post_on_success": "keep_alive"},
             window_control=WindowControlConfig(window_mode="windowed", target_width=1024, target_height=768),
         )
-        base_tool = ToolConfig(id="t_base", name="Base", game_id="g1")
+        tool = ToolEntry(id="t_base", name="Base", game_id="g1")
+        base_proc = ProcessConfig(id="p_base", tool_id=tool.id, name="BaseFlow")
+        base_resolved = ResolvedProcess.from_entities(base_proc, tool, game)
 
-        default_policy = game_env_manager.resolve_game_policy(game, base_tool)
+        default_policy = game_env_manager.resolve_game_policy(game, base_resolved)
         self.assertEqual(default_policy["post_on_success"], "close_game_only")
         self.assertTrue(default_policy["pre_start"])
         self.assertIs(resolve_effective_window_control(game, None), game.window_control)
-        self.assertIs(resolve_effective_window_control(game, base_tool), game.window_control)
+        self.assertIs(resolve_effective_window_control(game, base_resolved), game.window_control)
 
         win_override = WindowControlConfig(
             window_mode="borderless",
@@ -277,48 +483,57 @@ class TestProcessAndWindowOverrides(ToolManagerTestBase):
             target_height=720,
             win32_enforce=True,
         )
-        tool_keep = ToolConfig(
-            id="t_keep",
-            name="Keep",
-            game_id="g1",
+        keep_proc = ProcessConfig(
+            id="p_keep",
+            tool_id=tool.id,
+            name="KeepFlow",
             process_policy_override=ProcessControlPolicy.KEEP_ALIVE,
             window_control_override=win_override,
         )
-        keep_policy = game_env_manager.resolve_game_policy(game, tool_keep)
+        keep_resolved = ResolvedProcess.from_entities(keep_proc, tool, game)
+        keep_policy = game_env_manager.resolve_game_policy(game, keep_resolved)
         self.assertFalse(keep_policy["pre_start"])
         self.assertEqual(keep_policy["post_on_success"], "keep_alive")
         self.assertEqual(keep_policy["post_on_failure"], "keep_alive")
-        self.assertIs(resolve_effective_window_control(game, tool_keep), win_override)
+        effective_win = resolve_effective_window_control(game, keep_resolved)
+        self.assertIsNotNone(effective_win)
+        assert effective_win is not None
+        self.assertEqual(effective_win.window_mode, "borderless")
+        self.assertEqual(effective_win.target_width, 1280)
+        self.assertEqual(effective_win.target_height, 720)
+        self.assertTrue(effective_win.win32_enforce)
 
-        tool_custom = ToolConfig(
-            id="t_custom",
-            name="Custom",
-            game_id="g1",
+        custom_proc = ProcessConfig(
+            id="p_custom",
+            tool_id=tool.id,
+            name="CustomFlow",
             process_policy_override=ProcessControlPolicy.CUSTOM,
             policy_custom_config_override={
                 "pre_start_emulator": False,
                 "post_on_success": "close_game_only",
             },
         )
-        custom_policy = game_env_manager.resolve_game_policy(game, tool_custom)
+        custom_resolved = ResolvedProcess.from_entities(custom_proc, tool, game)
+        custom_policy = game_env_manager.resolve_game_policy(game, custom_resolved)
         self.assertFalse(custom_policy["pre_start"])
         self.assertEqual(custom_policy["post_on_success"], "close_game_only")
 
-        # custom 覆盖细节留空时回退到游戏级自定义配置
-        tool_custom_empty = ToolConfig(
-            id="t_custom_empty",
-            name="CustomEmpty",
-            game_id="g1",
+        custom_empty_proc = ProcessConfig(
+            id="p_custom_empty",
+            tool_id=tool.id,
+            name="CustomEmptyFlow",
             process_policy_override=ProcessControlPolicy.CUSTOM,
             policy_custom_config_override={},
         )
-        fallback_custom = game_env_manager.resolve_game_policy(game, tool_custom_empty)
+        fallback_custom = game_env_manager.resolve_game_policy(
+            game, ResolvedProcess.from_entities(custom_empty_proc, tool, game)
+        )
         self.assertEqual(fallback_custom["post_on_success"], "keep_alive")
 
-    def test_policy_override_validator_and_prepare_passes_effective_window_control(self):
-        self.assertIsNone(ToolConfig(name="blank", process_policy_override="   ").process_policy_override)
-        self.assertIsNone(ToolConfig(name="bad", process_policy_override="unknown").process_policy_override)
-        parsed = ToolConfig(name="ok", process_policy_override="pipeline")
+    def test_process_override_validator_and_prepare_passes_effective_window_control(self):
+        self.assertIsNone(ProcessConfig(name="blank", process_policy_override="   ").process_policy_override)
+        self.assertIsNone(ProcessConfig(name="bad", process_policy_override="unknown").process_policy_override)
+        parsed = ProcessConfig(name="ok", process_policy_override="pipeline")
         self.assertEqual(parsed.process_policy_override, ProcessControlPolicy.PIPELINE)
 
         game = GameEntry(
@@ -329,17 +544,14 @@ class TestProcessAndWindowOverrides(ToolManagerTestBase):
             window_control=WindowControlConfig(window_mode="windowed", target_width=800, target_height=600),
         )
         override_win = WindowControlConfig(window_mode="borderless", target_width=1920, target_height=1080)
-        tool = ToolConfig(
-            id="t_pc",
-            name="PCTool",
-            game_id="g_pc",
-            window_control_override=override_win,
-        )
+        tool = ToolEntry(id="t_pc", name="PCTool", game_id="g_pc")
+        proc = ProcessConfig(id="p_pc", tool_id=tool.id, name="PCFlow", window_control_override=override_win)
+        resolved = ResolvedProcess.from_entities(proc, tool, game)
         ctx = SimpleNamespace(stop_requested=False)
         with patch.object(game_env_manager, "launch_pc_game_client") as mock_launch:
             ok = game_env_manager.prepare_game_environment(
                 game,
-                tool,
+                resolved,
                 force_restart=False,
                 ctx=ctx,
                 emit_log=lambda *_: None,
@@ -348,87 +560,89 @@ class TestProcessAndWindowOverrides(ToolManagerTestBase):
             )
         self.assertTrue(ok)
         mock_launch.assert_called_once()
-        self.assertIs(mock_launch.call_args.kwargs.get("window_control"), override_win)
+        passed_win = mock_launch.call_args.kwargs.get("window_control")
+        self.assertIsNotNone(passed_win)
+        assert passed_win is not None
+        self.assertEqual(passed_win.window_mode, "borderless")
+        self.assertEqual(passed_win.target_width, 1920)
+        self.assertEqual(passed_win.target_height, 1080)
 
-    def test_scrub_legacy_tool_fields_preserves_new_override_fields(self):
-        tool = ToolConfig(
-            id="t_override",
-            name="OverrideTool",
-            process_policy_override="pipeline",
-            policy_custom_config_override={"post_on_success": "close_all"},
-            window_control_override=WindowControlConfig(window_mode="borderless", target_width=1280),
+    def test_build_tool_summary_reflects_process_overrides(self):
+        tool = ToolEntry(id="t_sum", name="SummaryTool", adapter_id="generic")
+        p_plain = ProcessConfig(id="p_plain", tool_id=tool.id, name="Plain")
+        p_override = ProcessConfig(
+            id="p_override",
+            tool_id=tool.id,
+            name="OverrideFlow",
+            process_policy_override=ProcessControlPolicy.PIPELINE,
+            window_control_override=WindowControlConfig(window_mode="borderless"),
+            watchdog=WatchdogConfig(max_duration_minutes=17),
         )
-        changed = ConfigManager._scrub_legacy_tool_fields(tool)
-        self.assertFalse(changed)
-        self.assertEqual(tool.process_policy_override, ProcessControlPolicy.PIPELINE)
-        self.assertEqual(tool.policy_custom_config_override, {"post_on_success": "close_all"})
-        self.assertIsNotNone(tool.window_control_override)
-        assert tool.window_control_override is not None
-        self.assertEqual(tool.window_control_override.window_mode, "borderless")
+        summary = tool_manager.build_tool_summary(tool, [p_plain, p_override])
+        self.assertEqual(summary["id"], tool.id)
+        self.assertEqual(summary["process_count"], 2)
+        self.assertEqual(summary["process_ids"], [p_plain.id, p_override.id])
+        by_id = {p["id"]: p for p in summary["processes"]}
+        self.assertTrue(by_id[p_override.id]["has_policy_override"])
+        self.assertTrue(by_id[p_override.id]["has_window_override"])
+        self.assertFalse(by_id[p_plain.id]["has_policy_override"])
+        self.assertFalse(by_id[p_plain.id]["has_window_override"])
 
+    def test_tool_level_web_takeover_supports_zero_and_multi_process_tools(self):
+        game = GameEntry(id="g_web", name="WebGame")
+        tool_zero = ToolEntry(
+            id="t_web_zero",
+            game_id=game.id,
+            name="ZeroFlowWebTool",
+            adapter_id="generic",
+            web_ui_url="http://127.0.0.1:12701",
+        )
+        tool_multi = ToolEntry(
+            id="t_web_multi",
+            game_id=game.id,
+            name="MultiFlowWebTool",
+            adapter_id="generic",
+            web_ui_url="http://127.0.0.1:12702",
+        )
+        p1 = ProcessConfig(id="p_web_1", tool_id=tool_multi.id, name="Flow 1")
+        p2 = ProcessConfig(id="p_web_2", tool_id=tool_multi.id, name="Flow 2")
+        config_manager.config.games = [game]
+        config_manager.config.tools = [tool_zero, tool_multi]
+        config_manager.config.processes = [p1, p2]
 
-class TestManagedToolsApiRoutes(ToolManagerTestBase):
-    def test_managed_list_save_and_check_routes(self):
-        from fastapi.testclient import TestClient
-        from gab.api.server import app
-        from gab.services.updater import updater_service
+        captured_ids: list[str] = []
 
-        client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
-        with tempfile.TemporaryDirectory() as tmp:
-            root = str(Path(tmp) / "ApiTool")
-            Path(root).mkdir()
-            shared_update = UpdateConfig(
-                method=UpdateMethod.GITHUB_RELEASE,
-                github_repo="owner/repo",
-                current_version="v1.0.0",
-            )
-            t1 = ToolConfig(id="t_api_1", name="ApiP1", root_dir=root, update=shared_update.model_copy(deep=True))
-            t2 = ToolConfig(id="t_api_2", name="ApiP2", root_dir=root, update=shared_update.model_copy(deep=True))
-            config_manager.config.tools = [t1, t2]
+        def fake_takeover(resolved, auto_start=True):
+            captured_ids.append(resolved.id)
+            return {
+                "success": True,
+                "ready": True,
+                "url": resolved.web_ui_url,
+                "auto_start": auto_start,
+            }
 
-            r_list = client.get("/api/tools/managed")
-            self.assertEqual(r_list.status_code, 200)
-            body_list = r_list.json()
-            self.assertTrue(body_list["success"])
-            self.assertEqual(len(body_list["tools"]), 1)
-            self.assertEqual(body_list["tools"][0]["process_count"], 2)
+        with (
+            patch.object(runner_service, "takeover_web_service", side_effect=fake_takeover),
+            patch.object(runner_service, "stop_web_service", return_value={"success": True}) as mock_stop,
+            patch.object(runner_service, "is_tool_running", side_effect=lambda pid: pid == p2.id),
+        ):
+            r_zero = self.client.post(f"/api/tools/{tool_zero.id}/web-takeover?auto_start=false")
+            self.assertEqual(r_zero.status_code, 200)
+            self.assertEqual(r_zero.json()["url"], "http://127.0.0.1:12701")
 
-            r_save = client.post(
-                "/api/tools/managed/save",
-                json={
-                    "representative_tool_id": "t_api_1",
-                    "adapter_id": "maafgo",
-                    "cli_exec_path": "run.py",
-                    "web_ui_url": "http://127.0.0.1:8123",
-                    "require_admin": True,
-                    "update": {
-                        "method": "github_release",
-                        "github_repo": "owner/newrepo",
-                        "current_version": "v5.0.0",
-                    },
-                },
-            )
-            self.assertEqual(r_save.status_code, 200)
-            body_save = r_save.json()
-            self.assertTrue(body_save["success"])
-            self.assertEqual(set(body_save["synced_tool_ids"]), {"t_api_1", "t_api_2"})
-            self.assertEqual(t1.adapter_id, "maafgo")
-            self.assertEqual(t2.adapter_id, "maafgo")
-            self.assertEqual(t2.update.github_repo, "owner/newrepo")
+            r_multi = self.client.post(f"/api/tools/{tool_multi.id}/web-takeover?auto_start=true")
+            self.assertEqual(r_multi.status_code, 200)
+            self.assertEqual(r_multi.json()["url"], "http://127.0.0.1:12702")
 
-            with patch.object(
-                updater_service,
-                "check_tool_update",
-                return_value={"success": True, "has_update": False, "tool_id": "t_api_1", "tool_name": "ApiP1"},
-            ):
-                r_check = client.post(
-                    "/api/tools/managed/check-update",
-                    json={"representative_tool_id": "t_api_1"},
-                )
-            self.assertEqual(r_check.status_code, 200)
-            body_check = r_check.json()
-            self.assertTrue(body_check["success"])
-            self.assertEqual(set(body_check["synced_tool_ids"]), {"t_api_1", "t_api_2"})
+            r_stop = self.client.post(f"/api/tools/{tool_multi.id}/stop-web-service")
+            self.assertEqual(r_stop.status_code, 200)
+            self.assertTrue(r_stop.json()["success"])
+            mock_stop.assert_called_once()
+
+            r_missing = self.client.post("/api/tools/no_such_tool/web-takeover")
+            self.assertEqual(r_missing.status_code, 404)
+
+        self.assertEqual(captured_ids, [tool_zero.id, p2.id])
 
 
 if __name__ == "__main__":

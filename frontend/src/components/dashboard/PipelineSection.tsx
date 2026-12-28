@@ -44,7 +44,7 @@ import {
   useGames,
   useQueues,
   useQueueState,
-  useTools,
+  useResolvedProcesses,
 } from "../../store/index.js";
 import { FlowPicker } from "../common/FlowPicker.js";
 import {
@@ -191,7 +191,7 @@ export function PipelineSection({
   const contextMenu = useOptionalContextMenu();
 
   const serverQueues = useQueues();
-  const tools = useTools();
+  const tools = useResolvedProcesses();
   const games = useGames();
   const queueState = useQueueState();
   const confirmBeforeDelete = useConfigSelector(
@@ -532,8 +532,8 @@ export function PipelineSection({
     if (!firstTool) {
       toast.push({
         tone: "warning",
-        title: "暂无可用脚本",
-        description: "请先在脚本库中添加脚本",
+        title: "暂无可用流程",
+        description: "请先在脚本库中添加工具并创建流程",
       });
       return;
     }
@@ -873,15 +873,6 @@ export function PipelineSection({
       }
       actions={
         <>
-          <GabButton
-            variant="tonal"
-            size="md"
-            onClick={handleAddStep}
-            disabled={isQueueRunning}
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            添加步骤
-          </GabButton>
           {isQueueRunning ? (
             <GabButton
               variant="danger"
@@ -976,8 +967,7 @@ export function PipelineSection({
                 ariaLabel="选择流水线预设"
                 size="md"
                 disabled={isQueueRunning}
-                triggerClassName="min-w-[200px] max-w-[320px] font-medium"
-                minMenuWidth={220}
+                triggerClassName="min-w-[220px] max-w-[320px] font-medium"
               />
               <GabButton
                 variant="ghost"
@@ -1070,23 +1060,17 @@ export function PipelineSection({
           lumaFocus={false}
           className="flex flex-col gap-2"
           itemClassName="rounded-opt-md"
-          emptyState={
-            <div className="gab-panel flex flex-wrap items-center gap-2.5 rounded-opt-lg px-3.5 py-3 text-left">
-              <span className="gab-type-meta text-ink-muted">
-                暂无步骤，点击「添加步骤」开始编排自动化流水线
-              </span>
-              <GabButton
-                variant="tonal"
-                size="sm"
-                onClick={handleAddStep}
-                disabled={isQueueRunning}
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                添加第一个步骤
-              </GabButton>
-            </div>
-          }
+          emptyState={null}
         />
+        <button
+          type="button"
+          onClick={handleAddStep}
+          disabled={isQueueRunning}
+          className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-opt-lg border border-dashed border-[color-mix(in_srgb,var(--opt-text-subtle)_22%,transparent)] bg-transparent px-3.5 py-2.5 text-xs font-medium text-ink-muted transition-colors hover:border-[color-mix(in_srgb,var(--opt-text-muted)_42%,transparent)] hover:bg-surface-2/40 hover:text-ink-primary focus-visible:outline-[1.5px] focus-visible:outline-offset-2 focus-visible:outline-[var(--opt-focus-outline)] disabled:pointer-events-none disabled:opacity-50"
+        >
+          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+          {draft.steps.length === 0 ? "添加第一个步骤" : "添加步骤"}
+        </button>
 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
           <div className="flex min-w-0 items-center gap-2">

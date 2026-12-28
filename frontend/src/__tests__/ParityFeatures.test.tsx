@@ -125,7 +125,7 @@ describe("icons", () => {
     expect(img).not.toBeNull();
     const src = img?.getAttribute("src") ?? "";
     expect(src).toContain("/api/games/icon");
-    expect(src).toContain("size=32");
+    expect(src).toContain("size=64");
     expect(src).toContain("v=7");
     expect(onLoadStatus).not.toHaveBeenCalled();
 

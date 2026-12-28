@@ -35,40 +35,71 @@ class TestWinUtilsAndWindowManager(unittest.TestCase):
 
 class TestConfigAndWinUtilsSecurity(unittest.TestCase):
     def test_patch_tool_fields_preserves_concurrent_user_edits(self):
+        from gab.core.models import ProcessConfig, ToolEntry
+
         mgr = ConfigManager.__new__(ConfigManager)
         import threading
 
         mgr._lock = threading.RLock()
         mgr.config = GABSystemConfig(
-            tools=[ToolConfig(id="t1", name="ToolA", cli_args="--old", web_ui_url="")]
+            tools=[ToolEntry(id="t1", name="ToolA", web_ui_url="", notes="old")],
+            processes=[ProcessConfig(id="p1", tool_id="t1", name="FlowA", cli_args="--old")],
         )
 
         with patch.object(ConfigManager, "save", return_value=None):
-            # 模拟后台线程持有旧快照，但用户先修改了 cli_args
+            # 模拟后台线程持有旧快照，但用户先修改了工具备注
             orig_tool = mgr.get_tool("t1")
             assert orig_tool is not None
-            user_updated = orig_tool.model_copy(update={"cli_args": "--new-user-arg"})
-            mgr.upsert_tool(user_updated)
+            user_updated = orig_tool.model_copy(update={"notes": "user-new-note"})
+            mgr.save_tool(user_updated)
 
-            # 后台线程仅局部更新 web_ui_url，绝不应覆盖用户新保存的 cli_args
-            patched = mgr.patch_tool_fields("t1", web_ui_url="http://127.0.0.1:12701", last_status="running")
+            # 后台线程仅局部更新 web_ui_url，绝不应覆盖用户新保存的 notes
+            patched = mgr.patch_tool_fields("t1", web_ui_url="http://127.0.0.1:12701", require_admin=True)
             self.assertIsNotNone(patched)
             assert patched is not None
-            self.assertEqual(patched.cli_args, "--new-user-arg")
+            self.assertEqual(patched.notes, "user-new-note")
             self.assertEqual(patched.web_ui_url, "http://127.0.0.1:12701")
-            self.assertEqual(patched.last_status, "running")
+            self.assertTrue(patched.require_admin)
 
-    def test_ensure_games_migration_binds_tools_to_games(self):
-        mgr = ConfigManager.__new__(ConfigManager)
-        cfg = GABSystemConfig(
-            games=[],
-            tools=[ToolConfig(id="t1", name="MaaFgo", game_name="FGO", emulator_dir=r"C:\LD")],
-        )
-        dirty = mgr._ensure_games_migration(cfg)
-        self.assertTrue(dirty)
+            # 流程运行时状态回写同样不得覆盖用户并发修改的流程参数
+            orig_proc = mgr.get_process("p1")
+            assert orig_proc is not None
+            user_proc = orig_proc.model_copy(update={"cli_args": "--new-user-arg"})
+            mgr.save_process(user_proc)
+            patched_proc = mgr.patch_process_fields("p1", last_status="running")
+            self.assertIsNotNone(patched_proc)
+            assert patched_proc is not None
+            self.assertEqual(patched_proc.cli_args, "--new-user-arg")
+            self.assertEqual(patched_proc.last_status, "running")
+
+    def test_v1_migration_binds_tools_to_games(self):
+        raw = {
+            "games": [],
+            "tools": [
+                {
+                    "id": "t1",
+                    "name": "MaaFgo",
+                    "game_name": "FGO",
+                    "emulator_dir": r"C:\LD",
+                    "emulator_index": 2,
+                    "cli_args": "--autostart",
+                }
+            ],
+            "queues": [],
+            "schedules": [],
+        }
+        cfg = ConfigManager._migrate_v1_raw_to_v2(raw)
+        self.assertEqual(cfg.schema_version, 2)
         self.assertEqual(len(cfg.games), 1)
+        self.assertEqual(cfg.games[0].name, "FGO")
         self.assertEqual(cfg.games[0].platform, "emulator")
+        self.assertEqual(cfg.games[0].emulator_dir, r"C:\LD")
+        self.assertEqual(cfg.games[0].emulator_index, 2)
+        self.assertEqual(len(cfg.tools), 1)
         self.assertEqual(cfg.tools[0].game_id, cfg.games[0].id)
+        self.assertEqual([p.id for p in cfg.processes], ["t1"])
+        self.assertEqual(cfg.processes[0].tool_id, cfg.tools[0].id)
+        self.assertEqual(cfg.processes[0].cli_args, "--autostart")
 
     def test_split_safe_command_and_taskkill_validation(self):
         self.assertEqual(split_safe_command(""), [])
@@ -318,20 +349,25 @@ class TestSecurityAndDataIntegrityPhase0(unittest.TestCase):
         from fastapi.testclient import TestClient
         from gab.api.server import app
         from gab.core.config import config_manager
+        from gab.core.models import ProcessConfig, ToolEntry
         from gab.services.config_snapshot import config_snapshot_service
 
         orig_tools = list(config_manager.config.tools)
+        orig_processes = list(config_manager.config.processes)
         with tempfile.TemporaryDirectory() as tmp:
             cfg_file = os.path.join(tmp, "cfg.json")
             with open(cfg_file, "w", encoding="utf-8") as f:
                 f.write('{"a": 1}')
 
-            t_a = ToolConfig(id="tool_snap_a", name="A", root_dir=tmp)
-            t_b = ToolConfig(id="tool_snap_b", name="B", root_dir=tmp)
+            t_a = ToolEntry(id="tool_snap_a", name="A", root_dir=tmp)
+            t_b = ToolEntry(id="tool_snap_b", name="B", root_dir=tmp)
+            p_a = ProcessConfig(id="proc_snap_a", tool_id=t_a.id, name="FlowA")
+            p_b = ProcessConfig(id="proc_snap_b", tool_id=t_b.id, name="FlowB")
             config_manager.config.tools = [t_a, t_b]
+            config_manager.config.processes = [p_a, p_b]
             try:
                 snap = config_snapshot_service.create_snapshot(
-                    tool_id="tool_snap_a",
+                    tool_id=p_a.id,
                     root_dir=tmp,
                     rel_paths=["cfg.json"],
                     kind="manual_backup",
@@ -340,10 +376,11 @@ class TestSecurityAndDataIntegrityPhase0(unittest.TestCase):
                 snap_id = snap["snapshot_id"]
 
                 client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
-                resp = client.post(f"/api/tools/tool_snap_b/config-snapshots/{snap_id}/restore")
+                resp = client.post(f"/api/processes/{p_b.id}/config-snapshots/{snap_id}/restore")
                 self.assertEqual(resp.status_code, 400)
             finally:
                 config_manager.config.tools = orig_tools
+                config_manager.config.processes = orig_processes
 
     def test_corrupt_config_creates_backup_and_schedule_id_validated(self):
         import tempfile
@@ -500,45 +537,56 @@ class TestLegacyContractGovernance(unittest.TestCase):
         self.assertEqual(g.policy_custom_config["post_on_success"], "close_all")
         self.assertEqual(g.policy_custom_config["post_on_failure"], "kill_all")
 
-        # 2. ConfigManager 加载迁移后自动清洗 ToolConfig 遗留字段，且业务层不再被遗留字段覆盖
-        mgr = ConfigManager.__new__(ConfigManager)
-        cfg = GABSystemConfig(
-            games=[GameEntry(id="g1", name="Game1", platform="emulator", emulator_dir="", process_policy=ProcessControlPolicy.KEEP_ALIVE)],
-            tools=[
-                ToolConfig(
-                    id="t1",
-                    game_id="g1",
-                    name="T1",
-                    emulator_dir=r"D:\LegacyLD",
-                    emulator_index=2,
-                    auto_start_emulator=True,
-                    close_emulator_after=True,
-                    process_policy="standard",
-                    watchdog=WatchdogConfig(kill_game_on_stuck=True, game_process_names=["LegacyGame.exe"]),
-                )
+        # 2. v1 配置加载迁移：旧工具死字段被清洗，游戏级模拟器/进程字段由 GameEntry 统一接管
+        raw_v1 = {
+            "games": [
+                {
+                    "id": "g1",
+                    "name": "Game1",
+                    "platform": "emulator",
+                    "emulator_dir": "",
+                    "process_policy": "keep_alive",
+                }
             ],
-        )
-        dirty = mgr._ensure_games_migration(cfg)
-        self.assertTrue(dirty)
-        self.assertEqual(cfg.games[0].emulator_dir, r"D:\LegacyLD")
-        self.assertEqual(cfg.games[0].emulator_index, 2)
-        self.assertEqual(cfg.games[0].game_process_names, ["LegacyGame.exe"])
-        self.assertEqual(cfg.tools[0].emulator_dir, "")
-        self.assertEqual(cfg.tools[0].emulator_index, 0)
-        self.assertFalse(cfg.tools[0].auto_start_emulator)
-        self.assertFalse(cfg.tools[0].close_emulator_after)
-        self.assertFalse(cfg.tools[0].watchdog.kill_game_on_stuck)
-        self.assertEqual(cfg.tools[0].watchdog.game_process_names, [])
+            "tools": [
+                {
+                    "id": "t1",
+                    "game_id": "g1",
+                    "name": "T1",
+                    "emulator_dir": r"D:\LegacyLD",
+                    "emulator_index": 2,
+                    "auto_start_emulator": True,
+                    "close_emulator_after": True,
+                    "process_policy": "standard",
+                    "watchdog": {
+                        "kill_game_on_stuck": True,
+                        "game_process_names": ["LegacyGame.exe"],
+                    },
+                }
+            ],
+            "queues": [],
+            "schedules": [],
+        }
+        migrated = ConfigManager._migrate_v1_raw_to_v2(raw_v1)
+        self.assertEqual(migrated.schema_version, 2)
+        self.assertEqual(migrated.games[0].emulator_dir, r"D:\LegacyLD")
+        self.assertEqual(migrated.games[0].emulator_index, 2)
+        self.assertEqual(migrated.games[0].game_process_names, ["LegacyGame.exe"])
+        self.assertEqual(len(migrated.tools), 1)
+        self.assertEqual(len(migrated.processes), 1)
+        self.assertEqual(migrated.processes[0].id, "t1")
+        tool_dump = migrated.tools[0].model_dump()
+        for legacy_key in ("emulator_dir", "emulator_index", "auto_start_emulator", "close_emulator_after", "process_policy"):
+            self.assertNotIn(legacy_key, tool_dump)
+        self.assertFalse(migrated.processes[0].watchdog.kill_game_on_stuck)
+        self.assertEqual(migrated.processes[0].watchdog.game_process_names, [])
 
-        # 3. 已绑定 GameEntry 时，resolve_game_policy 完全忽略工具级脏遗留字段
+        # 3. 已绑定 GameEntry 时，resolve_game_policy 完全由游戏条目与流程覆盖字段决定
         dirty_tool = ToolConfig(
             id="t2",
             game_id="g1",
             name="T2",
-            emulator_dir=r"D:\ShouldBeIgnored",
-            emulator_index=9,
-            auto_start_emulator=True,
-            close_emulator_after=True,
+            emulator_index_override=None,
         )
         bound_game = GameEntry(
             id="g2",

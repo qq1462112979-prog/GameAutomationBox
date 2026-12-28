@@ -4,8 +4,12 @@ import {
   OpticalSelect,
   type OpticalSelectOption,
 } from "../../optical/react/index.js";
-import { Field, SwitchRow } from "../ui/FormPrimitives.js";
-import { GabBadge, GabTabs, OpticalInput, type GabTabItem } from "../ui/index.js";
+import {
+  Field,
+  InlinePairGrid,
+  InlineSwitchField,
+} from "../ui/FormPrimitives.js";
+import { GabTabs, OpticalInput, type GabTabItem } from "../ui/index.js";
 import { normalizeProcessNames } from "./toolsConstants.js";
 
 export type CustomPolicySuccessAction =
@@ -223,141 +227,153 @@ function PolicyFormGrid({
   };
 
   return (
-    <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:divide-x md:divide-divider md:gap-0">
-      <div className="min-w-0 space-y-3 md:pr-6">
-        <div className="gab-eyebrow">启动前 · Pre-Run</div>
-        <div className="divide-y divide-divider">
-          <SwitchRow
-            label={platform === "pc" ? "拉起游戏" : "拉起模拟器与游戏"}
-            checked={value.preStartEmulator}
-            disabled={disabled}
-            onChange={(checked) => patch({ preStartEmulator: checked })}
-          />
-          <SwitchRow
-            label="启动前清理旧残留进程"
-            checked={value.preKillStale}
-            disabled={disabled}
-            onChange={(checked) => patch({ preKillStale: checked })}
-          />
-        </div>
+    <InlinePairGrid density="default">
+      <InlineSwitchField
+        label={platform === "pc" ? "拉起游戏" : "拉起模拟器与游戏"}
+        checked={value.preStartEmulator}
+        disabled={disabled}
+        onChange={(checked) => patch({ preStartEmulator: checked })}
+      />
+      <InlineSwitchField
+        label="启动前清理旧残留进程"
+        checked={value.preKillStale}
+        disabled={disabled}
+        onChange={(checked) => patch({ preKillStale: checked })}
+      />
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[150px_minmax(0,1fr)]">
-          <Field label="就绪缓冲 (秒)" htmlFor={preWaitId} className="min-w-0">
-            <OpticalInput
-              id={preWaitId}
-              type="number"
-              surface={surface}
-              min={0}
-              max={180}
-              step={1}
-              inputMode="numeric"
-              value={value.preWaitSec}
-              disabled={disabled}
-              onChange={(event) =>
-                patch({
-                  preWaitSec: parseBoundedInt(event.target.value, 0, 0, 180),
-                })
-              }
-              aria-label="就绪缓冲秒数"
-              className="optical-tabular font-mono text-xs"
-            />
-          </Field>
-          <Field label="前置命令" htmlFor={preCmdId} className="min-w-0">
-            <OpticalInput
-              id={preCmdId}
-              type="text"
-              surface={surface}
-              value={value.preLaunchCmd}
-              disabled={disabled}
-              spellCheck={false}
-              autoComplete="off"
-              placeholder="可选初始化命令"
-              onChange={(event) => patch({ preLaunchCmd: event.target.value })}
-              aria-label="前置命令"
-              className="font-mono text-xs"
-            />
-          </Field>
-        </div>
-      </div>
+      <Field
+        label="就绪缓冲"
+        htmlFor={preWaitId}
+        layout="inline"
+        labelClassName="sm:w-24 whitespace-nowrap"
+      >
+        <OpticalInput
+          id={preWaitId}
+          type="number"
+          surface={surface}
+          min={0}
+          max={180}
+          step={1}
+          inputMode="numeric"
+          value={value.preWaitSec}
+          disabled={disabled}
+          onChange={(event) =>
+            patch({
+              preWaitSec: parseBoundedInt(event.target.value, 0, 0, 180),
+            })
+          }
+          aria-label="就绪缓冲秒数"
+          className="optical-tabular font-mono text-xs"
+          suffix={<span className="gab-unit">秒</span>}
+        />
+      </Field>
+      <Field
+        label="前置命令"
+        htmlFor={preCmdId}
+        layout="inline"
+        labelClassName="sm:w-24 whitespace-nowrap"
+      >
+        <OpticalInput
+          id={preCmdId}
+          type="text"
+          surface={surface}
+          value={value.preLaunchCmd}
+          disabled={disabled}
+          spellCheck={false}
+          autoComplete="off"
+          placeholder="可选初始化命令"
+          onChange={(event) => patch({ preLaunchCmd: event.target.value })}
+          aria-label="前置命令"
+          className="font-mono text-xs"
+        />
+      </Field>
 
-      <div className="min-w-0 space-y-3 md:pl-6">
-        <div className="gab-eyebrow">终态清理 · Post-Run</div>
-        <div className="space-y-3">
-          <Field label="最终成功" className="min-w-0">
-            <GabTabs
-              items={POST_SUCCESS_TAB_ITEMS}
-              value={value.postOnSuccess}
-              onChange={(id) => {
-                if (!disabled) {
-                  patch({ postOnSuccess: id as CustomPolicySuccessAction });
-                }
-              }}
-              variant="segmented"
-              size="sm"
-              ariaLabel="最终成功"
-            />
-          </Field>
-          <Field label="最终失败 / 卡死" className="min-w-0">
-            <GabTabs
-              items={POST_FAILURE_TAB_ITEMS}
-              value={value.postOnFailure}
-              onChange={(id) => {
-                if (!disabled) {
-                  patch({ postOnFailure: id as CustomPolicyFailureAction });
-                }
-              }}
-              variant="segmented"
-              size="sm"
-              ariaLabel="最终失败"
-            />
-          </Field>
-        </div>
+      <Field
+        label="最终成功"
+        layout="inline"
+        labelClassName="sm:w-24 whitespace-nowrap"
+      >
+        <GabTabs
+          items={POST_SUCCESS_TAB_ITEMS}
+          value={value.postOnSuccess}
+          onChange={(id) => {
+            if (!disabled) {
+              patch({ postOnSuccess: id as CustomPolicySuccessAction });
+            }
+          }}
+          variant="segmented"
+          size="sm"
+          ariaLabel="最终成功"
+        />
+      </Field>
+      <Field
+        label="最终失败"
+        layout="inline"
+        labelClassName="sm:w-24 whitespace-nowrap"
+      >
+        <GabTabs
+          items={POST_FAILURE_TAB_ITEMS}
+          value={value.postOnFailure}
+          onChange={(id) => {
+            if (!disabled) {
+              patch({ postOnFailure: id as CustomPolicyFailureAction });
+            }
+          }}
+          variant="segmented"
+          size="sm"
+          ariaLabel="最终失败"
+        />
+      </Field>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[150px_minmax(0,1fr)]">
-          <Field label="关前等待 (秒)" htmlFor={postDelayId} className="min-w-0">
-            <OpticalInput
-              id={postDelayId}
-              type="number"
-              surface={surface}
-              min={0}
-              max={60}
-              step={1}
-              inputMode="numeric"
-              value={value.postDelaySec}
-              disabled={disabled}
-              onChange={(event) =>
-                patch({
-                  postDelaySec: parseBoundedInt(event.target.value, 0, 0, 60),
-                })
-              }
-              aria-label="关前等待秒数"
-              className="optical-tabular font-mono text-xs"
-            />
-          </Field>
-          <Field
-            label="受控进程 (逗号分隔)"
-            htmlFor={extraProcsId}
-            className="min-w-0"
-          >
-            <OpticalInput
-              id={extraProcsId}
-              type="text"
-              surface={surface}
-              value={value.extraKillProcesses}
-              disabled={disabled}
-              spellCheck={false}
-              autoComplete="off"
-              placeholder="如 dnplayer.exe, Game.exe"
-              onChange={(event) =>
-                patch({ extraKillProcesses: event.target.value })
-              }
-              aria-label="受控进程列表"
-              className="font-mono text-xs"
-            />
-          </Field>
-        </div>
-      </div>
-    </div>
+      <Field
+        label="关前等待"
+        htmlFor={postDelayId}
+        layout="inline"
+        labelClassName="sm:w-24 whitespace-nowrap"
+      >
+        <OpticalInput
+          id={postDelayId}
+          type="number"
+          surface={surface}
+          min={0}
+          max={60}
+          step={1}
+          inputMode="numeric"
+          value={value.postDelaySec}
+          disabled={disabled}
+          onChange={(event) =>
+            patch({
+              postDelaySec: parseBoundedInt(event.target.value, 0, 0, 60),
+            })
+          }
+          aria-label="关前等待秒数"
+          className="optical-tabular font-mono text-xs"
+          suffix={<span className="gab-unit">秒</span>}
+        />
+      </Field>
+      <Field
+        label="受控进程"
+        htmlFor={extraProcsId}
+        layout="inline"
+        labelClassName="sm:w-24 whitespace-nowrap"
+      >
+        <OpticalInput
+          id={extraProcsId}
+          type="text"
+          surface={surface}
+          value={value.extraKillProcesses}
+          disabled={disabled}
+          spellCheck={false}
+          autoComplete="off"
+          placeholder="逗号分隔，如 dnplayer.exe, Game.exe"
+          onChange={(event) =>
+            patch({ extraKillProcesses: event.target.value })
+          }
+          aria-label="受控进程列表"
+          className="font-mono text-xs"
+        />
+      </Field>
+    </InlinePairGrid>
   );
 }
 
@@ -395,6 +411,8 @@ export interface ProcessPolicyPanelProps {
   customConfig: Record<string, unknown> | null | undefined;
   fallbackProcessNames?: readonly string[];
   platform?: GamePlatform;
+  /** `"none"` blends directly on Z0 canvas without an outer grey slab; `"z2"` / `"z3"` wraps for modals. */
+  surface?: "none" | "z2" | "z3";
   onChange: (
     nextPolicy: ProcessControlPolicy,
     nextCustomConfig: Record<string, unknown>
@@ -409,6 +427,7 @@ export function ProcessPolicyPanel({
   customConfig,
   fallbackProcessNames = [],
   platform = "emulator",
+  surface = "z2",
   onChange,
   disabled = false,
   ariaLabel = "启停策略",
@@ -433,26 +452,40 @@ export function ProcessPolicyPanel({
     );
   };
 
+  const controlSurface: "z2" | "z3" = surface === "z3" ? "z3" : "z2";
+  const wrapperClass =
+    surface === "none"
+      ? "min-w-0 space-y-4"
+      : surface === "z3"
+        ? "min-w-0 space-y-4 rounded-opt-lg bg-surface-2 p-4"
+        : "min-w-0 space-y-4 rounded-opt-lg bg-surface-1 p-4";
+
   return (
-    <div
-      className={`min-w-0 space-y-4 rounded-opt-lg bg-surface-1 p-4 ${className}`.trim()}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+    <div className={`${wrapperClass} ${className}`.trim()}>
+      <InlinePairGrid density="default">
+        <Field
+          label="策略预设"
+          layout="inline"
+          labelClassName="sm:w-24 whitespace-nowrap"
+        >
           <OpticalSelect<ProcessControlPolicy>
             options={POLICY_PANEL_OPTIONS}
             value={policy}
             onChange={handlePolicySelect}
+            surface={controlSurface}
             ariaLabel={ariaLabel}
             disabled={disabled}
             size="md"
-            triggerClassName="min-w-[180px]"
+            className="w-full"
+            triggerClassName="w-full"
           />
-          <GabBadge tone="neutral" size="sm">
+        </Field>
+        <div className="flex h-8 min-w-0 items-center">
+          <span className="gab-type-meta truncate text-ink-muted">
             {POLICY_PRESET_SUMMARY[policy]}
-          </GabBadge>
+          </span>
         </div>
-      </div>
+      </InlinePairGrid>
 
       <PolicyFormGrid
         value={displayedForm}
@@ -462,7 +495,7 @@ export function ProcessPolicyPanel({
         }}
         disabled={disabled}
         platform={platform}
-        surface="z2"
+        surface={controlSurface}
       />
     </div>
   );

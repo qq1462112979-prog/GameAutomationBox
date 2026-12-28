@@ -15,7 +15,7 @@ import {
 } from "../../api/client.js";
 import type {
   RunningToolSnapshot,
-  ToolConfigSummary,
+  ToolEntry,
   WebTakeoverResponse,
 } from "../../api/types.js";
 import { ToolAvatar } from "../../lib/icons.js";
@@ -33,6 +33,8 @@ import {
   setActiveWebuiToolId,
   useActiveWebuiToolId,
   useConfigSelector,
+  useGames,
+  useProcesses,
   useToolStates,
   useTools,
   useWebuiServices,
@@ -92,7 +94,7 @@ function isPresenceWebRunning(presence: unknown): boolean {
 }
 
 function isWebUiCapable(
-  tool: ToolConfigSummary,
+  tool: ToolEntry,
   snapshot: RunningToolSnapshot | undefined,
   hasWebService: boolean,
 ): boolean {
@@ -175,12 +177,68 @@ function rectsEqual(a: ChildWebviewRect | null, b: ChildWebviewRect): boolean {
  */
 export function WebuiView() {
   const tools = useTools();
+  const processes = useProcesses();
+  const games = useGames();
   const configLoaded = useConfigSelector((s) => s.loaded);
   const toolIconRevisions = useConfigSelector((s) => s.toolIconRevisions);
   const runningTools = useToolStates();
   const webuiServices = useWebuiServices();
   const requestedWebuiToolId = useActiveWebuiToolId();
   const toast = useToast();
+
+  const gameNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const game of games) {
+      map.set(game.id, game.name || game.id);
+    }
+    return map;
+  }, [games]);
+
+  const { processIdsByToolId, processToToolId } = useMemo(() => {
+    const byTool = new Map<string, string[]>();
+    const toTool = new Map<string, string>();
+    for (const proc of processes) {
+      if (!proc.tool_id) continue;
+      toTool.set(proc.id, proc.tool_id);
+      const list = byTool.get(proc.tool_id);
+      if (list) {
+        list.push(proc.id);
+      } else {
+        byTool.set(proc.tool_id, [proc.id]);
+      }
+    }
+    return { processIdsByToolId: byTool, processToToolId: toTool };
+  }, [processes]);
+
+  const getRelatedIds = useCallback(
+    (toolId: string): string[] => [
+      toolId,
+      ...(processIdsByToolId.get(toolId) ?? []),
+    ],
+    [processIdsByToolId],
+  );
+
+  const getRunningSnapshot = useCallback(
+    (toolId: string): RunningToolSnapshot | undefined => {
+      for (const id of getRelatedIds(toolId)) {
+        const snap = runningTools[id];
+        if (snap) return snap;
+      }
+      return undefined;
+    },
+    [getRelatedIds, runningTools],
+  );
+
+  const getServiceSnapshot = useCallback(
+    (toolId: string) => {
+      for (const id of getRelatedIds(toolId)) {
+        const svc = webuiServices[id];
+        if (svc) return svc;
+      }
+      return undefined;
+    },
+    [getRelatedIds, webuiServices],
+  );
 
   const [openTabIds, setOpenTabIds] = useState<string[]>(() =>
     readStoredOpenTabIds(),
@@ -194,6 +252,12 @@ export function WebuiView() {
   const [busy, setBusy] = useState<BusyAction>(null);
   const [iframeKeys, setIframeKeys] = useState<Record<string, number>>({});
   const [nativeFallback, setNativeFallback] = useState<boolean>(false);
+
+  const isToolPresenceWebRunning = useCallback(
+    (toolId: string): boolean =>
+      getRelatedIds(toolId).some((id) => isPresenceWebRunning(presence[id])),
+    [getRelatedIds, presence],
+  );
 
   const viewportRef = useRef<HTMLElement | null>(null);
   const probedRef = useRef<Set<string>>(new Set());
@@ -227,11 +291,11 @@ export function WebuiView() {
         (tool) =>
           isWebUiCapable(
             tool,
-            runningTools[tool.id],
-            Boolean(webuiServices[tool.id]?.running),
-          ) || isPresenceWebRunning(presence[tool.id]),
+            getRunningSnapshot(tool.id),
+            Boolean(getServiceSnapshot(tool.id)?.running),
+          ) || isToolPresenceWebRunning(tool.id),
       ),
-    [tools, runningTools, webuiServices, presence],
+    [tools, getRunningSnapshot, getServiceSnapshot, isToolPresenceWebRunning],
   );
 
   // Persist opened tab IDs (the blank launcher tab is never persisted).
@@ -247,12 +311,22 @@ export function WebuiView() {
     }
   }, [openTabIds]);
 
-  // Prune persisted tab IDs that no longer map to a WebUI-capable tool once config loads.
+  // Normalize legacy process-ID tab keys to ToolEntry IDs and prune stale tabs once config loads.
   useEffect(() => {
     if (!configLoaded) return;
     const validIds = new Set(webuiTools.map((tool) => tool.id));
     setOpenTabIds((prev) => {
-      const next = prev.filter((id) => validIds.has(id));
+      const seen = new Set<string>();
+      const next: string[] = [];
+      for (const rawId of prev) {
+        const mapped = validIds.has(rawId)
+          ? rawId
+          : processToToolId.get(rawId) ?? "";
+        if (mapped && validIds.has(mapped) && !seen.has(mapped)) {
+          seen.add(mapped);
+          next.push(mapped);
+        }
+      }
       if (
         next.length === prev.length &&
         next.every((id, index) => id === prev[index])
@@ -261,16 +335,18 @@ export function WebuiView() {
       }
       return next;
     });
-  }, [configLoaded, webuiTools]);
+  }, [configLoaded, webuiTools, processToToolId]);
 
   // Keep active tab valid when a tab is pruned; blank tab stays blank.
   useEffect(() => {
     setActiveTabId((prev) => {
       if (prev === null) return null;
       if (openTabIds.includes(prev)) return prev;
+      const mapped = processToToolId.get(prev);
+      if (mapped && openTabIds.includes(mapped)) return mapped;
       return openTabIds[0] ?? null;
     });
-  }, [openTabIds]);
+  }, [openTabIds, processToToolId]);
 
   const activeTool = useMemo(() => {
     if (!activeTabId) return null;
@@ -278,19 +354,21 @@ export function WebuiView() {
   }, [activeTabId, webuiTools]);
 
   const activeToolId = activeTool?.id ?? "";
-  const runningSnapshot = activeToolId ? runningTools[activeToolId] : undefined;
+  const runningSnapshot = activeToolId
+    ? getRunningSnapshot(activeToolId)
+    : undefined;
   const serviceSnapshot = activeToolId
-    ? webuiServices[activeToolId]
+    ? getServiceSnapshot(activeToolId)
     : undefined;
   const savedSession = activeToolId ? sessions[activeToolId] : undefined;
 
   const getToolUrl = useCallback(
-    (tool: ToolConfigSummary): string => {
+    (tool: ToolEntry): string => {
       const session = sessions[tool.id];
       if (session?.url) return session.url;
-      const svc = webuiServices[tool.id];
+      const svc = getServiceSnapshot(tool.id);
       if (svc?.url) return svc.url;
-      const snapshot = runningTools[tool.id];
+      const snapshot = getRunningSnapshot(tool.id);
       if (
         snapshot &&
         typeof snapshot.web_port === "number" &&
@@ -300,14 +378,14 @@ export function WebuiView() {
       }
       return tool.web_ui_url?.trim() ?? "";
     },
-    [sessions, webuiServices, runningTools],
+    [sessions, getServiceSnapshot, getRunningSnapshot],
   );
 
   const getToolPort = useCallback(
-    (tool: ToolConfigSummary): number | null => {
+    (tool: ToolEntry): number | null => {
       const session = sessions[tool.id];
-      const svc = webuiServices[tool.id];
-      const snapshot = runningTools[tool.id];
+      const svc = getServiceSnapshot(tool.id);
+      const snapshot = getRunningSnapshot(tool.id);
       return (
         session?.port ??
         svc?.port ??
@@ -317,16 +395,16 @@ export function WebuiView() {
         parsePortFromUrl(session?.url || svc?.url || tool.web_ui_url)
       );
     },
-    [sessions, webuiServices, runningTools],
+    [sessions, getServiceSnapshot, getRunningSnapshot],
   );
 
   const isToolOnline = useCallback(
     (toolId: string) =>
       Boolean(sessions[toolId]?.ready) ||
-      Boolean(webuiServices[toolId]?.running) ||
-      isServiceRunning(runningTools[toolId]) ||
-      isPresenceWebRunning(presence[toolId]),
-    [sessions, webuiServices, runningTools, presence],
+      Boolean(getServiceSnapshot(toolId)?.running) ||
+      isServiceRunning(getRunningSnapshot(toolId)) ||
+      isToolPresenceWebRunning(toolId),
+    [sessions, getServiceSnapshot, getRunningSnapshot, isToolPresenceWebRunning],
   );
 
   const resolvedUrl = activeTool ? getToolUrl(activeTool) : "";
@@ -399,7 +477,7 @@ export function WebuiView() {
   );
 
   const takeoverTool = useCallback(
-    async (tool: ToolConfigSummary | null) => {
+    async (tool: ToolEntry | null) => {
       if (!tool || busy) return;
       const toolId = tool.id;
       setBusy("takeover");
@@ -503,14 +581,17 @@ export function WebuiView() {
     setNativeFallback(false);
   }, [activeToolId]);
 
-  // Consume deep-link requests from Tools workspace or Process Monitor.
+  // Consume deep-link requests from Tools workspace or Process Monitor (supports ToolEntry.id or ProcessConfig.id).
   useEffect(() => {
     if (!requestedWebuiToolId || !configLoaded) return;
-    if (webuiTools.some((tool) => tool.id === requestedWebuiToolId)) {
-      openToolTab(requestedWebuiToolId, false);
+    const resolvedToolId = webuiTools.some((tool) => tool.id === requestedWebuiToolId)
+      ? requestedWebuiToolId
+      : processToToolId.get(requestedWebuiToolId) ?? "";
+    if (resolvedToolId && webuiTools.some((tool) => tool.id === resolvedToolId)) {
+      openToolTab(resolvedToolId, false);
     }
     setActiveWebuiToolId(null);
-  }, [requestedWebuiToolId, configLoaded, webuiTools, openToolTab]);
+  }, [requestedWebuiToolId, configLoaded, webuiTools, processToToolId, openToolTab]);
 
   // Auto-probe (auto_start=false) when an unprobed tool tab becomes active.
   useEffect(() => {
@@ -748,7 +829,9 @@ export function WebuiView() {
       }
       lastRectRef.current = null;
       lastVisibleRef.current = null;
-      runtimeStore.removeWebuiService(toolId);
+      for (const relatedId of getRelatedIds(toolId)) {
+        runtimeStore.removeWebuiService(relatedId);
+      }
       setSessions((prev) => {
         if (!(toolId in prev)) return prev;
         const next = { ...prev };
@@ -779,13 +862,13 @@ export function WebuiView() {
     } finally {
       setBusy(null);
     }
-  }, [activeTool, busy, refreshPresence, toast]);
+  }, [activeTool, busy, getRelatedIds, refreshPresence, toast]);
 
   const openTools = useMemo(
     () =>
       openTabIds
         .map((id) => webuiTools.find((tool) => tool.id === id))
-        .filter((tool): tool is ToolConfigSummary => Boolean(tool)),
+        .filter((tool): tool is ToolEntry => Boolean(tool)),
     [openTabIds, webuiTools],
   );
 
@@ -1021,105 +1104,123 @@ export function WebuiView() {
                 </div>
               </div>
             ) : (
-              <div className="mx-auto max-w-4xl">
+              <div className="mx-auto max-w-5xl">
                 <SectionGroup
-                  title="选择要接管的 WebUI 脚本"
+                  title="选择要接管的 WebUI 工具"
                   actions={
-                    <span className="optical-tabular text-[11px] text-ink-muted">
+                    <span className="gab-type-meta optical-tabular">
                       共 {webuiTools.length} 个
                     </span>
                   }
                 >
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {webuiTools.map((tool) => {
-                    const online = isToolOnline(tool.id);
-                    const session = sessions[tool.id];
-                    const managed = Boolean(
-                      session?.managedByGab ||
-                        webuiServices[tool.id]?.managedByGab,
-                    );
-                    const statusText = online
-                      ? managed
-                        ? "GAB 托管"
-                        : "服务在线"
-                      : "未连接";
-                    const url = getToolUrl(tool);
-                    const port = getToolPort(tool);
-                    const displayUrl =
-                      url ||
-                      (port !== null
-                        ? `http://127.0.0.1:${port}`
-                        : "等待探测端口");
-                    const name = tool.name || tool.id;
-                    return (
-                      <div
-                        key={tool.id}
-                        className="gab-subpanel optical-prism prism-hover p-4"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex min-w-0 items-center gap-2">
-                            <ToolAvatar
-                              tool={tool}
-                              size={28}
-                              revision={toolIconRevisions[tool.id]}
-                            />
-                            <span
-                              className="gab-type-card truncate text-ink-primary"
-                              title={name}
-                            >
-                              {name}
-                            </span>
-                          </div>
-                          <GabBadge
-                            tone={
-                              online ? (managed ? "running" : "success") : "neutral"
-                            }
-                            size="sm"
-                            dot
-                          >
-                            {statusText}
-                          </GabBadge>
-                        </div>
-                        <code
-                          className="gab-type-code mt-2.5 block truncate text-ink-muted"
-                          title={displayUrl}
+                  <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,288px),1fr))]">
+                    {webuiTools.map((tool) => {
+                      const online = isToolOnline(tool.id);
+                      const session = sessions[tool.id];
+                      const managed = Boolean(
+                        session?.managedByGab ||
+                          getServiceSnapshot(tool.id)?.managedByGab,
+                      );
+                      const statusText = online
+                        ? managed
+                          ? "GAB 托管"
+                          : "服务在线"
+                        : "未连接";
+                      const url = getToolUrl(tool);
+                      const port = getToolPort(tool);
+                      const displayUrl =
+                        url ||
+                        (port !== null
+                          ? `http://127.0.0.1:${port}`
+                          : "等待探测端口");
+                      const name = tool.name || tool.id;
+                      const gameName = tool.game_id
+                        ? gameNameById.get(tool.game_id) ?? ""
+                        : "";
+                      return (
+                        <div
+                          key={tool.id}
+                          className="gab-subpanel optical-prism prism-hover flex min-w-0 flex-col justify-between gap-3 overflow-hidden p-4"
                         >
-                          {displayUrl}
-                        </code>
-                        <div className="mt-3 flex items-center gap-1.5">
-                          <GabButton
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => openToolTab(tool.id, false)}
-                            className="flex-1"
-                          >
-                            打开页签
-                          </GabButton>
-                          <GabButton
-                            size="sm"
-                            variant="primary"
-                            onClick={() => openToolTab(tool.id, true)}
-                            disabled={busy !== null}
-                            className="flex-1"
-                          >
-                            {busy === "takeover" ? (
-                              <Loader2
-                                className="h-3.5 w-3.5 animate-spin"
-                                aria-hidden="true"
+                          <div className="flex min-w-0 items-start justify-between gap-2">
+                            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                              <ToolAvatar
+                                tool={tool}
+                                size={32}
+                                revision={toolIconRevisions[tool.id]}
                               />
-                            ) : (
-                              <Play
-                                className="h-3.5 w-3.5"
-                                aria-hidden="true"
-                              />
-                            )}
-                            拉起并接管
-                          </GabButton>
+                              <div className="min-w-0 flex-1">
+                                <div
+                                  className="gab-type-card truncate"
+                                  title={name}
+                                >
+                                  {name}
+                                </div>
+                                {gameName ? (
+                                  <div
+                                    className="gab-type-meta mt-0.5 truncate"
+                                    title={gameName}
+                                  >
+                                    {gameName}
+                                  </div>
+                                ) : null}
+                              </div>
+                            </div>
+                            <GabBadge
+                              tone={
+                                online
+                                  ? managed
+                                    ? "running"
+                                    : "success"
+                                  : "neutral"
+                              }
+                              size="sm"
+                              dot
+                              className="shrink-0"
+                            >
+                              {statusText}
+                            </GabBadge>
+                          </div>
+
+                          <code
+                            className="gab-type-code block truncate text-ink-muted"
+                            title={displayUrl}
+                          >
+                            {displayUrl}
+                          </code>
+
+                          <div className="flex flex-wrap items-center justify-end gap-2 pt-0.5">
+                            <GabButton
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => openToolTab(tool.id, false)}
+                            >
+                              打开页签
+                            </GabButton>
+                            <GabButton
+                              size="sm"
+                              variant="primary"
+                              onClick={() => openToolTab(tool.id, true)}
+                              disabled={busy !== null}
+                            >
+                              {busy === "takeover" ? (
+                                <Loader2
+                                  className="h-3.5 w-3.5 animate-spin"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <Play
+                                  className="h-3.5 w-3.5"
+                                  aria-hidden="true"
+                                />
+                              )}
+                              拉起并接管
+                            </GabButton>
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
                 </SectionGroup>
               </div>
             )}

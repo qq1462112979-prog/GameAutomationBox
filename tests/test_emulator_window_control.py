@@ -46,12 +46,18 @@ class TestEmulatorWindowControl(unittest.TestCase):
             pos_x=100,
             pos_y=50,
         )
-        self.assertEqual(cfg.apply_scope, "always")
+        self.assertEqual(cfg.apply_scope, "automation_only")
         self.assertTrue(cfg.emu_sync_resolution)
         self.assertEqual(cfg.emu_android_width, 1280)
         self.assertEqual(cfg.emu_android_height, 720)
         self.assertEqual(cfg.emu_android_dpi, 240)
         self.assertEqual(cfg.emu_lock_window, "lock")
+
+        # 手动单启游戏 (is_automation=False) 永不生效
+        res_manual_pre = apply_emulator_prelaunch_config("unused", 0, cfg, is_automation=False)
+        self.assertFalse(res_manual_pre["applied"])
+        res_manual_host = apply_emulator_host_window("unused", index=0, win_cfg=cfg, is_automation=False)
+        self.assertFalse(res_manual_host["applied"])
 
         fallback = WindowControlConfig(emu_lock_window="invalid_val")
         self.assertEqual(fallback.emu_lock_window, "keep")

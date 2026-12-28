@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from gab.adapters.registry import adapter_registry
 from gab.core.config import ConfigManager
-from gab.core.models import GameEntry, ToolConfig
+from gab.core.models import GameEntry, ProcessConfig, ResolvedProcess, ToolConfig, ToolEntry
 
 
 class TestExecutionModeAndCliHelpParsing(unittest.TestCase):
@@ -241,31 +241,56 @@ class TestExecutionModeAndCliHelpParsing(unittest.TestCase):
             self.assertEqual(args, "--minimized")
             self.assertTrue(ep.endswith("Hybrid.exe"))
 
-        # /api/state 下发的工具配置直接附带后端单一事实源 effective_execution_mode（含 generic+PE GUI 判定）
+        # /api/state 下发的流程预设直接附带后端单一事实源 effective_execution_mode（含 generic+PE GUI 判定）
         with tempfile.TemporaryDirectory() as tmp:
             gui_exe = Path(tmp) / "PureGuiAuto.exe"
             gui_exe.write_bytes(b"MZ" + b"\x00" * 64)
-            t_generic_gui = ToolConfig(
+            t_generic_gui = ToolEntry(
                 id="t_gen_gui",
                 name="GenericGui",
                 adapter_id="generic",
                 root_dir=tmp,
                 cli_exec_path=str(gui_exe),
+            )
+            t_hybrid_entry = ToolEntry(
+                id="t_ov",
+                name="HybridTool",
+                adapter_id="hybrid_cli_gui",
+                root_dir=r"C:\Tools\Hybrid",
+                cli_exec_path="Hybrid.exe",
+                gui_exec_path="Hybrid.exe",
+            )
+            p_generic_gui = ProcessConfig(
+                id="p_gen_gui",
+                tool_id=t_generic_gui.id,
+                name="GenericFlow",
                 cli_args="",
             )
+            p_hybrid = ProcessConfig(
+                id="p_ov",
+                tool_id=t_hybrid_entry.id,
+                name="HybridFlow",
+                execution_mode_override="gui_observe",
+                cli_args="--autostart",
+                gui_args="--minimized",
+            )
             orig_tools = list(config_manager.config.tools)
+            orig_processes = list(config_manager.config.processes)
             try:
-                config_manager.config.tools = [t_generic_gui, tool_overridden]
+                config_manager.config.tools = [t_generic_gui, t_hybrid_entry]
+                config_manager.config.processes = [p_generic_gui, p_hybrid]
                 with (
                     patch("gab.adapters.base.is_gui_executable", return_value=True),
                     patch.object(adapter_registry, "get_adapter", side_effect=lambda aid: ad_hybrid if aid == "hybrid_cli_gui" else GenericScriptAdapter()),
                 ):
                     dumped = _sanitized_config_dump()
-                    tools_dump = dumped["tools"]
-                    self.assertEqual(tools_dump[0]["effective_execution_mode"], "gui_observe")
-                    self.assertEqual(tools_dump[1]["effective_execution_mode"], "gui_observe")
+                    procs_dump = dumped["processes"]
+                    self.assertEqual(procs_dump[0]["effective_execution_mode"], "gui_observe")
+                    self.assertEqual(procs_dump[1]["effective_execution_mode"], "gui_observe")
+                    self.assertEqual(dumped["tools"][0]["name"], "GenericGui")
             finally:
                 config_manager.config.tools = orig_tools
+                config_manager.config.processes = orig_processes
 
 
 class TestBattleEditorAdapterAndCleanup(unittest.TestCase):
@@ -358,28 +383,37 @@ class TestBattleEditorAdapterAndCleanup(unittest.TestCase):
         th.start()
 
         orig_tools = list(config_manager.config.tools)
-        tool = ToolConfig(
-            id="tool_test_web_takeover",
+        orig_processes = list(config_manager.config.processes)
+        tool_entry = ToolEntry(
+            id="tool_web_entry",
             name="TestEditor",
             adapter_id="maafgo_battle_editor",
             web_ui_url=f"http://127.0.0.1:{port}",
         )
-        config_manager.config.tools.append(tool)
+        proc = ProcessConfig(
+            id="proc_web_test",
+            tool_id=tool_entry.id,
+            name="TestEditorFlow",
+        )
+        resolved = ResolvedProcess.from_entities(proc, tool_entry)
+        config_manager.config.tools = orig_tools + [tool_entry]
+        config_manager.config.processes = orig_processes + [proc]
         try:
-            res = runner_service.takeover_web_service(tool, auto_start=False)
+            res = runner_service.takeover_web_service(resolved, auto_start=False)
             self.assertTrue(res["success"])
             self.assertTrue(res["ready"])
             self.assertFalse(res["embeddable"])
             self.assertIn("frame-ancestors", res["block_reason"])
 
             client = TestClient(app)
-            api_resp = client.post(f"/api/tools/{tool.id}/web-takeover?auto_start=false")
+            api_resp = client.post(f"/api/processes/{proc.id}/web-takeover?auto_start=false")
             self.assertEqual(api_resp.status_code, 200)
             body = api_resp.json()
             self.assertTrue(body["ready"])
             self.assertFalse(body["embeddable"])
         finally:
             config_manager.config.tools = orig_tools
+            config_manager.config.processes = orig_processes
             srv.shutdown()
             srv.server_close()
 

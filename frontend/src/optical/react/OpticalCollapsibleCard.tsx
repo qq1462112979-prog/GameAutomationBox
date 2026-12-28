@@ -189,8 +189,10 @@ export function OpticalCollapsibleCard({
         aria-hidden={!isOpen}
         {...(!isOpen ? { inert: true } : {})}
       >
-        <div className={`optical-collapsible-inner ${bodyClassName}`.trim()}>
-          {children}
+        <div className="optical-collapsible-inner">
+          <div className={`optical-collapsible-body ${bodyClassName}`.trim()}>
+            {children}
+          </div>
         </div>
       </div>
     </section>

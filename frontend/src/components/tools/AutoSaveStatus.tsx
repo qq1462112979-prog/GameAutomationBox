@@ -20,19 +20,21 @@ export function AutoSaveStatusIndicator({
   className = "",
 }: AutoSaveStatusIndicatorProps) {
   const isError = status === "error";
+  const isIdle = status === "idle";
   const label =
-    status === "saving" ? "保存中…" : status === "saved" ? "已同步" : "";
+    status === "saving" ? "保存中…" : status === "saved" ? "已同步" : "已同步";
   const dotClass =
     status === "saving" ? "bg-status-info" : "bg-status-success";
   return (
     <span
       aria-live="polite"
+      aria-hidden={isIdle ? true : undefined}
       title={isError ? errorMessage ?? undefined : undefined}
-      className={`gab-type-meta inline-flex min-w-0 shrink-0 items-center gap-1.5 ${
-        isError ? "text-status-danger" : "text-ink-muted"
-      } ${className}`.trim()}
+      className={`gab-type-meta inline-flex min-h-[1.25rem] min-w-[4.25rem] shrink-0 items-center justify-end gap-1.5 transition-opacity duration-150 ${
+        isIdle ? "pointer-events-none select-none opacity-0" : "opacity-100"
+      } ${isError ? "text-status-danger" : "text-ink-muted"} ${className}`.trim()}
     >
-      {status === "idle" ? null : isError ? (
+      {isError ? (
         <>
           <TriangleAlert
             className="h-3 w-3 shrink-0 text-status-danger"

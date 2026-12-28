@@ -218,7 +218,7 @@ export function DrawerShell({
               {title ? (
                 <h2
                   id={titleId}
-                  className={`${eyebrow ? "mt-0.5 " : ""}truncate text-sm font-medium text-ink-primary optical-display-cjk`}
+                  className={`${eyebrow ? "mt-0.5 " : ""}gab-type-section truncate`}
                 >
                   {title}
                 </h2>

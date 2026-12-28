@@ -278,7 +278,7 @@ class ProcessMonitorService:
                             primary_exes.add(b)
 
             for t in configured_tools:
-                t_name = _get(t, "name", "脚本")
+                t_name = _get(t, "tool_name", "") or _get(t, "name", "脚本")
                 game_id = _get(t, "game_id", "")
                 # 兼容极早期未绑定 GameEntry 的孤立工具；已绑定游戏条目时以 GameEntry 为单一事实源
                 if not game_id or game_id not in valid_game_ids:
@@ -392,6 +392,15 @@ class ProcessMonitorService:
         if not configured_tools:
             return ordered
 
+        owner_tool_id = ""
+        try:
+            from gab.core.config import config_manager
+            target_proc = config_manager.get_process(target_tool_id)
+            if target_proc is not None:
+                owner_tool_id = target_proc.tool_id
+        except Exception:
+            owner_tool_id = ""
+
         script_signatures = ProcessMonitorService.extract_script_signatures(configured_tools=configured_tools)
         if not script_signatures:
             return ordered
@@ -420,8 +429,12 @@ class ProcessMonitorService:
                     best_score, best_sig, _, _ = ProcessMonitorService._match_best_signature(
                         script_signatures, pname, exe_posix, cmdline_posix, cmdline_raw, listening_ports
                     )
-                    if best_sig and best_score > 0 and best_sig.get("tool_id") == target_tool_id:
-                        scored_matches.append((best_score, pid))
+                    if best_sig and best_score > 0:
+                        sig_tool_id = str(best_sig.get("tool_id") or "")
+                        if sig_tool_id == target_tool_id or (
+                            bool(owner_tool_id) and sig_tool_id == owner_tool_id
+                        ):
+                            scored_matches.append((best_score, pid))
                 except (psutil.NoSuchProcess, psutil.AccessDenied):
                     continue
         except Exception:

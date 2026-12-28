@@ -21,11 +21,11 @@ import {
 } from "react";
 import {
   clearTerminalLogs,
-  sendToolStdin,
+  sendProcessStdin,
   stopActiveQueue,
   stopActiveSchedule,
-  stopToolTask,
-  stopToolWebService,
+  stopProcess,
+  stopProcessWebService,
 } from "../../api/client.js";
 import type { RunningToolSnapshot } from "../../api/types.js";
 import { useCollapseMemory } from "../../lib/uiMemory.js";
@@ -38,7 +38,7 @@ import {
   useLogSelector,
   useQueueState,
   useRuntimeSelector,
-  useTools,
+  useResolvedProcesses,
   useToolStates,
   type LogLevel,
 } from "../../store/index.js";
@@ -50,7 +50,7 @@ import {
 } from "../common/ContextMenu.js";
 import { useConfirm, useToast } from "../overlay/index.js";
 import { describeError } from "../ui/FormPrimitives.js";
-import { GabBadge, GabButton, GabCollapsible, OpticalInput } from "../ui/index.js";
+import { GabButton, GabCollapsible, OpticalInput } from "../ui/index.js";
 
 export interface TerminalPanelProps {
   /** When true the panel owns the dedicated terminal tab and grows taller. */
@@ -167,7 +167,7 @@ export function TerminalPanel({ standalone = false }: TerminalPanelProps) {
   const [open, setOpen] = useCollapseMemory("terminal", true);
 
   // Tight subscriptions: logStore + minimal tool list + stoppable runtime slices.
-  const tools = useTools();
+  const tools = useResolvedProcesses();
   const settingAutoScroll = useConfigSelector(
     (s) => s.settings?.auto_scroll_terminal !== false,
   );
@@ -382,7 +382,7 @@ export function TerminalPanel({ standalone = false }: TerminalPanelProps) {
           let failed = 0;
           for (const tool of targets) {
             try {
-              const res = await stopToolTask(tool.tool_id, true);
+              const res = await stopProcess(tool.tool_id, true);
               if (res.success === false) failed += 1;
             } catch {
               failed += 1;
@@ -501,7 +501,7 @@ export function TerminalPanel({ standalone = false }: TerminalPanelProps) {
           let failed = 0;
           for (const tool of targets) {
             try {
-              const res = await stopToolWebService(tool.tool_id);
+              const res = await stopProcessWebService(tool.tool_id);
               if (res.success === false) failed += 1;
             } catch {
               failed += 1;
@@ -564,7 +564,7 @@ export function TerminalPanel({ standalone = false }: TerminalPanelProps) {
     if (!effectiveTarget || stdinText.length === 0 || sending) return;
     setSending(true);
     try {
-      const res = await sendToolStdin(effectiveTarget, stdinText);
+      const res = await sendProcessStdin(effectiveTarget, stdinText);
       if (res.success === false) {
         toast.push({
           tone: "error",
@@ -673,47 +673,32 @@ export function TerminalPanel({ standalone = false }: TerminalPanelProps) {
     <div className="min-w-0" onContextMenu={handleTerminalContextMenu}>
       <GabCollapsible
         title="终端日志"
-        icon={<TerminalIcon className="h-[15px] w-[15px]" aria-hidden="true" />}
+        icon={<TerminalIcon className="h-4 w-4" aria-hidden="true" />}
         meta={
-          <GabBadge tone="neutral" size="sm" mono>
-            {totalLogCount} 条
-          </GabBadge>
+          <span className="optical-tabular font-mono">{totalLogCount} 条</span>
         }
         open={open}
         onOpenChange={setOpen}
-        surface="card"
+        surface="plain"
         ariaLabel="终端日志"
         actions={
-          <>
-            {hasStoppable ? (
-              <GabButton
-                variant="danger"
-                size="sm"
-                onClick={handleQuickStop}
-                aria-label="终止运行"
-                title="终止当前正在执行的任务"
-              >
-                <Square className="h-3.5 w-3.5" aria-hidden="true" />
-                终止
-              </GabButton>
-            ) : null}
+          hasStoppable ? (
             <GabButton
-              variant={autoFollow ? "tonal" : "secondary"}
+              variant="danger"
               size="sm"
-              aria-pressed={autoFollow}
-              aria-label="自动跟随最新日志"
-              onClick={() => {
-                if (autoFollow) {
-                  setAutoFollow(false);
-                } else {
-                  jumpToLatest();
-                }
-              }}
-              title="新日志自动滚动到底部"
+              onClick={handleQuickStop}
+              aria-label="终止运行"
+              title="终止当前正在执行的任务"
             >
-              <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{autoFollow ? "跟随" : "已暂停"}</span>
+              <Square className="h-3.5 w-3.5" aria-hidden="true" />
+              终止
             </GabButton>
+          ) : undefined
+        }
+        bodyClassName="pt-1.5"
+      >
+        <div className="pb-1">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
             <OpticalSelect
               options={filterOptions}
               value={effectiveFilter}
@@ -721,25 +706,42 @@ export function TerminalPanel({ standalone = false }: TerminalPanelProps) {
               ariaLabel="日志筛选"
               size="xs"
               className="min-w-0"
-              triggerClassName="max-w-[92px]"
+              triggerClassName="max-w-[160px]"
             />
-            <GabButton
-              variant="ghost"
-              size="sm"
-              iconOnly
-              onClick={() => {
-                void handleClear();
-              }}
-              disabled={clearing || totalLogCount === 0}
-              aria-label="清空日志"
-              title="清空日志"
-            >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-            </GabButton>
-          </>
-        }
-      >
-        <div className="px-3 pb-3 pt-0.5">
+            <div className="flex shrink-0 items-center gap-1">
+              <GabButton
+                variant={autoFollow ? "tonal" : "secondary"}
+                size="sm"
+                aria-pressed={autoFollow}
+                aria-label="自动跟随最新日志"
+                onClick={() => {
+                  if (autoFollow) {
+                    setAutoFollow(false);
+                  } else {
+                    jumpToLatest();
+                  }
+                }}
+                title="新日志自动滚动到底部"
+              >
+                <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{autoFollow ? "跟随" : "已暂停"}</span>
+              </GabButton>
+              <GabButton
+                variant="ghost"
+                size="sm"
+                iconOnly
+                onClick={() => {
+                  void handleClear();
+                }}
+                disabled={clearing || totalLogCount === 0}
+                aria-label="清空日志"
+                title="清空日志"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              </GabButton>
+            </div>
+          </div>
+
           <div className="relative overflow-hidden rounded-opt-md bg-[var(--gab-bg-terminal)]">
             <div
               ref={viewportRef}
@@ -785,11 +787,11 @@ export function TerminalPanel({ standalone = false }: TerminalPanelProps) {
               disabled={targetOptions.length === 0}
               size="xs"
               className="min-w-0 shrink-0"
-              triggerClassName="max-w-[116px] bg-surface-3"
+              triggerClassName="max-w-[116px] bg-surface-2"
             />
             <OpticalInput
               type="text"
-              surface="z3"
+              surface="z2"
               value={stdinText}
               onChange={(event) => setStdinText(event.target.value)}
               onKeyDown={(event) => {

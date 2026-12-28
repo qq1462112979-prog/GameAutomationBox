@@ -23,7 +23,7 @@ import psutil
 
 from gab.core.config import config_manager
 from gab.core.io_utils import build_no_proxy_opener
-from gab.core.models import ToolConfig
+from gab.core.models import ResolvedProcess, ToolEntry
 from gab.core.win_utils import (
     GENERIC_INTERPRETER_EXES,
     GENERIC_SHELL_EXES,
@@ -156,7 +156,7 @@ class WebTakeoverService:
             pass
         return ports_found
 
-    def _resolve_active_tool_endpoint(self, tool: ToolConfig, runner: Any) -> Tuple[Optional[int], List[int]]:
+    def _resolve_active_tool_endpoint(self, tool: ResolvedProcess, runner: Any) -> Tuple[Optional[int], List[int]]:
         """优先从 GAB 运行上下文或进程指纹命中的该工具进程树反查 PID 与实际监听端口"""
         from gab.services.process_monitor import process_monitor_service
 
@@ -183,7 +183,7 @@ class WebTakeoverService:
         try:
             running_summary = runner.get_running_tools_summary() if runner and hasattr(runner, "get_running_tools_summary") else {}
             matched_pids = process_monitor_service.find_tool_process_pids(
-                configured_tools=config_manager.config.tools,
+                configured_tools=config_manager.list_resolved_processes(),
                 target_tool_id=tool.id,
                 running_tools_summary=running_summary,
             )
@@ -209,7 +209,7 @@ class WebTakeoverService:
         return primary_pid, all_ports
 
     @staticmethod
-    def _collect_tool_owned_pids(tool: ToolConfig, runner: Any) -> Set[int]:
+    def _collect_tool_owned_pids(tool: ResolvedProcess, runner: Any) -> Set[int]:
         """收集已明确归属于目标工具的运行上下文及签名匹配 PID（含直系子进程）"""
         from gab.services.process_monitor import process_monitor_service
 
@@ -229,7 +229,7 @@ class WebTakeoverService:
                 else {}
             )
             matched = process_monitor_service.find_tool_process_pids(
-                configured_tools=config_manager.config.tools,
+                configured_tools=config_manager.list_resolved_processes(),
                 target_tool_id=tool.id,
                 running_tools_summary=running_summary,
             )
@@ -252,7 +252,7 @@ class WebTakeoverService:
     @staticmethod
     def _is_pid_owned_by_tool(
         pid: int,
-        tool: ToolConfig,
+        tool: ResolvedProcess,
         adapter: Any,
         owned_pids: Set[int],
     ) -> Tuple[bool, str]:
@@ -371,7 +371,7 @@ class WebTakeoverService:
 
         return False, pname
 
-    def reclaim_tool_web_ports(self, tool: ToolConfig, runner: Any) -> None:
+    def reclaim_tool_web_ports(self, tool: ResolvedProcess, runner: Any) -> None:
         """若目标工具绑定的适配器启用单实例防冲突，在启动前排他性回收归属该工具的占用端口；多开模式直接放行"""
         from gab.adapters.registry import adapter_registry
 
@@ -432,8 +432,25 @@ class WebTakeoverService:
         tmpl = template or "http://127.0.0.1:{port}"
         return tmpl.replace("{port}", str(port))
 
-    def takeover_web_service(self, tool: ToolConfig, runner: Any, auto_start: bool = True) -> Dict[str, Any]:
-        """探测、一键拉起并接管脚本卡片配置的本地 Web 服务（优先基于运行中进程 PID 反查实际端口）"""
+    @staticmethod
+    def _resolve_owner_tool_entry(tool: ResolvedProcess) -> Optional[ToolEntry]:
+        tool_id = getattr(tool, "tool_id", "") or ""
+        if tool_id:
+            entry = config_manager.get_tool(tool_id)
+            if entry is not None:
+                return entry
+        entry = config_manager.get_tool(getattr(tool, "id", "") or "")
+        return entry
+
+    @classmethod
+    def _persist_tool_web_url(cls, tool: ResolvedProcess, url: str) -> None:
+        tool.web_ui_url = url
+        entry = cls._resolve_owner_tool_entry(tool)
+        if entry is not None:
+            config_manager.patch_tool_fields(entry.id, web_ui_url=url)
+
+    def takeover_web_service(self, tool: ResolvedProcess, runner: Any, auto_start: bool = True) -> Dict[str, Any]:
+        """探测、一键拉起并接管工具本体配置的本地 Web 服务（优先基于运行中进程 PID 反查实际端口）"""
         from gab.adapters.registry import adapter_registry
 
         adapter = adapter_registry.get_adapter(tool.adapter_id)
@@ -446,8 +463,7 @@ class WebTakeoverService:
             resolved_url, _ = adapter.resolve_web_service_endpoint(tool.root_dir)
             if resolved_url:
                 url = resolved_url
-                tool.web_ui_url = resolved_url
-                config_manager.patch_tool_fields(tool.id, web_ui_url=resolved_url)
+                self._persist_tool_web_url(tool, resolved_url)
                 runner.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "web_ui_url": resolved_url})
 
         _, configured_port = self.extract_host_port(url) if url else ("127.0.0.1", None)
@@ -495,8 +511,7 @@ class WebTakeoverService:
         def _build_ready_payload(active_url: str, active_port: Optional[int], probe: Dict[str, Any], already_running: bool) -> Dict[str, Any]:
             should_sync = bool(active_url) and active_url != url and (not url or (ws_spec and ws_spec.auto_sync_url))
             if should_sync:
-                tool.web_ui_url = active_url
-                config_manager.patch_tool_fields(tool.id, web_ui_url=active_url)
+                self._persist_tool_web_url(tool, active_url)
                 runner.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "web_ui_url": active_url})
             prefix = f"{tool.name} Web 服务已在线并接管" if already_running else f"已拉起并接管 {tool.name} Web 服务"
             return {
@@ -571,7 +586,7 @@ class WebTakeoverService:
             "message": f"已触发启动 {tool.name}，服务仍在初始化中，请稍候点击刷新",
         }
 
-    def stop_web_service(self, tool: ToolConfig, runner: Any) -> Dict[str, Any]:
+    def stop_web_service(self, tool: ResolvedProcess, runner: Any) -> Dict[str, Any]:
         """停止由 GAB 托管或归属该工具进程树的 Web 服务（绝不误杀同适配器其他多开实例或游戏）"""
         if runner.is_tool_running(tool.id):
             return runner.stop_tool(tool.id, reason="用户在 WebUI 面板点击停止服务", kill_game=False)

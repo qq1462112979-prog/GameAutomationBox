@@ -10,11 +10,11 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   FolderOpen,
-  Pencil,
   Play,
   Plus,
   RefreshCw,
   ScanSearch,
+  Settings2,
   SlidersHorizontal,
   Trash2,
   X,
@@ -22,17 +22,20 @@ import {
 import {
   ApiError,
   deleteGame,
-  deleteManagedTool,
+  deleteProcess,
   deleteTool,
   launchGame,
   openLocalToolsFolder,
-  saveTool,
+  saveProcess,
 } from "../../api/client.js";
 import type {
   AdapterSummaryItem,
   GameEntry,
-  ToolConfig,
+  ProcessConfig,
+  ResolvedProcess,
+  ToolEntry,
 } from "../../api/types.js";
+import { resolveProcessView } from "../../api/types.js";
 import { useToolUpdateRunner } from "../../hooks/useToolUpdateRunner.js";
 import { GameIcon } from "../../lib/icons.js";
 import { OpticalSlideView } from "../../optical/react/index.js";
@@ -48,7 +51,7 @@ import {
   useAdapters,
   useConfigSelector,
   useGames,
-  useManagedTools,
+  useProcesses,
   useSettings,
   useTools,
   useToolsNavigation,
@@ -73,13 +76,11 @@ import {
 } from "./ToolGroupCard.js";
 import { ToolSettingsModal } from "./ToolSettingsModal.js";
 import {
-  cloneSiblingTool,
-  computeToolGroupKey,
-  createEmptyTool,
+  cloneSiblingProcess,
+  createEmptyProcess,
   getPlatformLabel,
   getProcessPolicyLabel,
   isToolsDirPath,
-  rootDirBasename,
 } from "./toolsConstants.js";
 
 export const ACTIVE_GAME_STORAGE_KEY = "gab_active_game_id";
@@ -88,7 +89,7 @@ export const UNCATEGORIZED_TAB_ID = "__uncategorized__";
 const MENU_ICON_CLASS = "h-3.5 w-3.5 shrink-0";
 
 export interface ToolsWorkspaceViewProps {
-  onOpenWebui?: (toolId: string) => void;
+  onOpenWebui?: (processId: string) => void;
 }
 
 interface OpenDirResponse {
@@ -100,12 +101,15 @@ interface OpenDirResponse {
 
 interface ToolGroup {
   groupKey: string;
-  displayName: string;
-  representativeTool: ToolConfig;
-  processes: ToolConfig[];
+  tool: ToolEntry;
+  processes: ResolvedProcess[];
   adapter: AdapterSummaryItem | null;
   isInToolsDir: boolean;
 }
+
+type ToolSettingsTarget =
+  | { mode: "edit"; tool: ToolEntry; processCount: number }
+  | { mode: "create"; gameId: string };
 
 function buildDiscoverySignature(
   summary: LocalDiscoverySummaryState | null
@@ -156,16 +160,14 @@ function buildGamePathSummary(game: GameEntry): string {
 
 /**
  * Tools workspace (`Vercel × Optical Lens v3.0`):
- * Three-tier `Games -> Tools -> Processes` architecture using `configStore`,
- * `runtimeStore`, `uiStore`, `useConfirm()`, `useToast()`, `ContextMenu`,
- * and shared `useToolUpdateRunner`.
+ * Three-tier `Games -> Tools (ToolEntry) -> Processes (ProcessConfig)`.
  */
 export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
   const onOpenWebui = props?.onOpenWebui;
 
   const games = useGames();
-  const tools = useTools() as ToolConfig[];
-  const managedUnits = useManagedTools();
+  const tools = useTools();
+  const processes = useProcesses();
   const adapters = useAdapters();
   const settings = useSettings();
   const runningTools = useToolStates();
@@ -192,10 +194,8 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
   const [inlineEditOpen, setInlineEditOpen] = useState(false);
   const [editingGame, setEditingGame] = useState<GameEntry | null>(null);
   const [discoveryOpen, setDiscoveryOpen] = useState(false);
-  const [toolSettingsTarget, setToolSettingsTarget] = useState<{
-    tool: ToolConfig;
-    siblingCount: number;
-  } | null>(null);
+  const [toolSettingsTarget, setToolSettingsTarget] =
+    useState<ToolSettingsTarget | null>(null);
   const [heroOriginRect, setHeroOriginRect] =
     useState<ProcessHeroOriginRect | null>(null);
   const [exitingProcessDetail, setExitingProcessDetail] = useState(false);
@@ -204,10 +204,9 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
   const [creating, setCreating] = useState(false);
   const [launchingGameId, setLaunchingGameId] = useState<string | null>(null);
 
-  // Refresh local discovery & managed tools when tool count changes.
+  // Refresh local discovery when tool count changes.
   useEffect(() => {
     void configStore.refreshLocalDiscovery().catch(() => undefined);
-    void configStore.refreshManagedTools().catch(() => undefined);
   }, [tools.length]);
 
   const adapterById = useMemo(() => {
@@ -215,6 +214,41 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
     for (const adapter of adapters) map.set(adapter.adapter_id, adapter);
     return map;
   }, [adapters]);
+
+  const gameById = useMemo(
+    () => new Map(games.map((game) => [game.id, game])),
+    [games]
+  );
+
+  const toolById = useMemo(
+    () => new Map(tools.map((tool) => [tool.id, tool])),
+    [tools]
+  );
+
+  const allResolvedProcesses = useMemo<ResolvedProcess[]>(() => {
+    const result: ResolvedProcess[] = [];
+    for (const process of processes) {
+      const tool = toolById.get(process.tool_id) ?? null;
+      const game = tool?.game_id ? gameById.get(tool.game_id) ?? null : null;
+      result.push(resolveProcessView(process, tool, game));
+    }
+    return result;
+  }, [processes, toolById, gameById]);
+
+  const resolvedProcessById = useMemo(
+    () => new Map(allResolvedProcesses.map((proc) => [proc.id, proc])),
+    [allResolvedProcesses]
+  );
+
+  const processesByToolId = useMemo(() => {
+    const map = new Map<string, ResolvedProcess[]>();
+    for (const proc of allResolvedProcesses) {
+      const bucket = map.get(proc.tool_id);
+      if (bucket) bucket.push(proc);
+      else map.set(proc.tool_id, [proc]);
+    }
+    return map;
+  }, [allResolvedProcesses]);
 
   const resolvedTabId = useMemo(() => {
     const raw = selectedGameId ?? "";
@@ -240,11 +274,11 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
   }, []);
 
   const handleSelectProcess = useCallback(
-    (toolId: string, originRect?: ProcessHeroOriginRect | null) => {
+    (processId: string, originRect?: ProcessHeroOriginRect | null) => {
       setInlineEditOpen(false);
       setHeroOriginRect(originRect ?? null);
       setExitingProcessDetail(false);
-      setSelectedProcessId(toolId);
+      setSelectedProcessId(processId);
     },
     []
   );
@@ -254,11 +288,6 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
     setExitingProcessDetail(true);
     setSelectedProcessId(null);
   }, []);
-
-  const toolById = useMemo(
-    () => new Map(tools.map((tool) => [tool.id, tool])),
-    [tools]
-  );
 
   const uncategorizedTools = useMemo(() => {
     const gameIds = new Set(games.map((game) => game.id));
@@ -289,6 +318,15 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
     return tools.filter((tool) => tool.game_id === resolvedTabId);
   }, [resolvedTabId, tools, uncategorizedTools]);
 
+  const visibleProcessCount = useMemo(
+    () =>
+      visibleTools.reduce(
+        (count, tool) => count + (processesByToolId.get(tool.id)?.length ?? 0),
+        0
+      ),
+    [visibleTools, processesByToolId]
+  );
+
   const showUncategorizedTab =
     uncategorizedTools.length > 0 || games.length === 0;
 
@@ -307,79 +345,36 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
   const folderPreviewSuffix =
     unmanagedFolders.length > 3 ? ` 等 ${unmanagedFolders.length} 个目录` : "";
 
-  const toolGroups = useMemo<ToolGroup[]>(() => {
-    const buckets = new Map<string, ToolConfig[]>();
-    for (const tool of visibleTools) {
-      const groupKey = computeToolGroupKey(tool);
-      const bucket = buckets.get(groupKey);
-      if (bucket) {
-        bucket.push(tool);
-      } else {
-        buckets.set(groupKey, [tool]);
-      }
-    }
-
-    return Array.from(buckets.entries()).map(([groupKey, processes]) => {
-      const managedUnit =
-        managedUnits.find(
-          (unit) =>
-            (unit.group_key ?? "").trim().toLowerCase() === groupKey ||
-            unit.representative_tool_id === processes[0]?.id
-        ) ?? null;
-      const representativeTool =
-        processes.find(
-          (process) => process.id === managedUnit?.representative_tool_id
-        ) ??
-        processes[0] ??
-        createEmptyTool();
-      const adapterId =
-        (
-          managedUnit?.adapter_id ||
-          representativeTool.adapter_id ||
-          "generic"
-        ).trim() || "generic";
-      const adapter = adapterById.get(adapterId) ?? null;
-
-      const displayName =
-        processes.length === 1
-          ? (processes[0].name || processes[0].id || "未命名流程").trim()
-          : (
-              rootDirBasename(representativeTool.root_dir) ||
-              adapter?.name?.trim() ||
-              managedUnit?.display_name?.trim() ||
-              representativeTool.name ||
-              representativeTool.id ||
-              "未命名工具"
-            ).trim();
-
-      const isInToolsDir =
-        managedUnit?.is_in_tools_dir === true ||
-        isToolsDirPath(representativeTool.root_dir);
-
-      return {
-        groupKey,
-        displayName,
-        representativeTool,
-        processes,
-        adapter,
-        isInToolsDir,
-      };
-    });
-  }, [visibleTools, managedUnits, adapterById]);
-
-  const selectedProcess = useMemo(
-    () => (selectedProcessId ? toolById.get(selectedProcessId) ?? null : null),
-    [selectedProcessId, toolById]
+  const toolGroups = useMemo<ToolGroup[]>(
+    () =>
+      visibleTools.map((tool) => {
+        const adapterId = (tool.adapter_id || "generic").trim() || "generic";
+        return {
+          groupKey: tool.id,
+          tool,
+          processes: processesByToolId.get(tool.id) ?? [],
+          adapter: adapterById.get(adapterId) ?? null,
+          isInToolsDir:
+            tool.is_in_tools_dir === true || isToolsDirPath(tool.root_dir),
+        };
+      }),
+    [visibleTools, processesByToolId, adapterById]
   );
 
-  const selectedProcessGroup = useMemo(
+  const selectedProcess = useMemo(
+    () =>
+      selectedProcessId
+        ? resolvedProcessById.get(selectedProcessId) ?? null
+        : null,
+    [selectedProcessId, resolvedProcessById]
+  );
+
+  const selectedTool = useMemo(
     () =>
       selectedProcess
-        ? toolGroups.find((group) =>
-            group.processes.some((process) => process.id === selectedProcess.id)
-          ) ?? null
+        ? toolById.get(selectedProcess.tool_id) ?? null
         : null,
-    [selectedProcess, toolGroups]
+    [selectedProcess, toolById]
   );
 
   const selectedProcessGame = useMemo(() => {
@@ -457,91 +452,25 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
     [launchingGameId, toast]
   );
 
-  const handleCreateToolForGame = useCallback(
-    async (gameId: string, gameName: string) => {
-      if (creating) return;
-      setCreating(true);
-      try {
-        const draft = createEmptyTool(gameId, gameName);
-        const res = await saveTool(draft);
-        if (res.success === false) {
-          toast.push({
-            tone: "error",
-            title: "创建工具流程失败",
-            description: res.error || "服务端未确认保存结果",
-          });
-          return;
-        }
-        const created = res.tool ?? draft;
-        await configStore.refreshAll({ force: true });
-        toast.push({
-          tone: "success",
-          title: "已创建工具流程",
-          description: created.name || created.id,
-        });
-        if (gameId) setSelectedGameId(gameId);
-        if (created.id) setSelectedProcessId(created.id);
-      } catch (error) {
-        toast.push({
-          tone: "error",
-          title: "创建工具流程失败",
-          description: describeError(error, "请求失败，请稍后重试"),
-        });
-      } finally {
-        setCreating(false);
-      }
-    },
-    [creating, toast]
-  );
+  const openCreateTool = useCallback((gameId: string) => {
+    setInlineEditOpen(false);
+    setToolSettingsTarget({ mode: "create", gameId });
+  }, []);
 
   const handleAddTool = useCallback(() => {
-    const gameId = activeGame?.id ?? "";
-    const gameName = activeGame?.name || activeGame?.id || "";
-    void handleCreateToolForGame(gameId, gameName);
-  }, [activeGame?.id, activeGame?.name, handleCreateToolForGame]);
+    openCreateTool(activeGame?.id ?? "");
+  }, [activeGame?.id, openCreateTool]);
 
   const handleCreateProcess = useCallback(
-    async (representativeTool: ToolConfig) => {
+    async (tool: ToolEntry) => {
       if (creating) return;
       setCreating(true);
       try {
-        const group =
-          toolGroups.find((item) =>
-            item.processes.some((process) => process.id === representativeTool.id)
-          ) ?? null;
-        const baseName = (
-          group?.displayName ||
-          representativeTool.name ||
-          representativeTool.id ||
-          "未命名工具"
-        ).trim();
-        const base = createEmptyTool(
-          representativeTool.game_id ?? activeGame?.id ?? "",
-          representativeTool.game_name ?? activeGame?.name ?? ""
+        const draft: ProcessConfig = createEmptyProcess(
+          tool.id,
+          `${tool.name || tool.id || "未命名工具"} (新流程)`
         );
-        const draft: ToolConfig = {
-          ...base,
-          name: `${baseName} (新流程)`,
-          game_id: representativeTool.game_id ?? activeGame?.id ?? "",
-          game_name: representativeTool.game_name ?? activeGame?.name ?? "",
-          adapter_id: representativeTool.adapter_id ?? "generic",
-          root_dir: representativeTool.root_dir ?? "",
-          cli_exec_path: representativeTool.cli_exec_path ?? "",
-          gui_exec_path: representativeTool.gui_exec_path ?? "",
-          web_ui_url: representativeTool.web_ui_url ?? "",
-          require_admin: representativeTool.require_admin ?? false,
-          update: representativeTool.update
-            ? { ...representativeTool.update }
-            : base.update,
-          cli_args: "",
-          gui_args: "",
-          task_overrides: [],
-          process_policy_override: null,
-          policy_custom_config_override: null,
-          window_control_override: null,
-        };
-
-        const res = await saveTool(draft);
+        const res = await saveProcess(draft);
         if (res.success === false) {
           toast.push({
             tone: "error",
@@ -550,7 +479,7 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
           });
           return;
         }
-        const created = res.tool ?? draft;
+        const created = res.process ?? draft;
         await configStore.refreshAll({ force: true });
         toast.push({
           tone: "success",
@@ -568,22 +497,21 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
         setCreating(false);
       }
     },
-    [activeGame?.id, activeGame?.name, creating, toast, toolGroups]
+    [creating, toast]
   );
 
   const handleCloneProcess = useCallback(
-    async (tool: ToolConfig) => {
+    async (proc: ResolvedProcess) => {
       if (creating) return;
       setCreating(true);
       try {
-        const existingNames = tools.map((item) => item.name || "");
-        const cloned = cloneSiblingTool(tool, existingNames);
-        const baseName = (tool.name || tool.id || "未命名流程").trim();
-        const draft: ToolConfig = {
+        const existingNames = processes.map((item) => item.name || "");
+        const cloned = cloneSiblingProcess(proc, existingNames);
+        const draft: ProcessConfig = {
           ...cloned,
-          name: `${baseName} (副本)`,
+          tool_id: proc.tool_id,
         };
-        const res = await saveTool(draft);
+        const res = await saveProcess(draft);
         if (res.success === false) {
           toast.push({
             tone: "error",
@@ -608,12 +536,11 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
         setCreating(false);
       }
     },
-    [creating, toast, tools]
+    [creating, processes, toast]
   );
 
-  // P0: Process deletion with `settings.confirm_before_delete` + `useConfirm()` + 409 handling.
   const handleDeleteProcess = useCallback(
-    async (proc: ToolConfig) => {
+    async (proc: ResolvedProcess) => {
       const procName = (proc.name || proc.id || "未命名流程").trim();
       const needConfirm = settings.confirm_before_delete !== false;
       if (needConfirm) {
@@ -622,6 +549,7 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
           description: `确定删除流程「${procName}」吗？此操作不会删除磁盘上的工具本体文件。`,
           details: [
             `流程 ID：${proc.id}`,
+            `所属工具：${proc.tool_name || proc.tool_id}`,
             `工具目录：${(proc.root_dir ?? "").trim() || "未绑定"}`,
           ],
           confirmLabel: "删除流程",
@@ -631,7 +559,7 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
       }
 
       try {
-        const res = await deleteTool(proc.id);
+        const res = await deleteProcess(proc.id);
         if (res.success === false) {
           toast.push({
             tone: "error",
@@ -642,9 +570,6 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
         }
         await configStore.refreshAll({ force: true });
         if (selectedProcessId === proc.id) setSelectedProcessId(null);
-        setToolSettingsTarget((prev) =>
-          prev?.tool.id === proc.id ? null : prev
-        );
         toast.push({
           tone: "success",
           title: "流程已删除",
@@ -664,73 +589,82 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
     [confirm, selectedProcessId, settings.confirm_before_delete, toast]
   );
 
-  // P0: Tool Group deletion via `DELETE /api/tools/managed` + `useConfirm()` + 409 handling.
-  const handleDeleteToolGroup = useCallback(
-    async (
-      representativeTool: ToolConfig,
-      displayName: string,
-      processCount: number
-    ) => {
-      const groupName = (
+  const handleDeleteTool = useCallback(
+    async (tool: ToolEntry, displayName: string, processCount: number) => {
+      const toolName = (
         displayName ||
-        representativeTool.name ||
-        representativeTool.id ||
+        tool.name ||
+        tool.id ||
         "未命名工具"
       ).trim();
       const needConfirm = settings.confirm_before_delete !== false;
       if (needConfirm) {
         const confirmed = await confirm({
-          title: "删除整个工具组？",
-          description: `确定删除工具「${groupName}」及其全部 ${processCount} 个流程配置吗？此操作不会删除磁盘上的工具本体文件，但会移除关联的流水线步骤与定时引用。`,
+          title: "删除工具？",
+          description:
+            processCount > 0
+              ? `确定删除工具「${toolName}」及其全部 ${processCount} 个流程配置吗？此操作不会删除磁盘上的工具本体文件，但会移除关联的流水线步骤与定时引用。`
+              : `确定删除工具「${toolName}」吗？此操作不会删除磁盘上的工具本体文件，但会移除关联的流水线步骤与定时引用。`,
           details: [
-            `工具目录：${(representativeTool.root_dir ?? "").trim() || "未绑定"}`,
-            `适配器：${(representativeTool.adapter_id ?? "").trim() || "generic"}`,
+            `工具目录：${(tool.root_dir ?? "").trim() || "未绑定"}`,
+            `适配器：${(tool.adapter_id ?? "").trim() || "generic"}`,
             `包含流程：${processCount} 个`,
           ],
-          confirmLabel: "删除工具组",
+          confirmLabel: "删除工具",
           tone: "danger",
         });
         if (!confirmed) return;
       }
 
       try {
-        const res = await deleteManagedTool(representativeTool.id);
+        const res = await deleteTool(tool.id);
         if (res.success === false || res.error) {
           toast.push({
             tone: "error",
-            title: "删除工具组失败",
-            description: res.error || "服务端未确认删除工具组",
+            title: "删除工具失败",
+            description: res.error || "服务端未确认删除工具",
           });
           return;
         }
-        const deletedIds = new Set(res.deleted_tool_ids ?? [representativeTool.id]);
-        if (selectedProcessId && deletedIds.has(selectedProcessId)) {
+        const deletedProcessIds = new Set(res.deleted_process_ids ?? []);
+        if (
+          selectedProcessId &&
+          (selectedProcess?.tool_id === tool.id ||
+            deletedProcessIds.has(selectedProcessId))
+        ) {
           setSelectedProcessId(null);
         }
         setToolSettingsTarget((prev) =>
-          prev && deletedIds.has(prev.tool.id) ? null : prev
+          prev && prev.mode === "edit" && prev.tool.id === tool.id ? null : prev
         );
         await configStore.refreshAll({ force: true });
         toast.push({
           tone: "success",
-          title: "工具组已删除",
-          description: `已删除「${groupName}」（共移除 ${res.deleted_count || processCount} 个流程）`,
+          title: "工具已删除",
+          description: `已删除「${toolName}」${
+            processCount > 0 ? `（共移除 ${processCount} 个流程）` : ""
+          }`,
         });
       } catch (error) {
         const isConflict = error instanceof ApiError && error.status === 409;
         toast.push({
           tone: "error",
-          title: isConflict ? "无法删除：存在运行中的流程" : "删除工具组失败",
+          title: isConflict ? "无法删除：存在运行中的流程" : "删除工具失败",
           description: isConflict
-            ? error.message || "该工具组下仍有正在运行的流程，请先停止后再删除"
+            ? error.message || "该工具下仍有正在运行的流程，请先停止后再删除"
             : describeError(error, "请求失败，请稍后重试"),
         });
       }
     },
-    [confirm, selectedProcessId, settings.confirm_before_delete, toast]
+    [
+      confirm,
+      selectedProcess?.tool_id,
+      selectedProcessId,
+      settings.confirm_before_delete,
+      toast,
+    ]
   );
 
-  // P0: Game deletion with `settings.confirm_before_delete` + `useConfirm()` + 409 handling.
   const handleDeleteGame = useCallback(
     async (game: GameEntry) => {
       const gameName = game.name || game.id;
@@ -739,11 +673,11 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
       if (needConfirm) {
         const confirmed = await confirm({
           title: "删除游戏条目？",
-          description: `确定删除游戏「${gameName}」？该游戏关联的流程将保留并移入「未归类脚本」。`,
+          description: `确定删除游戏「${gameName}」？该游戏关联的工具将保留并移入「未归类脚本」。`,
           details: [
             `平台：${getPlatformLabel(game.platform)}`,
             `进程策略：${getProcessPolicyLabel(game.process_policy)}`,
-            `关联流程：${count} 个将保留并移入未归类脚本`,
+            `关联工具：${count} 个将保留并移入未归类脚本`,
           ],
           confirmLabel: "删除游戏",
           tone: "danger",
@@ -765,7 +699,7 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
         toast.push({
           tone: "success",
           title: "游戏已删除",
-          description: `关联流程已移入「未归类脚本」：${gameName}`,
+          description: `关联工具已移入「未归类脚本」：${gameName}`,
         });
       } catch (error) {
         const isConflict = error instanceof ApiError && error.status === 409;
@@ -832,15 +766,14 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
         {
           id: "game-edit",
           label: "编辑游戏配置",
-          icon: <Pencil className={MENU_ICON_CLASS} aria-hidden="true" />,
+          icon: <Settings2 className={MENU_ICON_CLASS} aria-hidden="true" />,
           onSelect: () => openEditGame(game),
         },
         {
           id: "game-add-tool",
-          label: "为此游戏添加流程",
+          label: "为此游戏添加工具",
           icon: <Plus className={MENU_ICON_CLASS} aria-hidden="true" />,
-          onSelect: () =>
-            void handleCreateToolForGame(game.id, game.name || game.id),
+          onSelect: () => openCreateTool(game.id),
         },
         { id: "game-divider", type: "divider" },
         {
@@ -855,17 +788,17 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
         key: "game",
         targetId: game.id,
         title: game.name || game.id || "未命名游戏",
-        subtitle: `${getPlatformLabel(game.platform)} · ${count} 个流程`,
+        subtitle: `${getPlatformLabel(game.platform)} · ${count} 个工具`,
         icon: <GameIcon game={game} size={14} revision={iconRevision} />,
       };
       contextMenu.openMenu(event, items, meta);
     },
     [
       contextMenu,
-      handleCreateToolForGame,
       handleDeleteGame,
       handleLaunchGame,
       iconRevision,
+      openCreateTool,
       openEditGame,
       switchTab,
       toolCountByGame,
@@ -878,15 +811,15 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
   }, []);
 
   const handleCheckToolUpdate = useCallback(
-    async (representativeTool: ToolConfig) => {
-      await updateRunner.checkUpdate(representativeTool);
+    async (tool: ToolEntry) => {
+      await updateRunner.checkUpdate(tool);
     },
     [updateRunner]
   );
 
   const handleExecuteToolUpdate = useCallback(
-    async (representativeTool: ToolConfig) => {
-      await updateRunner.executeUpdate(representativeTool);
+    async (tool: ToolEntry) => {
+      await updateRunner.executeUpdate(tool);
     },
     [updateRunner]
   );
@@ -944,7 +877,28 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
       <PageHeader
         dataToolbarAttr
         title="游戏与脚本库"
-        meta={`${games.length} 游戏 · ${tools.length} 流程`}
+        meta={
+          <span className="inline-flex items-center gap-1.5 text-xs">
+            <span className="inline-flex items-baseline gap-0.5">
+              <span className="gab-num">{games.length}</span>
+              <span className="gab-unit">游戏</span>
+            </span>
+            <span className="text-ink-subtle" aria-hidden="true">
+              ·
+            </span>
+            <span className="inline-flex items-baseline gap-0.5">
+              <span className="gab-num">{tools.length}</span>
+              <span className="gab-unit">工具</span>
+            </span>
+            <span className="text-ink-subtle" aria-hidden="true">
+              ·
+            </span>
+            <span className="inline-flex items-baseline gap-0.5">
+              <span className="gab-num">{processes.length}</span>
+              <span className="gab-unit">流程</span>
+            </span>
+          </span>
+        }
         actions={
           <>
             <GabButton
@@ -1014,21 +968,23 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
         className="min-w-0"
         paneClassName="min-w-0 space-y-4"
       >
-      {selectedProcess ? (
+      {selectedProcess && selectedTool ? (
         <ProcessDetailView
-          tool={selectedProcess}
-          toolName={selectedProcessGroup?.displayName}
+          process={selectedProcess}
+          tool={selectedTool}
           heroOriginRect={heroOriginRect}
           game={selectedProcessGame}
           games={games}
           adapter={selectedProcessAdapter}
-          allTools={tools}
+          allProcesses={allResolvedProcesses}
           runningTools={runningTools}
           onBack={handleBackFromProcess}
           onOpenToolSettings={() =>
             setToolSettingsTarget({
-              tool: selectedProcess,
-              siblingCount: selectedProcessGroup?.processes.length ?? 1,
+              mode: "edit",
+              tool: selectedTool,
+              processCount:
+                processesByToolId.get(selectedTool.id)?.length ?? 0,
             })
           }
           onOpenWebui={onOpenWebui}
@@ -1037,9 +993,6 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
             setHeroOriginRect(null);
             setExitingProcessDetail(true);
             setSelectedProcessId(null);
-            setToolSettingsTarget((prev) =>
-              prev?.tool.id === selectedProcess.id ? null : prev
-            );
           }}
           onGameChanged={(newGameId) => {
             switchTab(newGameId || UNCATEGORIZED_TAB_ID);
@@ -1104,12 +1057,28 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
 
           {activeGame ? (
             <section
-              className="px-1 py-1.5"
+              className="shrink-0 cursor-pointer rounded-opt-lg px-2 py-1.5 transition-colors hover:bg-surface-1/50"
               data-game-id={activeGame.id}
+              title={
+                inlineEditOpen && editingGame?.id === activeGame.id
+                  ? "点击收起游戏编辑"
+                  : "点击编辑游戏"
+              }
+              onClick={(event) => {
+                const target = event.target as HTMLElement | null;
+                if (
+                  target?.closest(
+                    "button, input, textarea, select, a, [role='button']"
+                  )
+                ) {
+                  return;
+                }
+                openEditGame(activeGame);
+              }}
               onContextMenu={(event) => openGameContextMenu(event, activeGame)}
             >
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="flex min-w-0 flex-1 items-start gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
                   <GameIcon game={activeGame} size={40} revision={iconRevision} />
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-baseline gap-2">
@@ -1129,26 +1098,35 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
                   </div>
                 </div>
 
-                <div className="flex shrink-0 flex-wrap items-center gap-1">
+                <div
+                  className="flex shrink-0 flex-wrap items-center gap-1"
+                  onClick={(event) => event.stopPropagation()}
+                >
                   <GabButton
-                    size="sm"
+                    size="lg"
                     variant="ghost"
                     iconOnly
+                    className="h-10 w-10"
                     onClick={() => void handleLaunchGame(activeGame)}
                     disabled={launchingActive}
                     title="启动游戏"
                     aria-label="启动游戏"
                   >
-                    <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                    <Play
+                      className="h-5 w-5"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
                   </GabButton>
                   <GabButton
-                    size="sm"
+                    size="lg"
                     variant={
                       inlineEditOpen && editingGame?.id === activeGame.id
                         ? "tonal"
                         : "ghost"
                     }
                     iconOnly
+                    className="h-10 w-10"
                     onClick={() => openEditGame(activeGame)}
                     aria-expanded={
                       inlineEditOpen && editingGame?.id === activeGame.id
@@ -1160,36 +1138,50 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
                     }
                     aria-label="编辑游戏"
                   >
-                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                    <Settings2
+                      className="h-5 w-5"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
                   </GabButton>
                   <GabButton
-                    size="sm"
+                    size="lg"
                     variant="ghost"
                     iconOnly
                     aria-label="删除游戏"
                     title="删除游戏"
-                    className="hover:text-status-danger"
+                    className="h-10 w-10 hover:text-status-danger"
                     onClick={() => void handleDeleteGame(activeGame)}
                   >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <Trash2
+                      className="h-5 w-5"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
                   </GabButton>
                 </div>
               </div>
             </section>
           ) : (
-            <section className="px-1 py-1.5">
+            <section className="shrink-0 px-1 py-1.5">
               <p className="gab-eyebrow">UNCATEGORIZED · 未归类脚本</p>
               <h2 className="gab-type-section mt-1 text-ink-primary">
                 未归类脚本
               </h2>
               <p className="gab-type-meta mt-1 text-ink-secondary">
-                无归属流程将显示在此处。
+                无归属工具将显示在此处。
               </p>
             </section>
           )}
 
           {/* Tools library + inline expand-down Game Editor sharing a single CSS Grid cell so the editor smoothly covers lower content */}
-          <div className="grid grid-cols-1">
+          <div
+            className={
+              inlineEditOpen && activeGame
+                ? "grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden"
+                : "grid grid-cols-1"
+            }
+          >
           <section
             className={`col-start-1 row-start-1 min-w-0 space-y-3 transition-[opacity,transform] duration-300 ease-[var(--opt-ease)] ${
               inlineEditOpen && activeGame
@@ -1204,7 +1196,7 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
               <div className="flex min-w-0 flex-wrap items-baseline gap-2">
                 <h2 className="gab-type-section text-ink-primary">工具库</h2>
                 <span className="gab-type-meta optical-tabular text-ink-muted">
-                  {`${toolGroups.length} 个工具 · ${visibleTools.length} 个流程`}
+                  {`${toolGroups.length} 个工具 · ${visibleProcessCount} 个流程`}
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-1">
@@ -1214,7 +1206,7 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
                   iconOnly
                   onClick={handleAddTool}
                   disabled={creating}
-                  title="在当前游戏下添加工具流程"
+                  title="在当前游戏下添加工具"
                   aria-label="添加工具"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1243,7 +1235,7 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
                   size="sm"
                   variant="ghost"
                   iconOnly
-                  onClick={() => void updateRunner.checkAllUpdates(toolGroups)}
+                  onClick={() => void updateRunner.checkAllUpdates(tools)}
                   disabled={updateRunner.checkingAll}
                   aria-busy={updateRunner.checkingAll || undefined}
                   title="检测全部工具更新"
@@ -1260,44 +1252,43 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
             </div>
 
             {toolGroups.length > 0 ? (
-              <div className="divide-y divide-divider">
+              <div className="flex flex-col gap-2">
                 {toolGroups.map((group) => {
-                  const repId = group.representativeTool.id;
+                  const toolId = group.tool.id;
                   return (
-                    <div
+                    <ToolGroupCard
                       key={group.groupKey}
-                      className="py-2.5 first:pt-0 last:pb-0"
-                    >
-                      <ToolGroupCard
-                        groupKey={group.groupKey}
-                        displayName={group.displayName}
-                        representativeTool={group.representativeTool}
-                        processes={group.processes}
-                        game={activeGame}
-                        adapter={group.adapter}
-                        runningTools={runningTools}
-                        allTools={tools}
-                        isInToolsDir={group.isInToolsDir}
-                        collapseAllSignal={collapseAllSignal}
-                        onSelectProcess={handleSelectProcess}
-                        onOpenToolSettings={(rep, count) =>
-                          setToolSettingsTarget({ tool: rep, siblingCount: count })
-                        }
-                        onCreateProcess={(rep) => void handleCreateProcess(rep)}
-                        onCloneProcess={(proc) => void handleCloneProcess(proc)}
-                        onDeleteProcess={(proc) => void handleDeleteProcess(proc)}
-                        onDeleteToolGroup={(rep, name, count) =>
-                          void handleDeleteToolGroup(rep, name, count)
-                        }
-                        onOpenWebui={onOpenWebui}
-                        onOpenAdapterEditor={handleOpenAdapterEditor}
-                        onCheckToolUpdate={handleCheckToolUpdate}
-                        onExecuteToolUpdate={handleExecuteToolUpdate}
-                        checkingUpdate={updateRunner.isChecking(repId)}
-                        updatingTool={updateRunner.isUpdating(repId)}
-                        updateProgress={updateRunner.getProgress(repId)}
-                      />
-                    </div>
+                      groupKey={group.groupKey}
+                      tool={group.tool}
+                      processes={group.processes}
+                      game={activeGame}
+                      adapter={group.adapter}
+                      runningTools={runningTools}
+                      allProcesses={allResolvedProcesses}
+                      isInToolsDir={group.isInToolsDir}
+                      collapseAllSignal={collapseAllSignal}
+                      onSelectProcess={handleSelectProcess}
+                      onOpenToolSettings={(tool, count) =>
+                        setToolSettingsTarget({
+                          mode: "edit",
+                          tool,
+                          processCount: count,
+                        })
+                      }
+                      onCreateProcess={(tool) => void handleCreateProcess(tool)}
+                      onCloneProcess={(proc) => void handleCloneProcess(proc)}
+                      onDeleteProcess={(proc) => void handleDeleteProcess(proc)}
+                      onDeleteToolGroup={(tool, name, count) =>
+                        void handleDeleteTool(tool, name, count)
+                      }
+                      onOpenWebui={onOpenWebui}
+                      onOpenAdapterEditor={handleOpenAdapterEditor}
+                      onCheckToolUpdate={handleCheckToolUpdate}
+                      onExecuteToolUpdate={handleExecuteToolUpdate}
+                      checkingUpdate={updateRunner.isChecking(toolId)}
+                      updatingTool={updateRunner.isUpdating(toolId)}
+                      updateProgress={updateRunner.getProgress(toolId)}
+                    />
                   );
                 })}
               </div>
@@ -1305,13 +1296,13 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
               <div className="gab-panel px-5 py-10 text-center">
                 <p className="gab-type-card text-ink-primary">
                   {activeGame
-                    ? `「${activeGame.name || activeGame.id}」暂无工具流程`
-                    : "暂无未归类工具流程"}
+                    ? `「${activeGame.name || activeGame.id}」暂无工具`
+                    : "暂无未归类工具"}
                 </p>
                 <p className="gab-type-meta mt-1.5 text-ink-secondary">
                   {activeGame
-                    ? "添加流程或扫描本地 tools/ 目录开始使用。"
-                    : "可直接添加未归类流程。"}
+                    ? "添加工具或扫描本地 tools/ 目录开始使用。"
+                    : "可直接添加未归类工具。"}
                 </p>
                 <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                   <GabButton
@@ -1383,21 +1374,34 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
 
       <ToolSettingsModal
         open={Boolean(toolSettingsTarget)}
-        representativeTool={toolSettingsTarget?.tool ?? null}
-        siblingCount={toolSettingsTarget?.siblingCount ?? 1}
+        mode={toolSettingsTarget?.mode ?? "edit"}
+        tool={
+          toolSettingsTarget?.mode === "edit"
+            ? toolSettingsTarget.tool
+            : null
+        }
+        initialGameId={
+          toolSettingsTarget?.mode === "create"
+            ? toolSettingsTarget.gameId
+            : ""
+        }
+        processCount={
+          toolSettingsTarget?.mode === "edit"
+            ? toolSettingsTarget.processCount
+            : 0
+        }
         adapters={adapters}
         onClose={() => setToolSettingsTarget(null)}
-        onSaved={() => {
-          void configStore.refreshAll({ force: true });
+        onSaved={(savedTool) => {
+          if (toolSettingsTarget?.mode === "create") {
+            if (savedTool?.game_id) {
+              switchTab(savedTool.game_id);
+            }
+            void configStore.refreshAll({ force: true });
+          }
         }}
-        onDeleted={(repToolId) => {
-          if (
-            selectedProcess &&
-            computeToolGroupKey(selectedProcess) ===
-              computeToolGroupKey(
-                toolById.get(repToolId) ?? { id: repToolId, root_dir: "" }
-              )
-          ) {
+        onDeleted={(toolId) => {
+          if (selectedProcess?.tool_id === toolId) {
             setSelectedProcessId(null);
           }
           setToolSettingsTarget(null);

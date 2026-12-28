@@ -362,46 +362,46 @@ suite("GAB Optical Lens v3.0 Rewrite Real-Browser E2E Acceptance", () => {
 
         // Real Playwright click on Confirm button (must NOT pass through to backdrop!)
         const deleteProcRespPromise = page.waitForResponse(
-            (res) => res.url().includes("/api/tools/proc_alpha_2") && res.request().method() === "DELETE",
+            (res) => res.url().includes("/api/processes/proc_alpha_2") && res.request().method() === "DELETE",
         );
         await confirmDialog.locator("button", { hasText: "删除流程" }).click();
         const deleteProcResp = await deleteProcRespPromise;
-        assert.equal(deleteProcResp.status(), 200, "DELETE /api/tools/proc_alpha_2 must return 200");
+        assert.equal(deleteProcResp.status(), 200, "DELETE /api/processes/proc_alpha_2 must return 200");
 
         await confirmDialog.waitFor({ state: "detached" });
         await proc2DeleteBtn.waitFor({ state: "detached" });
 
         // Verify backend API state updated
         const stateAfterProc = await (await fetch(`${baseUrl}/api/state`)).json();
-        const toolIdsAfterProc = (stateAfterProc.config?.tools || []).map((t) => t.id);
-        assert.ok(!toolIdsAfterProc.includes("proc_alpha_2"), "proc_alpha_2 should be removed from /api/state");
-        assert.ok(toolIdsAfterProc.includes("proc_alpha_1"), "sibling proc_alpha_1 must remain");
+        const procIdsAfterProc = (stateAfterProc.config?.processes || []).map((p) => p.id);
+        assert.ok(!procIdsAfterProc.includes("proc_alpha_2"), "proc_alpha_2 should be removed from /api/state processes");
+        assert.ok(procIdsAfterProc.includes("proc_alpha_1"), "sibling proc_alpha_1 must remain");
 
-        // Real Playwright click on Delete Tool Group for Group A
+        // Real Playwright click on Delete Tool for Group A
         const groupACard = page.locator('article[aria-label*="group_alpha"], article:has(button[aria-label="删除流程 工具组Alpha-日常清体力"])').first();
         await groupACard.waitFor({ state: "visible" });
-        const deleteGroupBtn = groupACard.locator('button[title="删除工具组"]');
+        const deleteGroupBtn = groupACard.locator('button[title="删除工具"]');
         await deleteGroupBtn.click();
 
         await confirmDialog.waitFor({ state: "visible" });
-        assert.ok((await confirmDialog.textContent())?.includes("删除整个工具组"), "Group delete confirm title must appear");
+        assert.ok((await confirmDialog.textContent())?.includes("删除工具"), "Tool delete confirm title must appear");
 
-        const deleteManagedRespPromise = page.waitForResponse(
-            (res) => res.url().includes("/api/tools/managed") && res.request().method() === "DELETE",
+        const deleteToolRespPromise = page.waitForResponse(
+            (res) => res.url().includes("/api/tools/") && res.request().method() === "DELETE",
         );
-        await confirmDialog.locator("button", { hasText: "删除工具组" }).click();
-        const deleteManagedResp = await deleteManagedRespPromise;
-        assert.equal(deleteManagedResp.status(), 200, "DELETE /api/tools/managed must return 200");
-        const deleteManagedBody = await deleteManagedResp.json();
-        assert.equal(deleteManagedBody.success, true, "DELETE /api/tools/managed must report success=true");
+        await confirmDialog.locator("button", { hasText: "删除工具" }).click();
+        const deleteToolResp = await deleteToolRespPromise;
+        assert.equal(deleteToolResp.status(), 200, "DELETE /api/tools/{tool_id} must return 200");
+        const deleteToolBody = await deleteToolResp.json();
+        assert.equal(deleteToolBody.success, true, "DELETE /api/tools/{tool_id} must report success=true");
 
         await confirmDialog.waitFor({ state: "detached" });
         await page.locator('button[aria-label="删除流程 工具组Alpha-日常清体力"]').waitFor({ state: "detached" });
 
         const stateAfterGroup = await (await fetch(`${baseUrl}/api/state`)).json();
-        const toolIdsAfterGroup = (stateAfterGroup.config?.tools || []).map((t) => t.id);
-        assert.ok(!toolIdsAfterGroup.includes("proc_alpha_1"), "Group A representative tool must be deleted");
-        assert.ok(toolIdsAfterGroup.includes("proc_beta_1"), "Unrelated Group B tool must remain intact");
+        const procIdsAfterGroup = (stateAfterGroup.config?.processes || []).map((p) => p.id);
+        assert.ok(!procIdsAfterGroup.includes("proc_alpha_1"), "Group A process must be deleted with its tool");
+        assert.ok(procIdsAfterGroup.includes("proc_beta_1"), "Unrelated Group B process must remain intact");
 
         assert.deepEqual(pageErrors, [], `Deletion flow page errors:\n${pageErrors.join("\n")}`);
         assert.deepEqual(consoleErrors, [], `Deletion flow console errors:\n${consoleErrors.join("\n")}`);
@@ -501,7 +501,7 @@ suite("GAB Optical Lens v3.0 Rewrite Real-Browser E2E Acceptance", () => {
         );
 
         const settingsCloseBtn = settingsDialog.locator('button[aria-label="关闭对话框"]');
-        const settingsDeleteBtn = settingsDialog.locator("button", { hasText: "删除工具组" });
+        const settingsDeleteBtn = settingsDialog.locator("button", { hasText: "删除工具" });
         const sSaveBox = await settingsCloseBtn.boundingBox();
         const sDelBox = await settingsDeleteBtn.boundingBox();
         assert.ok(sSaveBox && sSaveBox.y + sSaveBox.height <= 800, "ToolSettingsModal close button must be visible inside viewport");

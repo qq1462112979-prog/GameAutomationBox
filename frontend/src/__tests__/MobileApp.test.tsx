@@ -35,9 +35,9 @@ const apiMock = vi.hoisted(() => ({
   triggerSchedule: vi.fn(),
   saveSchedule: vi.fn(),
   stopActiveSchedule: vi.fn(),
-  stopToolTask: vi.fn(),
-  stopToolWebService: vi.fn(),
-  runTool: vi.fn(),
+  stopProcess: vi.fn(),
+  stopProcessWebService: vi.fn(),
+  runProcess: vi.fn(),
   logoutRemote: vi.fn(),
   cancelShutdown: vi.fn(),
   fetchGameProcesses: vi.fn(),
@@ -57,9 +57,9 @@ vi.mock("../api/client.js", async () => {
     triggerSchedule: apiMock.triggerSchedule,
     saveSchedule: apiMock.saveSchedule,
     stopActiveSchedule: apiMock.stopActiveSchedule,
-    stopToolTask: apiMock.stopToolTask,
-    stopToolWebService: apiMock.stopToolWebService,
-    runTool: apiMock.runTool,
+    stopProcess: apiMock.stopProcess,
+    stopProcessWebService: apiMock.stopProcessWebService,
+    runProcess: apiMock.runProcess,
     logoutRemote: apiMock.logoutRemote,
     cancelShutdown: apiMock.cancelShutdown,
     fetchGameProcesses: apiMock.fetchGameProcesses,
@@ -272,12 +272,12 @@ beforeEach(() => {
   apiMock.saveSchedule.mockResolvedValue({ success: true, message: "计划已保存" });
   apiMock.stopActiveSchedule.mockReset();
   apiMock.stopActiveSchedule.mockResolvedValue({ success: true, message: "已停止计划" });
-  apiMock.stopToolTask.mockReset();
-  apiMock.stopToolTask.mockResolvedValue({ success: true, message: "已停止任务" });
-  apiMock.stopToolWebService.mockReset();
-  apiMock.stopToolWebService.mockResolvedValue({ success: true, message: "已停止 Web 服务" });
-  apiMock.runTool.mockReset();
-  apiMock.runTool.mockResolvedValue({ success: true, message: "已启动任务" });
+  apiMock.stopProcess.mockReset();
+  apiMock.stopProcess.mockResolvedValue({ success: true, message: "已停止任务" });
+  apiMock.stopProcessWebService.mockReset();
+  apiMock.stopProcessWebService.mockResolvedValue({ success: true, message: "已停止 Web 服务" });
+  apiMock.runProcess.mockReset();
+  apiMock.runProcess.mockResolvedValue({ success: true, message: "已启动任务" });
   apiMock.logoutRemote.mockReset();
   apiMock.logoutRemote.mockResolvedValue({ success: true, message: "已退出" });
   apiMock.cancelShutdown.mockReset();

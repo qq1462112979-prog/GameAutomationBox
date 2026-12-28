@@ -21,6 +21,7 @@ from gab.services.remote_access import require_local_request
 from gab.services.runner import runner_service
 from gab.services.scheduler import scheduler_service
 from gab.services.self_updater import self_updater_service
+from gab.services.tool_manager import is_under_local_tools_dir
 from gab.services.tray_service import tray_service
 from gab.services.window_manager import window_manager
 from gab.services.windows_scheduler import windows_scheduler_service
@@ -41,10 +42,18 @@ class TrayNotifyRequest(BaseModel):
 
 def _sanitized_config_dump() -> Dict[str, Any]:
     cfg_data = config_manager.config.model_dump()
-    tools_list = config_manager.config.tools
+    tools_list = config_manager.list_tools()
     for idx, tool_dict in enumerate(cfg_data.get("tools", [])):
         if idx < len(tools_list) and isinstance(tool_dict, dict):
-            tool_dict["effective_execution_mode"] = adapter_registry.resolve_tool_execution_mode(tools_list[idx])
+            tool_dict["is_in_tools_dir"] = is_under_local_tools_dir(tools_list[idx].root_dir)
+    resolved_by_id = {rp.id: rp for rp in config_manager.list_resolved_processes()}
+    for proc_dict in cfg_data.get("processes", []):
+        if not isinstance(proc_dict, dict):
+            continue
+        resolved = resolved_by_id.get(str(proc_dict.get("id") or ""))
+        proc_dict["effective_execution_mode"] = (
+            adapter_registry.resolve_tool_execution_mode(resolved) if resolved is not None else ""
+        )
     rc = config_manager.config.remote
     cfg_data["remote"] = {
         "enabled": rc.enabled,

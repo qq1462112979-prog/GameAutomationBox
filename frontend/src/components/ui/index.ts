@@ -16,17 +16,32 @@ export { PageHeader, type PageHeaderProps } from "./PageHeader.js";
 export {
   OpticalInput,
   OpticalTextarea,
+  type OpticalFieldSize,
   type OpticalFieldSurface,
   type OpticalInputProps,
   type OpticalTextareaProps,
 } from "./OpticalField.js";
 export {
+  ResolutionInput,
+  type ResolutionInputProps,
+  type ResolutionPresetOption,
+} from "./ResolutionInput.js";
+export {
+  InlineSwitchField,
   OpticalCheckbox,
   OpticalToggle,
+  SectionScope,
+  type InlineSwitchFieldProps,
   type OpticalCheckboxProps,
   type OpticalToggleProps,
+  type SectionScopeProps,
 } from "./FormPrimitives.js";
 export {
   ScrollEdgeFade,
   type ScrollEdgeFadeProps,
 } from "./ScrollEdgeFade.js";
+export {
+  VerticalAnchorNav,
+  type VerticalAnchorNavItem,
+  type VerticalAnchorNavProps,
+} from "./VerticalAnchorNav.js";

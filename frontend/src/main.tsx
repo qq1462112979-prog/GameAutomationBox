@@ -2,6 +2,7 @@ import { StrictMode, Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App.js";
 import { ConfirmProvider, ToastProvider } from "./components/overlay/index.js";
+import { applyCjkFontTheme, getStoredCjkFontTheme } from "./lib/cjkFont.js";
 import { OpticalProvider, type OpticalConfig } from "./optical/react/index.js";
 import "./styles/app.css";
 
@@ -47,6 +48,7 @@ function migrateLegacyOpticalDefaults(): void {
 }
 
 migrateLegacyOpticalDefaults();
+applyCjkFontTheme(getStoredCjkFontTheme(), false);
 
 const MobileApp = lazy(() =>
   import("./components/mobile/MobileApp.js").then((m) => ({

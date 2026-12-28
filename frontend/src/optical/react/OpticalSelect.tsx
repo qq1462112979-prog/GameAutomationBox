@@ -10,12 +10,18 @@ import {
   type CSSProperties,
   type FocusEvent as ReactFocusEvent,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
 
 export interface OpticalSelectOption<T extends string = string> {
   value: T;
   label: string;
+  /** Optional right-aligned secondary description rendered inside the canonical single-column row. */
+  description?: string;
+  /** Optional hover tooltip for long labels or descriptions. */
+  title?: string;
   disabled?: boolean;
 }
 
@@ -34,7 +40,34 @@ export interface OpticalSelectProps<T extends string = string> {
   size?: 'xs' | 'sm' | 'md';
   /** `right` aligns the menu to the trigger's right edge while clamping inside the viewport. */
   align?: 'left' | 'right';
+  /**
+   * @deprecated Dropdown menu width is strictly locked to the trigger width (SSOT).
+   * Size the trigger via `triggerClassName` if a wider dropdown is needed.
+   */
   minMenuWidth?: number;
+  /** Enables editable combobox mode (text input + chevron inside the canonical OpticalSelect trigger). */
+  editable?: boolean;
+  /** Optional `id` forwarded to the `<input>` in `editable` mode. */
+  inputId?: string;
+  /** Optional ref forwarded to the `<input>` in `editable` mode. */
+  inputRef?: RefObject<HTMLInputElement | null>;
+  /** Fires on direct text edits in `editable` mode (falls back to `onChange` if omitted). */
+  onInputChange?: (value: string) => void;
+  /** Optional custom header rendered inside the canonical `.optical-popover` above the options list. */
+  menuHeader?: ReactNode;
+  /**
+   * Renders a canonical horizontal hairline divider below `menuHeader` when options are also
+   * present (formalized top/bottom split dropdown layout). Defaults to `true`.
+   */
+  menuHeaderDivider?: boolean;
+  /** Optional label rendered cleanly below the top/bottom split divider, directly above the options list. */
+  menuListLabel?: ReactNode;
+  /** Optional empty-state copy when `options` is empty (and `menuHeader` is absent). */
+  menuEmptyText?: string;
+  /** Optional max menu height in px (defaults to `256`). */
+  maxMenuHeight?: number;
+  /** Optional custom matcher to highlight the active/selected option in `editable` mode. */
+  isOptionSelected?: (option: OpticalSelectOption<T>, value: T | '') => boolean;
   className?: string;
   triggerClassName?: string;
 }
@@ -60,6 +93,8 @@ const MAX_MENU_HEIGHT = 256;
  *   (`top/left/width` are applied instantly) so menus never fly in from `(0, 0)`.
  * - `data-open` is gated on a measured position (`open && menuPos !== null`), and the last
  *   measured `menuPos` is preserved on close so the fade-out finishes in place.
+ * - Anchored dropdown width is strictly locked to the trigger width (SSOT, clamped only to
+ *   viewport margins) so menus never overflow their input/trigger bounds.
  * - Repositions on resize, capture-phase scroll, capture-phase transitionend, and
  *   `ResizeObserver` for both trigger and menu.
  */
@@ -75,12 +110,23 @@ export function OpticalSelect<T extends string = string>({
   surface = 'z2',
   size = 'sm',
   align = 'left',
-  minMenuWidth,
+  minMenuWidth: _deprecatedMinMenuWidth,
+  editable = false,
+  inputId,
+  inputRef,
+  onInputChange,
+  menuHeader,
+  menuHeaderDivider = true,
+  menuListLabel,
+  menuEmptyText,
+  maxMenuHeight = MAX_MENU_HEIGHT,
+  isOptionSelected,
   className = '',
   triggerClassName = '',
 }: OpticalSelectProps<T>) {
   const listboxId = `optical-select-${useId().replace(/:/g, '')}`;
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const triggerRef = useRef<HTMLElement | null>(null);
+  const internalInputRef = useRef<HTMLInputElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const optionRefs = useRef<Array<HTMLDivElement | null>>([]);
@@ -90,7 +136,20 @@ export function OpticalSelect<T extends string = string>({
   const [activeIndex, setActiveIndex] = useState(-1);
 
   const isMenuVisible = open && menuPos !== null;
-  const selectedOption = options.find((opt) => opt.value === value);
+  const checkSelected = useCallback(
+    (option: OpticalSelectOption<T>) =>
+      isOptionSelected ? isOptionSelected(option, value) : option.value === value,
+    [isOptionSelected, value]
+  );
+  const selectedOption = options.find((opt) => checkSelected(opt));
+
+  const focusTrigger = useCallback(() => {
+    if (editable) {
+      (inputRef?.current ?? internalInputRef.current)?.focus();
+    } else {
+      triggerRef.current?.focus();
+    }
+  }, [editable, inputRef]);
 
   const findNextEnabled = useCallback(
     (from: number, step: 1 | -1): number => {
@@ -121,8 +180,9 @@ export function OpticalSelect<T extends string = string>({
     const listScrollHeight = list ? list.scrollHeight : 0;
     const naturalHeight =
       listScrollHeight > 0 ? listScrollHeight + MENU_PADDING_Y : fallbackHeight;
-    const desiredWidth = Math.max(rect.width, minMenuWidth ?? 0);
-    const width = Math.min(desiredWidth, Math.max(120, vw - VIEWPORT_MARGIN * 2));
+    // Strict trigger-width SSOT: menu width always matches trigger width (clamped only to viewport).
+    const maxViewportWidth = Math.max(120, vw - VIEWPORT_MARGIN * 2);
+    const width = rect.width > 0 ? Math.min(rect.width, maxViewportWidth) : 0;
 
     let left = align === 'right' ? rect.right - width : rect.left;
     left = Math.min(
@@ -138,7 +198,7 @@ export function OpticalSelect<T extends string = string>({
       fitsBelow || (!fitsAbove && spaceBelow >= spaceAbove) ? 'bottom' : 'top';
 
     const available = placement === 'bottom' ? spaceBelow : spaceAbove;
-    const maxHeight = Math.max(48, Math.min(MAX_MENU_HEIGHT, Math.floor(available)));
+    const maxHeight = Math.max(48, Math.min(maxMenuHeight, Math.floor(available)));
     const visibleHeight = Math.min(naturalHeight, maxHeight);
 
     let top =
@@ -169,32 +229,41 @@ export function OpticalSelect<T extends string = string>({
       }
       return next;
     });
-  }, [align, minMenuWidth, options.length]);
+  }, [align, maxMenuHeight, options.length]);
 
   const openMenu = useCallback(() => {
     if (disabled) return;
-    const selectedIndex = options.findIndex((opt) => opt.value === value);
-    if (selectedIndex >= 0 && !options[selectedIndex]?.disabled) {
-      setActiveIndex(selectedIndex);
+    if (editable) {
+      // In editable combobox mode, leave activeIndex at -1 until ArrowDown/ArrowUp or hover
+      // so typing and pressing Enter never hijacks free-form input.
+      setActiveIndex(-1);
     } else {
-      setActiveIndex(findNextEnabled(Math.max(selectedIndex + 1, 0), 1));
+      const selectedIndex = options.findIndex((opt) => checkSelected(opt));
+      if (selectedIndex >= 0 && !options[selectedIndex]?.disabled) {
+        setActiveIndex(selectedIndex);
+      } else {
+        setActiveIndex(findNextEnabled(Math.max(selectedIndex + 1, 0), 1));
+      }
     }
     setOpen(true);
-  }, [disabled, findNextEnabled, options, value]);
+  }, [checkSelected, disabled, editable, findNextEnabled, options]);
 
-  const closeMenu = useCallback((restoreFocus = false) => {
-    setOpen(false);
-    if (restoreFocus) triggerRef.current?.focus();
-  }, []);
+  const closeMenu = useCallback(
+    (restoreFocus = false) => {
+      setOpen(false);
+      if (restoreFocus) focusTrigger();
+    },
+    [focusTrigger]
+  );
 
   const selectOption = useCallback(
     (option: OpticalSelectOption<T> | undefined) => {
       if (!option || option.disabled) return;
       onChange(option.value);
       setOpen(false);
-      triggerRef.current?.focus();
+      focusTrigger();
     },
-    [onChange]
+    [focusTrigger, onChange]
   );
 
   // Close automatically when the trigger becomes disabled.
@@ -325,7 +394,46 @@ export function OpticalSelect<T extends string = string>({
     }
   };
 
-  const handleTriggerBlur = (event: ReactFocusEvent<HTMLButtonElement>) => {
+  const handleEditableKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (disabled) return;
+    switch (event.key) {
+      case 'ArrowDown':
+        event.preventDefault();
+        if (!open) {
+          openMenu();
+          if (options.length > 0) setActiveIndex(findNextEnabled(0, 1));
+        } else {
+          setActiveIndex(findNextEnabled(activeIndex + 1, 1));
+        }
+        break;
+      case 'ArrowUp':
+        if (open) {
+          event.preventDefault();
+          setActiveIndex(findNextEnabled(activeIndex <= 0 ? options.length - 1 : activeIndex - 1, -1));
+        }
+        break;
+      case 'Enter':
+        if (open && activeIndex >= 0 && options[activeIndex]) {
+          event.preventDefault();
+          selectOption(options[activeIndex]);
+        }
+        break;
+      case 'Escape':
+        if (open) {
+          event.preventDefault();
+          event.stopPropagation();
+          closeMenu(true);
+        }
+        break;
+      case 'Tab':
+        if (open) setOpen(false);
+        break;
+      default:
+        break;
+    }
+  };
+
+  const handleTriggerBlur = (event: ReactFocusEvent<HTMLElement>) => {
     const next = event.relatedTarget as Node | null;
     if (next && (triggerRef.current?.contains(next) || menuRef.current?.contains(next))) return;
     setOpen(false);
@@ -346,7 +454,12 @@ export function OpticalSelect<T extends string = string>({
       : `optical-prism prism-hover ${open ? 'prism-active' : ''} rounded-opt-md ${surfaceBg} text-ink-primary`;
 
   const triggerClasses = [
-    'inline-flex items-center justify-between gap-2 whitespace-nowrap font-medium leading-none cursor-pointer transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50',
+    'inline-flex items-center justify-between gap-2 whitespace-nowrap font-medium leading-none transition-colors duration-150',
+    editable
+      ? disabled
+        ? 'cursor-not-allowed opacity-50'
+        : 'cursor-text'
+      : 'cursor-pointer disabled:cursor-not-allowed disabled:opacity-50',
     mono ? 'font-mono' : '',
     sizeClass,
     variantClass,
@@ -359,52 +472,129 @@ export function OpticalSelect<T extends string = string>({
     ? {
         top: `${menuPos.top}px`,
         left: `${menuPos.left}px`,
-        width: `${menuPos.width}px`,
+        ...(menuPos.width > 0
+          ? { width: `${menuPos.width}px`, maxWidth: `${menuPos.width}px` }
+          : {}),
       }
-    : { top: '0px', left: '0px', width: minMenuWidth ? `${minMenuWidth}px` : undefined };
+    : { top: '0px', left: '0px' };
 
   const canPortal = typeof document !== 'undefined';
 
+  const chevronIcon = (
+    <svg
+      className={`${size === 'xs' ? 'h-2.5 w-2.5' : 'h-3 w-3'} shrink-0 text-ink-muted transition-transform duration-150 ${
+        open ? 'rotate-180' : ''
+      }`}
+      viewBox="0 0 12 12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M2.5 4.5 6 8l3.5-3.5" />
+    </svg>
+  );
+
   return (
     <div className={`relative inline-flex ${className}`.trim()}>
-      <button
-        ref={triggerRef}
-        type="button"
-        role="combobox"
-        aria-label={ariaLabel}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-controls={listboxId}
-        aria-activedescendant={
-          isMenuVisible && activeIndex >= 0 ? `${listboxId}-opt-${activeIndex}` : undefined
-        }
-        disabled={disabled}
-        onClick={() => {
-          if (open) setOpen(false);
-          else openMenu();
-        }}
-        onKeyDown={handleTriggerKeyDown}
-        onBlur={handleTriggerBlur}
-        className={triggerClasses}
-      >
-        <span className={selectedOption ? 'text-ink-primary' : 'text-ink-subtle'}>
-          {selectedOption ? selectedOption.label : placeholder}
-        </span>
-        <svg
-          className={`${size === 'xs' ? 'h-2.5 w-2.5' : 'h-3 w-3'} shrink-0 text-ink-muted transition-transform duration-150 ${
-            open ? 'rotate-180' : ''
-          }`}
-          viewBox="0 0 12 12"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
+      {editable ? (
+        <div
+          ref={(node) => {
+            triggerRef.current = node;
+          }}
+          className={triggerClasses}
         >
-          <path d="M2.5 4.5 6 8l3.5-3.5" />
-        </svg>
-      </button>
+          <input
+            ref={(node) => {
+              internalInputRef.current = node;
+              if (inputRef) {
+                (inputRef as { current: HTMLInputElement | null }).current = node;
+              }
+            }}
+            id={inputId}
+            type="text"
+            role="combobox"
+            aria-label={ariaLabel}
+            aria-haspopup="listbox"
+            aria-expanded={open}
+            aria-controls={listboxId}
+            aria-activedescendant={
+              isMenuVisible && activeIndex >= 0 ? `${listboxId}-opt-${activeIndex}` : undefined
+            }
+            value={value}
+            placeholder={placeholder}
+            disabled={disabled}
+            spellCheck={false}
+            autoComplete="off"
+            onClick={() => {
+              if (!disabled && !open) openMenu();
+            }}
+            onChange={(event) => {
+              const nextVal = event.target.value;
+              if (onInputChange) onInputChange(nextVal);
+              else onChange(nextVal as T);
+            }}
+            onKeyDown={handleEditableKeyDown}
+            onBlur={handleTriggerBlur}
+            className={`min-w-0 flex-1 bg-transparent font-normal text-ink-primary placeholder:text-ink-subtle outline-none disabled:cursor-not-allowed ${
+              mono ? 'font-mono' : ''
+            }`}
+          />
+          <button
+            type="button"
+            tabIndex={-1}
+            disabled={disabled}
+            aria-label={open ? '收起菜单' : '展开菜单'}
+            aria-expanded={open}
+            onMouseDown={(event) => {
+              event.preventDefault();
+            }}
+            onClick={() => {
+              if (disabled) return;
+              if (open) setOpen(false);
+              else {
+                openMenu();
+                focusTrigger();
+              }
+            }}
+            className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-opt-sm text-ink-muted transition-colors duration-150 hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {chevronIcon}
+          </button>
+        </div>
+      ) : (
+        <button
+          ref={(node) => {
+            triggerRef.current = node;
+          }}
+          type="button"
+          role="combobox"
+          aria-label={ariaLabel}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-controls={listboxId}
+          aria-activedescendant={
+            isMenuVisible && activeIndex >= 0 ? `${listboxId}-opt-${activeIndex}` : undefined
+          }
+          disabled={disabled}
+          onClick={() => {
+            if (open) setOpen(false);
+            else openMenu();
+          }}
+          onKeyDown={handleTriggerKeyDown}
+          onBlur={handleTriggerBlur}
+          className={triggerClasses}
+        >
+          <span
+            className={`min-w-0 truncate ${selectedOption ? 'text-ink-primary' : 'text-ink-subtle'}`}
+          >
+            {selectedOption ? selectedOption.label : placeholder}
+          </span>
+          {chevronIcon}
+        </button>
+      )}
 
       {canPortal
         ? createPortal(
@@ -416,6 +606,9 @@ export function OpticalSelect<T extends string = string>({
               aria-hidden={!isMenuVisible}
               data-open={isMenuVisible ? 'true' : 'false'}
               data-placement={menuPos?.placement ?? 'bottom'}
+              onMouseDown={(event) => {
+                if (editable) event.preventDefault();
+              }}
               className="optical-popover optical-prism prism-hover p-1.5"
               style={menuStyle}
             >
@@ -425,55 +618,92 @@ export function OpticalSelect<T extends string = string>({
                 style={{
                   maxHeight: menuPos
                     ? `${Math.max(36, menuPos.maxHeight - MENU_PADDING_Y)}px`
-                    : `${MAX_MENU_HEIGHT - MENU_PADDING_Y}px`,
+                    : `${maxMenuHeight - MENU_PADDING_Y}px`,
                 }}
               >
-              {options.map((option, index) => {
-                const selected = option.value === value;
-                const active = index === activeIndex;
-                const optionClasses = [
-                  'flex w-full items-center justify-between gap-2 rounded-opt-sm px-2 py-1 text-left text-xs transition-colors duration-100 select-none',
-                  option.disabled
-                    ? 'cursor-not-allowed text-ink-subtle opacity-50'
-                    : 'cursor-pointer',
-                  !option.disabled && active
-                    ? 'bg-accent-bg text-ink-primary'
-                    : !option.disabled
-                      ? 'text-ink-secondary hover:bg-surface-3 hover:text-ink-primary'
-                      : '',
-                  selected && !option.disabled ? 'text-ink-primary' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ');
-                return (
+                {menuHeader ? (
                   <div
-                    key={option.value}
-                    ref={(node) => {
-                      optionRefs.current[index] = node;
-                    }}
-                    id={`${listboxId}-opt-${index}`}
-                    role="option"
-                    aria-selected={selected}
-                    aria-disabled={option.disabled || undefined}
-                    onMouseEnter={() => {
-                      if (!option.disabled) setActiveIndex(index);
-                    }}
-                    onMouseDown={(event) => {
-                      event.preventDefault();
-                    }}
-                    onClick={() => selectOption(option)}
-                    className={optionClasses}
+                    className={
+                      menuHeaderDivider && options.length > 0
+                        ? 'optical-popover-split-y-header'
+                        : 'mb-1.5 px-1 pt-0.5'
+                    }
                   >
-                    <span className={mono ? 'truncate font-mono' : 'truncate'}>{option.label}</span>
-                    <span
-                      className={`h-1.5 w-1.5 shrink-0 rounded-full bg-accent-fg ${
-                        selected ? '' : 'opacity-0'
-                      }`}
-                      aria-hidden="true"
-                    />
+                    {menuHeader}
                   </div>
-                );
-              })}
+                ) : null}
+                {menuListLabel && options.length > 0 ? (
+                  <div className="px-1 pb-0.5">{menuListLabel}</div>
+                ) : null}
+                {options.length === 0 && !menuHeader && menuEmptyText ? (
+                  <div className="px-2.5 py-2 text-center text-xs leading-5 text-ink-muted">
+                    {menuEmptyText}
+                  </div>
+                ) : null}
+                {options.map((option, index) => {
+                  const selected = checkSelected(option);
+                  const active = index === activeIndex;
+                  const hasDescription = option.description !== undefined;
+                  const optionClasses = [
+                    'flex w-full items-center justify-between gap-3 rounded-opt-sm px-2 py-1.5 text-left text-xs transition-colors duration-100 select-none',
+                    option.disabled
+                      ? 'cursor-not-allowed text-ink-subtle opacity-50'
+                      : 'cursor-pointer',
+                    !option.disabled && active
+                      ? 'bg-accent-bg text-ink-primary'
+                      : !option.disabled
+                        ? 'text-ink-secondary hover:bg-surface-3 hover:text-ink-primary'
+                        : '',
+                    selected && !option.disabled ? 'text-ink-primary' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ');
+                  return (
+                    <div
+                      key={`${option.value}-${index}`}
+                      ref={(node) => {
+                        optionRefs.current[index] = node;
+                      }}
+                      id={`${listboxId}-opt-${index}`}
+                      role="option"
+                      title={option.title ?? option.description ?? option.label}
+                      aria-selected={selected}
+                      aria-disabled={option.disabled || undefined}
+                      onMouseEnter={() => {
+                        if (!option.disabled) setActiveIndex(index);
+                      }}
+                      onMouseDown={(event) => {
+                        event.preventDefault();
+                      }}
+                      onClick={() => selectOption(option)}
+                      className={optionClasses}
+                    >
+                      <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                        {hasDescription && selected ? (
+                          <span
+                            className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent-fg"
+                            aria-hidden="true"
+                          />
+                        ) : null}
+                        <span className={mono ? 'min-w-0 truncate font-mono' : 'min-w-0 truncate'}>
+                          {option.label}
+                        </span>
+                      </span>
+                      {hasDescription ? (
+                        <span className="max-w-[52%] shrink-0 truncate text-right font-sans text-[11.5px] font-normal text-ink-muted">
+                          {option.description}
+                        </span>
+                      ) : (
+                        <span
+                          className={`h-1.5 w-1.5 shrink-0 rounded-full bg-accent-fg ${
+                            selected ? '' : 'opacity-0'
+                          }`}
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>,
             document.body

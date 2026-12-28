@@ -263,7 +263,7 @@ class WindowManager:
 
             running_summary = runner.get_running_tools_summary() if runner and hasattr(runner, "get_running_tools_summary") else {}
             matched = process_monitor_service.find_tool_process_pids(
-                configured_tools=config_manager.config.tools,
+                configured_tools=config_manager.list_resolved_processes(),
                 target_tool_id=tool.id,
                 running_tools_summary=running_summary,
             )

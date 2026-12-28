@@ -24,7 +24,7 @@ import psutil
 
 from gab.core.config import config_manager
 from gab.core.io_utils import safe_extract_zip
-from gab.core.models import ToolConfig, UpdateMethod
+from gab.core.models import ResolvedProcess, ToolEntry, UpdateMethod
 from gab.core.win_utils import (
     NO_WINDOW_FLAGS,
     decode_console_bytes,
@@ -42,7 +42,7 @@ from gab.services.github_release_client import (
     select_best_windows_asset,
 )
 from gab.services.runner import runner_service
-from gab.services.tool_manager import normalize_tool_root, tool_manager
+from gab.services.tool_manager import normalize_tool_root
 
 
 # 受保护的用户配置目录名称 (在覆盖更新时若本地已有文件坚决保留，不予覆盖)
@@ -143,8 +143,8 @@ class UpdaterService:
     # -------------------------------------------------------------------------
     # 版本检测接口
     # -------------------------------------------------------------------------
-    def check_tool_update(self, tool: ToolConfig) -> Dict[str, Any]:
-        """检测指定工具的本地版本与远端最新版本"""
+    def check_tool_update(self, tool: ToolEntry) -> Dict[str, Any]:
+        """检测指定工具本体的本地版本与远端最新版本"""
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         tool.update.last_check_time = now_str
 
@@ -227,12 +227,11 @@ class UpdaterService:
                 elif cm.get("error"):
                     release_info["error"] = f"连接 GitHub 检测更新失败: {cm['error']}"
 
-        synced_ids = tool_manager.sync_sibling_update_state(tool, tool.update)
+        config_manager.save_tool(tool)
         return {
             "success": True,
             "tool_id": tool.id,
             "tool_name": tool.name,
-            "synced_tool_ids": synced_ids,
             **release_info
         }
 
@@ -240,19 +239,23 @@ class UpdaterService:
     # 实时更新进度查询
     # -------------------------------------------------------------------------
     def get_tool_update_progress(self, tool_id: str) -> Dict[str, Any]:
-        """获取指定工具的实时更新进度状态（同 root_dir 兄弟流程卡共享进度）"""
+        """获取指定工具的实时更新进度状态（同 root_dir 工具本体共享进度）"""
         with self._lock:
             task = self._tasks.get(tool_id)
             if task:
                 return dict(task)
 
         tool = config_manager.get_tool(tool_id)
+        if tool is None:
+            proc = config_manager.get_process(tool_id)
+            if proc is not None:
+                tool = config_manager.get_tool(proc.tool_id)
         root_key = normalize_tool_root(getattr(tool, "root_dir", "") or "") if tool else ""
         if not root_key:
             return {"status": "idle", "percent": 0, "message": "无更新任务进行中"}
 
         sibling_ids: List[str] = []
-        for item in config_manager.config.tools:
+        for item in config_manager.list_tools():
             if normalize_tool_root(item.root_dir) == root_key and item.id not in sibling_ids:
                 sibling_ids.append(item.id)
 
@@ -273,18 +276,26 @@ class UpdaterService:
     # -------------------------------------------------------------------------
     # 更新执行调度入口
     # -------------------------------------------------------------------------
-    def execute_tool_update(self, tool: ToolConfig) -> Dict[str, Any]:
+    def execute_tool_update(self, tool: ToolEntry) -> Dict[str, Any]:
         """
         触发工具的实际更新操作：
         1. 优先调用第三方自带更新器 (builtin_updater_cmd)
         2. 若为 Git 仓库部署，异步执行 git pull
         3. 若为 GitHub Release 发行版，异步下载 Asset 并安全解压覆盖
         """
-        if runner_service.is_tool_running(tool.id):
-            return {"success": False, "error": f"[{tool.name}] 当前正在运行中，请先停止后再执行更新"}
-        conflict = runner_service.find_root_conflict(tool)
+        for proc in config_manager.list_processes(tool_id=tool.id):
+            if runner_service.is_tool_running(proc.id):
+                return {"success": False, "error": f"[{tool.name}] 当前正在运行中，请先停止后再执行更新"}
+        conflict_probe = ResolvedProcess(
+            id=f"__tool_update_probe__{tool.id}",
+            tool_id=tool.id,
+            name=tool.name,
+            adapter_id=tool.adapter_id,
+            root_dir=tool.root_dir,
+        )
+        conflict = runner_service.find_root_conflict(conflict_probe)
         if conflict:
-            return {"success": False, "error": f"同工具目录的流程卡 [{conflict['tool_name']}] 正在运行中，禁止并发更新"}
+            return {"success": False, "error": f"同工具目录的流程 [{conflict['tool_name']}] 正在运行中，禁止并发更新"}
 
         resolved_root = resolve_tool_root_dir(tool.root_dir)
 
@@ -354,7 +365,7 @@ class UpdaterService:
     # -------------------------------------------------------------------------
     # 后台线程：Git Pull 更新执行
     # -------------------------------------------------------------------------
-    def _run_git_pull_update(self, tool: ToolConfig) -> None:
+    def _run_git_pull_update(self, tool: ToolEntry) -> None:
         tool_id = tool.id
         with self._lock:
             self._tasks[tool_id] = {
@@ -400,7 +411,7 @@ class UpdaterService:
     # -------------------------------------------------------------------------
     # 后台线程：GitHub Release 自动下载并解压覆盖
     # -------------------------------------------------------------------------
-    def _run_github_release_update(self, tool: ToolConfig) -> None:
+    def _run_github_release_update(self, tool: ToolEntry) -> None:
         tool_id = tool.id
         tool_name = tool.name
         temp_zip_path = None
@@ -570,7 +581,7 @@ class UpdaterService:
             except Exception:
                 pass
 
-            tool_manager.sync_sibling_update_state(tool, tool.update)
+            config_manager.save_tool(tool)
 
             success_msg = f"[{tool_name}] 自动更新安装完成！当前版本已成功升级至: {tool.update.current_version}"
             runner_service.emit_system_log(success_msg, tool_id)
@@ -609,19 +620,21 @@ class UpdaterService:
                 except Exception:
                     pass
 
-    def check_all_tools_updates_silent(self, source_label: str = "后台静默") -> Dict[str, Any]:
-        """后台静默批量巡检已纳管脚本的远端版本（不依赖前端窗口开启，同 root_dir 只巡检一次并同步兄弟卡）"""
-        tools = [t for t in config_manager.config.tools if t.enabled]
-        grouped: Dict[str, List[ToolConfig]] = {}
+    def check_all_tools_update(self, source_label: str = "后台静默") -> Dict[str, Any]:
+        """批量巡检所有工具本体的远端版本；同规范化 root_dir 复用单次远端查询并安全同步版本状态"""
+        tools = list(config_manager.list_tools())
+        grouped: Dict[str, List[ToolEntry]] = {}
         for tool in tools:
-            grouped.setdefault(tool_manager.get_tool_group_key(tool), []).append(tool)
+            root_key = normalize_tool_root(tool.root_dir)
+            group_key = root_key or f"standalone:{tool.id}"
+            grouped.setdefault(group_key, []).append(tool)
 
         checked = 0
         updated_tools: List[Dict[str, Any]] = []
         errors: List[Dict[str, str]] = []
 
         for group in grouped.values():
-            target_tool: Optional[ToolConfig] = None
+            target_tool: Optional[ToolEntry] = None
             for candidate in group:
                 repo = (candidate.update.github_repo or "").strip()
                 resolved_root = resolve_tool_root_dir(candidate.root_dir)
@@ -635,6 +648,33 @@ class UpdaterService:
             checked += 1
             try:
                 res = self.check_tool_update(target_tool)
+                # 若批量回调被外部替换/未直接写回版本号，则从返回结果回填到主工具本体
+                res_current = str(res.get("current_version") or "")
+                res_latest = str(res.get("latest_version") or "")
+                target_patch: Dict[str, Any] = {}
+                if res_current and target_tool.update.current_version in ("", "未知"):
+                    target_patch["current_version"] = res_current
+                if res_latest and target_tool.update.latest_version in ("", "未知"):
+                    target_patch["latest_version"] = res_latest
+                if target_patch:
+                    target_tool.update = target_tool.update.model_copy(update=target_patch)
+                    config_manager.save_tool(target_tool)
+                # 同 root_dir 的其他工具本体仅复用版本状态，严格保留彼此 name/game_id/adapter_id 等身份字段
+                for other in group:
+                    if other.id == target_tool.id:
+                        continue
+                    new_update = other.update.model_copy(update={
+                        "current_version": target_tool.update.current_version,
+                        "latest_version": target_tool.update.latest_version,
+                        "last_check_time": target_tool.update.last_check_time,
+                    })
+                    if (
+                        other.update.current_version != new_update.current_version
+                        or other.update.latest_version != new_update.latest_version
+                        or other.update.last_check_time != new_update.last_check_time
+                    ):
+                        other.update = new_update
+                        config_manager.save_tool(other)
                 if res.get("has_update"):
                     updated_tools.append({
                         "tool_id": target_tool.id,
@@ -664,6 +704,10 @@ class UpdaterService:
             "updated_tools": updated_tools,
             "errors": errors,
         }
+
+    def check_all_tools_updates_silent(self, source_label: str = "后台静默") -> Dict[str, Any]:
+        """后台静默批量巡检兼容入口"""
+        return self.check_all_tools_update(source_label=source_label)
 
 
 updater_service = UpdaterService()

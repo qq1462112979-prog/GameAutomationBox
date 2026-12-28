@@ -323,15 +323,25 @@ export class WsBridge {
             typeof data.status === "string" ? data.status : undefined;
           const nextWebUiUrl =
             typeof data.web_ui_url === "string" ? data.web_ui_url : undefined;
-          if (toolId && (nextStatus !== undefined || nextWebUiUrl !== undefined)) {
-            configStore.patchToolMetadata(toolId, {
-              ...(nextStatus !== undefined ? { last_status: nextStatus } : {}),
+          const record = data.record;
+          const recordObj =
+            record && typeof record === "object"
+              ? (record as RunHistoryRecord)
+              : null;
+          if (toolId && (nextStatus !== undefined || nextWebUiUrl !== undefined || recordObj)) {
+            configStore.applyProcessStatusChange(toolId, {
+              ...(nextStatus !== undefined ? { status: nextStatus } : {}),
+              ...(recordObj
+                ? {
+                    lastRunTime:
+                      recordObj.end_time || recordObj.start_time || null,
+                  }
+                : {}),
               ...(nextWebUiUrl !== undefined
-                ? { web_ui_url: nextWebUiUrl }
+                ? { webUiUrl: nextWebUiUrl }
                 : {}),
             });
           }
-          const record = data.record;
           if (
             record &&
             typeof record === "object" &&

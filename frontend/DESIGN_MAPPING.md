@@ -82,9 +82,23 @@ inline CSS variables so upstream defaults take over):
   `.optical-slider`, `.optical-shimmer`, `.optical-popover`, `.optical-drawer`, `.optical-dialog`,
   `.optical-backdrop`, `.optical-tabular`, and `.optical-field-error`.
 - **GAB form & utility primitives** (`frontend/src/components/ui/FormPrimitives.tsx`):
-  `OpticalCheckbox`, `OpticalToggle`, `SwitchRow`, `Field`, `SectionGroup`, `describeError`,
-  `openExternalUrl` (Tauri opener → `/api/system/open-url` → `window.open` fallback), plus shared
-  `GAB_INPUT_CLASS` / `GAB_TEXTAREA_CLASS` (L3 Input Well class names for Wave 2 forms).
+  `OpticalCheckbox`, `OpticalToggle`, `SwitchRow`, `InlineSwitchField`, `Field`, `SectionScope`,
+  `SectionGroup`, `describeError`, `openExternalUrl` (Tauri opener → `/api/system/open-url` →
+  `window.open` fallback), plus shared `GAB_INPUT_CLASS` / `GAB_TEXTAREA_CLASS` (L3 Input Well
+  class names for Wave 2 forms).
+- **Strict Trigger-Width Dropdown SSOT & Canonical Editable `OpticalSelect`**:
+  All input/trigger-anchored dropdowns (`OpticalSelect` including `editable` mode used by
+  `CliArgsCombobox`, plus `PopoverShell` with `matchAnchorWidth` used by `FlowPicker`/`TimePicker`)
+  strictly lock `width` and `maxWidth` to `triggerRect.width` (clamped only to viewport margins),
+  never expanding past their trigger via option text or `minWidth`/`minMenuWidth`. `CliArgsCombobox`
+  extends upstream `OpticalSelect editable` (`menuHeader` multi-click flags + single-column
+  left-args / right-description preset options) rather than maintaining a parallel dropdown shell.
+- **Automatic CSS-Counter Section & Subhead Numbering**:
+  Multi-section flows wrap in `.optical-section-scope` (`SectionScope`); top-level sections pass
+  `SectionGroup indexed` (`.optical-section` + `.optical-section-eyebrow`, auto-numbering `01 /`,
+  `02 /`, … and resetting sub-counters) and subheadings use `.gab-type-subhead` (auto-numbering
+  `a.`, `b.`, `c.`, opt-out via `data-unnumbered="true"`). `VerticalAnchorNav` derives `01`..`0N`
+  automatically from array order. Zero hand-typed sequential index strings.
 - **GAB semantic button, badge, chip & form-shell helpers** (`app.css` `@layer components`):
   `.gab-btn` (`sm 28px / md 32px / lg 36px`, border-box) with `.gab-btn-primary`, `.gab-btn-neutral`,
   `.gab-btn-blue-outline`, `.gab-btn-success-outline`, `.gab-btn-danger-outline`; `.gab-badge`
@@ -150,7 +164,7 @@ All dialogs, drawers, confirmations, popovers, and toasts are consolidated under
 | Modal dialog | `ModalShell.tsx` | Renders into `document.body` portal and returns `null` when `!open` (zero zombie portals). Uses upstream `.optical-backdrop` + `.optical-dialog-layer.gab-modal-layer` + `.optical-dialog[data-open="true"]` with `pointer-events-auto`, fixed header/footer, natively scrollable body, focus trap/restoration, and topmost Escape/backdrop handling. |
 | Floating drawer | `DrawerShell.tsx` | Portal wrapper over upstream `.optical-drawer` (`side="right" | "left"`), sharing `overlayLock`, topmost Escape, backdrop close, and focus trap. |
 | Imperative confirmation | `ConfirmProvider.tsx` | Root `useConfirm()` promise queue backed by a single `<ModalShell>` with async `onConfirm` busy-lock and inline error display. Replaces legacy per-view confirm dialogs. |
-| Popover / context menu | `PopoverShell.tsx` | Portal wrapper over upstream `.optical-popover` with viewport clamping on mount & resize. Closes on outside `pointerdown`, `Escape`, and `resize` — never on unrelated DOM scroll events (e.g. terminal auto-scroll). |
+| Popover / context menu | `PopoverShell.tsx` | Thin adapter over upstream `OpticalPopover` (`.optical-popover.optical-prism.prism-hover` frosted glass material, animated `data-open="true|false"` enter/exit fade-out, strict trigger-width lock, and formalized `split="x" | "y"` horizontal/vertical divider layouts). Closes on outside `pointerdown`, `Escape`, and `resize` — never on unrelated DOM scroll events. |
 | Toast notifications | `ToastProvider.tsx` | Portal `.optical-toast-stack` driven by upstream `createToastStackController` + imperative `toast()` helper. |
 
 ### Strict Z-Index Ladder
@@ -210,12 +224,9 @@ Shared async workflow orchestration lives in `frontend/src/hooks/`:
   and renders a single-row `h-12` `.optical-flat-nav.optical-liquid-glass` TopBar (logo-only brand,
   left-aligned pure-text nav `任务序列 / 脚本库 / WebUI / 全局设置 / 安卓入口`, no persistent online
   pill, Tauri window controls) above a locked `h-dvh overflow-hidden` shell with no left sidebar.
-- **Right Diagnostics Rail**: no tab switcher; a single vertical stream (`CockpitCard` →
-  `ProcessMonitorPanel` → `TerminalPanel` → `AnomaliesPanel`) inside
-  `.gab-scroll-thin.gab-scroll-stable`, with `data-rail-section` wrappers and programmatic
-  jump + expand + pulse driven by `focusRightRail()` / `focusRailSeq`. `TerminalPanel` uses
-  `GabCollapsible` + memoized `TerminalLogRow` rows, a fixed `h-[280px]` scroll viewport, and
-  timestamp/flag-guarded auto-follow scrolling.
+- **Right Diagnostics Rail**: no top chrome bar and no tab switcher; free horizontal drag-resizing along its left divider line (`280px–680px`, persisted via `STORAGE_RIGHT_WIDTH`, double-click resets to `420px`, `[data-resizing="true"]` suspends width transitions during drag) plus TopBar collapse toggle. Renders a single vertical stream (`CockpitCard` → `ProcessMonitorPanel` with header icon-only cleanup + refresh actions → `TerminalPanel` → `AnomaliesPanel`) inside `.gab-scroll-thin.gab-scroll-stable` below the `pt-12` TopBar clearance (`#optical-viewport`), so main workspace and rail scrollbars both start cleanly beneath the TopBar.
+- **Progressive Edge Blur (`ScrollEdgeFade` → `OpticalScrollEdgeFade`)**: transitions `opacity` directly on leaf `.optical-pb-layer` elements (`--opt-pb-opacity` scroll ramp + `0.26s var(--opt-ease)`) without animating ancestor opacity (avoiding Chromium Backdrop-Root snap), inset from the right scrollbar via `rightInset`.
+- **Collapsible Card Spacing Symmetry**: upstream `OpticalCollapsibleCard` isolates consumer `bodyClassName` onto `.optical-collapsible-body` inside a strict zero-padding `.optical-collapsible-inner` clip shell (`padding: 0; margin: 0`), paired with symmetric `10px 0` `plain` headers so collapsed `grid-template-rows: 0fr` items collapse to exact `0px` body height.
 - **Zero-CLS Inner Scrollbars**: root gutter is disabled on the desktop shell; inner scroll viewports
   use `.gab-scroll-stable` (`scrollbar-gutter: stable`) so expand/collapse never shifts layout width.
 - **Backdrop Root Rule**: never set `opacity < 1` or transform/filter wrappers on ancestors of
@@ -230,28 +241,51 @@ Shared async workflow orchestration lives in `frontend/src/hooks/`:
 
 ## 7. Wave 1A Design System Foundation SSOT (Wave 2 Reference)
 
-### 7.1 5-Level Surface Elevation (4-Theme Parity)
+### 7.1 6-Level Monotonic Surface Elevation (4-Theme Parity)
 
 | Level | Role | Token / Class | oled / deep-cyan / eclipse-red | white |
 | --- | --- | --- | --- | --- |
-| L0 | Canvas | `bg-canvas` / `--opt-canvas` | `#000000` / `#020305` / `#030202` | `#f7f8fa` |
-| L1 | Panel | `.gab-panel` / `.gab-card` | `--opt-surface-1` + `1px solid --opt-divider` | `#eef1f5` + divider |
-| L2 | Sub-card / Row | `.gab-subpanel` / `.gab-row-card` | `--opt-surface-2` + `1px solid --opt-divider` | `#ffffff` + divider |
-| L3 | Input Well | `.optical-input` / `.optical-select` / `--gab-input-bg` | `color-mix(in srgb, var(--opt-canvas) 62%, var(--opt-surface-1))` | `#ffffff` |
-| L3 border | Input rim | `--gab-input-border` | `color-mix(in srgb, var(--opt-text-primary) 16%, transparent)` | `rgba(15, 23, 42, 0.18)` |
-| L3 border hover | Input hover rim | `--gab-input-border-hover` | `color-mix(in srgb, var(--opt-text-primary) 32%, transparent)` | `rgba(15, 23, 42, 0.34)` |
+| Z-well | Recessed Console / Slab Well | `--gab-bg-terminal` / `--gab-setting-well-bg` | `#040406` (`#070709` well) / `#040609` (`#06090d`) / `#060405` (`#090707`) | `#f8fafc` (`#ffffff` well) |
+| Z0 | Main Canvas | `bg-canvas` / `--opt-canvas` | `#000000` / `#020305` / `#030202` | `#f7f8fa` |
+| Z0.5 | Docked Side Rail & Sticky Headers | `--gab-surface-rail` / `--gab-rail-sticky-bg` (`color-mix 92%`) | `#070709` / `#06090c` / `#090708` | `#f1f4f8` |
+| Z1 | Primary Panel / Card | `.gab-panel` / `.gab-card` / `--opt-surface-1` | `#0b0b0d` / `#090c0f` / `#0d0a0b` | `#eef1f5` |
+| Z1.5 | Split-Slab Settings Row | `.gab-setting-slab` / `--gab-setting-slab-bg` | `#111114` / `#0f141a` / `#141011` | `#eaeef4` |
+| Z2 | Sub-Card / Rail Item Card / Standalone Input | `.gab-subpanel` / `.optical-input` / `--opt-surface-2` | `#121215` / `#101419` / `#141011` | `#ffffff` |
+| Z3 | Active Pill / Focus / Inset | `.gab-inset` / `--opt-surface-3` / `--gab-setting-pill-bg` | `#1a1a1f` (`#212128` pill) / `#171d24` (`#1e2731`) / `#1c1618` (`#261e20`) | `#e4e8ef` (`#ffffff` pill) |
+| Z-glass | Floating Dialog / Drawer / Popover | `--gab-glass-dialog-bg` / `--gab-glass-drawer-bg` / `--gab-glass-popover-bg` | `color-mix(--opt-surface-1, 76%/80%/84%)` + blur 22px | `color-mix(--opt-surface-2, 86%/88%/92%)` + blur 22px |
 
-### 7.2 6+1 Typography Scale
+> **Zero-Seam Rail Invariant**: `DiagnosticsRail` (`.gab-rail-glass`) and its sticky section headers (`.gab-rail-section .optical-collapsible-header`) derive from the same `--gab-surface-rail` base so resting headers have zero horizontal seam while scrolling content softly blurs behind them. Rail inner cards (`AnomaliesPanel`, `CockpitCard`, `TerminalPanel` stdin) sit at Z2 (`bg-surface-2`), nested previews drop to Z1 (`bg-surface-1`), and terminal viewports recess to Z-well (`--gab-bg-terminal`).
 
-| Class | Size / Line-height | Weight | Family | Extra |
-| --- | --- | --- | --- | --- |
-| `.gab-type-page` | `20px / 28px` | `600` | `--opt-font-sans` | — |
-| `.gab-type-section` | `15px / 22px` | `600` | `--opt-font-sans` | — |
-| `.gab-type-card` | `14px / 20px` | `500` | `--opt-font-sans` | — |
-| `.gab-type-body` | `13px / 20px` | `400` | `--opt-font-sans` | — |
-| `.gab-type-meta` | `12px / 18px` | `400` | `--opt-font-sans` | — |
-| `.gab-type-code` | `12px / 18px` | `400` | `--opt-font-mono` | `font-variant-numeric: tabular-nums` |
-| `.gab-type-kpi` | `28px / 32px` | `600` | `--opt-font-mono` | `font-variant-numeric: tabular-nums` |
+### 7.2 Three-Track Semantic Typography System & Dual Font Personas
+
+Latin (`Geist` / `Inter` via upstream `data-font`) and GAB's **3-Track Semantic Font System** (`--gab-font-display` × `--gab-font-sans` × `--gab-font-mono`, zero `--opt-*` overrides) separate structural headings, UI controls, and technical instrument telemetry by font family, optical contrast, and tracking. Two focused personas persist under `gab_font_style_v2` (`data-gab-cjk-font` pre-paint hydrated in `index.html`):
+- **`editorial`（典雅编排 · Default, inspired by BBChannel-plus Chaldea）**: Serif Display titles (`Source Han Serif SC` / `Noto Serif SC` / `STZhongsong` / `SimSun`) × Clean Sans UI body (`HarmonyOS Sans SC` / `Geist`) × Technical Mono data (`JetBrains Mono` / `Sarasa Mono SC`).
+- **`optical`（光学精密 · Refined Original）**: Geometric Sans Display titles (`Geist` / `Inter` + `HarmonyOS Sans SC`, `-0.02em` tracking) × Clean Sans UI body × Technical Mono data (`Geist Mono` / `Sarasa Mono SC`).
+
+Global `font-synthesis: none` + `text-rendering: optimizeLegibility` prevent Windows pseudo-bold smearing, OpenType `cv02/cv03/cv04/cv11` + `tabular-nums` sharpen mono telemetry, `.gab-num` / `.gab-unit` decouple numeric readouts from Chinese units, and `@supports (text-box: trim-both cap alphabetic)` optically centers mixed Latin+CJK pills (`.gab-badge`, `.gab-chip`, `.gab-optical-trim`):
+
+| Tier | Class | Track & Size / Line-height | Weight | Ink Token | Semantic Role |
+| --- | --- | --- | --- | --- | --- |
+| L1 | `.gab-type-page` | Display · `21px / 29px` | `700` | `--opt-text-primary` | Page / view primary heading |
+| L2 | `.gab-type-eyebrow` | Display + Mono index · `14px / 20px` (index `12px`) | `700` (`600` index) | `--opt-text-secondary` | Indexed section eyebrow (`01 / 启动与运行参数`, serif/display title + mono `optical-section` CSS counter) |
+| L2.5 | `.gab-type-subhead` | UI Sans `13px / 20px` + Mono ordinal `12px` (`a.`, `b.`, `c.`) | `600` | `--opt-text-secondary` (ordinal `--opt-text-muted`) | Crisp integer-px CJK sub-section heading (`a. 启停策略`, `b. 窗口控制`, Watchdog stages, Settings sub-groups); never fractional monospace CJK |
+| L3 | `.gab-type-section` | Display · `16px / 23px` | `700` | `--opt-text-primary` | Standalone card / panel / modal / drawer / process heading |
+| L4 | `.gab-type-row-title` / `.gab-type-card` | Sans · `13.5px / 20px` (`14px`) | `500` | `--opt-text-primary` | Setting row title, list item title, compact card title |
+| L5a | `.gab-type-field-label` | Sans · `13px / 19px` | `500` | `86% primary` | Canvas-blended horizontal inline form field label (`Field layout="inline"`) |
+| L5b | `.gab-type-label` | Sans · `12.5px / 18px` | `400` | `--opt-text-secondary` | Stacked form field label, nested sub-row label |
+| L6 | `.gab-type-body` | Sans · `13px / 20px` | `400` | `--opt-text-primary` | Body copy and interactive control values |
+| L7 | `.gab-type-desc` | Sans · `12px / 18px` | `400` | `--opt-text-muted` | Row descriptions and helper hints |
+| L8 | `.gab-type-meta` / `.gab-type-code` / `.gab-type-kpi` / `.gab-num`+`.gab-unit` | Sans / Mono · `11.5px` / `12px` / `28px` | `400` / `500` / `700` | `--opt-text-subtle` / primary | Micro captions, paths/ports/IDs (`tabular-nums`), decoupled count readouts, KPI numbers |
+
+### 7.2.1 Canvas-Blended Settings & Inline Form Layout (Converged SSOT)
+
+All configuration surfaces (`ProcessDetailView` §01/§03/§04, `AppearanceSection`, `PreferencesSection`, `RemotePortalTab`) converge onto a single **canvas-blended, borderless, 2-column inline layout** (`Field layout="inline"`, `InlineSwitchField`, `InlineSettingRow`) with zero dark slab wrappers and zero internal hairline dividers. Sub-groups inside an indexed `SectionGroup` use auto-numbered `<h4 className="gab-type-subhead">` (`a.` / `b.` / `c.`), short controls sit side-by-side in `md:grid-cols-2`, and wide controls (4-segment pills, preset + number combos, path/PIN inputs) span `md:col-span-2`. CLI args use the editable `CliArgsCombobox` built directly on upstream `<OpticalSelect editable />`.
+
+> **Strict Divider Discipline**: Horizontal section divider hairlines (`border-t border-divider`) are strictly reserved for top-level indexed section partitions (`SectionGroup indexed divider`). Sub-sections inside a partition must never use horizontal divider lines and separate solely through vertical spacing and `.gab-type-subhead` hierarchy.
+
+Four-theme tonal ladder (`app.css` `--gab-setting-*`, zero `--opt-*` overrides, zero `!important`):
+- **Dark themes (`oled` / `deep-cyan` / `eclipse-red`)**: `--opt-canvas` cut (`#000000` / `#020305` / `#030202`) → elevated solid slab (`#111114` / `#0f141a` / `#141011`) → **recessed instrument wells** for inputs, selects, segmented tracks, and off-state switches (`#070709` / `#06090d` / `#090707` with subtle inset depth) → elevated active pills & secondary buttons (`#212128` / `#1e2731` / `#261e20`).
+- **Daylight (`white`)**: `#f7f8fa` canvas cut → `#eaeef4` soft-gray solid slab → `#ffffff` pure-white inputs/selects/active pills/buttons with `#dde3ec` recessed segmented tracks.
 
 ### 7.3 Orthogonal Focus Modes (Mutually Exclusive)
 
@@ -282,6 +316,7 @@ Shared async workflow orchestration lives in `frontend/src/hooks/`:
 - **`GabBadge`** (`components/ui/GabBadge.tsx`): low-saturation restrained pill; `tone` `running |
   success | warning | danger | neutral`, `size` `sm` (20px) | `md` (22px), optional `dot` and `mono`.
   Use sparingly for status/counts — never as saturated pills or nav count bubbles.
+- **`VerticalAnchorNav`** (`components/ui/VerticalAnchorNav.tsx` → upstream `OpticalAnchorNav` in `optical/react/OpticalAnchorNav.tsx`): pinned desktop left anchor sidebar (`md:w-44 xl:w-48`) paired with a dedicated right-hand waterfall scroll viewport (`[data-process-detail-scroll-lock="true"]` locks outer `.gab-workspace-main` on `>= md` so page header, game tabs, process header, and left nav stay fixed while only `[data-testid="process-detail-scroll-body"]` scrolls), powered natively by upstream `.optical-anchor-rail`, gliding `.optical-anchor-pill`, gliding 2px `.optical-anchor-bar`, automatic `01..0N` mono indices, compact `< 768px` horizontal chip fallback, smooth scroll-on-click, rAF scroll-spy, and subtle section arrival pulse (`.gab-waterfall-section[data-arrived="true"]`, disabled under reduced motion).
 - **`GabTabs` (SSOT universal tabs component)** (`components/ui/GabTabs.tsx`): props
   `items` (`id`, `label`, optional `icon` / `count` / `disabled` / `badgeDot` / `onClose` /
   `closeAriaLabel`), `value`, `onChange`, `variant: "browser" | "segmented" | "underline"`,

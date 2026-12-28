@@ -387,7 +387,7 @@ export function SelfUpdateSection() {
   return (
     <div data-testid="self-update-section">
       <SectionGroup
-        index="04"
+        indexed
         title="版本更新"
         divider
         actions={

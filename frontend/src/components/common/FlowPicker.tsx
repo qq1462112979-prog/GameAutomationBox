@@ -20,8 +20,6 @@ const QUEUE_GROUP_KEY = "__queue__";
 const UNCAT_GROUP_KEY = "__uncat__";
 
 const TRIGGER_GAP = 4;
-const MIN_MENU_WIDTH = 360;
-const COMPACT_MENU_WIDTH = 320;
 
 export type FlowPickerTargetType = "tool" | "queue";
 
@@ -35,6 +33,8 @@ export type FlowPickerGame = GameIconGame;
 export interface FlowPickerTool extends ToolAvatarTool {
   id: string;
   name?: string;
+  tool_name?: string;
+  game_name?: string;
   game_id?: string;
   adapter_id?: string;
   execution_mode?: string;
@@ -50,7 +50,7 @@ export interface FlowPickerTool extends ToolAvatarTool {
   icon_key?: string;
   config_override_enabled?: boolean;
   config_override_mode?: string;
-  blackbox_profile_files?: readonly string[];
+  blackbox_profile_files?: readonly unknown[];
   task_overrides?: readonly unknown[];
 }
 
@@ -276,7 +276,7 @@ function buildFlowItems(
       label,
       kind: "tool",
       badgeText: "",
-      tooltip: `${label}\n适配器: ${adapterName} (${execMeta.shortLabel})\n参数: ${argsDesc}`,
+      tooltip: `${label}${tool.tool_name ? `\n所属工具: ${tool.tool_name}` : ""}\n适配器: ${adapterName} (${execMeta.shortLabel})\n参数: ${argsDesc}`,
       tool,
     };
   });
@@ -581,7 +581,7 @@ export function FlowPicker({
 
   return (
     <div
-      className={["relative inline-flex max-w-full", className]
+      className={["relative flex min-w-0 max-w-full", className]
         .filter(Boolean)
         .join(" ")}
     >
@@ -666,11 +666,11 @@ export function FlowPicker({
         align="left"
         placement="auto"
         offset={TRIGGER_GAP}
-        minWidth={compact ? COMPACT_MENU_WIDTH : MIN_MENU_WIDTH}
         matchAnchorWidth
+        split="x"
         role="dialog"
         ariaLabel={ariaLabel ?? "选择流程"}
-        className="flex max-h-[min(320px,calc(100dvh-16px))] max-w-[min(520px,calc(100vw-16px))] flex-col overflow-hidden p-1.5"
+        className="flex max-h-[min(320px,calc(100dvh-16px))] flex-col overflow-hidden p-1.5"
       >
         <div
           ref={menuRef}
@@ -683,11 +683,11 @@ export function FlowPicker({
               请先在脚本库中添加脚本
             </div>
           ) : (
-            <div className="flex min-h-0 max-h-[304px] flex-1 overflow-hidden">
+            <div className="optical-popover-split-x max-h-[304px]">
               <div
                 role="group"
                 aria-label="游戏与分类"
-                className="gab-scroll-thin flex w-[152px] shrink-0 flex-col gap-0.5 overflow-y-auto overscroll-contain py-0.5 pr-1.5"
+                className="optical-popover-pane gab-scroll-thin w-[42%] min-w-[96px] max-w-[152px] shrink-0 pr-0.5"
               >
                 {groups.map((group, index) => {
                   const isActive = group.key === effectiveGroupKey;
@@ -730,12 +730,12 @@ export function FlowPicker({
                 })}
               </div>
 
-              <div className="mx-0.5 w-px shrink-0 self-stretch bg-divider" aria-hidden="true" />
+              <div className="optical-popover-divider-x" aria-hidden="true" />
 
               <div
                 role="group"
                 aria-label="可选流程"
-                className="gab-scroll-thin flex min-w-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain py-0.5 pl-1.5"
+                className="optical-popover-pane gab-scroll-thin min-w-0 flex-1 pl-0.5"
               >
                 {activeItems.length === 0 ? (
                   <div className="px-2 py-4 text-center text-xs text-ink-muted">

@@ -50,7 +50,7 @@ import {
   useQueues,
   useRuntimeSelector,
   useSchedules,
-  useTools,
+  useResolvedProcesses,
 } from "../../store/index.js";
 import {
   isEditableContextTarget,
@@ -252,7 +252,7 @@ export function SchedulesSection({
   const contextMenu = useOptionalContextMenu();
 
   const queues = useQueues();
-  const tools = useTools() as readonly ScheduleToolSummary[];
+  const tools = useResolvedProcesses() as unknown as readonly ScheduleToolSummary[];
   const games = useGames();
   const rawAdapters = useAdapters();
   const rawSchedules = useSchedules();
@@ -419,7 +419,6 @@ export function SchedulesSection({
           description: warning,
         });
       }
-      void configStore.refreshConfig();
       return saved;
     },
     [toast],

@@ -121,11 +121,12 @@ class TestScheduler(unittest.TestCase):
         import threading
         import time as _time
         from gab.core.config import ConfigManager, config_manager
-        from gab.core.models import GABSystemConfig, SequenceStep, TaskQueueConfig
+        from gab.core.models import GABSystemConfig, ProcessConfig, SequenceStep, TaskQueueConfig, ToolEntry
         from gab.services.runner import runner_service
 
         svc = QueueSchedulerService()
-        t1 = ToolConfig(id="t_sched_manual", name="手动不污染定时")
+        tool_1 = ToolEntry(id="tool_sched_manual", name="工具1")
+        t1 = ProcessConfig(id="t_sched_manual", tool_id=tool_1.id, name="手动不污染定时")
         q1 = TaskQueueConfig(
             id="q_sched_manual",
             name="测试队列",
@@ -142,10 +143,12 @@ class TestScheduler(unittest.TestCase):
         )
 
         orig_tools = list(config_manager.config.tools)
+        orig_processes = list(config_manager.config.processes)
         orig_queues = list(config_manager.config.queues)
         orig_scheds = list(config_manager.config.schedules)
         try:
-            config_manager.config.tools = [t1]
+            config_manager.config.tools = [tool_1]
+            config_manager.config.processes = [t1]
             config_manager.config.queues = [q1]
             config_manager.config.schedules = [sched]
 
@@ -213,6 +216,7 @@ class TestScheduler(unittest.TestCase):
                 self.assertEqual(reset.last_triggered_ts, 0.0)
         finally:
             config_manager.config.tools = orig_tools
+            config_manager.config.processes = orig_processes
             config_manager.config.queues = orig_queues
             config_manager.config.schedules = orig_scheds
 
@@ -266,13 +270,15 @@ class TestSchedulerRuntimeAndWindowsTasks(unittest.TestCase):
     def test_schedule_runtime_state_and_stop_linkage(self):
         import threading
         import time as _time
-        from gab.core.models import SequenceStep, TaskQueueConfig
+        from gab.core.models import ProcessConfig, SequenceStep, TaskQueueConfig, ToolEntry
         from gab.core.config import config_manager
         from gab.services.runner import runner_service
 
         svc = QueueSchedulerService()
-        t1 = ToolConfig(id="t_sched_1", name="脚本1")
-        t2 = ToolConfig(id="t_sched_2", name="脚本2")
+        tool_1 = ToolEntry(id="tool_sched_1", name="工具1")
+        tool_2 = ToolEntry(id="tool_sched_2", name="工具2")
+        t1 = ProcessConfig(id="t_sched_1", tool_id=tool_1.id, name="脚本1")
+        t2 = ProcessConfig(id="t_sched_2", tool_id=tool_2.id, name="脚本2")
         q1 = TaskQueueConfig(
             id="q_sched_test",
             name="测试队列",
@@ -301,10 +307,12 @@ class TestSchedulerRuntimeAndWindowsTasks(unittest.TestCase):
         )
 
         orig_tools = list(config_manager.config.tools)
+        orig_processes = list(config_manager.config.processes)
         orig_queues = list(config_manager.config.queues)
         orig_scheds = list(config_manager.config.schedules)
         try:
-            config_manager.config.tools = [t1, t2]
+            config_manager.config.tools = [tool_1, tool_2]
+            config_manager.config.processes = [t1, t2]
             config_manager.config.queues = [q1]
             config_manager.config.schedules = [sched_tool, sched_queue]
 
@@ -381,6 +389,7 @@ class TestSchedulerRuntimeAndWindowsTasks(unittest.TestCase):
                 self.assertEqual(svc.get_schedule_states(), {})
         finally:
             config_manager.config.tools = orig_tools
+            config_manager.config.processes = orig_processes
             config_manager.config.queues = orig_queues
             config_manager.config.schedules = orig_scheds
             with runner_service._lock:
@@ -389,10 +398,12 @@ class TestSchedulerRuntimeAndWindowsTasks(unittest.TestCase):
 
     def test_schedule_stop_race_preserves_flag_and_stops_tool(self):
         from gab.core.config import config_manager
+        from gab.core.models import ProcessConfig, ToolEntry
         from gab.services.runner import runner_service
 
         svc = QueueSchedulerService()
-        t1 = ToolConfig(id="t_sched_race_1", name="脚本1")
+        tool_entry = ToolEntry(id="tool_sched_race", name="工具1")
+        t1 = ProcessConfig(id="t_sched_race_1", tool_id=tool_entry.id, name="脚本1")
         sched = ScheduleItem(
             id="sched_race_1",
             name="竞态计划",
@@ -403,9 +414,13 @@ class TestSchedulerRuntimeAndWindowsTasks(unittest.TestCase):
             action_condition="always",
         )
         orig_tools = list(config_manager.config.tools)
+        orig_processes = list(config_manager.config.processes)
+        orig_scheds = list(config_manager.config.schedules)
         captured = {}
         try:
-            config_manager.config.tools = [t1]
+            config_manager.config.tools = [tool_entry]
+            config_manager.config.processes = [t1]
+            config_manager.config.schedules = [sched]
 
             def fake_start(tool, **kwargs):
                 captured["on_complete"] = kwargs.get("on_complete")
@@ -447,6 +462,8 @@ class TestSchedulerRuntimeAndWindowsTasks(unittest.TestCase):
                 self.assertEqual(svc.get_schedule_states(), {})
         finally:
             config_manager.config.tools = orig_tools
+            config_manager.config.processes = orig_processes
+            config_manager.config.schedules = orig_scheds
             with svc._lock:
                 svc.active_schedule_states.pop(sched.id, None)
 

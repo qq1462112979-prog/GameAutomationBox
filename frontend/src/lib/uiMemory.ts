@@ -9,6 +9,7 @@ import type { Dispatch, SetStateAction } from "react";
 export const STORAGE_SIDEBAR_COLLAPSED = "gab_sidebar_collapsed";
 export const STORAGE_RIGHT_COLLAPSED = "gab_ui_right_sidebar_collapsed";
 export const STORAGE_RIGHT_WIDE = "gab_ui_right_sidebar_wide";
+export const STORAGE_RIGHT_WIDTH = "gab_ui_right_sidebar_width";
 export const STORAGE_RIGHT_TAB = "gab_ui_right_tab_mode";
 export const STORAGE_COLLAPSE_MEMORY = "gab_ui_collapse_memory";
 /** Legacy pre-rename collapse memory key migrated on first read. */

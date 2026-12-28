@@ -63,16 +63,18 @@ def save_game_entry(game: GameEntry):
 @router.delete("/api/games/{game_id}", response_model=GameDeleteResponse)
 def remove_game_entry(game_id: str, delete_tools: bool = False):
     if delete_tools:
-        with config_manager._lock:
-            game_tools = [t for t in config_manager.config.tools if t.game_id == game_id]
-        running_tools = [t for t in game_tools if runner_service.is_tool_running(t.id)]
-        if running_tools:
-            names = "、".join(t.name or t.id for t in running_tools)
+        game_tools = config_manager.list_tools(game_id=game_id)
+        game_processes = [
+            p for t in game_tools for p in config_manager.list_processes(tool_id=t.id)
+        ]
+        running_processes = [p for p in game_processes if runner_service.is_tool_running(p.id)]
+        if running_processes:
+            names = "、".join(p.name or p.id for p in running_processes)
             raise HTTPException(
                 status_code=409,
                 detail=f"无法删除游戏：关联流程 [{names}] 正在运行中，请先停止后再删除",
             )
-    ok = config_manager.delete_game(game_id, delete_inner_tools=delete_tools)
+    ok = config_manager.delete_game(game_id, delete_tools=delete_tools)
     return {"success": ok}
 
 
@@ -80,7 +82,7 @@ def remove_game_entry(game_id: str, delete_tools: bool = False):
 def get_game_executable_icon(path: str = "", package: str = "", emu_dir: str = "", size: int = 64, v: str = ""):
     """从游戏路径或已缓存的 Android 包名提取并输出透明 PNG 图标"""
     games = config_manager.config.games
-    tools = config_manager.config.tools
+    tools = config_manager.list_tools()
     if (path and not is_path_within_configured_roots(path, games, tools)) or (
         emu_dir and not is_path_within_configured_roots(emu_dir, games, tools)
     ):
@@ -149,7 +151,7 @@ def probe_game_processes(platform: str = "emulator", exec_path: str = "", emu_di
         platform=platform,
         exec_path=exec_path,
         emu_dir=emu_dir,
-        configured_tools=config_manager.config.tools,
+        configured_tools=config_manager.list_tools(),
     )
 
 

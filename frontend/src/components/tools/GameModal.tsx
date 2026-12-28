@@ -37,17 +37,32 @@ import { configStore, useSettings } from "../../store/index.js";
 import { ModalShell, useConfirm, useToast } from "../overlay/index.js";
 import { getOverlayLockCount } from "../overlay/overlayLock.js";
 import { usePresence } from "../overlay/overlayPresence.js";
-import { describeError, Field, SectionGroup } from "../ui/FormPrimitives.js";
-import { GabButton, GabTabs, OpticalInput, type GabTabItem } from "../ui/index.js";
+import {
+  describeError,
+  Field,
+  InlinePairGrid,
+  SectionGroup,
+} from "../ui/FormPrimitives.js";
+import {
+  GabButton,
+  GabTabs,
+  OpticalInput,
+  ScrollEdgeFade,
+  VerticalAnchorNav,
+  type GabTabItem,
+  type VerticalAnchorNavItem,
+} from "../ui/index.js";
 import { AutoSaveStatusIndicator } from "./AutoSaveStatus.js";
 import {
-  ProcessPolicyPanel,
   createDefaultCustomPolicy,
   readCustomPolicyForm,
   toCustomPolicyConfig,
   type CustomPolicyForm,
 } from "./CustomPolicyEditor.js";
-import { GameWindowPanel } from "./GameWindowPanel.js";
+import {
+  PolicySectionBlock,
+  WindowSectionBlock,
+} from "./PolicyAndWindowSection.js";
 import {
   createDefaultWindowControl,
   createEmptyGame,
@@ -55,6 +70,16 @@ import {
   getProcessPolicyLabel,
   normalizeProcessNames,
 } from "./toolsConstants.js";
+
+type GameSection = "basic" | "policy" | "window";
+
+const GAME_SECTIONS: readonly (VerticalAnchorNavItem & {
+  id: GameSection;
+})[] = [
+  { id: "basic", label: "基本信息与平台入口" },
+  { id: "policy", label: "默认启停策略" },
+  { id: "window", label: "默认窗口控制" },
+];
 
 export interface GameModalProps {
   open: boolean;
@@ -211,23 +236,147 @@ export function GameModal({
     windowControl,
   ]);
 
+  const initialGameRef = useRef<GameEntry | null>(initialGame);
+  initialGameRef.current = initialGame;
+  const initialGameId = initialGame?.id ?? null;
+
+  const [activeSection, setActiveSection] = useState<GameSection>("basic");
+  const [arrivedSection, setArrivedSection] = useState<GameSection | null>(null);
+  const sectionRefs = useRef<Record<GameSection, HTMLDivElement | null>>({
+    basic: null,
+    policy: null,
+    window: null,
+  });
+  const bodyScrollRef = useRef<HTMLDivElement | null>(null);
+  const scrollSpyLockUntilRef = useRef(0);
+  const arriveTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (arriveTimerRef.current !== null) {
+        window.clearTimeout(arriveTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (presentation !== "inline" || !open) return;
+    setActiveSection("basic");
+    setArrivedSection(null);
+    const bodyEl = bodyScrollRef.current;
+    if (bodyEl) bodyEl.scrollTop = 0;
+
+    if (!bodyEl) return;
+    let rafId: number | null = null;
+
+    const evaluateActive = () => {
+      rafId = null;
+      if (performance.now() < scrollSpyLockUntilRef.current) return;
+      const nearBottom =
+        bodyEl.scrollHeight > bodyEl.clientHeight + 24 &&
+        bodyEl.scrollTop + bodyEl.clientHeight >= bodyEl.scrollHeight - 24;
+      if (nearBottom) {
+        setActiveSection("window");
+        return;
+      }
+      const threshold = bodyEl.getBoundingClientRect().top + 48;
+      let current: GameSection = "basic";
+      for (const item of GAME_SECTIONS) {
+        const el = sectionRefs.current[item.id];
+        if (!el) continue;
+        if (el.getBoundingClientRect().top <= threshold) {
+          current = item.id;
+        }
+      }
+      setActiveSection((prev) => (prev === current ? prev : current));
+    };
+
+    const handleScroll = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(evaluateActive);
+    };
+
+    bodyEl.addEventListener("scroll", handleScroll, { passive: true });
+    return () => {
+      bodyEl.removeEventListener("scroll", handleScroll);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [presentation, open, initialGameId]);
+
+  const handleSelectSection = useCallback((id: string) => {
+    const sectionId = id as GameSection;
+    setActiveSection(sectionId);
+    setArrivedSection(sectionId);
+    if (arriveTimerRef.current !== null) {
+      window.clearTimeout(arriveTimerRef.current);
+    }
+    arriveTimerRef.current = window.setTimeout(() => {
+      setArrivedSection(null);
+    }, 680);
+
+    const target = sectionRefs.current[sectionId];
+    if (!target) return;
+
+    const reduced =
+      typeof window !== "undefined" &&
+      (document.documentElement.getAttribute("data-optical-reduced") === "true" ||
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+
+    scrollSpyLockUntilRef.current = performance.now() + (reduced ? 120 : 580);
+
+    const bodyEl = bodyScrollRef.current;
+    if (
+      bodyEl &&
+      bodyEl.scrollHeight > bodyEl.clientHeight + 2 &&
+      typeof bodyEl.scrollTo === "function"
+    ) {
+      const containerRect = bodyEl.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      const nextTop = Math.max(
+        0,
+        bodyEl.scrollTop + (targetRect.top - containerRect.top) - 8
+      );
+      bodyEl.scrollTo({
+        top: nextTop,
+        behavior: reduced ? "auto" : "smooth",
+      });
+    } else if (typeof target.scrollIntoView === "function") {
+      target.scrollIntoView({
+        behavior: reduced ? "auto" : "smooth",
+        block: "start",
+      });
+    }
+  }, []);
+
   const {
     schedule: scheduleGameSave,
     flush: flushGameSave,
+    cancel: cancelGameSave,
     status: gameSaveStatus,
     errorMessage: gameSaveError,
     clearStatus: clearGameSaveStatus,
   } = useAutoSave<GameEntry>({
-    save: async (payload) => {
+    save: async (payload, ctx) => {
+      const prevSaved = lastSavedRef.current;
       const response = await saveGame(payload);
       if (!response.success) throw new Error("保存游戏失败");
       const saved = response.game ?? payload;
+      const iconSourceChanged =
+        !prevSaved ||
+        (prevSaved.platform ?? "") !== (saved.platform ?? "") ||
+        (prevSaved.game_exec_path ?? "") !== (saved.game_exec_path ?? "") ||
+        (prevSaved.emulator_dir ?? "") !== (saved.emulator_dir ?? "") ||
+        (prevSaved.android_package ?? "") !== (saved.android_package ?? "");
+      configStore.upsertGame(saved);
+      if (iconSourceChanged) {
+        configStore.bumpGameIconRevision();
+      }
+      if (!ctx.isLatest()) return;
       lastSavedRef.current = saved;
-      configStore.bumpGameIconRevision();
-      await configStore.refreshAll({ force: true });
       onSaved?.(saved);
     },
     debounceMs: 450,
+    rollbackOnValidationError: false,
     validate: (payload) =>
       !(payload.name ?? "").trim() ? "请输入游戏名称" : null,
     onRollback: () => {
@@ -264,13 +413,19 @@ export function GameModal({
     },
   });
 
-  // Hydrate unified draft when modal opens or target game changes.
+  // Hydrate unified draft only when opening or switching target game ID.
+  // Never re-hydrate on in-place store updates of the same game (prevents sync flicker & typing loss).
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      cancelGameSave();
+      return;
+    }
+    cancelGameSave();
+    const targetGame = initialGameRef.current;
     skipAutoSaveRef.current = true;
     clearGameSaveStatus();
-    lastSavedRef.current = initialGame;
-    const base = initialGame ?? createEmptyGame("emulator");
+    lastSavedRef.current = targetGame;
+    const base = targetGame ?? createEmptyGame("emulator");
     const basePlatform: GamePlatform =
       base.platform === "pc" ? "pc" : "emulator";
     const indexValue = Number(base.emulator_index);
@@ -315,7 +470,7 @@ export function GameModal({
     packageSeqRef.current += 1;
     probeSeqRef.current += 1;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialGame]);
+  }, [open, initialGameId]);
 
   // Auto-save edits on existing games (new game creation stays explicit).
   useEffect(() => {
@@ -660,6 +815,7 @@ export function GameModal({
       if (!confirmed) return;
     }
 
+    cancelGameSave();
     setDeleting(true);
     setError(null);
     try {
@@ -802,11 +958,19 @@ export function GameModal({
             : handleSubmit
         }
         noValidate
-        className="space-y-5"
+        className="optical-section-scope space-y-8"
       >
+        <div
+          ref={(node) => {
+            sectionRefs.current.basic = node;
+          }}
+          data-waterfall-section="basic"
+          data-arrived={arrivedSection === "basic" ? "true" : undefined}
+          className="gab-waterfall-section scroll-mt-2"
+        >
         <SectionGroup
-          index="01"
-          title="基本信息"
+          indexed
+          title="基本信息与平台入口"
           actions={
             isInline ? (
               <GabButton
@@ -822,258 +986,99 @@ export function GameModal({
               </GabButton>
             ) : undefined
           }
-          bodyClassName="grid grid-cols-1 gap-3 sm:grid-cols-2"
-        >
-        <Field label="游戏名称" htmlFor={nameId} required>
-          <OpticalInput
-            id={nameId}
-            type="text"
-            surface={isInline ? "z2" : "z3"}
-            aria-label="游戏名称 (name)"
-            value={name}
-            onChange={(event) => {
-              setName(event.target.value);
-              if (error) setError(null);
-            }}
-            disabled={busy}
-            required
-            autoComplete="off"
-            placeholder="例如 命运-冠位指定 (FGO)"
-            className="text-xs"
-          />
-        </Field>
-
-        <Field label="游戏图标预览">
-          <div
-            className={`flex items-center gap-3 rounded-opt-lg p-2.5 ${
-              isInline ? "bg-surface-1" : "bg-surface-3/45"
-            }`}
-          >
-            <div
-              ref={previewBoxRef}
-              id="modalGameIconPreview"
-              className={`flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-opt-md ${
-                isInline ? "bg-surface-2" : "bg-surface-3"
-              }`}
-            >
-              <GameIcon
-                game={{
-                  name: name.trim() || undefined,
-                  platform,
-                  icon_key: initialGame?.icon_key ?? "generic",
-                  game_exec_path: trimmedExecPath || undefined,
-                  emulator_dir: trimmedEmuDir || undefined,
-                  emulator_path: trimmedEmuDir || undefined,
-                  android_package: trimmedPackage || undefined,
-                  emulator_package: trimmedPackage || undefined,
-                }}
-                size={48}
-                revision={previewRev}
-                overrideUrl={previewUrl}
-                onLoadStatus={setIconLoadStatus}
-              />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className={`truncate text-xs leading-4 ${iconPreviewHintClass}`}>
-                {iconPreviewHint}
-              </p>
-            </div>
-            <GabButton
-              size="sm"
-              variant="secondary"
-              iconOnly
-              onClick={() => {
-                setIconLoadStatus(null);
-                setPreviewRev((prev) => prev + 1);
-              }}
-              disabled={busy}
-              title="刷新图标"
-              aria-label="刷新图标"
-            >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            </GabButton>
-          </div>
-        </Field>
-        </SectionGroup>
-
-        <SectionGroup
-          index="02"
-          title="运行平台与入口"
-          divider
           bodyClassName="space-y-4"
         >
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Field label="运行平台">
-          <GabTabs
-            items={PLATFORM_TAB_ITEMS}
-            value={platform}
-            onChange={(id) => handlePlatformChange(id as GamePlatform)}
-            variant="segmented"
-            ariaLabel="运行平台"
-          />
-        </Field>
-
-        <Field
-          label="关联游戏进程名"
-          htmlFor={processNamesId}
-          error={probeError}
-        >
-          <div className="flex flex-wrap items-center gap-1.5">
-            <OpticalInput
-              id={processNamesId}
-              type="text"
-              surface="z3"
-              aria-label="关联游戏进程名 (game_process_names)"
-              value={processNamesText}
-              invalid={Boolean(probeError)}
-              onChange={(event) => setProcessNamesText(event.target.value)}
-              onBlur={handleProcessNamesBlur}
-              disabled={busy}
-              spellCheck={false}
-              autoComplete="off"
-              placeholder="例如 Game.exe, GameLauncher.exe"
-              wrapperClassName="min-w-0 flex-1"
-              className="font-mono text-xs"
-            />
-            <GabButton
-              size="sm"
-              variant="secondary"
-              iconOnly
-              onClick={() => void handleProbeProcesses()}
-              disabled={busy || probingProcesses}
-              title={probingProcesses ? "探测中…" : "探测候选进程"}
-              aria-label={probingProcesses ? "探测中…" : "探测候选进程"}
+          <InlinePairGrid density="default">
+            <Field
+              label="游戏名称"
+              htmlFor={nameId}
+              required
+              layout="inline"
+              labelClassName="sm:w-28 whitespace-nowrap"
             >
-              {probingProcesses ? (
-                <RefreshCw
-                  className="h-3.5 w-3.5 animate-spin"
-                  aria-hidden="true"
-                />
-              ) : (
-                <Search className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-            </GabButton>
-          </div>
-        </Field>
-        </div>
-
-        {probeResult ? (
-          <div className="rounded-opt-md bg-surface-3/45 p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="gab-badge gab-badge-gray gab-badge-sm">
-                检测到 {probeCandidates.length} 个候选宿主机进程 · 点击切换
-              </span>
-              {probeResult.driver ? (
-                <span className="truncate font-mono text-xs text-ink-muted">
-                  驱动: {probeResult.driver}
-                </span>
-              ) : null}
-            </div>
-            {probeCandidates.length > 0 ? (
-              <div
-                className="mt-2 flex flex-wrap gap-1.5"
-                role="group"
-                aria-label="候选游戏进程"
-              >
-                {probeCandidates.map((candidate) => {
-                  const isActive = processKeySet.has(
-                    candidate.name.toLowerCase()
-                  );
-                  const titleParts = [
-                    candidate.name,
-                    candidate.label,
-                    candidate.source,
-                    candidate.pid ? `PID ${candidate.pid}` : "",
-                    candidate.memory_mb ? `${candidate.memory_mb} MB` : "",
-                  ].filter(Boolean);
-                  return (
-                    <button
-                      key={candidate.name}
-                      type="button"
-                      onClick={() => handleToggleProcess(candidate.name)}
-                      aria-pressed={isActive}
-                      title={titleParts.join(" · ")}
-                      className="gab-chip h-7 max-w-full cursor-pointer px-2.5 text-xs font-medium"
-                    >
-                      <span className="truncate font-mono">
-                        {candidate.name}
-                      </span>
-                      {candidate.label &&
-                      candidate.label !== candidate.name ? (
-                        <span className="truncate text-xs text-ink-secondary">
-                          {candidate.label}
-                        </span>
-                      ) : null}
-                      {candidate.running ? (
-                        <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium">
-                          <span
-                            className="h-1.5 w-1.5 rounded-opt-sm bg-status-success"
-                            aria-hidden="true"
-                          />
-                          运行中
-                          {candidate.memory_mb > 0
-                            ? ` ${candidate.memory_mb}MB`
-                            : ""}
-                        </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <p className="mt-1.5 text-xs leading-4 text-ink-muted">
-                未检测到候选进程，请先启动游戏或模拟器，填写路径后再试。
-              </p>
-            )}
-          </div>
-        ) : null}
-
-        {platform === "pc" ? (
-          <Field
-            label="游戏可执行文件"
-            htmlFor={execPathId}
-            className="max-w-lg"
-          >
-            <div className="flex flex-wrap items-center gap-1.5">
               <OpticalInput
-                id={execPathId}
+                id={nameId}
                 type="text"
-                surface="z3"
-                aria-label="游戏可执行文件 (game_exec_path)"
-                value={gameExecPath}
+                surface="z2"
+                aria-label="游戏名称 (name)"
+                value={name}
                 onChange={(event) => {
-                  setGameExecPath(event.target.value);
+                  setName(event.target.value);
                   if (error) setError(null);
                 }}
                 disabled={busy}
-                spellCheck={false}
+                required
                 autoComplete="off"
-                placeholder="例如 D:\Games\MyGame\Game.exe"
-                wrapperClassName="min-w-0 flex-1"
-                className="font-mono text-xs"
+                placeholder="例如 命运-冠位指定 (FGO)"
+                className="text-xs"
               />
-              <GabButton
+            </Field>
+
+            <Field
+              label="运行平台"
+              layout="inline"
+              labelClassName="sm:w-28 whitespace-nowrap"
+            >
+              <GabTabs
+                items={PLATFORM_TAB_ITEMS}
+                value={platform}
+                onChange={(id) => handlePlatformChange(id as GamePlatform)}
+                variant="segmented"
                 size="sm"
-                variant="secondary"
-                iconOnly
-                onClick={() => void handlePickExecPath()}
-                disabled={busy || pickingExec}
-                title={pickingExec ? "选择中…" : "选择文件"}
-                aria-label={pickingExec ? "选择中…" : "选择文件"}
+                ariaLabel="运行平台"
+              />
+            </Field>
+
+            {platform === "pc" ? (
+              <Field
+                label="游戏可执行文件"
+                htmlFor={execPathId}
+                layout="inline"
+                labelClassName="sm:w-28 whitespace-nowrap"
               >
-                <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
-              </GabButton>
-            </div>
-          </Field>
-        ) : (
-          <>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Field label="模拟器安装目录" htmlFor={emuDirId}>
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex items-center gap-1.5">
+                  <OpticalInput
+                    id={execPathId}
+                    type="text"
+                    surface="z2"
+                    aria-label="游戏可执行文件 (game_exec_path)"
+                    value={gameExecPath}
+                    onChange={(event) => {
+                      setGameExecPath(event.target.value);
+                      if (error) setError(null);
+                    }}
+                    disabled={busy}
+                    spellCheck={false}
+                    autoComplete="off"
+                    placeholder="例如 D:\Games\MyGame\Game.exe"
+                    wrapperClassName="min-w-0 flex-1"
+                    className="font-mono text-xs"
+                  />
+                  <GabButton
+                    size="sm"
+                    variant="secondary"
+                    iconOnly
+                    onClick={() => void handlePickExecPath()}
+                    disabled={busy || pickingExec}
+                    title={pickingExec ? "选择中…" : "选择文件"}
+                    aria-label={pickingExec ? "选择中…" : "选择文件"}
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  </GabButton>
+                </div>
+              </Field>
+            ) : (
+              <Field
+                label="模拟器安装目录"
+                htmlFor={emuDirId}
+                layout="inline"
+                labelClassName="sm:w-28 whitespace-nowrap"
+              >
+                <div className="flex items-center gap-1.5">
                   <OpticalInput
                     id={emuDirId}
                     type="text"
-                    surface="z3"
+                    surface="z2"
                     aria-label="模拟器安装目录 (emulator_dir)"
                     value={emulatorDir}
                     onChange={(event) => {
@@ -1100,235 +1105,426 @@ export function GameModal({
                   </GabButton>
                 </div>
               </Field>
-
-              <Field
-                label="游戏图标 / 快捷方式路径"
-                htmlFor={execPathId}
-              >
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <OpticalInput
-                    id={execPathId}
-                    type="text"
-                    surface="z3"
-                    aria-label="游戏图标 / 备用快捷方式路径 (game_exec_path)"
-                    value={gameExecPath}
-                    onChange={(event) => {
-                      setGameExecPath(event.target.value);
-                      if (error) setError(null);
-                    }}
-                    disabled={busy}
-                    spellCheck={false}
-                    autoComplete="off"
-                    placeholder="选填，例如 D:\Icons\fgo.ico"
-                    wrapperClassName="min-w-0 flex-1"
-                    className="font-mono text-xs"
-                  />
-                  <GabButton
-                    size="sm"
-                    variant="secondary"
-                    iconOnly
-                    onClick={() => void handlePickExecPath()}
-                    disabled={busy || pickingExec}
-                    title={pickingExec ? "选择中…" : "选择文件"}
-                    aria-label={pickingExec ? "选择中…" : "选择文件"}
-                  >
-                    <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                  </GabButton>
-                </div>
-              </Field>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[140px_minmax(0,1fr)]">
-              <Field
-                label={<span className="whitespace-nowrap">模拟器实例索引</span>}
-                htmlFor={emuIndexId}
-              >
-                <OpticalInput
-                  id={emuIndexId}
-                  type="number"
-                  surface="z3"
-                  aria-label="模拟器实例索引 (emulator_index)"
-                  min={0}
-                  step={1}
-                  value={emulatorIndexText}
-                  onChange={(event) => setEmulatorIndexText(event.target.value)}
-                  onBlur={() =>
-                    setEmulatorIndexText(
-                      String(parseEmulatorIndex(emulatorIndexText))
-                    )
-                  }
-                  disabled={busy}
-                  className="optical-tabular font-mono text-xs"
-                />
-              </Field>
-              <Field
-                label={<span className="whitespace-nowrap">ADB 地址</span>}
-                htmlFor={adbAddressId}
-              >
-                <OpticalInput
-                  id={adbAddressId}
-                  type="text"
-                  surface="z3"
-                  aria-label="ADB 地址 (adb_address)"
-                  value={adbAddress}
-                  onChange={(event) => setAdbAddress(event.target.value)}
-                  disabled={busy}
-                  spellCheck={false}
-                  autoComplete="off"
-                  placeholder="可选，例如 127.0.0.1:16384"
-                  className="font-mono text-xs"
-                />
-              </Field>
-            </div>
+            )}
 
             <Field
-              label="Android 包名"
-              htmlFor={androidPackageId}
-              error={packageError}
+              label="关联游戏进程名"
+              htmlFor={processNamesId}
+              error={probeError}
+              layout="inline"
+              labelClassName="sm:w-28 whitespace-nowrap"
             >
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center gap-1.5">
                 <OpticalInput
-                  id={androidPackageId}
+                  id={processNamesId}
                   type="text"
-                  surface="z3"
-                  aria-label="Android 包名 (android_package)"
-                  value={androidPackage}
-                  invalid={Boolean(packageError)}
-                  onChange={(event) => setAndroidPackage(event.target.value)}
+                  surface="z2"
+                  aria-label="关联游戏进程名 (game_process_names)"
+                  value={processNamesText}
+                  invalid={Boolean(probeError)}
+                  onChange={(event) => setProcessNamesText(event.target.value)}
+                  onBlur={handleProcessNamesBlur}
                   disabled={busy}
                   spellCheck={false}
                   autoComplete="off"
-                  placeholder="例如 com.bilibili.fatego"
-                  wrapperClassName="min-w-0 flex-1 max-w-md"
+                  placeholder="例如 Game.exe, GameLauncher.exe"
+                  wrapperClassName="min-w-0 flex-1"
                   className="font-mono text-xs"
                 />
                 <GabButton
                   size="sm"
                   variant="secondary"
                   iconOnly
-                  onClick={() => void handleScanPackages()}
-                  disabled={busy || scanningPackages}
-                  title={scanningPackages ? "扫描中…" : "扫描包名"}
-                  aria-label={scanningPackages ? "扫描中…" : "扫描包名"}
+                  onClick={() => void handleProbeProcesses()}
+                  disabled={busy || probingProcesses}
+                  title={probingProcesses ? "探测中…" : "探测候选进程"}
+                  aria-label={probingProcesses ? "探测中…" : "探测候选进程"}
                 >
-                  {scanningPackages ? (
+                  {probingProcesses ? (
                     <RefreshCw
                       className="h-3.5 w-3.5 animate-spin"
                       aria-hidden="true"
                     />
                   ) : (
-                    <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+                    <Search className="h-3.5 w-3.5" aria-hidden="true" />
                   )}
                 </GabButton>
               </div>
-
-              {packageResult ? (
-                <div className="mt-2.5 rounded-opt-md bg-surface-3/45 p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="gab-badge gab-badge-gray gab-badge-sm">
-                      发现 {scannedPackages.length} 个第三方应用包
-                    </span>
-                    {packageResult.adb_address ? (
-                      <span
-                        className="truncate font-mono text-xs text-ink-muted"
-                        title={packageResult.adb_address}
-                      >
-                        {packageResult.adb_address}
-                      </span>
-                    ) : null}
-                  </div>
-                  {orderedPackages.length > 0 ? (
-                    <div
-                      className="mt-2 flex flex-wrap gap-1.5"
-                      role="group"
-                      aria-label="扫描到的 Android 包名"
-                    >
-                      {orderedPackages.map((pkg) => {
-                        const isForeground = Boolean(
-                          foregroundPackage && pkg === foregroundPackage
-                        );
-                        const isSelected = androidPackage.trim() === pkg;
-                        return (
-                          <button
-                            key={pkg}
-                            type="button"
-                            onClick={() => setAndroidPackage(pkg)}
-                            aria-pressed={isSelected || isForeground}
-                            title={isForeground ? `${pkg}（当前前台）` : pkg}
-                            className="gab-chip h-7 max-w-full cursor-pointer px-2.5 text-xs font-medium"
-                          >
-                            <span className="truncate font-mono">{pkg}</span>
-                            {isForeground ? (
-                              <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-accent-fg">
-                                <span
-                                  className="h-1.5 w-1.5 rounded-opt-sm bg-accent-fg"
-                                  aria-hidden="true"
-                                />
-                                当前前台
-                              </span>
-                            ) : null}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <p className="mt-1.5 text-xs leading-4 text-ink-muted">
-                      未在模拟器
-                      {packageResult.adb_address
-                        ? ` (${packageResult.adb_address})`
-                        : ""}
-                      中发现第三方应用包名，请确认模拟器已启动并安装目标游戏。
-                    </p>
-                  )}
-                </div>
-              ) : null}
             </Field>
-          </>
-        )}
-        </SectionGroup>
 
-        <SectionGroup
-          index="03"
-          title="默认启停策略"
-          divider
-          bodyClassName="min-w-0"
+            {platform === "emulator" ? (
+              <>
+                <Field
+                  label="模拟器实例索引"
+                  htmlFor={emuIndexId}
+                  layout="inline"
+                  labelClassName="sm:w-28 whitespace-nowrap"
+                >
+                  <OpticalInput
+                    id={emuIndexId}
+                    type="number"
+                    surface="z2"
+                    aria-label="模拟器实例索引 (emulator_index)"
+                    min={0}
+                    step={1}
+                    value={emulatorIndexText}
+                    onChange={(event) =>
+                      setEmulatorIndexText(event.target.value)
+                    }
+                    onBlur={() =>
+                      setEmulatorIndexText(
+                        String(parseEmulatorIndex(emulatorIndexText))
+                      )
+                    }
+                    disabled={busy}
+                    className="optical-tabular font-mono text-xs"
+                  />
+                </Field>
+
+                <Field
+                  label="ADB 地址"
+                  htmlFor={adbAddressId}
+                  layout="inline"
+                  labelClassName="sm:w-28 whitespace-nowrap"
+                >
+                  <OpticalInput
+                    id={adbAddressId}
+                    type="text"
+                    surface="z2"
+                    aria-label="ADB 地址 (adb_address)"
+                    value={adbAddress}
+                    onChange={(event) => setAdbAddress(event.target.value)}
+                    disabled={busy}
+                    spellCheck={false}
+                    autoComplete="off"
+                    placeholder="可选，例如 127.0.0.1:16384"
+                    className="font-mono text-xs"
+                  />
+                </Field>
+
+                <Field
+                  label="Android 包名"
+                  htmlFor={androidPackageId}
+                  error={packageError}
+                  layout="inline"
+                  labelClassName="sm:w-28 whitespace-nowrap"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <OpticalInput
+                      id={androidPackageId}
+                      type="text"
+                      surface="z2"
+                      aria-label="Android 包名 (android_package)"
+                      value={androidPackage}
+                      invalid={Boolean(packageError)}
+                      onChange={(event) =>
+                        setAndroidPackage(event.target.value)
+                      }
+                      disabled={busy}
+                      spellCheck={false}
+                      autoComplete="off"
+                      placeholder="例如 com.bilibili.fatego"
+                      wrapperClassName="min-w-0 flex-1"
+                      className="font-mono text-xs"
+                    />
+                    <GabButton
+                      size="sm"
+                      variant="secondary"
+                      iconOnly
+                      onClick={() => void handleScanPackages()}
+                      disabled={busy || scanningPackages}
+                      title={scanningPackages ? "扫描中…" : "扫描包名"}
+                      aria-label={scanningPackages ? "扫描中…" : "扫描包名"}
+                    >
+                      {scanningPackages ? (
+                        <RefreshCw
+                          className="h-3.5 w-3.5 animate-spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Smartphone
+                          className="h-3.5 w-3.5"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </GabButton>
+                  </div>
+                </Field>
+
+                <Field
+                  label="图标 / 快捷方式"
+                  htmlFor={execPathId}
+                  layout="inline"
+                  labelClassName="sm:w-28 whitespace-nowrap"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <OpticalInput
+                      id={execPathId}
+                      type="text"
+                      surface="z2"
+                      aria-label="游戏图标 / 备用快捷方式路径 (game_exec_path)"
+                      value={gameExecPath}
+                      onChange={(event) => {
+                        setGameExecPath(event.target.value);
+                        if (error) setError(null);
+                      }}
+                      disabled={busy}
+                      spellCheck={false}
+                      autoComplete="off"
+                      placeholder="选填，例如 D:\Icons\fgo.ico"
+                      wrapperClassName="min-w-0 flex-1"
+                      className="font-mono text-xs"
+                    />
+                    <GabButton
+                      size="sm"
+                      variant="secondary"
+                      iconOnly
+                      onClick={() => void handlePickExecPath()}
+                      disabled={busy || pickingExec}
+                      title={pickingExec ? "选择中…" : "选择文件"}
+                      aria-label={pickingExec ? "选择中…" : "选择文件"}
+                    >
+                      <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                    </GabButton>
+                  </div>
+                </Field>
+              </>
+            ) : null}
+
+            <Field
+              label="游戏图标预览"
+              layout="inline"
+              labelClassName="sm:w-28 whitespace-nowrap"
+              className="md:col-span-2"
+            >
+              <div className="flex items-center gap-3">
+                <div
+                  ref={previewBoxRef}
+                  id="modalGameIconPreview"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-opt-md bg-surface-2"
+                >
+                  <GameIcon
+                    game={{
+                      name: name.trim() || undefined,
+                      platform,
+                      icon_key: initialGame?.icon_key ?? "generic",
+                      game_exec_path: trimmedExecPath || undefined,
+                      emulator_dir: trimmedEmuDir || undefined,
+                      emulator_path: trimmedEmuDir || undefined,
+                      android_package: trimmedPackage || undefined,
+                      emulator_package: trimmedPackage || undefined,
+                    }}
+                    size={36}
+                    revision={previewRev}
+                    overrideUrl={previewUrl}
+                    onLoadStatus={setIconLoadStatus}
+                  />
+                </div>
+                <p
+                  className={`min-w-0 flex-1 truncate text-xs leading-4 ${iconPreviewHintClass}`}
+                >
+                  {iconPreviewHint}
+                </p>
+                <GabButton
+                  size="sm"
+                  variant="ghost"
+                  iconOnly
+                  onClick={() => {
+                    setIconLoadStatus(null);
+                    setPreviewRev((prev) => prev + 1);
+                  }}
+                  disabled={busy}
+                  title="刷新图标"
+                  aria-label="刷新图标"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                </GabButton>
+              </div>
+            </Field>
+          </InlinePairGrid>
+
+          {probeResult ? (
+            <div className="rounded-opt-md bg-surface-2 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="gab-badge gab-badge-gray gab-badge-sm">
+                  检测到 {probeCandidates.length} 个候选宿主机进程 · 点击切换
+                </span>
+                {probeResult.driver ? (
+                  <span className="truncate font-mono text-xs text-ink-muted">
+                    驱动: {probeResult.driver}
+                  </span>
+                ) : null}
+              </div>
+              {probeCandidates.length > 0 ? (
+                <div
+                  className="mt-2 flex flex-wrap gap-1.5"
+                  role="group"
+                  aria-label="候选游戏进程"
+                >
+                  {probeCandidates.map((candidate) => {
+                    const isActive = processKeySet.has(
+                      candidate.name.toLowerCase()
+                    );
+                    const titleParts = [
+                      candidate.name,
+                      candidate.label,
+                      candidate.source,
+                      candidate.pid ? `PID ${candidate.pid}` : "",
+                      candidate.memory_mb ? `${candidate.memory_mb} MB` : "",
+                    ].filter(Boolean);
+                    return (
+                      <button
+                        key={candidate.name}
+                        type="button"
+                        onClick={() => handleToggleProcess(candidate.name)}
+                        aria-pressed={isActive}
+                        title={titleParts.join(" · ")}
+                        className="gab-chip h-7 max-w-full cursor-pointer px-2.5 text-xs font-medium"
+                      >
+                        <span className="truncate font-mono">
+                          {candidate.name}
+                        </span>
+                        {candidate.label &&
+                        candidate.label !== candidate.name ? (
+                          <span className="truncate text-xs text-ink-secondary">
+                            {candidate.label}
+                          </span>
+                        ) : null}
+                        {candidate.running ? (
+                          <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium">
+                            <span
+                              className="h-1.5 w-1.5 rounded-opt-sm bg-status-success"
+                              aria-hidden="true"
+                            />
+                            运行中
+                            {candidate.memory_mb > 0
+                              ? ` ${candidate.memory_mb}MB`
+                              : ""}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="mt-1.5 text-xs leading-4 text-ink-muted">
+                  未检测到候选进程，请先启动游戏或模拟器，填写路径后再试。
+                </p>
+              )}
+            </div>
+          ) : null}
+
+          {platform === "emulator" && packageResult ? (
+            <div className="rounded-opt-md bg-surface-2 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="gab-badge gab-badge-gray gab-badge-sm">
+                  发现 {scannedPackages.length} 个第三方应用包
+                </span>
+                {packageResult.adb_address ? (
+                  <span
+                    className="truncate font-mono text-xs text-ink-muted"
+                    title={packageResult.adb_address}
+                  >
+                    {packageResult.adb_address}
+                  </span>
+                ) : null}
+              </div>
+              {orderedPackages.length > 0 ? (
+                <div
+                  className="mt-2 flex flex-wrap gap-1.5"
+                  role="group"
+                  aria-label="扫描到的 Android 包名"
+                >
+                  {orderedPackages.map((pkg) => {
+                    const isForeground = Boolean(
+                      foregroundPackage && pkg === foregroundPackage
+                    );
+                    const isSelected = androidPackage.trim() === pkg;
+                    return (
+                      <button
+                        key={pkg}
+                        type="button"
+                        onClick={() => setAndroidPackage(pkg)}
+                        aria-pressed={isSelected || isForeground}
+                        title={isForeground ? `${pkg}（当前前台）` : pkg}
+                        className="gab-chip h-7 max-w-full cursor-pointer px-2.5 text-xs font-medium"
+                      >
+                        <span className="truncate font-mono">{pkg}</span>
+                        {isForeground ? (
+                          <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-accent-fg">
+                            <span
+                              className="h-1.5 w-1.5 rounded-opt-sm bg-accent-fg"
+                              aria-hidden="true"
+                            />
+                            当前前台
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="mt-1.5 text-xs leading-4 text-ink-muted">
+                  未在模拟器
+                  {packageResult.adb_address
+                    ? ` (${packageResult.adb_address})`
+                    : ""}
+                  中发现第三方应用包名，请确认模拟器已启动并安装目标游戏。
+                </p>
+              )}
+            </div>
+          ) : null}
+        </SectionGroup>
+        </div>
+
+        <div
+          ref={(node) => {
+            sectionRefs.current.policy = node;
+          }}
+          data-waterfall-section="policy"
+          data-arrived={arrivedSection === "policy" ? "true" : undefined}
+          className="gab-waterfall-section scroll-mt-2"
         >
-          <ProcessPolicyPanel
+          <PolicySectionBlock
+            title="默认启停策略"
+            platform={platform}
+            fallbackProcessNames={normalizedProcesses}
+            disabled={busy}
             policy={processPolicy}
             customConfig={toCustomPolicyConfig(customPolicy)}
-            fallbackProcessNames={normalizedProcesses}
-            platform={platform}
-            disabled={busy}
-            onChange={(nextPolicy, nextCustomConfig) => {
+            onPolicyChange={(nextPolicy, nextCustomConfig) => {
               immediateSaveRef.current = true;
               setProcessPolicy(nextPolicy);
               setCustomPolicy(
                 readCustomPolicyForm(nextCustomConfig, normalizedProcesses)
               );
             }}
+            policyAriaLabel="默认启停策略"
           />
-        </SectionGroup>
+        </div>
 
-        <SectionGroup
-          index="04"
-          title="默认窗口控制"
-          divider
-          bodyClassName="min-w-0"
+        <div
+          ref={(node) => {
+            sectionRefs.current.window = node;
+          }}
+          data-waterfall-section="window"
+          data-arrived={arrivedSection === "window" ? "true" : undefined}
+          className="gab-waterfall-section scroll-mt-2"
         >
-          <GameWindowPanel
-            value={windowControl}
+          <WindowSectionBlock
+            title="默认窗口控制"
             platform={platform}
-            surface={isInline ? "z2" : "z3"}
+            fallbackProcessNames={normalizedProcesses}
+            disabled={busy}
+            windowControl={windowControl}
+            onWindowControlChange={setWindowControl}
+            windowActive={open}
             gameName={name.trim() || initialGame?.name || ""}
             execPath={trimmedExecPath}
             emulatorDir={trimmedEmuDir}
             emulatorIndex={parsedEmuIndex}
-            processNames={normalizedProcesses}
-            disabled={busy}
-            active={open}
-            onChange={setWindowControl}
           />
-        </SectionGroup>
+        </div>
       </form>
   );
 
@@ -1339,19 +1535,44 @@ export function GameModal({
     return (
       <div
         data-game-inline-editor="true"
+        data-process-detail-scroll-lock={open ? "true" : undefined}
         data-open={inlinePresence.visible ? "true" : "false"}
         data-settled={inlineSettled ? "true" : undefined}
-        className="gab-inline-sheet-grid col-start-1 row-start-1 z-20 min-w-0 self-start"
+        className="gab-inline-sheet-grid col-start-1 row-start-1 z-20 min-h-0 min-w-0 self-stretch"
       >
-        <div className="gab-inline-sheet-inner">
+        <div className="gab-inline-sheet-inner flex min-h-0 flex-col">
           <section
             role="region"
             aria-label="编辑游戏条目"
-            className="border-t border-divider bg-canvas pt-5 pb-2"
+            className="flex min-h-0 flex-1 flex-col bg-canvas pt-2"
           >
-            <div>{formContent}</div>
+            <div className="flex min-h-0 flex-1 flex-col gap-5 md:flex-row md:items-stretch md:gap-7">
+              <aside className="gab-scroll-thin shrink-0 md:w-44 md:overflow-y-auto md:pb-6 xl:w-48">
+                <VerticalAnchorNav
+                  items={GAME_SECTIONS}
+                  activeId={activeSection}
+                  onSelect={handleSelectSection}
+                  ariaLabel="游戏配置分区"
+                />
+              </aside>
 
-            <footer className="mt-6 flex flex-wrap items-center justify-end gap-2 border-t border-divider pt-4">
+              <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
+                <div
+                  ref={bodyScrollRef}
+                  data-testid="game-editor-scroll-body"
+                  className="gab-scroll-thin gab-scroll-stable min-h-0 min-w-0 flex-1 pb-8 md:overflow-y-auto md:pr-2"
+                >
+                  {formContent}
+                </div>
+                <ScrollEdgeFade
+                  targetRef={bodyScrollRef}
+                  topHeight={28}
+                  bottomHeight={32}
+                />
+              </div>
+            </div>
+
+            <footer className="mt-3 flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-divider pt-3 pb-2">
               {footerContent}
             </footer>
           </section>

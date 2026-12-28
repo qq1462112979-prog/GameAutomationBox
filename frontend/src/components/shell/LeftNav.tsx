@@ -14,6 +14,7 @@ import {
   useActiveTab,
   useAppMeta,
   useConfigSelector,
+  useProcesses,
   useToolStates,
   useTools,
   useUiSelector,
@@ -66,6 +67,7 @@ export function LeftNav({
   const storeActiveTab = useActiveTab();
   const storeCollapsed = useUiSelector((s) => s.sidebarCollapsed);
   const tools = useTools();
+  const processes = useProcesses();
   const appMeta = useAppMeta();
   const localDiscoveryCount = useConfigSelector(
     (s) => s.localDiscovery?.unmanaged_count ?? 0,
@@ -80,7 +82,7 @@ export function LeftNav({
   const runningTasks = runningTools.filter(
     (item) => item.run_kind !== "service",
   ).length;
-  const toolCount = tools.length;
+  const toolCount = processes.length > 0 ? processes.length : tools.length;
   const webServiceCount = runningTools.filter(
     (item) =>
       item.run_kind === "service" ||

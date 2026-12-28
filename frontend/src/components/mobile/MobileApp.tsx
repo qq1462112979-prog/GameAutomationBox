@@ -22,17 +22,17 @@ import {
   killManagedProcess,
   logoutRemote,
   pairRemoteWithCode,
-  runTool,
+  runProcess,
   saveSchedule,
   setRemoteAuthToken,
   startQueue,
   stopActiveQueue,
   stopActiveSchedule,
-  stopToolTask,
-  stopToolWebService,
+  stopProcess,
+  stopProcessWebService,
   triggerSchedule,
 } from "../../api/client.js";
-import type { GameProcessItem, ScheduleItem, ToolConfigSummary } from "../../api/types.js";
+import type { GameProcessItem, ResolvedProcess, ScheduleItem } from "../../api/types.js";
 import { GameIcon, ToolAvatar, type GameIconGame } from "../../lib/icons.js";
 import { formatDuration } from "../../lib/logFormat.js";
 import { isTauriShell } from "../../lib/tauri.js";
@@ -50,8 +50,8 @@ import {
   useRunHistory,
   useRuntimeSelector,
   useSchedules,
+  useResolvedProcesses,
   useToolStates,
-  useTools,
   useWatchdogAlerts,
   useWsStatus,
   wsBridge,
@@ -132,7 +132,7 @@ function historyDot(status: string): string {
  */
 export function MobileApp() {
   const games = useGames();
-  const tools = useTools();
+  const tools = useResolvedProcesses();
   const queues = useQueues();
   const schedules = useSchedules();
   const appMeta = useAppMeta();
@@ -280,7 +280,7 @@ export function MobileApp() {
       : 0;
 
   const toolGroups = useMemo(() => {
-    const groups: { key: string; game: GameIconGame; platformLabel: string; tools: ToolConfigSummary[] }[] = [];
+    const groups: { key: string; game: GameIconGame; platformLabel: string; tools: ResolvedProcess[] }[] = [];
     const seen = new Set<string>();
     for (const game of games) {
       const matched = tools.filter((t) => t.game_id === game.id);
@@ -425,7 +425,7 @@ export function MobileApp() {
                               variant="tonal"
                               size="md"
                               disabled={isBusy(`tool:${snap.tool_id}`)}
-                              onClick={() => void runAction(`tool:${snap.tool_id}`, () => (isSvc ? stopToolWebService(snap.tool_id) : stopToolTask(snap.tool_id, true)), isSvc ? "已停止 Web 服务" : "已停止任务", "停止失败", name)}
+                              onClick={() => void runAction(`tool:${snap.tool_id}`, () => (isSvc ? stopProcessWebService(snap.tool_id) : stopProcess(snap.tool_id, true)), isSvc ? "已停止 Web 服务" : "已停止任务", "停止失败", name)}
                               className="text-status-danger"
                             >
                               <Square className="h-3 w-3" aria-hidden="true" />
@@ -540,12 +540,12 @@ export function MobileApp() {
                                     <p className="text-[10px] text-ink-muted">{isRun ? (isSvc ? "Web 托管" : "运行中") : tool.last_status || "待机"}</p>
                                   </div>
                                   {isRun ? (
-                                    <GabButton variant="tonal" size="md" className="text-status-danger" disabled={isBusy(`tool:${tool.id}`)} onClick={() => void runAction(`tool:${tool.id}`, () => (isSvc ? stopToolWebService(tool.id) : stopToolTask(tool.id, true)), isSvc ? "已停止 Web 服务" : "已停止任务", "停止失败", name)}>
+                                    <GabButton variant="tonal" size="md" className="text-status-danger" disabled={isBusy(`tool:${tool.id}`)} onClick={() => void runAction(`tool:${tool.id}`, () => (isSvc ? stopProcessWebService(tool.id) : stopProcess(tool.id, true)), isSvc ? "已停止 Web 服务" : "已停止任务", "停止失败", name)}>
                                       <Square className="h-3 w-3" aria-hidden="true" />
                                       {isSvc ? "停服" : "停止"}
                                     </GabButton>
                                   ) : (
-                                    <GabButton variant="primary" size="md" disabled={isBusy(`tool:${tool.id}`)} onClick={() => void runAction(`tool:${tool.id}`, () => runTool(tool.id), "已启动任务", "启动任务失败", name)}>
+                                    <GabButton variant="primary" size="md" disabled={isBusy(`tool:${tool.id}`)} onClick={() => void runAction(`tool:${tool.id}`, () => runProcess(tool.id), "已启动任务", "启动任务失败", name)}>
                                       <Play className="h-3 w-3" aria-hidden="true" />
                                       运行
                                     </GabButton>

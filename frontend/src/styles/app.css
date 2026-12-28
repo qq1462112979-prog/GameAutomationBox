@@ -3,6 +3,13 @@
 @import "../optical/core/tailwind-theme.css";
 @import "../optical/core/optical-tokens.css";
 
+/* Map Tailwind font-sans / font-mono utilities to GAB's Latin + CJK composite stacks
+   without overriding any upstream --opt-* tokens. */
+@theme {
+  --font-sans: var(--gab-font-sans);
+  --font-mono: var(--gab-font-mono);
+}
+
 @layer base {
   #root {
     min-height: 100dvh;
@@ -13,6 +20,19 @@
     --gab-work-pad-y: 16px;
     --gab-work-gap: 16px;
     --gab-terminal-font-size: 13px;
+
+    /* 3-Track Semantic Font System (Display x UI Sans x Tech Mono)
+       Default persona = `editorial` (BBChannel-plus Chaldea philosophy:
+       Serif Display titles x Clean Sans UI body x Technical Mono instrument data). */
+    --gab-font-latin: "Geist Variable", "Geist", -apple-system, BlinkMacSystemFont;
+    --gab-font-latin-mono: "JetBrains Mono Variable", "JetBrains Mono", "Geist Mono Variable", "Geist Mono";
+    --gab-font-cjk: "HarmonyOS Sans SC", "MiSans", "Source Han Sans SC", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    --gab-font-cjk-serif: "Source Han Serif SC", "思源宋体 CN", "Noto Serif SC", "Songti SC", "STZhongsong", "SimSun", Georgia, serif;
+    --gab-font-cjk-mono: "Sarasa Mono SC", "Sarasa Term SC", "Consolas", monospace;
+    --gab-font-display: var(--gab-font-cjk-serif);
+    --gab-font-sans: var(--gab-font-latin), var(--gab-font-cjk);
+    --gab-font-mono: var(--gab-font-latin-mono), var(--gab-font-cjk-mono);
+    --gab-display-tracking: 0.015em;
 
     /* Semantic status tokens derived from upstream --opt-status-* / --opt-accent-* */
     --gab-status-running-bg: var(--opt-accent-bg);
@@ -28,11 +48,119 @@
     --gab-status-muted-bg: var(--opt-surface-3);
     --gab-status-muted-fg: var(--opt-text-muted);
 
-    /* Thin surface aliases backed directly by upstream Optical tokens */
-    --gab-bg-terminal: var(--opt-surface-1);
+    /* Thin surface aliases backed by Optical Lens v3.0 tonal hierarchy
+       Z-well (terminal/recessed) < Z0 (canvas) < Z0.5 (rail) < Z1 (surface-1) < Z1.5 (slab) < Z2 (surface-2) < Z3 (surface-3) */
+    --gab-surface-rail: #070709;
+    --gab-rail-sticky-bg: color-mix(in srgb, var(--gab-surface-rail) 92%, transparent);
+    --gab-bg-terminal: #040406;
     --gab-terminal-fg: var(--opt-text-primary);
+    --gab-view-max-width: 960px;
+    --gab-glass-dialog-bg: color-mix(in srgb, var(--opt-surface-1) 76%, transparent);
+    --gab-glass-drawer-bg: color-mix(in srgb, var(--opt-surface-1) 80%, transparent);
+    --gab-glass-popover-bg: color-mix(in srgb, var(--opt-surface-1) 84%, transparent);
     --gab-shadow-modal: var(--opt-card-shadow);
     --gab-shadow-popover: var(--opt-toast-shadow);
+
+    /* Split-Slab Settings List tokens (Style A straight-cut + Scheme 2 recessed wells)
+       OLED default: #000000 canvas cut -> #111114 slab -> #070709 recessed well -> #212128 elevated pill */
+    --gab-setting-slab-bg: #111114;
+    --gab-setting-well-bg: #070709;
+    --gab-setting-well-hover: #0a0a0d;
+    --gab-setting-well-focus: #0d0d11;
+    --gab-setting-well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.52);
+    --gab-setting-seg-track-bg: #070709;
+    --gab-setting-pill-bg: #212128;
+    --gab-setting-switch-off-bg: #070709;
+    --gab-setting-btn-bg: #1b1b21;
+    --gab-setting-btn-hover: #25252d;
+  }
+
+  html[data-theme="white"] {
+    --gab-surface-rail: #f1f4f8;
+    --gab-bg-terminal: #f8fafc;
+    --gab-glass-dialog-bg: color-mix(in srgb, var(--opt-surface-2) 86%, transparent);
+    --gab-glass-drawer-bg: color-mix(in srgb, var(--opt-surface-2) 88%, transparent);
+    --gab-glass-popover-bg: color-mix(in srgb, var(--opt-surface-2) 92%, transparent);
+    --gab-setting-slab-bg: #eaeef4;
+    --gab-setting-well-bg: #ffffff;
+    --gab-setting-well-hover: #fafbfd;
+    --gab-setting-well-focus: #ffffff;
+    --gab-setting-well-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+    --gab-setting-seg-track-bg: #dde3ec;
+    --gab-setting-pill-bg: #ffffff;
+    --gab-setting-switch-off-bg: #cbd5e1;
+    --gab-setting-btn-bg: #ffffff;
+    --gab-setting-btn-hover: #f5f7fa;
+  }
+
+  html[data-theme="deep-cyan"] {
+    --gab-surface-rail: #06090c;
+    --gab-bg-terminal: #040609;
+    --gab-setting-slab-bg: #0f141a;
+    --gab-setting-well-bg: #06090d;
+    --gab-setting-well-hover: #090d12;
+    --gab-setting-well-focus: #0c1117;
+    --gab-setting-well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.52);
+    --gab-setting-seg-track-bg: #06090d;
+    --gab-setting-pill-bg: #1e2731;
+    --gab-setting-switch-off-bg: #06090d;
+    --gab-setting-btn-bg: #182029;
+    --gab-setting-btn-hover: #212c38;
+  }
+
+  html[data-theme="eclipse-red"] {
+    --gab-surface-rail: #090708;
+    --gab-bg-terminal: #060405;
+    --gab-setting-slab-bg: #141011;
+    --gab-setting-well-bg: #090707;
+    --gab-setting-well-hover: #0d0a0b;
+    --gab-setting-well-focus: #100c0d;
+    --gab-setting-well-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.52);
+    --gab-setting-seg-track-bg: #090707;
+    --gab-setting-pill-bg: #261e20;
+    --gab-setting-switch-off-bg: #090707;
+    --gab-setting-btn-bg: #1e181a;
+    --gab-setting-btn-hover: #2a2124;
+  }
+
+  html[data-font="inter"] {
+    --gab-font-latin: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont;
+    --gab-font-latin-mono: "JetBrains Mono Variable", "JetBrains Mono", "Geist Mono Variable", "Geist Mono";
+  }
+
+  /* Persona 1 (Default): Editorial — Serif Display titles x Clean Sans UI x Tech Mono */
+  html[data-gab-cjk-font="editorial"] {
+    --gab-font-display: var(--gab-font-cjk-serif);
+    --gab-display-tracking: 0.015em;
+  }
+
+  /* Persona 2 (Refined Original): Optical — Geometric Sans Display x Clean Sans UI x Tech Mono */
+  html[data-gab-cjk-font="optical"] {
+    --gab-font-display: var(--gab-font-latin), var(--gab-font-cjk);
+    --gab-font-latin-mono: "Geist Mono Variable", "Geist Mono", "JetBrains Mono Variable", "JetBrains Mono";
+    --gab-display-tracking: -0.02em;
+  }
+
+  /* Prevent Windows Chromium pseudo-bold smearing on YaHei and ensure native controls inherit */
+  html,
+  body {
+    font-family: var(--gab-font-sans);
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: var(--gab-font-mono);
   }
 
   html[data-ui-density="compact"] {
@@ -72,9 +200,18 @@
   }
 
   .gab-workspace-main {
-    padding: calc(48px + var(--gab-work-pad-y)) var(--gab-work-pad-x) var(--gab-work-pad-y);
+    padding: var(--gab-work-pad-y) var(--gab-work-pad-x);
     overflow-x: clip;
     user-select: text;
+  }
+
+  /* SSOT reading/workspace max-width cap for structured views (Dashboard / Tools / Settings).
+     Keeps ultrawide host windows from stretching label-control rows apart while leaving
+     full-bleed views (WebUI) and the outer scrollbar untouched. */
+  .gab-view-container {
+    width: 100%;
+    max-width: var(--gab-view-max-width);
+    margin-inline: auto;
   }
 
   /* Thin scrollbar utility (no overscroll containment so tables never hijack vertical wheel scroll) */
@@ -145,52 +282,178 @@
   }
 
   /* ==========================================================================
-     Typography Scale (aligned with Optical Display CJK + tabular numerals)
+     3-Track Content-Semantic Typography Scale (Display x UI Sans x Tech Mono)
+     Differentiates structural headings, UI controls, form hierarchy, and
+     technical telemetry by font family, optical contrast, and tracking.
      ========================================================================== */
+  /* L1: Page / View primary heading (Display Track) */
   .gab-type-page {
-    font-family: var(--opt-font-sans);
-    font-size: 20px;
-    line-height: 28px;
-    letter-spacing: -0.02em;
-    font-weight: 600;
+    font-family: var(--gab-font-display);
+    font-size: 21px;
+    line-height: 29px;
+    letter-spacing: var(--gab-display-tracking);
+    font-weight: 700;
+    color: var(--opt-text-primary);
   }
-  .gab-type-section {
-    font-family: var(--opt-font-sans);
-    font-size: 15px;
-    line-height: 22px;
-    font-weight: 600;
-  }
-  .gab-type-card {
-    font-family: var(--opt-font-sans);
+  /* L2: Indexed section eyebrow (`01 / 启动与运行参数`) — Display track (宋体 in editorial) */
+  .gab-type-eyebrow {
+    font-family: var(--gab-font-display);
     font-size: 14px;
     line-height: 20px;
-    font-weight: 500;
+    letter-spacing: 0.03em;
+    font-weight: 700;
+    color: var(--opt-text-secondary);
   }
+  .gab-type-eyebrow.optical-section-eyebrow::before {
+    font-family: var(--gab-font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    color: var(--opt-text-muted);
+  }
+  .gab-type-eyebrow-index {
+    font-family: var(--gab-font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    color: var(--opt-text-muted);
+  }
+  /* L2.5: Auto-numbered sub-section heading (`a.`, `b.`, `c.`) via upstream optical-subhead counter
+     Display Track (宋体 in editorial, Sans in neutral) + Tech Mono (12px) ordinal prefix. */
+  .gab-type-subhead {
+    counter-increment: optical-subhead;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.45em;
+    font-family: var(--gab-font-display);
+    font-size: 13px;
+    line-height: 20px;
+    letter-spacing: 0.02em;
+    font-weight: 700;
+    color: var(--opt-text-secondary);
+  }
+  .gab-type-subhead::before {
+    content: counter(optical-subhead, lower-alpha) ".";
+    font-family: var(--gab-font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.04em;
+    color: var(--opt-text-muted);
+    flex-shrink: 0;
+  }
+  .gab-type-subhead[data-unnumbered="true"] {
+    counter-increment: none;
+  }
+  .gab-type-subhead[data-unnumbered="true"]::before {
+    content: none;
+  }
+  /* L3: Standalone section / panel / modal / entity heading (Display Track) */
+  .gab-type-section {
+    font-family: var(--gab-font-display);
+    font-size: 16px;
+    line-height: 23px;
+    letter-spacing: var(--gab-display-tracking);
+    font-weight: 700;
+    color: var(--opt-text-primary);
+  }
+  /* L4: Structured setting-row / list-item / compact card primary title */
+  .gab-type-card {
+    font-family: var(--gab-font-sans);
+    font-size: 14px;
+    line-height: 20px;
+    letter-spacing: -0.005em;
+    font-weight: 500;
+    color: var(--opt-text-primary);
+  }
+  .gab-type-row-title {
+    font-family: var(--gab-font-sans);
+    font-size: 13.5px;
+    line-height: 20px;
+    letter-spacing: -0.005em;
+    font-weight: 500;
+    color: var(--opt-text-primary);
+  }
+  /* L5a: Canvas-blended horizontal inline form field label (high-contrast primary anchor) */
+  .gab-type-field-label {
+    font-family: var(--gab-font-sans);
+    font-size: 13px;
+    line-height: 19px;
+    font-weight: 500;
+    color: var(--opt-text-primary);
+  }
+  /* L5b: Stacked form field label / nested sub-row label */
+  .gab-type-label {
+    font-family: var(--gab-font-sans);
+    font-size: 12.5px;
+    line-height: 18px;
+    font-weight: 400;
+    color: var(--opt-text-secondary);
+  }
+  /* L6: Body copy & control value */
   .gab-type-body {
-    font-family: var(--opt-font-sans);
+    font-family: var(--gab-font-sans);
     font-size: 13px;
     line-height: 20px;
     font-weight: 400;
+    color: var(--opt-text-primary);
   }
-  .gab-type-meta {
-    font-family: var(--opt-font-sans);
-    font-size: 12px;
-    line-height: 18px;
+  /* L7: Row description & helper copy (deliberately subordinate to L5a/L4 titles) */
+  .gab-type-desc {
+    font-family: var(--gab-font-sans);
+    font-size: 11px;
+    line-height: 16px;
     font-weight: 400;
+    color: color-mix(in srgb, var(--opt-text-muted) 68%, transparent);
+  }
+  /* L8: Micro metadata / captions / paths / instrument telemetry */
+  .gab-type-meta {
+    font-family: var(--gab-font-sans);
+    font-size: 11.5px;
+    line-height: 16px;
+    font-weight: 400;
+    color: var(--opt-text-subtle);
   }
   .gab-type-code {
-    font-family: var(--opt-font-mono);
+    font-family: var(--gab-font-mono);
     font-size: 12px;
     line-height: 18px;
     font-weight: 400;
     font-variant-numeric: tabular-nums;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
   .gab-type-kpi {
-    font-family: var(--opt-font-mono);
+    font-family: var(--gab-font-mono);
     font-size: 28px;
     line-height: 32px;
-    font-weight: 600;
+    font-weight: 700;
     font-variant-numeric: tabular-nums;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+  /* Decoupled instrument readout: mono high-contrast number x muted sans unit */
+  .gab-num {
+    font-family: var(--gab-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    font-weight: 500;
+    color: var(--opt-text-primary);
+  }
+  .gab-unit {
+    font-family: var(--gab-font-sans);
+    font-weight: 400;
+    color: var(--opt-text-muted);
+  }
+
+  /* Optical vertical centering for mixed Latin+CJK badges & chips (progressive enhancement) */
+  @supports (text-box: trim-both cap alphabetic) {
+    .gab-badge,
+    .gab-chip,
+    .gab-optical-trim {
+      text-box: trim-both cap alphabetic;
+    }
   }
 
   /* ==========================================================================
@@ -291,6 +554,17 @@
     max-width: none;
   }
 
+  /* Segmented resolution (+ optional DPI) input: hide native number spinners for clean inline alignment */
+  .gab-resolution-input input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+  .gab-resolution-input input[type="number"]::-webkit-inner-spin-button,
+  .gab-resolution-input input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
   /* Static, shimmer-free selectable chip / option toggle */
   .gab-chip {
     display: inline-flex;
@@ -313,7 +587,7 @@
   .gab-chip[data-active="true"] {
     background-color: var(--opt-surface-3);
     color: var(--opt-text-primary);
-    box-shadow: inset 0 0 0 1px var(--opt-border-strong);
+    box-shadow: inset 0 0 0 1px var(--opt-border-hover);
   }
   .gab-chip:focus-visible {
     outline: 1.5px solid var(--opt-focus-outline);
@@ -335,7 +609,7 @@
     border-radius: 5px;
     background-color: var(--opt-surface-3);
     color: transparent;
-    box-shadow: inset 0 0 0 1px var(--opt-border-strong);
+    box-shadow: inset 0 0 0 1px var(--opt-border-hover);
     transition:
       background-color var(--opt-duration-fast) var(--opt-ease),
       color var(--opt-duration-fast) var(--opt-ease),
@@ -567,22 +841,68 @@
       width 0.32s var(--opt-ease),
       background-color 0.2s ease;
   }
+  .gab-rail-dock[data-resizing="true"] {
+    transition: none;
+  }
+  .gab-rail-resizer {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 7px;
+    z-index: 25;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .gab-rail-resizer::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 2px;
+    background-color: transparent;
+    transition: background-color 0.16s var(--opt-ease);
+  }
+  .gab-rail-resizer:hover::after,
+  .gab-rail-resizer:focus-visible::after,
+  .gab-rail-resizer[data-resizing="true"]::after {
+    background-color: var(--opt-accent-fg);
+  }
+  .gab-rail-resizer:focus-visible {
+    outline: none;
+  }
   .gab-rail-glass {
-    background: var(--opt-toast-bg);
-    -webkit-backdrop-filter: var(--opt-toast-filter);
-    backdrop-filter: var(--opt-toast-filter);
+    background: var(--gab-surface-rail);
   }
   html[data-optical-reduced="true"] .gab-rail-glass {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    background: var(--opt-surface-1);
+    background: var(--gab-surface-rail);
   }
   .gab-rail-panel,
   .gab-rail-strip {
     transition: opacity 0.22s var(--opt-ease);
   }
   .gab-rail-section {
-    border-radius: var(--opt-radius-lg);
+    border-radius: 0;
+  }
+  .gab-rail-section .optical-collapsible-card[data-surface="plain"] > .optical-collapsible-header {
+    position: sticky;
+    top: 0;
+    z-index: 15;
+    width: auto;
+    margin-inline: -14px;
+    padding: 8px 14px;
+    background: var(--gab-rail-sticky-bg);
+    -webkit-backdrop-filter: blur(12px) saturate(140%);
+    backdrop-filter: blur(12px) saturate(140%);
+  }
+  html[data-optical-reduced="true"]
+    .gab-rail-section
+    .optical-collapsible-card[data-surface="plain"]
+    > .optical-collapsible-header {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: var(--gab-surface-rail);
   }
 
   /* Inline expand-down sheet covering lower workspace content in a shared grid cell */
@@ -728,7 +1048,8 @@
     .gab-inline-sheet-grid {
       transition: none;
     }
-    .gab-rail-glass {
+    .gab-rail-glass,
+    .gab-rail-section .optical-collapsible-card[data-surface="plain"] > .optical-collapsible-header {
       -webkit-backdrop-filter: none;
       backdrop-filter: none;
       background: var(--opt-surface-1);
@@ -747,7 +1068,7 @@
      ========================================================================== */
   .gab-dialog-glass.optical-dialog.optical-dialog-frosted .optical-dialog-surface,
   .gab-dialog-glass .optical-dialog-surface {
-    background: color-mix(in srgb, var(--opt-surface-1) 56%, transparent);
+    background: var(--gab-glass-dialog-bg);
   }
   .gab-dialog-glass.optical-dialog.optical-liquid-glass[data-open="true"],
   html.supports-svg-refract:not([data-optical-reduced="true"])
@@ -760,16 +1081,10 @@
     box-shadow: inset 0 0 0 1px var(--opt-divider), var(--opt-toast-shadow);
   }
   .gab-drawer-glass.optical-drawer {
-    background-color: color-mix(in srgb, var(--opt-surface-1) 62%, transparent);
+    background-color: var(--gab-glass-drawer-bg);
     -webkit-backdrop-filter: blur(22px) saturate(165%);
     backdrop-filter: blur(22px) saturate(165%);
     box-shadow: inset 0 0 0 1px var(--opt-divider), var(--opt-card-shadow);
-  }
-  .gab-popover-glass.optical-popover {
-    background-color: color-mix(in srgb, var(--opt-surface-1) 70%, transparent);
-    -webkit-backdrop-filter: blur(20px) saturate(165%);
-    backdrop-filter: blur(20px) saturate(165%);
-    box-shadow: inset 0 0 0 1px var(--opt-divider), var(--opt-toast-shadow);
   }
 
   html[data-optical-reduced="true"] .gab-dialog-glass .optical-dialog-surface,
@@ -782,41 +1097,10 @@
     .gab-dialog-glass.optical-dialog.optical-liquid-glass[data-open="true"],
   html[data-optical-reduced="true"].supports-svg-refract
     .gab-dialog-glass.optical-dialog.optical-liquid-glass[data-open="true"],
-  html[data-optical-reduced="true"] .gab-drawer-glass.optical-drawer,
-  html[data-optical-reduced="true"] .gab-popover-glass.optical-popover {
+  html[data-optical-reduced="true"] .gab-drawer-glass.optical-drawer {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     background-color: var(--opt-surface-2);
-  }
-
-  /* ==========================================================================
-     Progressive Scroll Edge Blur (reuses upstream .optical-pb-* layers)
-     ========================================================================== */
-  .gab-scroll-pb,
-  .gab-scroll-pb-top,
-  .gab-scroll-pb-bottom {
-    position: absolute;
-    left: 0;
-    right: 0;
-    pointer-events: none;
-    z-index: 15;
-    opacity: 0;
-    transition: opacity 0.24s ease;
-  }
-  .gab-scroll-pb-top {
-    top: 0;
-  }
-  .gab-scroll-pb-bottom {
-    bottom: 0;
-  }
-  .gab-scroll-pb[data-visible="true"] {
-    opacity: 1;
-  }
-  html[data-optical-reduced="true"] .gab-scroll-pb .optical-pb-t1,
-  html[data-optical-reduced="true"] .gab-scroll-pb .optical-pb-t2,
-  html[data-optical-reduced="true"] .gab-scroll-pb .optical-pb-t3,
-  html[data-optical-reduced="true"] .gab-scroll-pb .optical-pb-b1 {
-    display: none;
   }
 
   /* ==========================================================================
@@ -856,25 +1140,253 @@
       background: var(--opt-surface-2);
     }
     .gab-dialog-glass.optical-dialog.optical-liquid-glass[data-open="true"],
-    .gab-drawer-glass.optical-drawer,
-    .gab-popover-glass.optical-popover {
+    .gab-drawer-glass.optical-drawer {
       -webkit-backdrop-filter: none;
       backdrop-filter: none;
       background-color: var(--opt-surface-2);
-    }
-    .gab-scroll-pb {
-      transition: none;
-    }
-    .gab-scroll-pb .optical-pb-t1,
-    .gab-scroll-pb .optical-pb-t2,
-    .gab-scroll-pb .optical-pb-t3,
-    .gab-scroll-pb .optical-pb-b1 {
-      display: none;
     }
   }
 
   [aria-label="终端日志"] .optical-scroll-viewport,
   [aria-label^="运行历史日志"] .optical-scroll-viewport {
     font-size: var(--gab-terminal-font-size, 13px);
+  }
+
+  /* ==========================================================================
+     Vertical Anchor Sidebar (ProcessDetailView waterfall navigation)
+     ========================================================================== */
+  /* ==========================================================================
+     Waterfall Section Arrival Pulse (Anchor nav styling lives in upstream
+     optical/core/optical-tokens.css `.optical-anchor-*`)
+     ========================================================================== */
+  @keyframes gab-section-arrive-pulse {
+    0% {
+      transform: translate3d(0, 0, 0);
+      filter: brightness(1);
+    }
+    30% {
+      transform: translate3d(4px, 0, 0);
+      filter: brightness(1.38);
+    }
+    100% {
+      transform: translate3d(0, 0, 0);
+      filter: brightness(1);
+    }
+  }
+  .gab-waterfall-section[data-arrived="true"] > section > div:first-child h3,
+  .gab-waterfall-section[data-arrived="true"] > div > section > div:first-child h3 {
+    animation: gab-section-arrive-pulse 640ms var(--opt-ease);
+  }
+  html[data-optical-reduced="true"] .gab-waterfall-section[data-arrived="true"] > section > div:first-child h3,
+  html[data-optical-reduced="true"] .gab-waterfall-section[data-arrived="true"] > div > section > div:first-child h3 {
+    animation: none;
+  }
+
+  /* ==========================================================================
+     Split-Slab Settings List (Style A straight-cut + Scheme 2 recessed wells)
+     ========================================================================== */
+  .gab-setting-slab {
+    background-color: var(--gab-setting-slab-bg);
+  }
+
+  .gab-setting-slab .optical-input,
+  .gab-setting-slab .optical-select {
+    background-color: var(--gab-setting-well-bg);
+    box-shadow: var(--gab-setting-well-shadow);
+  }
+  .gab-setting-slab .optical-input:hover:not(:disabled),
+  .gab-setting-slab .optical-select:hover:not(:disabled) {
+    background-color: var(--gab-setting-well-hover);
+  }
+  .gab-setting-slab .optical-input:focus,
+  .gab-setting-slab .optical-select:focus,
+  .gab-setting-slab .optical-input:focus-visible,
+  .gab-setting-slab .optical-select:focus-visible {
+    background-color: var(--gab-setting-well-focus);
+  }
+
+  /* GabTabs segmented track + gliding indicator defaults (class-backed so slabs can theme cleanly) */
+  .gab-tabs-segmented {
+    background-color: var(--opt-seg-track);
+  }
+  .gab-tabs-indicator {
+    background-color: var(--opt-seg-bg);
+  }
+  .gab-tabs-segmented > .gab-tabs-indicator {
+    box-shadow: var(--opt-seg-shadow);
+  }
+
+  .gab-setting-slab .optical-seg-group,
+  .gab-setting-slab .gab-tabs-segmented {
+    background-color: var(--gab-setting-seg-track-bg);
+    box-shadow: var(--gab-setting-well-shadow);
+  }
+  .gab-setting-slab .optical-seg-indicator,
+  .gab-setting-slab .gab-tabs-segmented > .gab-tabs-indicator {
+    background-color: var(--gab-setting-pill-bg);
+  }
+
+  .gab-setting-slab .optical-switch[aria-checked="false"] {
+    background-color: var(--gab-setting-switch-off-bg);
+    box-shadow: var(--gab-setting-well-shadow);
+  }
+
+  .gab-setting-slab .gab-btn-neutral,
+  .gab-setting-slab .gab-btn-variant-secondary {
+    background: var(--gab-setting-btn-bg);
+  }
+  .gab-setting-slab .gab-btn-neutral:hover:not(:disabled),
+  .gab-setting-slab .gab-btn-variant-secondary:hover:not(:disabled) {
+    background: var(--gab-setting-btn-hover);
+  }
+
+  .gab-setting-preset-chip {
+    color: var(--opt-text-muted);
+    transition:
+      background-color var(--opt-duration-fast) ease,
+      color var(--opt-duration-fast) ease;
+  }
+  .gab-setting-preset-chip:hover:not(:disabled) {
+    background-color: var(--gab-setting-well-bg);
+    color: var(--opt-text-secondary);
+  }
+  .gab-setting-preset-chip[data-active="true"] {
+    background-color: var(--gab-setting-pill-bg);
+    color: var(--opt-text-primary);
+    font-weight: 500;
+  }
+
+  /* ==========================================================================
+     SSOT 2-Column Inline Pair Grid with Centered Short Vertical Divider
+     ========================================================================== */
+  .gab-pair-grid {
+    display: flex;
+    flex-direction: column;
+    row-gap: var(--gab-pair-gap-y, 0.875rem);
+  }
+  .gab-pair-grid[data-density="tight"] {
+    --gab-pair-gap-y: 0.75rem;
+  }
+  .gab-pair-grid[data-density="relaxed"] {
+    --gab-pair-gap-y: 1rem;
+  }
+  .gab-pair-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--gab-pair-gap-y, 0.875rem);
+    align-items: start;
+  }
+  @media (min-width: 768px) {
+    .gab-pair-row {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: var(--gab-pair-gap-x, 2rem);
+    }
+    .gab-pair-row[data-pair="true"]::before {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 1rem;
+      width: 1px;
+      height: 0.875rem;
+      transform: translate(-50%, -50%);
+      border-radius: 9999px;
+      background-color: color-mix(in srgb, var(--opt-text-muted) 24%, transparent);
+      pointer-events: none;
+    }
+  }
+}
+
+@layer utilities {
+  /* Override OpticalSelect & OpticalInput utility bg-surface-* inside split slabs
+     strictly via Tailwind cascade layers without modifying vendored optical/. */
+  .gab-setting-slab button[role="combobox"][aria-haspopup="listbox"],
+  .gab-setting-slab .optical-prism.prism-focus-within {
+    background-color: var(--gab-setting-well-bg);
+    box-shadow: var(--gab-setting-well-shadow);
+  }
+  .gab-setting-slab button[role="combobox"][aria-haspopup="listbox"]:hover:not(:disabled),
+  .gab-setting-slab .optical-prism.prism-focus-within:hover:not(:has(:disabled)) {
+    background-color: var(--gab-setting-well-hover);
+  }
+  .gab-setting-slab button[role="combobox"][aria-haspopup="listbox"][aria-expanded="true"],
+  .gab-setting-slab .optical-prism.prism-focus-within:focus-within {
+    background-color: var(--gab-setting-well-focus);
+  }
+
+  /* Split-pane waterfall scroll lock (Process detail, inline Game editor, General Settings):
+     pin workspace header, tabs, and left anchor nav while binding the sole scrollbar to
+     the right waterfall body. */
+  @media (min-width: 768px) {
+    .gab-workspace-main:has([data-process-detail-scroll-lock="true"]),
+    .gab-workspace-main:has([data-settings-scroll-lock="true"]) {
+      display: flex;
+      flex-direction: column;
+      overflow-y: hidden;
+      padding-bottom: 0;
+    }
+
+    .gab-workspace-main:has([data-process-detail-scroll-lock="true"])
+      > .optical-slide-stage,
+    .gab-workspace-main:has([data-process-detail-scroll-lock="true"])
+      > .optical-slide-stage
+      > .optical-slide-pane,
+    .gab-workspace-main:has([data-process-detail-scroll-lock="true"])
+      [data-active-view="tools"],
+    .gab-workspace-main:has([data-process-detail-scroll-lock="true"])
+      [data-testid="view-tools"],
+    .gab-workspace-main:has([data-process-detail-scroll-lock="true"])
+      [data-testid="view-tools"]
+      > .optical-slide-stage,
+    .gab-workspace-main:has([data-process-detail-scroll-lock="true"])
+      [data-testid="view-tools"]
+      > .optical-slide-stage
+      > .optical-slide-pane,
+    .gab-workspace-main:has([data-settings-scroll-lock="true"])
+      > .optical-slide-stage,
+    .gab-workspace-main:has([data-settings-scroll-lock="true"])
+      > .optical-slide-stage
+      > .optical-slide-pane,
+    .gab-workspace-main:has([data-settings-scroll-lock="true"])
+      [data-active-view="settings"],
+    .gab-workspace-main:has([data-settings-scroll-lock="true"])
+      [data-testid="view-settings"],
+    .gab-workspace-main:has([data-settings-scroll-lock="true"])
+      [data-testid="view-settings"]
+      > .optical-slide-stage,
+    .gab-workspace-main:has([data-settings-scroll-lock="true"])
+      [data-testid="view-settings"]
+      > .optical-slide-stage
+      > .optical-slide-pane {
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 0%;
+      min-height: 0;
+    }
+
+    .gab-workspace-main:has([data-process-detail-scroll-lock="true"])
+      [data-testid="view-tools"]
+      > :not(.optical-slide-stage),
+    .gab-workspace-main:has([data-settings-scroll-lock="true"])
+      [data-testid="view-settings"]
+      > :not(.optical-slide-stage) {
+      flex-shrink: 0;
+    }
+
+    .gab-workspace-main:has([data-process-detail-scroll-lock="true"])
+      .gab-inline-sheet-grid[data-open="true"] {
+      height: 100%;
+      min-height: 0;
+    }
+
+    .gab-workspace-main:has([data-process-detail-scroll-lock="true"])
+      .gab-inline-sheet-grid[data-open="true"]
+      > .gab-inline-sheet-inner {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-height: 0;
+      overflow: hidden;
+    }
   }
 }

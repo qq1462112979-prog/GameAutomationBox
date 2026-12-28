@@ -68,9 +68,50 @@ const APP_STATE: AppStatePayload = {
   config: {
     games: [{ id: "g1", name: "测试游戏", platform: "pc" }],
     tools: [
-      { id: "t1", name: "每日签到", game_id: "g1", adapter_id: "demo", execution_mode: "preset" },
-      { id: "t2", name: "素材采集", game_id: "g1", adapter_id: "demo", execution_mode: "custom" },
+      {
+        id: "t1",
+        name: "每日签到",
+        game_id: "g1",
+        adapter_id: "demo",
+        root_dir: "",
+        cli_exec_path: "",
+        gui_exec_path: "",
+        web_ui_url: "",
+        require_admin: false,
+        update: {
+          method: "github_release",
+          github_repo: "",
+          builtin_updater_cmd: "",
+          branch: "main",
+          current_version: "1.0.0",
+          latest_version: "1.0.0",
+          last_check_time: null,
+        },
+        notes: "",
+      },
+      {
+        id: "t2",
+        name: "素材采集",
+        game_id: "g1",
+        adapter_id: "demo",
+        root_dir: "",
+        cli_exec_path: "",
+        gui_exec_path: "",
+        web_ui_url: "",
+        require_admin: false,
+        update: {
+          method: "github_release",
+          github_repo: "",
+          builtin_updater_cmd: "",
+          branch: "main",
+          current_version: "1.0.0",
+          latest_version: "1.0.0",
+          last_check_time: null,
+        },
+        notes: "",
+      },
     ],
+    processes: [],
     queues: [{ id: "q1", name: "默认队列" }],
     schedules: [{ id: "s1", name: "每日计划", enabled: true }],
     remote: { enabled: true },
@@ -212,9 +253,6 @@ function installFetchMock() {
     if (url.includes("/api/adapters")) {
       return okJson({ success: true, adapters: [] });
     }
-    if (url.includes("/api/tools/managed")) {
-      return okJson({ success: true, tools: [] });
-    }
     if (url.includes("/api/tools/local-discovery/summary")) {
       return okJson({
         success: true,
@@ -314,9 +352,12 @@ describe("GAB Optical Console Shell", () => {
     expect(within(topbar).queryAllByRole("radio")).toHaveLength(0);
 
     const rail = await screen.findByRole("complementary", { name: "右侧诊断与监控" });
-    // TopBar toggle remains visible while expanded
-    expect(within(topbar).getByRole("button", { name: "收起右侧诊断栏" })).toBeInTheDocument();
-    fireEvent.click(within(rail).getByRole("button", { name: "收起诊断侧栏" }));
+    // Rail top chrome bar is removed; left boundary drag resizer controls width and TopBar toggles collapse
+    expect(within(rail).queryByRole("button", { name: "收起诊断侧栏" })).not.toBeInTheDocument();
+    expect(within(rail).getByRole("separator", { name: "拖拽调整右侧诊断栏宽度" })).toBeInTheDocument();
+    const collapseBtn = within(topbar).getByRole("button", { name: "收起右侧诊断栏" });
+    expect(collapseBtn).toBeInTheDocument();
+    fireEvent.click(collapseBtn);
     await waitFor(() => {
       expect(
         screen.queryByRole("complementary", { name: "右侧诊断与监控" }),
@@ -354,15 +395,54 @@ describe("GAB Optical Console Shell", () => {
     expect(
       await screen.findByRole("heading", { name: "系统设置" }),
     ).toBeInTheDocument();
-    expect(await screen.findByTestId("general-settings-tab")).toBeInTheDocument();
+    const generalTab = await screen.findByTestId("general-settings-tab");
+    expect(generalTab).toBeInTheDocument();
+    expect(generalTab).toHaveAttribute("data-settings-scroll-lock", "true");
     expect(
-      await screen.findByRole("heading", { name: "外观与 4D 光学主题" }),
+      await screen.findByRole("heading", { name: "外观与主题" }),
     ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "托盘与开机自启" }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "执行与日志偏好" }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "路径与网络代理" }),
+    ).toBeInTheDocument();
+    const sectionNav = screen.getByRole("navigation", {
+      name: "系统设置区块导航",
+    });
+    const desktopAnchorRail = sectionNav.querySelector(".optical-anchor-desktop");
+    expect(desktopAnchorRail).not.toBeNull();
+    const trayAnchorBtn = within(desktopAnchorRail as HTMLElement).getByRole(
+      "button",
+      { name: /托盘与开机自启/ },
+    );
+    expect(trayAnchorBtn).toBeInTheDocument();
+    expect(
+      within(desktopAnchorRail as HTMLElement).getByRole("button", {
+        name: /路径与网络代理/,
+      }),
+    ).toBeInTheDocument();
+    fireEvent.click(trayAnchorBtn);
+    expect(trayAnchorBtn).toHaveAttribute("aria-current", "location");
+    expect(
+      document.querySelector('[data-active-view="settings"]'),
+    ).toHaveClass("gab-view-container");
     expect(window.localStorage.getItem("gab_next_active_view")).toBe("settings");
     expect(within(nav).getByRole("button", { name: /全局设置/ })).toHaveAttribute(
       "aria-current",
       "page",
     );
+
+    // WebUI view stays full-bleed without max-width container cap
+    fireEvent.click(within(nav).getByRole("button", { name: /^WebUI$/ }));
+    await waitFor(() => {
+      const webuiView = document.querySelector('[data-active-view="webui"]');
+      expect(webuiView).not.toBeNull();
+      expect(webuiView).not.toHaveClass("gab-view-container");
+    });
   });
 
   it("updates data-theme across upstream Optical Lens presets in AppearanceSection", async () => {

@@ -12,7 +12,6 @@ import { PopoverShell } from "../overlay/PopoverShell.js";
 
 const DEFAULT_TIME = "08:00";
 const TRIGGER_GAP = 4;
-const MIN_POPOVER_WIDTH = 136;
 
 const HOURS: readonly string[] = Array.from({ length: 24 }, (_, hour) =>
   pad2(hour),
@@ -292,7 +291,6 @@ export function TimePicker({
         align="left"
         placement="auto"
         offset={TRIGGER_GAP}
-        minWidth={MIN_POPOVER_WIDTH}
         matchAnchorWidth
         role="dialog"
         ariaLabel={ariaLabel ? `${ariaLabel} 时间选择` : "时间选择"}

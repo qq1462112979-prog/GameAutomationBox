@@ -51,7 +51,7 @@ class WindowControlConfig(BaseModel):
     """游戏/模拟器自启动参数与桌面窗口控制预设"""
     apply_scope: str = Field(
         default="automation_only",
-        description="生效范围: off(关闭) | automation_only(仅任务自动拉起时) | always(含手动点击启动)",
+        description="窗口控制开关: off(关闭) | automation_only(仅脚本任务自动拉起时生效；手动启动单个游戏永不生效，历史值 always 自动收敛为 automation_only)",
     )
     engine_hint: str = Field(
         default="auto",
@@ -95,7 +95,7 @@ class WindowControlConfig(BaseModel):
     @classmethod
     def _normalize_apply_scope(cls, v: Any) -> str:
         norm = str(v or "automation_only").strip().lower()
-        return norm if norm in ("off", "automation_only", "always") else "automation_only"
+        return "off" if norm == "off" else "automation_only"
 
     @field_validator("engine_hint", mode="before")
     @classmethod
@@ -200,9 +200,9 @@ class WatchdogConfig(BaseModel):
     success_exit_codes: List[int] = Field(default_factory=lambda: [0], description="视为成功或已妥善收尾的退出码列表")
     log_complete_keywords: List[str] = Field(default_factory=list, description="自定义任务完成日志关键词")
     log_blocked_keywords: List[str] = Field(default_factory=list, description="自定义事后自检/阻塞关键词")
-    # 向下兼容历史数据字段 (仅用于单入口加载迁移，业务层严禁读取)
-    kill_game_on_stuck: bool = Field(default=False, description="[已废弃-仅迁移] 由所属 GameEntry 统一管控")
-    game_process_names: List[str] = Field(default_factory=list, description="[已废弃-仅迁移] 由所属 GameEntry 统一管控")
+    # 向下兼容历史数据字段 (仅用于单入口加载迁移，业务层严禁读取，持久化时彻底剔除)
+    kill_game_on_stuck: bool = Field(default=False, exclude=True, description="[已废弃-仅迁移] 由所属 GameEntry 统一管控")
+    game_process_names: List[str] = Field(default_factory=list, exclude=True, description="[已废弃-仅迁移] 由所属 GameEntry 统一管控")
 
     @model_validator(mode="before")
     @classmethod
@@ -233,18 +233,84 @@ class UpdateConfig(BaseModel):
     last_check_time: Optional[str] = None
 
 
-class ToolConfig(BaseModel):
-    """单个第三方自动化工具配置 (二级条目，挂载于 GameEntry)"""
+class ToolEntry(BaseModel):
+    """工具本体 (一级独立实体，不承载具体运行流程预设)"""
     id: str = Field(default_factory=lambda: str(uuid.uuid4())[:8])
     game_id: str = Field(default="", description="所属游戏条目 ID")
     name: str = Field(..., description="工具显示名称")
-    game_name: str = Field(default="", description="对应游戏名称")
-    adapter_id: str = Field(default="generic", description="绑定的脚本适配器 ID (默认 generic 通用基准适配器)")
+    adapter_id: str = Field(default="generic", description="绑定的脚本适配器 ID")
+    root_dir: str = Field(default="", description="工具根目录绝对路径")
+    cli_exec_path: str = Field(default="", description="自动化无头/任务执行程序路径")
+    gui_exec_path: str = Field(default="", description="图形界面程序路径")
+    web_ui_url: str = Field(default="", description="本地 Web 前端 URL")
+    require_admin: bool = False
+    update: UpdateConfig = Field(default_factory=UpdateConfig)
+    notes: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_legacy_tool_type(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            cleaned = dict(data)
+            cleaned.pop("tool_type", None)
+            if not cleaned.get("adapter_id"):
+                cleaned["adapter_id"] = "generic"
+            return cleaned
+        return data
+
+    # 旧版流程卡字段只读兼容属性（不持久化、不参与模型字段）
+    @property
+    def emulator_dir(self) -> str:
+        return ""
+
+    @property
+    def emulator_index(self) -> int:
+        return 0
+
+    @property
+    def auto_start_emulator(self) -> bool:
+        return False
+
+    @property
+    def close_emulator_after(self) -> bool:
+        return False
+
+    @property
+    def process_policy(self) -> str:
+        return "standard"
+
+
+class ProcessConfig(BaseModel):
+    """流程预设 (独立一等公民，仅保存运行流程字段，不承载工具本体属性)"""
+    id: str = Field(default_factory=lambda: str(uuid.uuid4())[:8])
+    tool_id: str = Field(default="", description="所属工具本体 ToolEntry ID")
+    name: str = Field(..., description="流程显示名称")
+    enabled: bool = True
     execution_mode_override: str = Field(
         default="",
-        description="可选：单卡执行模式覆盖（为空则跟随适配器契约，支持 cli / config_driven / gui_observe）",
+        description="可选：流程执行模式覆盖（为空则跟随适配器契约，支持 cli / config_driven / gui_observe）",
     )
-    root_dir: str = Field(default="", description="工具根目录绝对路径")
+    cli_args: str = ""
+    gui_args: str = ""
+    external_log_path: str = ""
+    emulator_index_override: Optional[int] = None
+    process_policy_override: Optional[ProcessPolicyType] = None
+    policy_custom_config_override: Optional[ProcessPolicyCustomConfig] = None
+    window_control_override: Optional[WindowControlConfig] = None
+
+    # 非破坏性配置沙盒：运行前快照 -> 临时覆写 -> 结束后自动还原
+    config_override_enabled: bool = False
+    config_override_mode: str = "sequence"
+    config_sequence_key: str = ""
+    config_instance_id: str = ""
+    task_overrides: List[Dict[str, Any]] = Field(default_factory=list)
+    blackbox_profile_files: List[Dict[str, Any]] = Field(default_factory=list)
+
+    # 监控与运行态
+    watchdog: WatchdogConfig = Field(default_factory=WatchdogConfig)
+    notes: str = ""
+    last_run_time: Optional[str] = None
+    last_status: str = "idle"
 
     @field_validator("execution_mode_override", mode="before")
     @classmethod
@@ -258,47 +324,6 @@ class ToolConfig(BaseModel):
         norm = str(v or "").strip().lower()
         return norm if norm in ("sequence", "blackbox") else "sequence"
 
-    @model_validator(mode="before")
-    @classmethod
-    def _migrate_legacy_tool_type(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            cleaned = dict(data)
-            cleaned.pop("tool_type", None)
-            if not cleaned.get("adapter_id"):
-                cleaned["adapter_id"] = "generic"
-            return cleaned
-        return data
-    
-    # 执行命令配置
-    cli_exec_path: str = Field(default="", description="自动化无头/任务执行程序路径")
-    cli_args: str = Field(default="", description="自动化执行启动参数")
-    gui_exec_path: str = Field(default="", description="图形界面程序路径")
-    gui_args: str = Field(default="", description="图形界面启动参数")
-    
-    # Web 界面接入与日志文件路径
-    web_ui_url: str = Field(default="", description="若工具带有本地 Web 前端，可配置其 URL 直接内嵌到 GAB")
-    external_log_path: str = Field(default="", description="第三方工具自身的日志文件路径 (选填，留空则完全走控制台流)")
-    
-    # 模拟器联动控制与进程管控预设
-    emulator_dir: str = Field(default="", description="关联模拟器目录，如 J:\\leidian\\LDPlayer14")
-    emulator_index: int = Field(default=0, description="模拟器多开索引号，默认 0")
-    emulator_index_override: Optional[int] = Field(default=None, description="可选：脚本卡片覆盖所属游戏默认模拟器实例索引")
-    auto_start_emulator: bool = Field(default=False, description="任务启动前若模拟器未运行，是否自动启动并等待 ADB 就绪")
-    close_emulator_after: bool = Field(default=False, description="任务完成后是否自动关闭模拟器释放内存")
-    process_policy: str = Field(default="standard", description="进程管控策略预设 (standard/pipeline/keep_alive/night_idle/custom)")
-    process_policy_override: Optional[ProcessPolicyType] = Field(
-        default=None,
-        description="可选：流程卡级进程管控策略覆盖（为空则跟随所属游戏默认）",
-    )
-    policy_custom_config_override: Optional[ProcessPolicyCustomConfig] = Field(
-        default=None,
-        description="可选：流程卡级自定义进程管控细节覆盖（仅生效策略为 custom 时使用）",
-    )
-    window_control_override: Optional[WindowControlConfig] = Field(
-        default=None,
-        description="可选：流程卡级窗口控制与自启动参数覆盖（为空则跟随所属游戏默认）",
-    )
-
     @field_validator("process_policy_override", mode="before")
     @classmethod
     def _normalize_process_policy_override(cls, v: Any) -> Optional[str]:
@@ -310,30 +335,50 @@ class ToolConfig(BaseModel):
             return None
         return norm if norm in ("standard", "pipeline", "keep_alive", "custom") else None
 
-    # 卡片级运行流程预设：非破坏性任务序列覆写 / 黑盒配置模板（运行前快照 -> 临时覆写 -> 结束后自动还原）
-    config_override_enabled: bool = Field(default=False, description="是否启用卡片级配置沙盒预设（运行前临时覆写，跑完还原）")
-    config_override_mode: str = Field(default="sequence", description="沙盒预设模式: sequence (结构化序列) | blackbox (黑盒文件模板)")
-    config_sequence_key: str = Field(default="", description="目标任务序列契约 key (留空使用默认)")
-    config_instance_id: str = Field(default="", description="目标账号/配置实例 ID (留空跟随工具默认)")
-    task_overrides: List[Dict[str, Any]] = Field(
-        default_factory=list,
-        description="卡片预设的任务顺序与启用清单 [{id, name?, label?, enabled}]"
-    )
-    blackbox_profile_files: List[Dict[str, Any]] = Field(
-        default_factory=list,
-        description="黑盒配置模板文件快照 [{rel_path, content_b64, sha256, size_bytes, captured_at}]"
-    )
 
-    # 监控与更新配置
-    watchdog: WatchdogConfig = Field(default_factory=WatchdogConfig)
-    update: UpdateConfig = Field(default_factory=UpdateConfig)
-    
-    # 附加元数据
-    enabled: bool = True
+class ResolvedProcess(ProcessConfig):
+    """运行时解析视图：流程预设 + 所属工具本体字段（不作为磁盘持久化模型）"""
+    tool_id: str = Field(default="", description="所属工具本体 ToolEntry ID")
+    tool_name: str = Field(default="", description="所属工具显示名称")
+    game_id: str = Field(default="", description="所属游戏条目 ID")
+    adapter_id: str = Field(default="generic", description="绑定的脚本适配器 ID")
+    root_dir: str = Field(default="", description="工具根目录绝对路径")
+    cli_exec_path: str = Field(default="", description="自动化无头/任务执行程序路径")
+    gui_exec_path: str = Field(default="", description="图形界面程序路径")
+    web_ui_url: str = Field(default="", description="本地 Web 前端 URL")
     require_admin: bool = False
-    notes: str = ""
-    last_run_time: Optional[str] = None
-    last_status: str = "idle"  # idle, running, success, error, stuck
+    update: UpdateConfig = Field(default_factory=UpdateConfig)
+    game_name: str = Field(default="", description="所属游戏名称 (底层兼容派生字段)")
+
+    @classmethod
+    def from_entities(
+        cls,
+        process: ProcessConfig,
+        tool: ToolEntry,
+        game: Optional[GameEntry] = None,
+    ) -> "ResolvedProcess":
+        data = process.model_dump()
+        data.update({
+            "tool_id": tool.id or process.tool_id,
+            "tool_name": tool.name,
+            "game_id": tool.game_id,
+            "adapter_id": tool.adapter_id or "generic",
+            "root_dir": tool.root_dir,
+            "cli_exec_path": tool.cli_exec_path,
+            "gui_exec_path": tool.gui_exec_path,
+            "web_ui_url": tool.web_ui_url,
+            "require_admin": tool.require_admin,
+            "update": tool.update.model_copy(deep=True),
+            "game_name": game.name if game is not None else "",
+        })
+        return cls(**data)
+
+
+class ToolConfig(ResolvedProcess, ToolEntry):
+    """历史兼容与运行时解析视图（仅用于运行/兼容旧测试；严禁用于磁盘持久化）"""
+
+
+
 
 
 class SequenceStep(BaseModel):
@@ -579,13 +624,15 @@ class RemoteAccessConfig(BaseModel):
 
 
 class GABSystemConfig(BaseModel):
-    """GAB 全局系统配置"""
+    """GAB 全局系统配置 (v2: 游戏 / 工具本体 / 流程预设 三层解耦)"""
+    schema_version: int = 2
     host: str = "127.0.0.1"
     port: int = 8765
     remote: RemoteAccessConfig = Field(default_factory=RemoteAccessConfig)
     settings: GlobalPresetSettings = Field(default_factory=GlobalPresetSettings)
     games: List[GameEntry] = Field(default_factory=list)
-    tools: List[ToolConfig] = Field(default_factory=list)
+    tools: List[ToolEntry] = Field(default_factory=list)
+    processes: List[ProcessConfig] = Field(default_factory=list)
     queues: List[TaskQueueConfig] = Field(default_factory=list)
     schedules: List[ScheduleItem] = Field(default_factory=list)
 

@@ -190,7 +190,7 @@ async def open_native_file_dialog(req: DialogPickRequest):
 async def get_system_game_processes(refresh: bool = False):
     """非阻塞返回最新缓存的模拟器、游戏客户端与自动化脚本进程快照（后台单飞刷新）"""
     data, meta = process_monitor_service.get_cached_snapshot_with_meta(
-        configured_tools=list(config_manager.config.tools),
+        configured_tools=config_manager.list_resolved_processes(),
         configured_games=list(config_manager.config.games),
         force_refresh=refresh,
     )

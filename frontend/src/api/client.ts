@@ -8,7 +8,9 @@ import type {
   AdapterTestResponse,
   AppStatePayload,
   DeleteGameResponse,
+  DeleteProcessResponse,
   DeleteScheduleResponse,
+  DeleteToolResponse,
   DialogPickResponse,
   EmulatorPackagesResponse,
   GameEntry,
@@ -25,13 +27,10 @@ import type {
   LocalDiscoveryInspectCandidateResponse,
   LocalDiscoveryScanResponse,
   LocalDiscoverySummary,
-  ManagedToolDeleteResponse,
-  ManagedToolSavePayload,
-  ManagedToolSaveResponse,
-  ManagedToolsListResponse,
-  ManagedToolUpdateCheckResponse,
-  ManagedToolUpdateExecuteResponse,
   PollEventsPayload,
+  ProcessConfig,
+  ProcessConfigPresetResponse,
+  ProcessesListResponse,
   ProbeEmulatorWindowResponse,
   ProbePcLaunchResponse,
   ProbeProcessesResponse,
@@ -42,6 +41,7 @@ import type {
   RestoreConfigSnapshotResponse,
   SaveGameResponse,
   SaveQueueResponse,
+  SaveProcessResponse,
   SaveScheduleResponse,
   SaveSettingsResponse,
   SaveToolBlackboxProfileResponse,
@@ -54,9 +54,10 @@ import type {
   TaskQueueConfig,
   TestEmulatorWindowResponse,
   TestPcWindowResponse,
-  ToolConfig,
   ToolConfigFileResponse,
   ToolConfigSchemaResponse,
+  ToolEntry,
+  ToolsListResponse,
   ToolInspectCliResponse,
   ToolInspectResponse,
   ToolLaunchGuiResponse,
@@ -109,15 +110,11 @@ export type {
   LocalDiscoveryInspectCandidateResponse,
   LocalDiscoveryScanResponse,
   LocalDiscoverySummary,
-  ManagedToolDeleteResponse,
-  ManagedToolProcessSummary,
-  ManagedToolSavePayload,
-  ManagedToolSaveResponse,
-  ManagedToolsListResponse,
-  ManagedToolUnit,
-  ManagedToolUpdateCheckResponse,
-  ManagedToolUpdateExecuteResponse,
   PollEventsPayload,
+  ProcessConfig,
+  ProcessConfigPreset,
+  ProcessConfigPresetResponse,
+  ProcessesListResponse,
   ProbeEmulatorWindowResponse,
   ProbePcLaunchResponse,
   ProbeProcessesResponse,
@@ -144,10 +141,9 @@ export type {
   SystemSettings,
   ToolCliOption,
   ToolCliPreset,
-  ToolConfig,
+  ToolProcessSummary,
   ToolConfigFileResponse,
   ToolConfigSchemaResponse,
-  ToolConfigSummary,
   ToolInspectCliResponse,
   ToolInspectResponse,
   ToolLaunchGuiResponse,
@@ -457,28 +453,6 @@ export function clearTerminalLogs(): Promise<SimpleActionResponse> {
   return apiPost<SimpleActionResponse>("/api/logs/clear");
 }
 
-export function sendToolStdin(toolId: string, text: string): Promise<SimpleActionResponse> {
-  const path = `/api/tools/${encodeURIComponent(toolId)}/stdin` as PostApiPath;
-  return apiPost<SimpleActionResponse>(path, { text });
-}
-
-export function stopToolTask(
-  toolId: string,
-  killGame = true
-): Promise<SimpleActionResponse> {
-  const path =
-    `/api/tools/${encodeURIComponent(toolId)}/stop?kill_game=${killGame ? "true" : "false"}` as PostApiPathWithQuery;
-  return apiPost<SimpleActionResponse>(path);
-}
-
-export function stopToolWebService(
-  toolId: string
-): Promise<SimpleActionResponse> {
-  const path =
-    `/api/tools/${encodeURIComponent(toolId)}/stop-web-service` as PostApiPath;
-  return apiPost<SimpleActionResponse>(path);
-}
-
 export function stopActiveQueue(): Promise<SimpleActionResponse> {
   return apiPost<SimpleActionResponse>("/api/queues/stop");
 }
@@ -773,10 +747,18 @@ export function getGameIconUrl(params: {
 }
 
 // ---------------------------------------------------------------------------
-// Tools workspace
+// Tools workspace (ToolEntry entity routes)
 // ---------------------------------------------------------------------------
 
-export function saveTool(tool: ToolConfig): Promise<SaveToolResponse> {
+export function listTools(gameId?: string): Promise<ToolsListResponse> {
+  const qs = buildQueryString([["game_id", gameId]]);
+  const path = `/api/tools${qs}` as GetApiPathWithQuery;
+  return apiGet<ToolsListResponse>(path);
+}
+
+export function saveTool(
+  tool: Partial<ToolEntry> & Pick<ToolEntry, "name">
+): Promise<SaveToolResponse> {
   return apiPost<SaveToolResponse>("/api/tools", tool);
 }
 
@@ -794,58 +776,12 @@ export function getToolIconUrl(
   );
 }
 
-export function deleteTool(toolId: string): Promise<SimpleActionResponse> {
+export function deleteTool(toolId: string): Promise<DeleteToolResponse> {
   const path = `/api/tools/${encodeURIComponent(toolId)}` as DeleteApiPath;
-  return apiDelete<SimpleActionResponse>(path);
+  return apiDelete<DeleteToolResponse>(path);
 }
 
-export function runTool(
-  toolId: string,
-  body?: {
-    override_args?: string;
-    use_gui?: boolean;
-    force_override_args?: boolean;
-  }
-): Promise<SimpleActionResponse> {
-  const path = `/api/tools/${encodeURIComponent(toolId)}/run` as PostApiPath;
-  return apiPost<SimpleActionResponse>(path, body ?? {});
-}
-
-export function launchToolGui(
-  toolId: string,
-  background = false
-): Promise<ToolLaunchGuiResponse> {
-  const qs = buildQueryString([["background", background]]);
-  const path =
-    `/api/tools/${encodeURIComponent(toolId)}/launch-gui${qs}` as PostApiPathWithQuery;
-  return apiPost<ToolLaunchGuiResponse>(path);
-}
-
-export function takeoverToolWeb(
-  toolId: string,
-  autoStart = true
-): Promise<WebTakeoverResponse> {
-  const qs = buildQueryString([["auto_start", autoStart]]);
-  const path =
-    `/api/tools/${encodeURIComponent(toolId)}/web-takeover${qs}` as PostApiPathWithQuery;
-  return apiPost<WebTakeoverResponse>(path);
-}
-
-export function takeoverToolWindow(
-  toolId: string,
-  action = "focus",
-  autoStart = true
-): Promise<ToolWindowTakeoverResponse> {
-  const qs = buildQueryString([
-    ["action", action],
-    ["auto_start", autoStart],
-  ]);
-  const path =
-    `/api/tools/${encodeURIComponent(toolId)}/window-takeover${qs}` as PostApiPathWithQuery;
-  return apiPost<ToolWindowTakeoverResponse>(path);
-}
-
-export function inspectToolDir(
+export function inspectTool(
   path: string,
   adapterId?: string
 ): Promise<ToolInspectResponse> {
@@ -853,6 +789,8 @@ export function inspectToolDir(
   if (adapterId !== undefined) body.adapter_id = adapterId;
   return apiPost<ToolInspectResponse>("/api/tools/inspect", body);
 }
+
+export const inspectToolDir = inspectTool;
 
 export function inspectToolCli(payload: {
   exec_path?: string;
@@ -864,75 +802,14 @@ export function inspectToolCli(payload: {
   return apiPost<ToolInspectCliResponse>("/api/tools/inspect-cli", payload);
 }
 
-export function getToolConfigSchema(
-  toolId: string,
-  params?: { instance_id?: string; sequence_key?: string }
-): Promise<ToolConfigSchemaResponse> {
-  const qs = buildQueryString([
-    ["instance_id", params?.instance_id],
-    ["sequence_key", params?.sequence_key],
-  ]);
-  const path =
-    `/api/tools/${encodeURIComponent(toolId)}/config-schema${qs}` as GetApiPathWithQuery;
-  return apiGet<ToolConfigSchemaResponse>(path);
+export function discoverLocalTools(gameId?: string): Promise<LocalDiscoveryScanResponse> {
+  const qs = buildQueryString([["game_id", gameId]]);
+  const path = `/api/tools/local-discovery${qs}` as GetApiPathWithQuery;
+  return apiGet<LocalDiscoveryScanResponse>(path);
 }
 
-export function saveToolPresetSequence(
-  toolId: string,
-  body: {
-    config_override_enabled: boolean;
-    instance_id?: string;
-    sequence_key?: string;
-    tasks: TaskOverrideItem[];
-    cli_args?: string;
-    gui_args?: string;
-  }
-): Promise<SaveToolResponse> {
-  const path = `/api/tools/${encodeURIComponent(toolId)}/preset-sequence` as PostApiPath;
-  return apiPost<SaveToolResponse>(path, body);
-}
-
-export function saveToolBlackboxProfile(
-  toolId: string,
-  relPaths: string[]
-): Promise<SaveToolBlackboxProfileResponse> {
-  const path = `/api/tools/${encodeURIComponent(toolId)}/blackbox-profile` as PostApiPath;
-  return apiPost<SaveToolBlackboxProfileResponse>(path, { rel_paths: relPaths });
-}
-
-export function deleteToolBlackboxProfile(
-  toolId: string
-): Promise<SaveToolBlackboxProfileResponse> {
-  const path =
-    `/api/tools/${encodeURIComponent(toolId)}/blackbox-profile` as DeleteApiPath;
-  return apiDelete<SaveToolBlackboxProfileResponse>(path);
-}
-
-export function getToolConfigFile(
-  toolId: string,
-  key: string
-): Promise<ToolConfigFileResponse> {
-  const qs = buildQueryString([["key", key]]);
-  const path =
-    `/api/tools/${encodeURIComponent(toolId)}/config-file${qs}` as GetApiPathWithQuery;
-  return apiGet<ToolConfigFileResponse>(path);
-}
-
-export function getToolConfigSnapshots(
-  toolId: string
-): Promise<ToolSnapshotsResponse> {
-  const path =
-    `/api/tools/${encodeURIComponent(toolId)}/config-snapshots` as GetApiPath;
-  return apiGet<ToolSnapshotsResponse>(path);
-}
-
-export function restoreToolConfigSnapshot(
-  toolId: string,
-  snapshotId: string
-): Promise<RestoreConfigSnapshotResponse> {
-  const path =
-    `/api/tools/${encodeURIComponent(toolId)}/config-snapshots/${encodeURIComponent(snapshotId)}/restore` as PostApiPath;
-  return apiPost<RestoreConfigSnapshotResponse>(path);
+export function checkAllToolsUpdate(): Promise<Record<string, unknown>> {
+  return apiPost<Record<string, unknown>>("/api/tools/check-updates");
 }
 
 export function checkToolUpdate(toolId: string): Promise<ToolUpdateCheckResponse> {
@@ -943,7 +820,7 @@ export function checkToolUpdate(toolId: string): Promise<ToolUpdateCheckResponse
 export function executeToolUpdate(
   toolId: string
 ): Promise<ToolUpdateExecuteResponse> {
-  const path = `/api/tools/${encodeURIComponent(toolId)}/execute-update` as PostApiPath;
+  const path = `/api/tools/${encodeURIComponent(toolId)}/update` as PostApiPath;
   return apiPost<ToolUpdateExecuteResponse>(path);
 }
 
@@ -998,46 +875,206 @@ export function openLocalToolsFolder(): Promise<unknown> {
   return openLocalToolsDir();
 }
 
-export function fetchManagedTools(
-  gameId?: string
-): Promise<ManagedToolsListResponse> {
-  const qs = buildQueryString([["game_id", gameId]]);
-  const path = `/api/tools/managed${qs}` as GetApiPathWithQuery;
-  return apiGet<ManagedToolsListResponse>(path);
-}
+// ---------------------------------------------------------------------------
+// Processes workspace (ProcessConfig preset routes)
+// ---------------------------------------------------------------------------
 
-export function saveManagedTool(
-  payload: ManagedToolSavePayload
-): Promise<ManagedToolSaveResponse> {
-  return apiPost<ManagedToolSaveResponse>("/api/tools/managed/save", payload);
-}
-
-export function deleteManagedTool(
-  representativeToolId: string
-): Promise<ManagedToolDeleteResponse> {
+export function listProcesses(params?: {
+  tool_id?: string;
+  game_id?: string;
+}): Promise<ProcessesListResponse> {
   const qs = buildQueryString([
-    ["representative_tool_id", representativeToolId],
+    ["tool_id", params?.tool_id],
+    ["game_id", params?.game_id],
   ]);
-  const path = `/api/tools/managed${qs}` as DeleteApiPathWithQuery;
-  return apiDelete<ManagedToolDeleteResponse>(path);
+  const path = `/api/processes${qs}` as GetApiPathWithQuery;
+  return apiGet<ProcessesListResponse>(path);
 }
 
-export function checkManagedToolUpdate(
-  representativeToolId: string
-): Promise<ManagedToolUpdateCheckResponse> {
-  return apiPost<ManagedToolUpdateCheckResponse>(
-    "/api/tools/managed/check-update",
-    { representative_tool_id: representativeToolId }
-  );
+export function saveProcess(
+  process: Partial<ProcessConfig> & Pick<ProcessConfig, "tool_id" | "name">
+): Promise<SaveProcessResponse> {
+  return apiPost<SaveProcessResponse>("/api/processes", process);
 }
 
-export function executeManagedToolUpdate(
-  representativeToolId: string
-): Promise<ManagedToolUpdateExecuteResponse> {
-  return apiPost<ManagedToolUpdateExecuteResponse>(
-    "/api/tools/managed/execute-update",
-    { representative_tool_id: representativeToolId }
-  );
+export function deleteProcess(processId: string): Promise<DeleteProcessResponse> {
+  const path = `/api/processes/${encodeURIComponent(processId)}` as DeleteApiPath;
+  return apiDelete<DeleteProcessResponse>(path);
+}
+
+export function runProcess(
+  processId: string,
+  body?: {
+    override_args?: string;
+    use_gui?: boolean;
+    force_override_args?: boolean;
+    config_override?: Record<string, unknown> | null;
+  }
+): Promise<SimpleActionResponse> {
+  const path = `/api/processes/${encodeURIComponent(processId)}/run` as PostApiPath;
+  return apiPost<SimpleActionResponse>(path, body ?? {});
+}
+
+export function stopProcess(
+  processId: string,
+  killGame = true
+): Promise<SimpleActionResponse> {
+  const qs = buildQueryString([["kill_game", killGame]]);
+  const path =
+    `/api/processes/${encodeURIComponent(processId)}/stop${qs}` as PostApiPathWithQuery;
+  return apiPost<SimpleActionResponse>(path);
+}
+
+export function sendProcessStdin(
+  processId: string,
+  text: string
+): Promise<SimpleActionResponse> {
+  const path = `/api/processes/${encodeURIComponent(processId)}/stdin` as PostApiPath;
+  return apiPost<SimpleActionResponse>(path, { text });
+}
+
+export function launchProcessGui(
+  processId: string,
+  background = false
+): Promise<ToolLaunchGuiResponse> {
+  const qs = buildQueryString([["background", background]]);
+  const path =
+    `/api/processes/${encodeURIComponent(processId)}/launch-gui${qs}` as PostApiPathWithQuery;
+  return apiPost<ToolLaunchGuiResponse>(path);
+}
+
+export function takeoverToolWeb(
+  toolId: string,
+  autoStart = true
+): Promise<WebTakeoverResponse> {
+  const qs = buildQueryString([["auto_start", autoStart]]);
+  const path =
+    `/api/tools/${encodeURIComponent(toolId)}/web-takeover${qs}` as PostApiPathWithQuery;
+  return apiPost<WebTakeoverResponse>(path);
+}
+
+export function stopToolWebService(
+  toolId: string
+): Promise<SimpleActionResponse> {
+  const path =
+    `/api/tools/${encodeURIComponent(toolId)}/stop-web-service` as PostApiPath;
+  return apiPost<SimpleActionResponse>(path);
+}
+
+export function takeoverProcessWeb(
+  processId: string,
+  autoStart = true
+): Promise<WebTakeoverResponse> {
+  const qs = buildQueryString([["auto_start", autoStart]]);
+  const path =
+    `/api/processes/${encodeURIComponent(processId)}/web-takeover${qs}` as PostApiPathWithQuery;
+  return apiPost<WebTakeoverResponse>(path);
+}
+
+export function stopProcessWebService(
+  processId: string
+): Promise<SimpleActionResponse> {
+  const path =
+    `/api/processes/${encodeURIComponent(processId)}/stop-web-service` as PostApiPath;
+  return apiPost<SimpleActionResponse>(path);
+}
+
+export function takeoverProcessWindow(
+  processId: string,
+  action = "focus",
+  autoStart = true
+): Promise<ToolWindowTakeoverResponse> {
+  const qs = buildQueryString([
+    ["action", action],
+    ["auto_start", autoStart],
+  ]);
+  const path =
+    `/api/processes/${encodeURIComponent(processId)}/window-takeover${qs}` as PostApiPathWithQuery;
+  return apiPost<ToolWindowTakeoverResponse>(path);
+}
+
+export function getProcessConfigSchema(
+  processId: string,
+  params?: { instance_id?: string; sequence_key?: string }
+): Promise<ToolConfigSchemaResponse> {
+  const qs = buildQueryString([
+    ["instance_id", params?.instance_id],
+    ["sequence_key", params?.sequence_key],
+  ]);
+  const path =
+    `/api/processes/${encodeURIComponent(processId)}/config-schema${qs}` as GetApiPathWithQuery;
+  return apiGet<ToolConfigSchemaResponse>(path);
+}
+
+export function saveProcessPresetSequence(
+  processId: string,
+  body: {
+    config_override_enabled: boolean;
+    instance_id?: string;
+    sequence_key?: string;
+    tasks: TaskOverrideItem[];
+    cli_args?: string;
+    gui_args?: string;
+  }
+): Promise<ProcessConfigPresetResponse> {
+  const path =
+    `/api/processes/${encodeURIComponent(processId)}/config-preset` as PostApiPath;
+  return apiPost<ProcessConfigPresetResponse>(path, body);
+}
+
+export function saveProcessBlackboxProfile(
+  processId: string,
+  relPaths: string[],
+  options?: { auxiliary?: boolean }
+): Promise<SaveToolBlackboxProfileResponse> {
+  const path =
+    `/api/processes/${encodeURIComponent(processId)}/blackbox-profile` as PostApiPath;
+  return apiPost<SaveToolBlackboxProfileResponse>(path, {
+    rel_paths: relPaths,
+    ...(options?.auxiliary ? { auxiliary: true } : {}),
+  });
+}
+
+export function deleteProcessBlackboxProfile(
+  processId: string
+): Promise<SaveToolBlackboxProfileResponse> {
+  const path =
+    `/api/processes/${encodeURIComponent(processId)}/blackbox-profile` as DeleteApiPath;
+  return apiDelete<SaveToolBlackboxProfileResponse>(path);
+}
+
+export function getProcessConfigFile(
+  processId: string,
+  keyOrQuery: string | { key?: string; path?: string }
+): Promise<ToolConfigFileResponse> {
+  const query: Array<[string, string | undefined]> =
+    typeof keyOrQuery === "string"
+      ? [["key", keyOrQuery]]
+      : [
+          ["key", keyOrQuery.key],
+          ["path", keyOrQuery.path],
+        ];
+  const qs = buildQueryString(query);
+  const path =
+    `/api/processes/${encodeURIComponent(processId)}/config-file${qs}` as GetApiPathWithQuery;
+  return apiGet<ToolConfigFileResponse>(path);
+}
+
+export function getProcessConfigSnapshots(
+  processId: string
+): Promise<ToolSnapshotsResponse> {
+  const path =
+    `/api/processes/${encodeURIComponent(processId)}/config-snapshot` as GetApiPath;
+  return apiGet<ToolSnapshotsResponse>(path);
+}
+
+export function restoreProcessConfigSnapshot(
+  processId: string,
+  snapshotId: string
+): Promise<RestoreConfigSnapshotResponse> {
+  const path =
+    `/api/processes/${encodeURIComponent(processId)}/config-snapshot/${encodeURIComponent(snapshotId)}/restore` as PostApiPath;
+  return apiPost<RestoreConfigSnapshotResponse>(path);
 }
 
 // ---------------------------------------------------------------------------

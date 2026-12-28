@@ -14,12 +14,19 @@ import hashlib
 import os
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from gab.adapters.registry import adapter_registry
 from gab.adapters.tool_inspector import ToolInspector
 from gab.core.config import config_manager
-from gab.core.models import OnStuckPolicy, ToolConfig, UpdateConfig, UpdateMethod, WatchdogConfig
+from gab.core.models import (
+    OnStuckPolicy,
+    ProcessConfig,
+    ToolEntry,
+    UpdateConfig,
+    UpdateMethod,
+    WatchdogConfig,
+)
 from gab.core.win_utils import (
     get_local_tools_dir,
     normalize_tool_portable_paths,
@@ -27,6 +34,7 @@ from gab.core.win_utils import (
     to_portable_tool_root_dir,
     to_portable_tool_subpath,
 )
+from gab.services.tool_manager import normalize_tool_root
 
 _IGNORED_DIR_NAMES = frozenset({"__pycache__", "node_modules", ".git", ".venv", "venv"})
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
@@ -86,13 +94,13 @@ def _iter_local_tool_subdirs() -> List[Path]:
     return subdirs
 
 
-def _build_managed_root_index() -> Dict[str, List[Dict[str, str]]]:
-    index: Dict[str, List[Dict[str, str]]] = {}
-    for tool in config_manager.config.tools:
-        key = _normalize_path_key(tool.root_dir)
-        if not key:
+def _build_managed_root_index() -> Dict[Tuple[str, str], List[Dict[str, str]]]:
+    index: Dict[Tuple[str, str], List[Dict[str, str]]] = {}
+    for tool in config_manager.list_tools():
+        root_key = normalize_tool_root(tool.root_dir)
+        if not root_key:
             continue
-        index.setdefault(key, []).append({
+        index.setdefault((tool.game_id or "", root_key), []).append({
             "id": tool.id,
             "name": tool.name,
             "game_id": tool.game_id,
@@ -107,9 +115,9 @@ def _suggest_game_id(folder_name: str, adapter_id: str, adapter_name: str) -> st
     if not valid_game_ids:
         return ""
 
-    # 1. 优先复用已有同适配器卡片（非 generic）的所属游戏
+    # 1. 优先复用已有同适配器工具本体（非 generic）的所属游戏
     if adapter_id and adapter_id != "generic":
-        for t in config_manager.config.tools:
+        for t in config_manager.list_tools():
             if t.adapter_id == adapter_id and t.game_id in valid_game_ids:
                 return t.game_id
 
@@ -142,16 +150,18 @@ def _generate_unique_tool_id(folder_name: str, existing_ids: Set[str]) -> str:
 
 def _build_candidate_payload(
     sub_dir: Path,
-    managed_index: Dict[str, List[Dict[str, str]]],
+    managed_index: Dict[Tuple[str, str], List[Dict[str, str]]],
     adapter_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     resolved_root = resolve_tool_root_dir(str(sub_dir))
     portable_root = to_portable_tool_root_dir(resolved_root)
-    managed_tools = list(managed_index.get(_normalize_path_key(resolved_root), []))
-
     info = ToolInspector.inspect_directory(resolved_root, adapter_id=adapter_id or None)
     aid = str(info.get("adapter_id") or "generic")
     adapter_name = str(info.get("adapter_name") or aid)
+    suggested_game_id = _suggest_game_id(sub_dir.name, aid, adapter_name)
+    managed_tools = list(
+        managed_index.get((suggested_game_id, normalize_tool_root(resolved_root)), [])
+    )
     cli_exec = to_portable_tool_subpath(str(info.get("cli_exec_path") or ""), resolved_root)
     gui_exec = to_portable_tool_subpath(str(info.get("gui_exec_path") or ""), resolved_root)
     ext_log = to_portable_tool_subpath(str(info.get("external_log_path") or ""), resolved_root)
@@ -163,7 +173,7 @@ def _build_candidate_payload(
         "already_managed": len(managed_tools) > 0,
         "managed_tools": managed_tools,
         "suggested_name": str(info.get("name") or sub_dir.name),
-        "suggested_game_id": _suggest_game_id(sub_dir.name, aid, adapter_name),
+        "suggested_game_id": suggested_game_id,
         "adapter_id": aid,
         "adapter_name": adapter_name,
         "execution_mode": str(info.get("execution_mode") or "cli"),
@@ -190,8 +200,9 @@ def get_local_tools_discovery_summary() -> Dict[str, Any]:
 
     unmanaged_folders: List[str] = []
     managed_count = 0
+    managed_root_keys = {key[1] for key in managed_index.keys()}
     for sub in subdirs:
-        if _normalize_path_key(str(sub)) in managed_index:
+        if normalize_tool_root(str(sub)) in managed_root_keys:
             managed_count += 1
         else:
             unmanaged_folders.append(sub.name)
@@ -241,10 +252,13 @@ def inspect_local_tool_candidate(folder_name: str, adapter_id: Optional[str] = N
     return {"success": True, "item": item}
 
 
-def import_local_tools(items: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """批量将用户确认的 <GAB_ROOT>/tools/<folder> 子目录导入为 GAB 脚本卡片"""
+def import_discovered_tools(
+    items: List[Dict[str, Any]],
+    create_default_process: bool = False,
+) -> Dict[str, Any]:
+    """批量将用户确认的 <GAB_ROOT>/tools/<folder> 子目录导入为工具本体 ToolEntry（可选派生 1 条默认流程）"""
     valid_game_ids = {g.id for g in config_manager.config.games}
-    existing_ids = {t.id for t in config_manager.config.tools}
+    existing_ids: Set[str] = {t.id for t in config_manager.list_tools()}
 
     imported: List[Dict[str, Any]] = []
     errors: List[Dict[str, str]] = []
@@ -272,23 +286,6 @@ def import_local_tools(items: List[Dict[str, Any]]) -> Dict[str, Any]:
         if game_id and game_id not in valid_game_ids:
             game_id = ""
 
-        watchdog = WatchdogConfig()
-        adapter = adapter_registry.get_adapter(aid)
-        dw = getattr(getattr(adapter.spec, "observation", None), "default_watchdog", None)
-        if dw is not None:
-            try:
-                pol = OnStuckPolicy(str(dw.on_stuck_policy).strip().lower())
-            except ValueError:
-                pol = watchdog.on_stuck_policy
-            watchdog = watchdog.model_copy(
-                update={
-                    "max_duration_minutes": dw.max_duration_minutes,
-                    "log_idle_minutes": dw.log_idle_minutes,
-                    "on_stuck_policy": pol,
-                    "max_retries": dw.max_retries,
-                }
-            )
-
         raw_method = str(info.get("update_method") or "").strip().lower()
         try:
             update_method = UpdateMethod(raw_method)
@@ -301,27 +298,62 @@ def import_local_tools(items: List[Dict[str, Any]]) -> Dict[str, Any]:
             current_version=str(info.get("current_version") or "未知"),
         )
 
-        tool = ToolConfig(
+        tool = ToolEntry(
             id=_generate_unique_tool_id(target.name, existing_ids),
             game_id=game_id,
             name=name,
             adapter_id=aid,
             root_dir=str(info.get("root_dir") or resolved_root),
             cli_exec_path=str(info.get("cli_exec_path") or ""),
-            cli_args=str(info.get("cli_args") or ""),
             gui_exec_path=str(info.get("gui_exec_path") or ""),
-            gui_args=str(info.get("gui_args") or ""),
             web_ui_url=str(info.get("web_ui_url") or ""),
-            external_log_path=str(info.get("external_log_path") or ""),
             require_admin=bool(info.get("require_admin", False)),
-            watchdog=watchdog,
             update=update_cfg,
         )
         normalize_tool_portable_paths(tool)
-        config_manager.upsert_tool(tool)
+        config_manager.save_tool(tool)
+
+        item_create_process = req.get("create_default_process")
+        should_create_process = (
+            item_create_process
+            if item_create_process is not None
+            else create_default_process
+        )
+        created_process: Optional[ProcessConfig] = None
+        if should_create_process:
+            watchdog = WatchdogConfig()
+            adapter = adapter_registry.get_adapter(aid)
+            dw = getattr(getattr(adapter.spec, "observation", None), "default_watchdog", None)
+            if dw is not None:
+                try:
+                    pol = OnStuckPolicy(str(dw.on_stuck_policy).strip().lower())
+                except ValueError:
+                    pol = watchdog.on_stuck_policy
+                watchdog = watchdog.model_copy(
+                    update={
+                        "max_duration_minutes": dw.max_duration_minutes,
+                        "log_idle_minutes": dw.log_idle_minutes,
+                        "on_stuck_policy": pol,
+                        "max_retries": dw.max_retries,
+                    }
+                )
+            created_process = ProcessConfig(
+                tool_id=tool.id,
+                name=name,
+                cli_args=str(info.get("cli_args") or ""),
+                gui_args=str(info.get("gui_args") or ""),
+                external_log_path=str(info.get("external_log_path") or ""),
+                watchdog=watchdog,
+            )
+            config_manager.save_process(created_process)
 
         tool_dump = tool.model_dump()
         tool_dump["effective_execution_mode"] = adapter_registry.resolve_tool_execution_mode(tool)
+        if created_process is not None:
+            tool_dump["default_process_id"] = created_process.id
+            tool_dump["process_count"] = 1
+        else:
+            tool_dump["process_count"] = 0
         imported.append(tool_dump)
 
     return {
@@ -331,3 +363,11 @@ def import_local_tools(items: List[Dict[str, Any]]) -> Dict[str, Any]:
         "errors": errors,
         "summary": get_local_tools_discovery_summary(),
     }
+
+
+def import_local_tools(
+    items: List[Dict[str, Any]],
+    create_default_process: bool = False,
+) -> Dict[str, Any]:
+    """历史名称兼容别名"""
+    return import_discovered_tools(items, create_default_process=create_default_process)

@@ -13,6 +13,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any, Dict
 from unittest.mock import MagicMock, patch
 
 import yaml
@@ -29,7 +30,13 @@ from gab.adapters.config_engine import (
 from gab.adapters.registry import adapter_registry
 from gab.api.server import app
 from gab.core.config import config_manager
-from gab.core.models import ToolConfig
+from gab.core.models import (
+    ProcessConfig,
+    ResolvedProcess,
+    ToolConfig,
+    ToolEntry,
+    WatchdogConfig,
+)
 from gab.services.config_snapshot import ConfigSnapshotService
 from gab.services.runner import runner_service
 
@@ -328,15 +335,21 @@ class TestConfigSnapshotAndRunnerIntegration(unittest.TestCase):
             fake_exe = Path(tmp) / "OneDragon-Launcher.exe"
             fake_exe.write_bytes(b"MZ")
 
-            tool = ToolConfig(
+            tool = ToolEntry(
                 id="t_runner_snap",
                 name="ZZZSnapRunner",
                 adapter_id="zzzauto",
                 root_dir=tmp,
                 cli_exec_path=str(fake_exe),
-                cli_args="-o",
             )
-            tool.watchdog.enabled = False
+            proc = ProcessConfig(
+                id="p_runner_snap",
+                tool_id=tool.id,
+                name="SnapFlow",
+                cli_args="-o",
+                watchdog=WatchdogConfig(enabled=False),
+            )
+            resolved = ResolvedProcess.from_entities(proc, tool)
 
             snap_svc = ConfigSnapshotService(snapshot_dir=Path(snap_dir))
 
@@ -356,7 +369,7 @@ class TestConfigSnapshotAndRunnerIntegration(unittest.TestCase):
                  patch.object(config_manager, "add_history_record"), \
                  patch.object(config_manager, "patch_tool_fields"):
                 rec = runner_service.run_tool_sync(
-                    tool,
+                    resolved,
                     config_override={
                         "enabled": True,
                         "instance_id": "1",
@@ -384,14 +397,17 @@ class TestConfigSchemaApiEndpoints(unittest.TestCase):
             grp_file = grp_dir / "_group.yml"
             grp_file.write_text(orig_text, encoding="utf-8")
 
-            tool = ToolConfig(id="t_api_cfg", name="ZZZApiTest", adapter_id="zzzauto", root_dir=tmp)
+            tool = ToolEntry(id="t_api_cfg", name="ZZZApiTest", adapter_id="zzzauto", root_dir=tmp)
+            proc = ProcessConfig(id="p_api_cfg", tool_id=tool.id, name="ZZZApiFlow")
+            resolved = ResolvedProcess.from_entities(proc, tool)
             snap_svc = ConfigSnapshotService(snapshot_dir=Path(snap_dir))
 
-            with patch.object(config_manager, "get_tool", return_value=tool), \
-                 patch("gab.api.routers.tools.config_snapshot_service", snap_svc):
+            with patch.object(config_manager, "get_resolved_process", return_value=resolved), \
+                 patch.object(config_manager, "get_process", return_value=proc), \
+                 patch("gab.api.routers.processes.config_snapshot_service", snap_svc):
                 client = TestClient(app)
 
-                r_get = client.get("/api/tools/t_api_cfg/config-schema")
+                r_get = client.get("/api/processes/p_api_cfg/config-schema")
                 self.assertEqual(r_get.status_code, 200)
                 data = r_get.json()["data"]
                 seq = data["task_sequence"]
@@ -401,12 +417,12 @@ class TestConfigSchemaApiEndpoints(unittest.TestCase):
                 self.assertIn("blackbox_status", data)
 
                 # 永久写回工具源文件的接口已被移除，应返回 404/405
-                self.assertIn(client.post("/api/tools/t_api_cfg/task-sequence", json={}).status_code, (404, 405))
-                self.assertIn(client.post("/api/tools/t_api_cfg/config-file", json={}).status_code, (404, 405))
-                self.assertIn(client.post("/api/tools/t_api_cfg/adapter-settings", json={}).status_code, (404, 405))
+                self.assertIn(client.post("/api/processes/p_api_cfg/task-sequence", json={}).status_code, (404, 405))
+                self.assertIn(client.post("/api/processes/p_api_cfg/config-file", json={}).status_code, (404, 405))
+                self.assertIn(client.post("/api/processes/p_api_cfg/adapter-settings", json={}).status_code, (404, 405))
 
                 snap = snap_svc.create_snapshot(
-                    tool_id="t_api_cfg",
+                    tool_id=proc.id,
                     root_dir=tmp,
                     rel_paths=["config/01/one_dragon/_group.yml"],
                     kind="manual_backup",
@@ -416,17 +432,19 @@ class TestConfigSchemaApiEndpoints(unittest.TestCase):
                 snap_id = snap["snapshot_id"]
                 grp_file.write_text("app_list:\n- app_id: coffee\n  enabled: true\n", encoding="utf-8")
 
-                r_snaps = client.get("/api/tools/t_api_cfg/config-snapshots")
+                r_snaps = client.get("/api/processes/p_api_cfg/config-snapshots")
                 self.assertEqual(r_snaps.status_code, 200)
                 self.assertEqual(len(r_snaps.json()["snapshots"]), 1)
 
-                r_rest = client.post(f"/api/tools/t_api_cfg/config-snapshots/{snap_id}/restore")
+                r_rest = client.post(f"/api/processes/p_api_cfg/config-snapshots/{snap_id}/restore")
                 self.assertEqual(r_rest.status_code, 200)
                 self.assertEqual(grp_file.read_text(encoding="utf-8"), orig_text)
 
     def test_card_preset_sequence_api_and_non_destructive_runner(self):
         from gab.services.runner import runner_service
 
+        orig_tools = list(config_manager.config.tools)
+        orig_processes = list(config_manager.config.processes)
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as snap_dir:
             grp_dir = Path(tmp) / "config" / "01" / "one_dragon"
             grp_dir.mkdir(parents=True)
@@ -441,61 +459,92 @@ class TestConfigSchemaApiEndpoints(unittest.TestCase):
             fake_exe = Path(tmp) / "OneDragon-Launcher.exe"
             fake_exe.write_bytes(b"MZ")
 
-            tool = ToolConfig(
+            tool = ToolEntry(
                 id="t_card_preset",
                 name="ZZZFlow2",
                 adapter_id="zzzauto",
                 root_dir=tmp,
                 cli_exec_path=str(fake_exe),
-                cli_args="-o",
             )
-            tool.watchdog.enabled = False
+            proc = ProcessConfig(
+                id="p_card_preset",
+                tool_id=tool.id,
+                name="FlowPreset",
+                cli_args="-o",
+                watchdog=WatchdogConfig(enabled=False),
+            )
+            config_manager.config.tools = [tool]
+            config_manager.config.processes = [proc]
             snap_svc = ConfigSnapshotService(snapshot_dir=Path(snap_dir))
 
-            client = TestClient(app)
-            with patch.object(config_manager, "get_tool", return_value=tool), \
-                 patch.object(config_manager, "patch_tool_fields", side_effect=lambda tid, **kw: tool.model_copy(update=kw)):
-                r_preset = client.post(
-                    "/api/tools/t_card_preset/preset-sequence",
-                    json={
-                        "config_override_enabled": True,
-                        "instance_id": "1",
-                        "tasks": [{"id": "daily_signin", "enabled": False}, {"id": "coffee", "enabled": True}],
-                        "cli_args": "-o -i 1",
-                    },
-                )
-                self.assertEqual(r_preset.status_code, 200)
-                saved_tool_dict = r_preset.json()["tool"]
-                self.assertTrue(saved_tool_dict["config_override_enabled"])
-                self.assertEqual(saved_tool_dict["cli_args"], "-o -i 1")
-                self.assertEqual(len(saved_tool_dict["task_overrides"]), 2)
-                # 保存卡片预设绝不触碰工具磁盘源文件
+            try:
+                client = TestClient(app)
+                with patch.object(config_manager, "save"):
+                    r_preset = client.post(
+                        "/api/processes/p_card_preset/preset-sequence",
+                        json={
+                            "config_override_enabled": True,
+                            "instance_id": "1",
+                            "tasks": [{"id": "daily_signin", "enabled": False}, {"id": "coffee", "enabled": True}],
+                            "cli_args": "-o -i 1",
+                        },
+                    )
+                    self.assertEqual(r_preset.status_code, 200)
+                    saved_proc_dict = r_preset.json()["process"]
+                    self.assertTrue(saved_proc_dict["config_override_enabled"])
+                    self.assertEqual(saved_proc_dict["cli_args"], "-o -i 1")
+                    self.assertEqual(len(saved_proc_dict["task_overrides"]), 2)
+                    # 保存流程预设绝不触碰工具磁盘源文件
+                    self.assertEqual(grp_file.read_text(encoding="utf-8"), orig_text)
+
+                resolved = config_manager.get_resolved_process("p_card_preset")
+                self.assertIsNotNone(resolved)
+                assert resolved is not None
+                observed_during_run = []
+
+                def _fake_popen(*args, **kwargs):
+                    observed_during_run.append(yaml.safe_load(grp_file.read_text(encoding="utf-8")))
+                    raise RuntimeError("stop after checking override")
+
+                with patch("gab.services.config_snapshot.config_snapshot_service", snap_svc), \
+                     patch("gab.services.runner.subprocess.Popen", side_effect=_fake_popen), \
+                     patch.object(config_manager, "add_history_record"), \
+                     patch.object(config_manager, "save_anomaly"), \
+                     patch.object(config_manager, "save"), \
+                     patch.object(config_manager, "patch_tool_fields"):
+                    runner_service.run_tool_sync(resolved)
+
+                self.assertEqual(len(observed_during_run), 1)
+                self.assertFalse(observed_during_run[0]["app_list"][0]["enabled"])
+                self.assertTrue(observed_during_run[0]["app_list"][1]["enabled"])
                 self.assertEqual(grp_file.read_text(encoding="utf-8"), orig_text)
-
-            tool_with_preset = ToolConfig(**saved_tool_dict)
-            observed_during_run = []
-
-            def _fake_popen(*args, **kwargs):
-                observed_during_run.append(yaml.safe_load(grp_file.read_text(encoding="utf-8")))
-                raise RuntimeError("stop after checking override")
-
-            with patch("gab.services.config_snapshot.config_snapshot_service", snap_svc), \
-                 patch("gab.services.runner.subprocess.Popen", side_effect=_fake_popen), \
-                 patch.object(config_manager, "add_history_record"), \
-                 patch.object(config_manager, "patch_tool_fields"):
-                runner_service.run_tool_sync(tool_with_preset)
-
-            self.assertEqual(len(observed_during_run), 1)
-            self.assertFalse(observed_during_run[0]["app_list"][0]["enabled"])
-            self.assertTrue(observed_during_run[0]["app_list"][1]["enabled"])
-            self.assertEqual(grp_file.read_text(encoding="utf-8"), orig_text)
+            finally:
+                config_manager.config.tools = orig_tools
+                config_manager.config.processes = orig_processes
 
     def test_sibling_cards_same_root_conflict_and_execution_arg_edges(self):
         from gab.services.runner import RunnerService, runner_service
 
         with tempfile.TemporaryDirectory() as tmp:
-            flow1 = ToolConfig(id="t_flow1", name="MaaFgo (流程 1)", adapter_id="maafgo", root_dir=tmp, cli_args="--autostart")
-            flow2 = ToolConfig(id="t_flow2", name="MaaFgo (流程 2)", adapter_id="maafgo", root_dir=tmp, cli_args="--autostart -i 配置1")
+            tool_entry = ToolEntry(
+                id="t_maafgo_flow",
+                name="MaaFgo",
+                adapter_id="maafgo",
+                root_dir=tmp,
+            )
+            flow1 = ResolvedProcess.from_entities(
+                ProcessConfig(id="t_flow1", tool_id=tool_entry.id, name="MaaFgo (流程 1)", cli_args="--autostart"),
+                tool_entry,
+            )
+            flow2 = ResolvedProcess.from_entities(
+                ProcessConfig(
+                    id="t_flow2",
+                    tool_id=tool_entry.id,
+                    name="MaaFgo (流程 2)",
+                    cli_args="--autostart -i 配置1",
+                ),
+                tool_entry,
+            )
 
             ctx = runner_service.try_reserve_tool(flow1)
             self.assertIsNotNone(ctx)
@@ -505,8 +554,8 @@ class TestConfigSchemaApiEndpoints(unittest.TestCase):
                 self.assertIn("MaaFgo (流程 1)", res2["error"])
 
                 client = TestClient(app)
-                with patch.object(config_manager, "get_tool", return_value=flow2):
-                    r_rest = client.post("/api/tools/t_flow2/config-snapshots/snap_dummy/restore")
+                with patch.object(config_manager, "get_resolved_process", return_value=flow2):
+                    r_rest = client.post("/api/processes/t_flow2/config-snapshots/snap_dummy/restore")
                     self.assertEqual(r_rest.status_code, 400)
                     self.assertIn("MaaFgo (流程 1)", r_rest.json()["detail"])
             finally:
@@ -521,7 +570,7 @@ class TestConfigSchemaApiEndpoints(unittest.TestCase):
             )
             self.assertEqual(forced_empty_args, "")
 
-            # use_gui=True 且 gui_args 留空时，应继承卡片预设 cli_args
+            # use_gui=True 且 gui_args 留空时，应继承流程预设 cli_args
             _, gui_inherited_args, _, eff_gui = resolve_execution_target(
                 flow1, override_args="", use_gui=True, force_override_args=False
             )
@@ -561,61 +610,221 @@ class TestConfigSchemaApiEndpoints(unittest.TestCase):
             fake_exe = Path(tmp) / "custom_bot.exe"
             fake_exe.write_bytes(b"MZ")
 
-            tool = ToolConfig(
+            tool = ToolEntry(
                 id="t_generic_bb",
                 name="异构通用脚本",
                 adapter_id="generic",
                 root_dir=tmp,
                 cli_exec_path=str(fake_exe),
-                cli_args="--run",
             )
-            tool.watchdog.enabled = False
+            proc = ProcessConfig(
+                id="p_generic_bb",
+                tool_id=tool.id,
+                name="BlackboxFlow",
+                cli_args="--run",
+                watchdog=WatchdogConfig(enabled=False),
+            )
+            orig_tools = list(config_manager.config.tools)
+            orig_processes = list(config_manager.config.processes)
+            config_manager.config.tools = [tool]
+            config_manager.config.processes = [proc]
             snap_svc = ConfigSnapshotService(snapshot_dir=Path(snap_dir))
 
-            client = TestClient(app)
-            with patch.object(config_manager, "get_tool", return_value=tool), \
-                 patch.object(config_manager, "patch_tool_fields", side_effect=lambda tid, **kw: tool.model_copy(update=kw)), \
-                 patch("gab.api.routers.tools.config_snapshot_service", snap_svc):
-                # 越界路径必须被拦截
-                r_bad = client.post("/api/tools/t_generic_bb/blackbox-profile", json={"rel_paths": ["../evil.json"]})
-                self.assertEqual(r_bad.status_code, 400)
+            try:
+                client = TestClient(app)
+                with patch.object(config_manager, "save"), \
+                     patch("gab.api.routers.processes.config_snapshot_service", snap_svc):
+                    # 越界路径必须被拦截
+                    r_bad = client.post("/api/processes/p_generic_bb/blackbox-profile", json={"rel_paths": ["../evil.json"]})
+                    self.assertEqual(r_bad.status_code, 400)
 
-                r_cap = client.post("/api/tools/t_generic_bb/blackbox-profile", json={"rel_paths": ["cfg/custom_tool.json"]})
-                self.assertEqual(r_cap.status_code, 200)
-                saved_tool_dict = r_cap.json()["tool"]
-                self.assertEqual(saved_tool_dict["config_override_mode"], "blackbox")
-                self.assertTrue(saved_tool_dict["config_override_enabled"])
-                self.assertEqual(r_cap.json()["blackbox_status"][0]["status"], "matched")
+                    r_cap = client.post("/api/processes/p_generic_bb/blackbox-profile", json={"rel_paths": ["cfg/custom_tool.json"]})
+                    self.assertEqual(r_cap.status_code, 200)
+                    saved_proc_dict = r_cap.json()["process"]
+                    self.assertEqual(saved_proc_dict["config_override_mode"], "blackbox")
+                    self.assertTrue(saved_proc_dict["config_override_enabled"])
+                    self.assertEqual(r_cap.json()["blackbox_status"][0]["status"], "matched")
 
-            # 用户之后在原工具里改成了 disk_orig，验证 config-schema 返回 modified 状态
-            cfg_file.write_bytes(disk_orig)
-            bb_tool = ToolConfig(**saved_tool_dict)
-            with patch.object(config_manager, "get_tool", return_value=bb_tool), \
-                 patch.object(config_manager, "patch_tool_fields", side_effect=lambda tid, **kw: bb_tool.model_copy(update=kw)), \
-                 patch("gab.api.routers.tools.config_snapshot_service", snap_svc):
-                r_schema = client.get("/api/tools/t_generic_bb/config-schema")
-                self.assertEqual(r_schema.status_code, 200)
-                self.assertEqual(r_schema.json()["data"]["blackbox_status"][0]["status"], "modified")
+                # 用户之后在原工具里改成了 disk_orig，验证 config-schema 返回 modified 状态
+                cfg_file.write_bytes(disk_orig)
+                with patch.object(config_manager, "save"), \
+                     patch("gab.api.routers.processes.config_snapshot_service", snap_svc):
+                    r_schema = client.get("/api/processes/p_generic_bb/config-schema")
+                    self.assertEqual(r_schema.status_code, 200)
+                    self.assertEqual(r_schema.json()["data"]["blackbox_status"][0]["status"], "modified")
 
-                r_del = client.delete("/api/tools/t_generic_bb/blackbox-profile")
-                self.assertEqual(r_del.status_code, 200)
-                self.assertEqual(r_del.json()["tool"]["blackbox_profile_files"], [])
-                self.assertFalse(r_del.json()["tool"]["config_override_enabled"])
+                    r_del = client.delete("/api/processes/p_generic_bb/blackbox-profile")
+                    self.assertEqual(r_del.status_code, 200)
+                    self.assertEqual(r_del.json()["process"]["blackbox_profile_files"], [])
+                    self.assertFalse(r_del.json()["process"]["config_override_enabled"])
 
-            # 运行期自动快照 disk_orig -> 写入 profile_a_bytes -> 即使启动失败也在 finally 原字节还原 disk_orig
-            observed_bytes = []
+                # 运行期自动快照 disk_orig -> 写入 profile_a_bytes -> 即使启动失败也在 finally 原字节还原 disk_orig
+                bb_proc = ProcessConfig(
+                    id="p_generic_bb",
+                    tool_id=tool.id,
+                    name="BlackboxFlow",
+                    cli_args="--run",
+                    config_override_enabled=True,
+                    config_override_mode="blackbox",
+                    blackbox_profile_files=saved_proc_dict["blackbox_profile_files"],
+                    watchdog=WatchdogConfig(enabled=False),
+                )
+                bb_resolved = ResolvedProcess.from_entities(bb_proc, tool)
+                observed_bytes = []
 
-            def _fake_popen(*args, **kwargs):
-                observed_bytes.append(cfg_file.read_bytes())
-                raise RuntimeError("abort after blackbox swap check")
+                def _fake_popen(*args, **kwargs):
+                    observed_bytes.append(cfg_file.read_bytes())
+                    raise RuntimeError("abort after blackbox swap check")
 
-            with patch("gab.services.config_snapshot.config_snapshot_service", snap_svc), \
-                 patch("gab.services.runner.subprocess.Popen", side_effect=_fake_popen), \
-                 patch.object(config_manager, "add_history_record"), \
-                 patch.object(config_manager, "patch_tool_fields"):
-                runner_service.run_tool_sync(bb_tool)
+                with patch("gab.services.config_snapshot.config_snapshot_service", snap_svc), \
+                     patch("gab.services.runner.subprocess.Popen", side_effect=_fake_popen), \
+                     patch.object(config_manager, "add_history_record"), \
+                     patch.object(config_manager, "save_anomaly"), \
+                     patch.object(config_manager, "save"), \
+                     patch.object(config_manager, "patch_tool_fields"):
+                    runner_service.run_tool_sync(bb_resolved)
 
-            self.assertEqual(observed_bytes, [profile_a_bytes])
-            self.assertEqual(cfg_file.read_bytes(), disk_orig)
+                self.assertEqual(observed_bytes, [profile_a_bytes])
+                self.assertEqual(cfg_file.read_bytes(), disk_orig)
+            finally:
+                config_manager.config.tools = orig_tools
+                config_manager.config.processes = orig_processes
+
+    def test_composite_sequence_plus_auxiliary_and_safe_path_preview(self):
+        """验证主序列精准补丁 + 附属配置文件黑盒覆写叠加生效、运行后全部原子还原，以及按相对路径安全预览"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "maafgo_composite"
+            cfg_dir = root / "config"
+            preset_dir = root / "tasks" / "preset"
+            cfg_dir.mkdir(parents=True)
+            preset_dir.mkdir(parents=True)
+
+            mxu_path = cfg_dir / "mxu-MaaFgo.json"
+            opt_path = cfg_dir / "maa_option.json"
+            preset_path = preset_dir / "default.json"
+            bin_path = cfg_dir / "binary.dat"
+            exe_path = root / "maafgo.exe"
+            exe_path.write_text("", encoding="utf-8")
+
+            mxu_orig = {
+                "settings": {"autoStartInstanceId": "inst_1", "webPort": 19999},
+                "instances": [
+                    {
+                        "id": "inst_1",
+                        "name": "清日常",
+                        "controllerName": "ADB",
+                        "tasks": [
+                            {"id": "t1", "taskName": "Login", "enabled": True},
+                            {"id": "t2", "taskName": "Farm", "enabled": False},
+                        ],
+                    }
+                ],
+            }
+            mxu_orig_bytes = json.dumps(mxu_orig, ensure_ascii=False, indent=2).encode("utf-8")
+            mxu_path.write_bytes(mxu_orig_bytes)
+            preset_path.write_text(
+                json.dumps({"task": [{"name": "Login", "label": "登录"}, {"name": "Farm", "label": "刷图"}]}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            opt_captured_bytes = b'{"gpu": true, "mode": "fast"}\n'
+            opt_disk_orig_bytes = b'{"gpu": false, "mode": "safe"}\n'
+            opt_path.write_bytes(opt_captured_bytes)
+            bin_path.write_bytes(b"\x00\x01\x02\x03binary")
+
+            tool = ToolEntry(
+                id="t_maafgo_comp",
+                name="MaaFgo",
+                adapter_id="maafgo",
+                root_dir=str(root),
+                cli_exec_path=str(exe_path),
+            )
+            proc = ProcessConfig(
+                id="p_maafgo_comp",
+                tool_id=tool.id,
+                name="CompositeFlow",
+                config_override_enabled=True,
+                config_override_mode="sequence",
+                config_instance_id="inst_1",
+                config_sequence_key="mxu_instances",
+                task_overrides=[
+                    {"id": "t2", "name": "Farm", "enabled": True},
+                    {"id": "t1", "name": "Login", "enabled": False},
+                ],
+                watchdog=WatchdogConfig(enabled=False),
+            )
+            snap_svc = ConfigSnapshotService(snapshot_dir=Path(tmp) / "snaps")
+
+            orig_tools = list(config_manager.config.tools)
+            orig_processes = list(config_manager.config.processes)
+            config_manager.config.tools = [tool]
+            config_manager.config.processes = [proc]
+            try:
+                client = TestClient(app)
+                with patch.object(config_manager, "save"), \
+                     patch("gab.api.routers.processes.config_snapshot_service", snap_svc):
+                    # 1. schema 返回 label_source_paths 与 index_path
+                    r_schema = client.get("/api/processes/p_maafgo_comp/config-schema")
+                    self.assertEqual(r_schema.status_code, 200)
+                    seq = r_schema.json()["data"]["task_sequence"]
+                    self.assertIn("tasks/preset/default.json", seq["label_source_paths"])
+
+                    # 2. 按相对路径预览：合法文件成功，越界与二进制拒绝
+                    r_path = client.get("/api/processes/p_maafgo_comp/config-file", params={"path": "config/maa_option.json"})
+                    self.assertEqual(r_path.status_code, 200)
+                    self.assertIn('"gpu": true', r_path.json()["raw_text"])
+
+                    r_trav = client.get("/api/processes/p_maafgo_comp/config-file", params={"path": "../evil.json"})
+                    self.assertEqual(r_trav.status_code, 400)
+
+                    r_bin = client.get("/api/processes/p_maafgo_comp/config-file", params={"path": "config/binary.dat"})
+                    self.assertEqual(r_bin.status_code, 400)
+
+                    # 3. 附属采集模式 (auxiliary=True) 保留 sequence 模式不切 blackbox
+                    r_aux = client.post(
+                        "/api/processes/p_maafgo_comp/blackbox-profile",
+                        json={"rel_paths": ["config/maa_option.json"], "auxiliary": True},
+                    )
+                    self.assertEqual(r_aux.status_code, 200)
+                    saved_proc = r_aux.json()["process"]
+                    self.assertEqual(saved_proc["config_override_mode"], "sequence")
+                    self.assertEqual(len(saved_proc["blackbox_profile_files"]), 1)
+
+                # 用户改了磁盘上的 maa_option.json 与 mxu-MaaFgo.json webPort，验证运行期两者互不踩踏且结束后全部还原
+                opt_path.write_bytes(opt_disk_orig_bytes)
+                mxu_disk_updated = json.loads(mxu_orig_bytes.decode("utf-8"))
+                mxu_disk_updated["settings"]["webPort"] = 28888
+                mxu_disk_updated_bytes = json.dumps(mxu_disk_updated, ensure_ascii=False, indent=2).encode("utf-8")
+                mxu_path.write_bytes(mxu_disk_updated_bytes)
+
+                proc.blackbox_profile_files = saved_proc["blackbox_profile_files"]
+                resolved = ResolvedProcess.from_entities(proc, tool)
+                observed: Dict[str, Any] = {}
+
+                def _fake_popen(*args, **kwargs):
+                    observed["mxu"] = json.loads(mxu_path.read_text(encoding="utf-8"))
+                    observed["opt"] = opt_path.read_bytes()
+                    raise RuntimeError("abort after composite verification")
+
+                with patch("gab.services.config_snapshot.config_snapshot_service", snap_svc), \
+                     patch("gab.services.runner.subprocess.Popen", side_effect=_fake_popen), \
+                     patch.object(config_manager, "add_history_record"), \
+                     patch.object(config_manager, "save_anomaly"), \
+                     patch.object(config_manager, "save"), \
+                     patch.object(config_manager, "patch_tool_fields"):
+                    runner_service.run_tool_sync(resolved)
+
+                # 运行期间：主序列只精准改任务顺序与开关、完整保留 webPort=28888；附属文件写入采集的 opt_captured_bytes
+                self.assertEqual(observed["mxu"]["settings"]["webPort"], 28888)
+                obs_tasks = observed["mxu"]["instances"][0]["tasks"]
+                self.assertEqual([(t["id"], t["enabled"]) for t in obs_tasks], [("t2", True), ("t1", False)])
+                self.assertEqual(observed["opt"], opt_captured_bytes)
+
+                # 任务异常结束后：两个文件都必须原字节还原为运行前磁盘状态
+                self.assertEqual(mxu_path.read_bytes(), mxu_disk_updated_bytes)
+                self.assertEqual(opt_path.read_bytes(), opt_disk_orig_bytes)
+            finally:
+                config_manager.config.tools = orig_tools
+                config_manager.config.processes = orig_processes
+
 
 

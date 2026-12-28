@@ -41,29 +41,31 @@ export function OpticalSegmentedControl<T extends string>({
   }, []);
 
   return (
-    <div
-      ref={groupRef}
-      role="radiogroup"
-      aria-label={ariaLabel}
-      className={`optical-seg-group ${className}`.trim()}
-    >
-      <span className="optical-seg-indicator" aria-hidden="true" />
-      {options.map((opt) => {
-        const active = opt.value === value;
-        return (
-          <button
-            key={opt.value}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            tabIndex={active ? 0 : -1}
-            onClick={() => onChange(opt.value)}
-            className={`optical-seg-tab px-2.5 py-1 text-xs font-medium whitespace-nowrap cursor-pointer ${tabClassName}`.trim()}
-          >
-            {opt.label}
-          </button>
-        );
-      })}
+    <div className="optical-seg-scroll">
+      <div
+        ref={groupRef}
+        role="radiogroup"
+        aria-label={ariaLabel}
+        className={`optical-seg-group ${className}`.trim()}
+      >
+        <span className="optical-seg-indicator" aria-hidden="true" />
+        {options.map((opt) => {
+          const active = opt.value === value;
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              tabIndex={active ? 0 : -1}
+              onClick={() => onChange(opt.value)}
+              className={`optical-seg-tab px-2.5 py-1 text-xs font-medium whitespace-nowrap cursor-pointer ${tabClassName}`.trim()}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

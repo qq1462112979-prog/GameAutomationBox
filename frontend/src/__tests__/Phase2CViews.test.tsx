@@ -6,10 +6,15 @@ import type {
   AdapterSummaryItem,
   AppStatePayload,
   GlobalPresetSettings,
+  ProcessConfig,
   RemoteInfoResponse,
   SelfUpdateStatus,
-  ToolConfig,
+  ToolEntry,
 } from "../api/types.js";
+import {
+  createEmptyProcess,
+  createEmptyToolEntry,
+} from "../components/tools/toolsConstants.js";
 import { ConfirmProvider, ToastProvider } from "../components/overlay/index.js";
 import { AdapterCenterTab } from "../components/settings/AdapterCenterTab.js";
 import { GeneralSettingsTab } from "../components/settings/GeneralSettingsTab.js";
@@ -43,6 +48,8 @@ const apiMock = vi.hoisted(() => {
     apiFetch: vi.fn(),
     takeoverToolWeb: vi.fn(),
     stopToolWebService: vi.fn(),
+    takeoverProcessWeb: vi.fn(),
+    stopProcessWebService: vi.fn(),
     applySelfUpdate: vi.fn(),
     checkSelfUpdate: vi.fn(),
     exitApp: vi.fn(),
@@ -100,6 +107,8 @@ vi.mock("../api/client.js", async (importOriginal) => {
     apiFetch: apiMock.apiFetch,
     takeoverToolWeb: apiMock.takeoverToolWeb,
     stopToolWebService: apiMock.stopToolWebService,
+    takeoverProcessWeb: apiMock.takeoverProcessWeb,
+    stopProcessWebService: apiMock.stopProcessWebService,
     applySelfUpdate: apiMock.applySelfUpdate,
     checkSelfUpdate: apiMock.checkSelfUpdate,
     exitApp: apiMock.exitApp,
@@ -193,7 +202,7 @@ function getToastRegion(): HTMLElement {
   return screen.getByRole("region", { name: "系统通知" });
 }
 
-function makeTool(overrides: Partial<ToolConfig> = {}): ToolConfig {
+function makeTool(overrides: Record<string, unknown> = {}): any {
   return {
     id: "t1",
     name: "测试脚本",
@@ -204,19 +213,60 @@ function makeTool(overrides: Partial<ToolConfig> = {}): ToolConfig {
   };
 }
 
+function splitLegacyTools(raws: any[]): {
+  tools: ToolEntry[];
+  processes: ProcessConfig[];
+} {
+  const tools: ToolEntry[] = [];
+  const processes: ProcessConfig[] = [];
+  for (const raw of raws) {
+    const toolId = `tool_${raw.id}`;
+    const baseTool = createEmptyToolEntry(raw.game_id ?? "", "");
+    tools.push({
+      ...baseTool,
+      ...raw,
+      id: toolId,
+      name: raw.name ?? toolId,
+      game_id: raw.game_id ?? "",
+      adapter_id: raw.adapter_id ?? "generic",
+      root_dir: raw.root_dir ?? "",
+      cli_exec_path: raw.cli_exec_path ?? "",
+      gui_exec_path: raw.gui_exec_path ?? "",
+      web_ui_url: raw.web_ui_url ?? "",
+      require_admin: Boolean(raw.require_admin),
+      update: raw.update ?? baseTool.update,
+      notes: raw.notes ?? "",
+    });
+    const baseProc = createEmptyProcess(toolId, raw.name ?? "流程");
+    processes.push({
+      ...baseProc,
+      ...raw,
+      id: raw.id,
+      tool_id: toolId,
+      name: raw.name ?? baseProc.name,
+      cli_args: raw.cli_args ?? "",
+      gui_args: raw.gui_args ?? "",
+      execution_mode_override: raw.execution_mode_override ?? "",
+      watchdog: raw.watchdog ?? baseProc.watchdog,
+    });
+  }
+  return { tools, processes };
+}
+
 interface StateOptions {
-  tools?: ToolConfig[];
+  tools?: any[];
+  processes?: ProcessConfig[];
   runningTools?: AppStatePayload["running_tools"];
   settings?: GlobalPresetSettings;
 }
 
 function makeState(options: StateOptions = {}): AppStatePayload {
+  const split = splitLegacyTools(options.tools ?? []);
   return {
     config: {
       games: [{ id: "g1", name: "测试游戏", platform: "pc" }],
-      tools: (options.tools ?? []) as unknown as NonNullable<
-        AppStatePayload["config"]["tools"]
-      >,
+      tools: split.tools,
+      processes: options.processes ?? split.processes,
       queues: [],
       schedules: [],
       remote: { enabled: false },
@@ -369,6 +419,10 @@ beforeEach(() => {
     success: true,
     message: "已停止 Web 服务",
   });
+  apiMock.stopProcessWebService.mockResolvedValue({
+    success: true,
+    message: "已停止 Web 服务",
+  });
 
   apiMock.fetchSelfUpdateStatus.mockResolvedValue(makeSelfUpdateStatus());
   apiMock.getTrayStatus.mockResolvedValue({
@@ -507,7 +561,7 @@ describe("WebuiView", () => {
       "aria-selected",
       "true",
     );
-    expect(screen.getByText("选择要接管的 WebUI 脚本")).toBeInTheDocument();
+    expect(screen.getByText("选择要接管的 WebUI 工具")).toBeInTheDocument();
     expect(screen.getByText("WebUI 脚本")).toBeInTheDocument();
     expect(screen.queryByText("普通脚本")).not.toBeInTheDocument();
     expect(screen.queryByText("显示全部脚本")).not.toBeInTheDocument();
@@ -516,6 +570,46 @@ describe("WebuiView", () => {
     expect(
       screen.queryByRole("button", { name: "接管 / 启动 WebUI" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("deduplicates multiple processes under the same ToolEntry into a single WebUI card", () => {
+    const tool: ToolEntry = {
+      ...createEmptyToolEntry("g1"),
+      id: "tool_maa",
+      name: "MaaFgo",
+      web_ui_url: "http://127.0.0.1:12701",
+    };
+    const p1: ProcessConfig = { ...createEmptyProcess(tool.id), id: "proc_1", name: "日常" };
+    const p2: ProcessConfig = { ...createEmptyProcess(tool.id), id: "proc_2", name: "活动" };
+    const p3: ProcessConfig = { ...createEmptyProcess(tool.id), id: "proc_3", name: "抽卡" };
+    applyAppStateConfig({
+      config: {
+        games: [{ id: "g1", name: "FGO", platform: "emulator" }],
+        tools: [tool],
+        processes: [p1, p2, p3],
+        queues: [],
+        schedules: [],
+        remote: { enabled: false },
+        settings: { close_to_tray_behavior: "ask" },
+      },
+      adapters: {},
+      running_tools: {},
+      queue_state: { running: false },
+      schedule_states: {},
+      shutdown_remaining_seconds: 0,
+      history: [],
+      anomalies: [],
+      logs: [],
+      tray_status: { supported: false, active: false },
+    });
+
+    renderWithProviders(<WebuiView />);
+
+    expect(screen.getByText("共 1 个")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "拉起并接管" })).toHaveLength(1);
+    expect(screen.getByText("MaaFgo")).toBeInTheDocument();
+    expect(screen.getByText("FGO")).toBeInTheDocument();
+    expect(screen.getByText("http://127.0.0.1:12701")).toBeInTheDocument();
   });
 
   it("takes over a WebUI-capable tool and renders an iframe in browser mode", async () => {
@@ -565,7 +659,7 @@ describe("WebuiView", () => {
     fireEvent.click(takeoverButton);
 
     await waitFor(() => {
-      expect(apiMock.takeoverToolWeb).toHaveBeenCalledWith("t-web", true);
+      expect(apiMock.takeoverToolWeb).toHaveBeenCalledWith("tool_t-web", true);
     });
 
     const iframe = await screen.findByTitle("WebUI 脚本");
@@ -605,7 +699,7 @@ describe("WebuiView", () => {
     fireEvent.click(stopButton);
 
     await waitFor(() => {
-      expect(apiMock.stopToolWebService).toHaveBeenCalledWith("t-web");
+      expect(apiMock.stopToolWebService).toHaveBeenCalledWith("tool_t-web");
     });
     await waitFor(() => {
       expect(getToastRegion()).toHaveTextContent("已停止 Web 服务");
@@ -807,7 +901,7 @@ describe("GeneralSettingsTab", () => {
     expect(startMinimized).toHaveAttribute("aria-checked", "true");
 
     const autoStart = screen.getByRole("switch", {
-      name: "开机自启动 GAB (计划任务)",
+      name: "开机自启动 GAB",
     });
     expect(autoStart).toHaveAttribute("aria-checked", "false");
     fireEvent.click(autoStart);
@@ -927,10 +1021,10 @@ describe("RemotePortalTab", () => {
     fireEvent.change(screen.getByLabelText("访问 PIN 码"), {
       target: { value: "654321" },
     });
-    fireEvent.change(screen.getByLabelText("令牌有效期（小时）"), {
+    fireEvent.change(screen.getByLabelText("令牌有效期"), {
       target: { value: "24" },
     });
-    fireEvent.change(screen.getByLabelText("自定义远程地址（选填）"), {
+    fireEvent.change(screen.getByLabelText("自定义远程地址"), {
       target: { value: "https://gab.example.com" },
     });
 
@@ -956,7 +1050,7 @@ describe("RemotePortalTab", () => {
       await screen.findByText("监听配置已变更，当前后端仍在旧地址监听"),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "随机生成 6 位 PIN" }));
+    fireEvent.click(screen.getByRole("button", { name: "随机生成" }));
 
     await waitFor(() => {
       expect(apiMock.generateRemotePin).toHaveBeenCalledTimes(1);
@@ -967,6 +1061,41 @@ describe("RemotePortalTab", () => {
     await waitFor(() => {
       expect(getToastRegion()).toHaveTextContent("已生成新的 6 位 PIN 码");
     });
+  });
+
+  it("allows char-by-char PIN typing without rollback and omits stale unsaved badge", async () => {
+    apiMock.getRemoteInfo.mockResolvedValue(
+      makeRemoteInfo({ pin_code: "123456" }),
+    );
+    apiMock.saveRemoteConfig.mockResolvedValue(
+      makeRemoteInfo({ pin_code: "889900" }),
+    );
+
+    renderWithProviders(<RemotePortalTab />);
+
+    const pinInput = await screen.findByLabelText("访问 PIN 码");
+    await waitFor(() => expect(pinInput).toHaveValue("123456"));
+
+    // Typing a short partial PIN keeps user input intact instead of rolling back.
+    fireEvent.change(pinInput, { target: { value: "88" } });
+    expect(pinInput).toHaveValue("88");
+    expect(screen.queryByText("有未保存修改")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/访问 PIN 码需 4–16 位字符/),
+    ).toBeInTheDocument();
+    expect(apiMock.saveRemoteConfig).not.toHaveBeenCalled();
+
+    // Completing to a valid PIN auto-saves cleanly.
+    fireEvent.change(pinInput, { target: { value: "889900" } });
+    expect(pinInput).toHaveValue("889900");
+    await waitFor(
+      () => {
+        expect(apiMock.saveRemoteConfig).toHaveBeenCalledWith(
+          expect.objectContaining({ pin_code: "889900" }),
+        );
+      },
+      { timeout: 1500 },
+    );
   });
 
   it("generates a pairing QR image with an encoded SVG data URL", async () => {

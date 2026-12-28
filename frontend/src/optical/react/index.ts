@@ -1,11 +1,28 @@
 export { OpticalProvider, type OpticalProviderProps, type OpticalContextValue } from './OpticalProvider.js';
+export {
+  OpticalAnchorNav,
+  type OpticalAnchorNavProps,
+  type OpticalAnchorNavItem,
+} from './OpticalAnchorNav.js';
 export { OpticalCollapse, type OpticalCollapseProps } from './OpticalCollapse.js';
 export {
   OpticalCollapsibleCard,
   type OpticalCollapsibleCardProps,
   type OpticalCollapsibleSurface,
 } from './OpticalCollapsibleCard.js';
+export {
+  OpticalPopover,
+  type OpticalPopoverProps,
+  type OpticalPopoverAlign,
+  type OpticalPopoverPlacement,
+  type OpticalPopoverSplit,
+  type OpticalPopoverRect,
+} from './OpticalPopover.js';
 export { OpticalScrollArea, type OpticalScrollAreaProps } from './OpticalScrollArea.js';
+export {
+  OpticalScrollEdgeFade,
+  type OpticalScrollEdgeFadeProps,
+} from './OpticalScrollEdgeFade.js';
 export {
   OpticalSegmentedControl,
   type OpticalSegmentedControlProps,

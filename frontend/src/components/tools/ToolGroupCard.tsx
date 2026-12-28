@@ -11,7 +11,6 @@ import {
   Download,
   Globe,
   Monitor,
-  Pencil,
   Play,
   Plus,
   RefreshCw,
@@ -20,16 +19,17 @@ import {
   Trash2,
 } from "lucide-react";
 import {
-  launchToolGui,
-  runTool,
-  stopToolTask,
-  stopToolWebService,
+  launchProcessGui,
+  runProcess,
+  stopProcess,
+  stopProcessWebService,
 } from "../../api/client.js";
 import type {
   AdapterSummaryItem,
   GameEntry,
+  ResolvedProcess,
   RunningToolSnapshot,
-  ToolConfig,
+  ToolEntry,
 } from "../../api/types.js";
 import type { ToolUpdateProgressState } from "../../hooks/useToolUpdateRunner.js";
 import { ToolAvatar } from "../../lib/icons.js";
@@ -46,7 +46,12 @@ import {
 import { useToast } from "../overlay/index.js";
 import { describeError } from "../ui/FormPrimitives.js";
 import { GabBadge, GabButton, GabCollapsible } from "../ui/index.js";
-import { formatVersionLabel, normalizeDirPath } from "./toolsConstants.js";
+import {
+  formatVersionDisplay,
+  formatVersionLabel,
+  isNewerVersion,
+  normalizeDirPath,
+} from "./toolsConstants.js";
 
 export type AdapterSummary = AdapterSummaryItem;
 
@@ -58,37 +63,33 @@ export interface ProcessHeroOriginRect {
 }
 
 export interface ToolGroupCardProps {
-  groupKey: string;
-  displayName: string;
-  representativeTool: ToolConfig;
-  processes: ToolConfig[];
+  groupKey?: string;
+  tool: ToolEntry;
+  processes: ResolvedProcess[];
   game: GameEntry | null;
   adapter?: AdapterSummary | null;
   runningTools: Record<string, RunningToolSnapshot>;
-  allTools: ToolConfig[];
-  isInToolsDir: boolean;
+  allProcesses?: ResolvedProcess[];
+  isInToolsDir?: boolean;
   defaultExpanded?: boolean;
   collapseAllSignal?: { expanded: boolean; seq: number } | null;
   onSelectProcess: (
-    toolId: string,
+    processId: string,
     originRect?: ProcessHeroOriginRect | null
   ) => void;
-  onOpenToolSettings: (
-    representativeTool: ToolConfig,
-    siblingCount: number
-  ) => void;
-  onCreateProcess: (representativeTool: ToolConfig) => void;
-  onCloneProcess: (tool: ToolConfig) => void;
-  onDeleteProcess: (tool: ToolConfig) => void;
+  onOpenToolSettings: (tool: ToolEntry, processCount: number) => void;
+  onCreateProcess: (tool: ToolEntry) => void;
+  onCloneProcess: (process: ResolvedProcess) => void;
+  onDeleteProcess: (process: ResolvedProcess) => void;
   onDeleteToolGroup: (
-    representativeTool: ToolConfig,
+    tool: ToolEntry,
     displayName: string,
     processCount: number
   ) => void;
-  onOpenWebui?: (toolId: string) => void;
+  onOpenWebui?: (processId: string) => void;
   onOpenAdapterEditor?: (adapterId: string) => void;
-  onCheckToolUpdate: (representativeTool: ToolConfig) => Promise<void>;
-  onExecuteToolUpdate: (representativeTool: ToolConfig) => Promise<void>;
+  onCheckToolUpdate: (tool: ToolEntry) => Promise<void>;
+  onExecuteToolUpdate: (tool: ToolEntry) => Promise<void>;
   checkingUpdate?: boolean;
   updatingTool?: boolean;
   updateProgress?: ToolUpdateProgressState | null;
@@ -96,7 +97,7 @@ export interface ToolGroupCardProps {
 
 interface RunningEntry {
   key: string;
-  toolId: string;
+  processId: string;
   snapshot: RunningToolSnapshot;
 }
 
@@ -111,13 +112,12 @@ function useOptionalContextMenu(): ContextMenuContextValue | null {
 }
 
 function resolveExecutionMode(
-  tool: ToolConfig,
+  proc: ResolvedProcess,
   adapter?: AdapterSummary | null
 ): string {
   return (
-    tool.execution_mode_override ||
-    tool.effective_execution_mode ||
-    tool.execution_mode ||
+    proc.execution_mode_override ||
+    proc.effective_execution_mode ||
     adapter?.execution_mode ||
     ""
   )
@@ -128,60 +128,52 @@ function resolveExecutionMode(
 function formatExecutionMode(mode: string): string {
   if (mode === "cli" || mode === "") return "CLI";
   if (mode === "config_driven") return "配置驱动";
-  if (mode === "gui_observe") return "GUI 观察";
+  if (mode === "gui_observe") return "GUI 观测";
   if (mode === "auto") return "自动";
   return mode;
 }
 
 function findRunningEntry(
   entries: readonly RunningEntry[],
-  toolId: string
+  processId: string
 ): RunningEntry | null {
   for (const entry of entries) {
-    if (entry.key === toolId || entry.toolId === toolId) return entry;
+    if (entry.key === processId || entry.processId === processId) return entry;
   }
   return null;
 }
 
 function findSiblingRunningName(
-  proc: ToolConfig,
+  proc: ResolvedProcess,
   entries: readonly RunningEntry[],
-  toolById: ReadonlyMap<string, ToolConfig>
+  processById: ReadonlyMap<string, ResolvedProcess>
 ): string | null {
   const ownDir = normalizeDirPath(proc.root_dir);
   if (!ownDir) return null;
   for (const entry of entries) {
-    if (entry.key === proc.id || entry.toolId === proc.id) continue;
+    if (entry.key === proc.id || entry.processId === proc.id) continue;
     const snapshot = entry.snapshot;
     if (String(snapshot.run_kind ?? "").toLowerCase() === "service") continue;
-    const otherTool = toolById.get(entry.key) ?? toolById.get(entry.toolId);
-    const otherDir = normalizeDirPath(otherTool?.root_dir ?? "");
+    const other = processById.get(entry.key) ?? processById.get(entry.processId);
+    const otherDir = normalizeDirPath(other?.root_dir ?? "");
     if (!otherDir || otherDir !== ownDir) continue;
-    return (
-      snapshot.tool_name || otherTool?.name || entry.toolId || "同目录流程"
-    );
+    return snapshot.tool_name || other?.name || other?.tool_name || entry.processId;
   }
   return null;
 }
 
 /**
- * Tool-tier card (Games -> Tools -> Processes):
- * - Header displays tool metadata (adapter, location, version, process count)
- *   plus update, +New Process, Tool Settings, native GUI launch (`args=""`),
- *   and Delete Tool Group action (button + right-click `ContextMenu`).
- * - Expandable process rows with Run/Stop, WebUI Open + Stop Web Service
- *   (`stopToolWebService` when `run_kind === "service"`), Configure, Clone, Delete.
+ * Tool-tier card (ToolEntry -> child ProcessConfig rows).
+ * Supports 0-process tools with a lightweight inline empty state.
  */
 export function ToolGroupCard({
   groupKey,
-  displayName,
-  representativeTool,
+  tool,
   processes,
   game,
   adapter,
   runningTools,
-  allTools,
-  defaultExpanded = true,
+  allProcesses = [],
   collapseAllSignal,
   onSelectProcess,
   onOpenToolSettings,
@@ -200,21 +192,13 @@ export function ToolGroupCard({
   const toast = useToast();
   const contextMenu = useOptionalContextMenu();
   const iconRevision = useConfigSelector(
-    (s) =>
-      s.toolIconRevisions[representativeTool.id] ?? s.globalToolIconRevision
+    (s) => s.toolIconRevisions[tool.id] ?? s.globalToolIconRevision
   );
 
-  const [expanded, setExpanded] = useState(defaultExpanded);
+  const [expanded, setExpanded] = useState(true);
   const lastCollapseSeqRef = useRef(collapseAllSignal?.seq ?? 0);
-  const prevGroupKeyRef = useRef(groupKey);
   const [busyIds, setBusyIds] = useState<Record<string, boolean>>({});
   const [launchingGui, setLaunchingGui] = useState(false);
-
-  useEffect(() => {
-    if (prevGroupKeyRef.current === groupKey) return;
-    prevGroupKeyRef.current = groupKey;
-    setExpanded(defaultExpanded);
-  }, [groupKey, defaultExpanded]);
 
   useEffect(() => {
     if (!collapseAllSignal) return;
@@ -223,25 +207,20 @@ export function ToolGroupCard({
     setExpanded(collapseAllSignal.expanded);
   }, [collapseAllSignal]);
 
-  const toolName = (
-    displayName ||
-    representativeTool.name ||
-    representativeTool.id ||
-    "未命名工具"
-  ).trim();
-
+  const toolName = (tool.name || tool.id || "未命名工具").trim();
   const adapterId =
-    (adapter?.adapter_id || representativeTool.adapter_id || "generic").trim() ||
-    "generic";
+    (adapter?.adapter_id || tool.adapter_id || "generic").trim() || "generic";
   const adapterName = (adapter?.name || "").trim() || adapterId;
+  const rootDirBound = Boolean((tool.root_dir ?? "").trim());
 
-  const rootDirBound = Boolean((representativeTool.root_dir ?? "").trim());
-
-  const updateInfo = representativeTool.update ?? {};
-  const localVersion = formatVersionLabel(updateInfo.current_version);
+  const updateInfo = tool.update ?? {};
+  const localVersion = formatVersionDisplay(updateInfo.current_version);
   const latestVersion = formatVersionLabel(updateInfo.latest_version);
-  const hasUpdate = Boolean(latestVersion && localVersion !== latestVersion);
-  const localVersionText = localVersion || "未检测";
+  const hasUpdate = isNewerVersion(
+    updateInfo.current_version,
+    updateInfo.latest_version
+  );
+  const localVersionText = localVersion || "未知";
 
   const updateActive = updatingTool || updateProgress?.active === true;
   const updatePercent = updateProgress ? Math.round(updateProgress.percent) : 0;
@@ -252,50 +231,52 @@ export function ToolGroupCard({
       if (!snapshot) continue;
       entries.push({
         key,
-        toolId: snapshot.tool_id || key,
+        processId: snapshot.tool_id || key,
         snapshot,
       });
     }
     return entries;
   }, [runningTools]);
 
-  const toolById = useMemo(() => {
-    const map = new Map<string, ToolConfig>();
-    for (const item of allTools ?? []) map.set(item.id, item);
-    for (const item of processes ?? []) map.set(item.id, item);
+  const processById = useMemo(() => {
+    const map = new Map<string, ResolvedProcess>();
+    for (const item of allProcesses) map.set(item.id, item);
+    for (const item of processes) map.set(item.id, item);
     return map;
-  }, [allTools, processes]);
+  }, [allProcesses, processes]);
 
-  const setToolBusy = useCallback((toolId: string, busy: boolean) => {
+  const setProcessBusy = useCallback((processId: string, busy: boolean) => {
     setBusyIds((prev) => {
       if (busy) {
-        if (prev[toolId]) return prev;
-        return { ...prev, [toolId]: true };
+        if (prev[processId]) return prev;
+        return { ...prev, [processId]: true };
       }
-      if (!prev[toolId]) return prev;
+      if (!prev[processId]) return prev;
       const next = { ...prev };
-      delete next[toolId];
+      delete next[processId];
       return next;
     });
   }, []);
 
   const openWebui = useCallback(
-    (toolId: string) => {
+    (processId: string) => {
       if (onOpenWebui) {
-        onOpenWebui(toolId);
+        onOpenWebui(processId);
       } else {
-        openWebuiForTool(toolId);
+        openWebuiForTool(processId);
       }
     },
     [onOpenWebui]
   );
 
+  const launchTargetProcess = processes[0] ?? null;
+
   const handleLaunchGui = useCallback(async () => {
-    if (launchingGui) return;
+    if (launchingGui || !launchTargetProcess) return;
     setLaunchingGui(true);
     try {
-      // AGENTS.md §2: client launch must invoke the native entry with NO extra args (args="").
-      const response = await launchToolGui(representativeTool.id);
+      // Client launch invokes the native entry with NO extra args (args="").
+      const response = await launchProcessGui(launchTargetProcess.id);
       if (response.success === false || response.error) {
         toast.push({
           tone: "error",
@@ -320,15 +301,15 @@ export function ToolGroupCard({
     } finally {
       setLaunchingGui(false);
     }
-  }, [launchingGui, representativeTool.id, toast, toolName]);
+  }, [launchTargetProcess, launchingGui, toast, toolName]);
 
   const handleRunProcess = useCallback(
-    async (proc: ToolConfig) => {
+    async (proc: ResolvedProcess) => {
       const procName = (proc.name || proc.id || "未命名流程").trim();
       if (busyIds[proc.id]) return;
-      setToolBusy(proc.id, true);
+      setProcessBusy(proc.id, true);
       try {
-        const response = await runTool(proc.id, {
+        const response = await runProcess(proc.id, {
           override_args: "",
           use_gui: false,
           force_override_args: false,
@@ -343,7 +324,7 @@ export function ToolGroupCard({
         }
         toast.push({
           tone: "success",
-          title: "已启动流程",
+          title: "流程已启动",
           description: response.message || `已启动「${procName}」`,
         });
         await configStore.refreshConfig({ force: true });
@@ -354,19 +335,19 @@ export function ToolGroupCard({
           description: describeError(err, "无法启动流程"),
         });
       } finally {
-        setToolBusy(proc.id, false);
+        setProcessBusy(proc.id, false);
       }
     },
-    [busyIds, setToolBusy, toast]
+    [busyIds, setProcessBusy, toast]
   );
 
   const handleStopProcess = useCallback(
-    async (proc: ToolConfig) => {
+    async (proc: ResolvedProcess) => {
       const procName = (proc.name || proc.id || "未命名流程").trim();
       if (busyIds[proc.id]) return;
-      setToolBusy(proc.id, true);
+      setProcessBusy(proc.id, true);
       try {
-        const response = await stopToolTask(proc.id);
+        const response = await stopProcess(proc.id);
         if (response.success === false || response.error) {
           toast.push({
             tone: "error",
@@ -377,8 +358,8 @@ export function ToolGroupCard({
         }
         toast.push({
           tone: "success",
-          title: "已请求停止流程",
-          description: response.message || `正在停止「${procName}」`,
+          title: "流程已停止",
+          description: response.message || `已停止「${procName}」`,
         });
         await configStore.refreshConfig({ force: true });
       } catch (err: unknown) {
@@ -388,19 +369,19 @@ export function ToolGroupCard({
           description: describeError(err, "无法停止流程"),
         });
       } finally {
-        setToolBusy(proc.id, false);
+        setProcessBusy(proc.id, false);
       }
     },
-    [busyIds, setToolBusy, toast]
+    [busyIds, setProcessBusy, toast]
   );
 
   const handleStopWebService = useCallback(
-    async (proc: ToolConfig) => {
+    async (proc: ResolvedProcess) => {
       const procName = (proc.name || proc.id || "未命名流程").trim();
       if (busyIds[proc.id]) return;
-      setToolBusy(proc.id, true);
+      setProcessBusy(proc.id, true);
       try {
-        const response = await stopToolWebService(proc.id);
+        const response = await stopProcessWebService(proc.id);
         if (response.success === false || response.error) {
           toast.push({
             tone: "error",
@@ -423,25 +404,21 @@ export function ToolGroupCard({
           description: describeError(err, "无法停止 Web 服务"),
         });
       } finally {
-        setToolBusy(proc.id, false);
+        setProcessBusy(proc.id, false);
       }
     },
-    [busyIds, setToolBusy, toast]
+    [busyIds, setProcessBusy, toast]
   );
 
   const handleCheckUpdate = useCallback(() => {
     if (checkingUpdate || updateActive) return;
-    void Promise.resolve(onCheckToolUpdate(representativeTool)).catch(
-      () => undefined
-    );
-  }, [checkingUpdate, onCheckToolUpdate, representativeTool, updateActive]);
+    void Promise.resolve(onCheckToolUpdate(tool)).catch(() => undefined);
+  }, [checkingUpdate, onCheckToolUpdate, tool, updateActive]);
 
   const handleExecuteUpdate = useCallback(() => {
     if (checkingUpdate || updateActive) return;
-    void Promise.resolve(onExecuteToolUpdate(representativeTool)).catch(
-      () => undefined
-    );
-  }, [checkingUpdate, onExecuteToolUpdate, representativeTool, updateActive]);
+    void Promise.resolve(onExecuteToolUpdate(tool)).catch(() => undefined);
+  }, [checkingUpdate, onExecuteToolUpdate, tool, updateActive]);
 
   const handleGroupContextMenu = useCallback(
     (event: ReactMouseEvent<HTMLElement>) => {
@@ -451,22 +428,21 @@ export function ToolGroupCard({
       const items: ContextMenuItem[] = [
         {
           id: "tool-group-new-process",
-          label: "新建流程",
+          label: "添加流程",
           icon: <Plus className={MENU_ICON_CLASS} aria-hidden="true" />,
-          onSelect: () => onCreateProcess(representativeTool),
+          onSelect: () => onCreateProcess(tool),
         },
         {
           id: "tool-group-settings",
           label: "工具设置",
           icon: <Settings2 className={MENU_ICON_CLASS} aria-hidden="true" />,
-          onSelect: () =>
-            onOpenToolSettings(representativeTool, processes.length),
+          onSelect: () => onOpenToolSettings(tool, processes.length),
         },
         {
           id: "tool-group-launch-gui",
           label: "无参启动原版 GUI",
           icon: <Monitor className={MENU_ICON_CLASS} aria-hidden="true" />,
-          disabled: launchingGui,
+          disabled: launchingGui || !launchTargetProcess,
           onSelect: () => void handleLaunchGui(),
         },
         {
@@ -480,17 +456,16 @@ export function ToolGroupCard({
         { id: "tool-group-divider", type: "divider" },
         {
           id: "tool-group-delete",
-          label: "删除工具组",
+          label: "删除工具",
           icon: <Trash2 className={MENU_ICON_CLASS} aria-hidden="true" />,
           danger: true,
           disabled: updateActive,
-          onSelect: () =>
-            onDeleteToolGroup(representativeTool, toolName, processes.length),
+          onSelect: () => onDeleteToolGroup(tool, toolName, processes.length),
         },
       ];
       contextMenu.openMenu(event, items, {
         key: "tool-group",
-        targetId: representativeTool.id,
+        targetId: tool.id,
         title: toolName,
         subtitle: `${adapterId} · ${processes.length} 个流程`,
       });
@@ -505,11 +480,12 @@ export function ToolGroupCard({
       hasUpdate,
       latestVersion,
       launchingGui,
+      launchTargetProcess,
       onCreateProcess,
       onDeleteToolGroup,
       onOpenToolSettings,
       processes.length,
-      representativeTool,
+      tool,
       toolName,
       updateActive,
     ]
@@ -518,7 +494,7 @@ export function ToolGroupCard({
   const handleProcessContextMenu = useCallback(
     (
       event: ReactMouseEvent<HTMLElement>,
-      proc: ToolConfig,
+      proc: ResolvedProcess,
       isRunning: boolean,
       isService: boolean,
       siblingMutexActive: boolean
@@ -706,9 +682,9 @@ export function ToolGroupCard({
         size="sm"
         variant="ghost"
         iconOnly
-        onClick={() => onCreateProcess(representativeTool)}
-        title="新建流程"
-        aria-label="新建流程"
+        onClick={() => onCreateProcess(tool)}
+        title="添加流程"
+        aria-label="添加流程"
       >
         <Plus className="h-3.5 w-3.5" aria-hidden="true" />
       </GabButton>
@@ -717,7 +693,7 @@ export function ToolGroupCard({
         size="sm"
         variant="ghost"
         iconOnly
-        onClick={() => onOpenToolSettings(representativeTool, processes.length)}
+        onClick={() => onOpenToolSettings(tool, processes.length)}
         title="工具设置"
         aria-label="工具设置"
       >
@@ -729,9 +705,13 @@ export function ToolGroupCard({
         variant="ghost"
         iconOnly
         onClick={() => void handleLaunchGui()}
-        disabled={launchingGui}
+        disabled={launchingGui || !launchTargetProcess}
         aria-busy={launchingGui || undefined}
-        title="无参启动原版 GUI 客户端"
+        title={
+          launchTargetProcess
+            ? "无参启动原版 GUI 客户端"
+            : "请先添加流程后再启动客户端"
+        }
         aria-label="原版 GUI"
       >
         {launchingGui ? (
@@ -745,12 +725,10 @@ export function ToolGroupCard({
         size="sm"
         variant="ghost"
         iconOnly
-        onClick={() =>
-          onDeleteToolGroup(representativeTool, toolName, processes.length)
-        }
+        onClick={() => onDeleteToolGroup(tool, toolName, processes.length)}
         disabled={updateActive}
-        title="删除工具组"
-        aria-label={`删除工具组 ${toolName}`}
+        title="删除工具"
+        aria-label={`删除工具 ${toolName}`}
         className="hover:text-status-danger"
       >
         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -765,7 +743,7 @@ export function ToolGroupCard({
 
   const heroAnchorRef = useRef<HTMLSpanElement | null>(null);
   const selectProcessWithAnchor = useCallback(
-    (toolId: string) => {
+    (processId: string) => {
       const rect = heroAnchorRef.current?.getBoundingClientRect();
       const origin: ProcessHeroOriginRect | null =
         rect && rect.width > 0 && rect.height > 0
@@ -776,7 +754,7 @@ export function ToolGroupCard({
               height: rect.height,
             }
           : null;
-      onSelectProcess(toolId, origin);
+      onSelectProcess(processId, origin);
     },
     [onSelectProcess]
   );
@@ -784,7 +762,8 @@ export function ToolGroupCard({
   return (
     <article
       className="relative min-w-0"
-      data-tool-group={groupKey}
+      data-tool-group={groupKey ?? tool.id}
+      data-tool-id={tool.id}
       aria-label={`工具 ${toolName}${game?.name ? ` · ${game.name}` : ""}`}
       onContextMenu={handleGroupContextMenu}
     >
@@ -798,11 +777,7 @@ export function ToolGroupCard({
             ref={heroAnchorRef}
             className="flex min-w-0 items-center gap-2"
           >
-            <ToolAvatar
-              tool={representativeTool}
-              size={28}
-              revision={iconRevision}
-            />
+            <ToolAvatar tool={tool} size={28} revision={iconRevision} />
             <span className="truncate">{toolName}</span>
           </span>
         }
@@ -813,9 +788,19 @@ export function ToolGroupCard({
       >
         <div className="pb-1">
           {processes.length === 0 ? (
-            <p className="gab-panel gab-type-meta px-3.5 py-4 text-ink-muted">
-              暂无流程，点击「+ 新建流程」创建第一个流程。
-            </p>
+            <div className="gab-panel flex flex-wrap items-center justify-between gap-2 rounded-opt-lg px-3.5 py-3">
+              <p className="gab-type-meta text-ink-muted">
+                暂无流程预设，添加流程开始编排
+              </p>
+              <GabButton
+                size="sm"
+                variant="tonal"
+                onClick={() => onCreateProcess(tool)}
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                添加流程
+              </GabButton>
+            </div>
           ) : (
             <div className="flex flex-col gap-2">
               {processes.map((proc) => {
@@ -845,7 +830,7 @@ export function ToolGroupCard({
                 const siblingRunningName = findSiblingRunningName(
                   proc,
                   runningEntries,
-                  toolById
+                  processById
                 );
                 const siblingMutexActive = Boolean(siblingRunningName);
                 const busy = Boolean(busyIds[proc.id]);
@@ -873,9 +858,7 @@ export function ToolGroupCard({
                   proc.process_policy_override ?? ""
                 ).trim();
                 const windowOverride = proc.window_control_override != null;
-                const hasWebUrl =
-                  Boolean((proc.web_ui_url ?? "").trim()) ||
-                  Boolean((representativeTool.web_ui_url ?? "").trim());
+                const hasWebUrl = Boolean((proc.web_ui_url ?? "").trim());
                 const showWebButton =
                   isRunning &&
                   (hasWebUrl || adapter?.web_enabled === true || isService);
@@ -892,6 +875,7 @@ export function ToolGroupCard({
                     key={proc.id}
                     role="button"
                     tabIndex={0}
+                    data-process-id={proc.id}
                     onClick={() => selectProcessWithAnchor(proc.id)}
                     onContextMenu={(event) =>
                       handleProcessContextMenu(
@@ -1026,7 +1010,7 @@ export function ToolGroupCard({
                         title="配置流程"
                         aria-label="配置"
                       >
-                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </GabButton>
 
                       <GabButton

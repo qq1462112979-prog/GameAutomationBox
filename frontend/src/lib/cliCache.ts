@@ -43,6 +43,7 @@ export interface ToolConfigLike {
   use_gui_mode?: boolean;
   takeover_mode?: string;
   execution_mode_override?: string;
+  effective_execution_mode?: string;
 }
 
 const memoryBucket: CliCacheBucket = {};
@@ -227,16 +228,19 @@ function normalizePreset(preset: CliInspectPreset): CliInspectPreset {
 function normalizeOption(option: CliInspectOption): CliInspectOption | null {
   const flag = String(option.flag || option.long || option.short || "").trim();
   if (!flag) return null;
+  const label = typeof option.label === "string" ? option.label.trim() : "";
   return {
     kind: option.kind || "option",
     flag,
     short: option.short || "",
     long: option.long || "",
+    ...(label ? { label } : {}),
     takes_value: Boolean(option.takes_value),
     value_hint: option.value_hint || "",
     display: option.display || flag,
     desc: option.desc || "",
     recommended: Boolean(option.recommended),
+    ...(option.default !== undefined ? { default: option.default } : {}),
     source: option.source || "",
   };
 }
@@ -325,8 +329,12 @@ export function resolveToolEffectiveArgs(
   tool: ToolConfigLike | null | undefined,
 ): string {
   if (!tool) return "";
+  const override = String(tool.execution_mode_override ?? "").trim().toLowerCase();
+  const effective = String(tool.effective_execution_mode ?? "").trim().toLowerCase();
   const isGuiMode =
     Boolean(tool.use_gui_mode) ||
+    override === "gui_observe" ||
+    (!override && effective === "gui_observe") ||
     String(tool.takeover_mode ?? "").trim().toLowerCase() === "gui_observe";
   const guiArgs = nonEmptyString(tool.gui_args);
   const cliArgs = nonEmptyString(tool.cli_args);

@@ -15,7 +15,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 import psutil
 
-from gab.core.models import GameEntry, ToolConfig, WindowControlConfig
+from gab.core.models import GameEntry, ResolvedProcess, WindowControlConfig
 from gab.core.win_utils import (
     allow_set_foreground_any,
     launch_detached_process,
@@ -360,13 +360,13 @@ def test_pc_window_launch(
 
 def launch_pc_game_client(
     game: GameEntry,
-    tool: ToolConfig,
+    tool: ResolvedProcess,
     wait_sec: int,
     ctx: Any,
     *,
     emit_log: Callable[[str, str], None],
     interruptible_sleep: Callable[[Any, float], bool],
-    check_alive_fn: Callable[[Optional[GameEntry], ToolConfig], Optional[bool]],
+    check_alive_fn: Callable[[Optional[GameEntry], ResolvedProcess], Optional[bool]],
     launch_exec_fn: Callable[..., Dict[str, Any]],
     window_control: Optional[WindowControlConfig] = None,
 ) -> None:

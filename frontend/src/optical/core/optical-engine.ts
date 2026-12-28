@@ -43,11 +43,17 @@ export interface OpticalInitOptions {
   respectSystemReducedMotion?: boolean;
 }
 
+export interface OpticalToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 export interface OpticalToastPayload {
   type?: OpticalToastType;
   title: string;
   description?: string;
   durationMs?: number;
+  action?: OpticalToastAction;
 }
 
 export interface OpticalToastOptions {
@@ -636,7 +642,8 @@ export function createToastStackController(
     id: number,
     type: OpticalToastType,
     title: string,
-    description: string
+    description: string,
+    action?: OpticalToastAction
   ): { slotEl: HTMLElement; cleanupSpotlight: (() => void) | null } {
     const slot = document.createElement('div');
     slot.className = 'optical-toast-slot';
@@ -683,6 +690,18 @@ export function createToastStackController(
     closeBtn.addEventListener('click', () => dismiss(id));
 
     card.appendChild(body);
+    if (action && action.label.trim()) {
+      const actionBtn = document.createElement('button');
+      actionBtn.type = 'button';
+      actionBtn.className = 'optical-toast-action';
+      actionBtn.textContent = action.label.trim();
+      actionBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        action.onClick();
+        dismiss(id);
+      });
+      card.appendChild(actionBtn);
+    }
     card.appendChild(closeBtn);
     slot.appendChild(card);
 
@@ -733,7 +752,8 @@ export function createToastStackController(
       id,
       type,
       payload.title,
-      description
+      description,
+      payload.action
     );
 
     const item: InternalToast = {

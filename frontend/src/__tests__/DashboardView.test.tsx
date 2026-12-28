@@ -2,7 +2,17 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AppStatePayload, ScheduleItem, SequenceStep } from "../api/types.js";
+import type {
+  AppStatePayload,
+  ProcessConfig,
+  ScheduleItem,
+  SequenceStep,
+  ToolEntry,
+} from "../api/types.js";
+import {
+  createEmptyProcess,
+  createEmptyToolEntry,
+} from "../components/tools/toolsConstants.js";
 import { DashboardView } from "../components/dashboard/DashboardView.js";
 import { PipelineSection } from "../components/dashboard/PipelineSection.js";
 import { SchedulesSection } from "../components/dashboard/SchedulesSection.js";
@@ -85,14 +95,14 @@ const OPTICAL_DEFAULTS: OpticalConfig = {
   font: "geist",
 };
 
-const DEFAULT_TOOLS: NonNullable<AppStatePayload["config"]["tools"]> = [
+const DEFAULT_TOOLS: any[] = [
   {
     id: "t1",
     name: "每日签到",
     game_id: "g1",
     adapter_id: "demo",
     execution_mode: "preset",
-    args: "--daily",
+    cli_args: "--daily",
   },
   {
     id: "t2",
@@ -100,9 +110,55 @@ const DEFAULT_TOOLS: NonNullable<AppStatePayload["config"]["tools"]> = [
     game_id: "g1",
     adapter_id: "demo",
     execution_mode: "custom",
-    args: "--collect",
+    cli_args: "--collect",
   },
 ];
+
+function splitLegacyTools(raws: any[]): {
+  tools: ToolEntry[];
+  processes: ProcessConfig[];
+} {
+  const tools: ToolEntry[] = [];
+  const processes: ProcessConfig[] = [];
+  for (const raw of raws) {
+    const toolId = `tool_${raw.id}`;
+    const baseTool = createEmptyToolEntry(raw.game_id ?? "", raw.game_name ?? "");
+    const tool: ToolEntry = {
+      ...baseTool,
+      ...raw,
+      id: toolId,
+      name: raw.name ?? toolId,
+      game_id: raw.game_id ?? "",
+      adapter_id: raw.adapter_id ?? "generic",
+      root_dir: raw.root_dir ?? "",
+      cli_exec_path: raw.cli_exec_path ?? "",
+      gui_exec_path: raw.gui_exec_path ?? "",
+      web_ui_url: raw.web_ui_url ?? "",
+      require_admin: Boolean(raw.require_admin),
+      update: raw.update ?? baseTool.update,
+      notes: raw.notes ?? "",
+    };
+    const baseProc = createEmptyProcess(toolId, raw.name ?? "流程");
+    const proc: ProcessConfig = {
+      ...baseProc,
+      ...raw,
+      id: raw.id,
+      tool_id: toolId,
+      name: raw.name ?? baseProc.name,
+      cli_args: raw.cli_args ?? "",
+      gui_args: raw.gui_args ?? "",
+      execution_mode_override: raw.execution_mode_override ?? "",
+      config_override_enabled: Boolean(raw.config_override_enabled),
+      config_override_mode: raw.config_override_mode ?? "sequence",
+      task_overrides: raw.task_overrides ?? [],
+      blackbox_profile_files: raw.blackbox_profile_files ?? [],
+      watchdog: raw.watchdog ?? baseProc.watchdog,
+    };
+    tools.push(tool);
+    processes.push(proc);
+  }
+  return { tools, processes };
+}
 
 function makeStep(
   overrides: Partial<SequenceStep> & Pick<SequenceStep, "step_id" | "tool_id">,
@@ -161,7 +217,8 @@ function makeSchedule(overrides: Partial<ScheduleItem> = {}): ScheduleItem {
 }
 
 interface StateOptions {
-  tools?: AppStatePayload["config"]["tools"];
+  tools?: any[];
+  processes?: ProcessConfig[];
   queues?: AppStatePayload["config"]["queues"];
   schedules?: ScheduleItem[];
   queue_state?: AppStatePayload["queue_state"];
@@ -169,10 +226,12 @@ interface StateOptions {
 }
 
 function makeState(options: StateOptions = {}): AppStatePayload {
+  const split = splitLegacyTools(options.tools ?? DEFAULT_TOOLS);
   return {
     config: {
       games: [{ id: "g1", name: "测试游戏", platform: "pc" }],
-      tools: options.tools ?? DEFAULT_TOOLS,
+      tools: split.tools,
+      processes: options.processes ?? split.processes,
       queues: options.queues ?? [makeQueue()],
       schedules: (options.schedules ?? []) as unknown as AppStatePayload["config"]["schedules"],
       remote: { enabled: false },
@@ -372,11 +431,19 @@ describe("PipelineSection · Process SSOT inline steps & auto-save", () => {
     expect(idleRow).not.toHaveClass("bg-accent-bg");
   });
 
-  it("adds a step immediately on 添加步骤 with the cleaned SequenceStep contract and saves", async () => {
+  it("adds a step immediately on the dashed placeholder row with the cleaned SequenceStep contract and saves", async () => {
     seedStores({ queues: [makeQueue()] });
-    renderWithProviders(<PipelineSection />);
+    const { container } = renderWithProviders(<PipelineSection />);
 
-    fireEvent.click(screen.getByRole("button", { name: "添加步骤" }));
+    // Header keeps only run/stop actions; add-step lives on the dashed footer row.
+    expect(
+      screen.queryByRole("button", { name: "添加步骤" }),
+    ).not.toBeInTheDocument();
+    const placeholder = screen.getByRole("button", { name: "添加第一个步骤" });
+    expect(placeholder).toHaveClass("border-dashed", "rounded-opt-lg");
+    expect(container.querySelector("button.border-dashed")).toBe(placeholder);
+
+    fireEvent.click(placeholder);
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(document.querySelector(".optical-dialog-layer")).toBeNull();
@@ -878,7 +945,7 @@ describe("SchedulesSection + ScheduleEditorModal", () => {
     });
   });
 
-  it("guards existing-schedule auto-save with validation so invalid intervals never hit the backend", async () => {
+  it("guards existing-schedule auto-save with non-destructive validation and enforces fixed modal height", async () => {
     const schedule = makeSchedule({
       id: "s1",
       name: "间隔计划",
@@ -890,15 +957,19 @@ describe("SchedulesSection + ScheduleEditorModal", () => {
 
     fireEvent.click(screen.getAllByRole("button", { name: "编辑定时计划 间隔计划" })[0]!);
     const dialog = await screen.findByRole("dialog", { name: /编辑定时计划/ });
+    expect(dialog.className).toContain("optical-dialog-fixed");
+
     const intervalInput = within(dialog).getByLabelText("间隔执行周期");
     fireEvent.change(intervalInput, { target: { value: "0" } });
 
     await waitFor(() => {
-      expect(getToastRegion()).toHaveTextContent("间隔分钟数必须为不小于 1 的整数");
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(
+        "间隔分钟数必须为不小于 1 的整数",
+      );
     });
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(apiMock.saveSchedule).not.toHaveBeenCalled();
-    expect(within(dialog).getByLabelText("间隔执行周期")).toHaveValue(45);
+    expect(within(dialog).getByLabelText("间隔执行周期")).toHaveValue(0);
   });
 
   it("creates a weekly schedule via ScheduleEditorModal with normalized weekdays and time", async () => {

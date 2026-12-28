@@ -8,8 +8,8 @@ import {
 import {
   stopActiveQueue,
   stopActiveSchedule,
-  stopToolTask,
-  stopToolWebService,
+  stopProcess,
+  stopProcessWebService,
 } from "../../api/client.js";
 import type { RunningToolSnapshot, ScheduleState } from "../../api/types.js";
 import { formatDuration } from "../../lib/logFormat.js";
@@ -239,7 +239,7 @@ export function CockpitCard() {
         onConfirm: async () => {
           setPendingKey(`tool:${tool.tool_id}`);
           try {
-            const res = await stopToolTask(tool.tool_id, true);
+            const res = await stopProcess(tool.tool_id, true);
             if (res.success === false) {
               toast.push({
                 tone: "error",
@@ -277,7 +277,7 @@ export function CockpitCard() {
         onConfirm: async () => {
           setPendingKey(`service:${tool.tool_id}`);
           try {
-            const res = await stopToolWebService(tool.tool_id);
+            const res = await stopProcessWebService(tool.tool_id);
             if (res.success === false) {
               toast.push({
                 tone: "error",
@@ -397,29 +397,41 @@ export function CockpitCard() {
         ? "running"
         : "neutral";
 
+  const statusDotClass =
+    headerBadgeTone === "success"
+      ? "bg-status-success"
+      : headerBadgeTone === "running"
+        ? "bg-status-info animate-pulse"
+        : "bg-ink-subtle/70";
+
   return (
     <GabCollapsible
       title="运行驾驶舱"
-      icon={<Activity className="h-[15px] w-[15px]" aria-hidden="true" />}
+      icon={<Activity className="h-4 w-4" aria-hidden="true" />}
       ariaLabel="运行驾驶舱"
-      surface="card"
+      surface="plain"
       open={open}
       onOpenChange={setOpen}
       meta={
-        <GabBadge tone={headerBadgeTone} size="sm" dot mono>
-          {statusTag.label}
-        </GabBadge>
+        <span className="inline-flex items-center gap-1.5 optical-tabular font-mono">
+          <span
+            className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusDotClass}`}
+            aria-hidden="true"
+          />
+          <span>{statusTag.label}</span>
+        </span>
       }
+      bodyClassName="pt-1.5"
     >
-      <div className="px-3 pb-3 pt-0.5">
+      <div className="pb-1">
         {isEmpty ? (
-          <p className="px-2 py-3 text-center text-xs text-ink-muted">
+          <p className="py-2 text-center text-xs text-ink-muted">
             当前空闲，无运行中任务
           </p>
         ) : (
           <div className="flex flex-col gap-2">
             {showQueueCard ? (
-              <div className="optical-prism prism-hover prism-active gab-running-prism rounded-opt-md bg-surface-3 p-3">
+              <div className="optical-prism prism-hover prism-active gab-running-prism rounded-opt-md bg-surface-2 p-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -478,7 +490,7 @@ export function CockpitCard() {
                     return (
                       <div
                         key={`schedule-${schedule.schedule_id}`}
-                        className="optical-prism prism-hover prism-active gab-running-prism rounded-opt-md bg-surface-3 p-3"
+                        className="optical-prism prism-hover prism-active gab-running-prism rounded-opt-md bg-surface-2 p-3"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
@@ -542,7 +554,7 @@ export function CockpitCard() {
                 return (
                   <div
                     key={`tool-${tool.tool_id}`}
-                    className="optical-prism prism-hover prism-active gab-running-prism rounded-opt-md bg-surface-3 p-3"
+                    className="optical-prism prism-hover prism-active gab-running-prism rounded-opt-md bg-surface-2 p-3"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex flex-wrap items-center gap-1.5">
@@ -639,7 +651,7 @@ export function CockpitCard() {
                 return (
                   <div
                     key={`service-${tool.tool_id}`}
-                    className="optical-prism prism-hover rounded-opt-md bg-surface-3 p-3"
+                    className="optical-prism prism-hover rounded-opt-md bg-surface-2 p-3"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex flex-wrap items-center gap-1.5">

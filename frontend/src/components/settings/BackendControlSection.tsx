@@ -171,7 +171,7 @@ export function BackendControlSection({
   return (
     <div data-testid="backend-control-section">
       <SectionGroup
-        index="03"
+        indexed
         title="后台服务控制"
         divider
         actions={

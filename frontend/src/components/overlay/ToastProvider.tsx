@@ -10,12 +10,14 @@ import {
 import { createPortal } from "react-dom";
 import {
   createToastStackController,
+  type OpticalToastAction,
   type OpticalToastController,
   type OpticalToastPayload,
   type OpticalToastType,
 } from "../../optical/core/optical-engine.js";
 
 export type ToastTone = OpticalToastType;
+export type ToastAction = OpticalToastAction;
 
 export interface ToastOptions {
   title?: string;
@@ -24,6 +26,7 @@ export interface ToastOptions {
   /** Optional alias for `tone`. */
   type?: ToastTone;
   durationMs?: number;
+  action?: ToastAction;
 }
 
 export interface ToastApi {
@@ -62,6 +65,7 @@ function normalizePayload(
     description: title ? description : undefined,
     type: messageOrOptions.tone ?? messageOrOptions.type ?? "info",
     durationMs: messageOrOptions.durationMs,
+    action: messageOrOptions.action,
   };
 }
 

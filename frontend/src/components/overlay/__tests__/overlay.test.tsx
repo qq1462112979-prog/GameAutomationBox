@@ -423,7 +423,7 @@ describe("PopoverShell", () => {
     cleanup();
   });
 
-  it("stays open on unrelated DOM scroll and inner scroll, and closes on outside pointerdown/Escape/resize", () => {
+  it("stays open on unrelated DOM scroll and inner scroll, and closes on outside pointerdown/Escape/resize", async () => {
     const onClose = vi.fn();
 
     function PopoverHarness() {
@@ -458,8 +458,10 @@ describe("PopoverShell", () => {
 
     render(<PopoverHarness />);
     const popover = screen.getByTestId("test-popover");
-    expect(popover).toHaveClass("optical-popover");
-    expect(popover).toHaveAttribute("data-open", "true");
+    expect(popover).toHaveClass("optical-popover", "optical-prism");
+    await waitFor(() => {
+      expect(popover).toHaveAttribute("data-open", "true");
+    });
 
     // Unrelated element scrolling (e.g. TerminalPanel auto-scroll) MUST NOT close popover.
     fireEvent.scroll(screen.getByTestId("terminal-scroll-box"));
@@ -473,10 +475,13 @@ describe("PopoverShell", () => {
     fireEvent.pointerDown(screen.getByRole("button", { name: "Menu Action" }));
     expect(onClose).not.toHaveBeenCalled();
 
-    // Outside pointerdown closes popover.
+    // Outside pointerdown starts smooth close fade-out (data-open="false") then unmounts cleanly.
     fireEvent.pointerDown(screen.getByTestId("outside-area"));
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId("test-popover")).toBeNull();
+    expect(popover).toHaveAttribute("data-open", "false");
+    await waitFor(() => {
+      expect(screen.queryByTestId("test-popover")).toBeNull();
+    });
   });
 
   it("closes on Escape and window resize", () => {
@@ -498,6 +503,27 @@ describe("PopoverShell", () => {
     );
     fireEvent(window, new Event("resize"));
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("strictly locks popover width and maxWidth to anchorRect.width when matchAnchorWidth is true", () => {
+    const anchorRect = new DOMRect(40, 100, 260, 32);
+    render(
+      <PopoverShell
+        open={true}
+        onClose={vi.fn()}
+        anchorRect={anchorRect}
+        matchAnchorWidth
+        minWidth={480}
+        testId="locked-pop"
+      >
+        <div style={{ width: 640 }}>Very wide content that must not widen popover</div>
+      </PopoverShell>,
+    );
+
+    const popover = screen.getByTestId("locked-pop");
+    expect(popover.style.width).toBe("260px");
+    expect(popover.style.maxWidth).toBe("260px");
+    expect(popover.style.minWidth).toBe("");
   });
 });
 

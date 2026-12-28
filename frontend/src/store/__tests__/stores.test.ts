@@ -80,6 +80,65 @@ function makeAppState(
           name: "MAA",
           game_id: "g1",
           adapter_id: "maa",
+          root_dir: "tools/maa",
+          cli_exec_path: "",
+          gui_exec_path: "",
+          web_ui_url: "",
+          require_admin: false,
+          update: {
+            method: "github_release",
+            github_repo: "",
+            builtin_updater_cmd: "",
+            branch: "main",
+            current_version: "1.0.0",
+            latest_version: "1.0.0",
+            last_check_time: null,
+          },
+          notes: "",
+        },
+      ],
+      processes: [
+        {
+          id: "p1",
+          tool_id: "t1",
+          name: "MAA 日常",
+          enabled: true,
+          execution_mode_override: "",
+          cli_args: "",
+          gui_args: "",
+          external_log_path: "",
+          emulator_index_override: null,
+          process_policy_override: null,
+          policy_custom_config_override: null,
+          window_control_override: null,
+          config_override_enabled: false,
+          config_override_mode: "sequence",
+          config_sequence_key: "",
+          config_instance_id: "",
+          task_overrides: [],
+          blackbox_profile_files: [],
+          watchdog: {
+            enabled: true,
+            max_duration_minutes: 45,
+            log_idle_minutes: 10,
+            min_runtime_seconds: 5,
+            on_stuck_policy: "terminate_and_next",
+            max_retries: 1,
+            on_retry_game_action: "keep_game",
+            monitor_game_process: true,
+            enable_log_events: true,
+            block_action_mode: "soft_alert",
+            game_restart_grace_seconds: 90,
+            game_crash_confirm_seconds: 15,
+            resident_mode: false,
+            treat_game_exit_as_done: false,
+            done_grace_seconds: 12,
+            success_exit_codes: [0],
+            log_complete_keywords: [],
+            log_blocked_keywords: [],
+          },
+          notes: "",
+          last_run_time: null,
           last_status: "idle",
         },
       ],
@@ -753,12 +812,8 @@ describe("Split External Stores (Milestone 1B)", () => {
       const fetchMock = vi.fn(async () => jsonResponse(makeAppState()));
       vi.stubGlobal("fetch", fetchMock);
 
-      // Seed a tool in configStore so status_change patches it directly.
-      configStore.upsertTool({
-        id: "t1",
-        name: "MAA",
-        last_status: "idle",
-      });
+      // Seed a tool + process in configStore so status_change patches process/tool directly.
+      configStore.applyAppStateConfig(makeAppState());
 
       const bridge = new WsBridge({
         url: "ws://127.0.0.1:8765/ws",
@@ -847,18 +902,18 @@ describe("Split External Stores (Milestone 1B)", () => {
       ws.emitMessage({
         type: "status_change",
         data: {
-          tool_id: "t1",
+          tool_id: "p1",
           status: "success",
           web_ui_url: "http://127.0.0.1:22267",
           record: {
             run_id: "run-001",
-            tool_id: "t1",
+            tool_id: "p1",
             tool_name: "MAA",
             status: "success",
           },
         },
       });
-      expect(configStore.getSnapshot().tools[0]?.last_status).toBe("success");
+      expect(configStore.getSnapshot().processes[0]?.last_status).toBe("success");
       expect(configStore.getSnapshot().tools[0]?.web_ui_url).toBe(
         "http://127.0.0.1:22267",
       );

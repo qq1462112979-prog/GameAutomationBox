@@ -4,7 +4,7 @@
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from gab.adapters.registry import adapter_registry
 from gab.services.remote_access import require_local_request
@@ -48,6 +48,8 @@ class AdapterSummaryResponse(BaseModel):
     is_user_override: bool
     is_deletable: bool
     delete_action: str
+    cli_options: List[Dict[str, Any]] = Field(default_factory=list)
+    cli_presets: List[Dict[str, Any]] = Field(default_factory=list)
 
 
 class AdapterListResponse(BaseModel):

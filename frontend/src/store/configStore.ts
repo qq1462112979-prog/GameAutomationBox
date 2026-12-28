@@ -1,5 +1,5 @@
-import { useCallback, useRef, useSyncExternalStore } from "react";
-import { apiFetch, apiGet } from "../api/client.js";
+import { useCallback, useMemo, useRef, useSyncExternalStore } from "react";
+import { apiGet } from "../api/client.js";
 import type {
   AdapterSummaryItem,
   AdaptersListResponse,
@@ -7,15 +7,16 @@ import type {
   GameEntry,
   GlobalPresetSettings,
   LocalDiscoverySummary,
-  ManagedToolUnit,
-  ManagedToolsListResponse,
+  ProcessConfig,
+  ResolvedProcess,
   ScheduleItem,
   SelfUpdateStatus,
   SystemInstanceInfo,
   TaskQueueConfig,
-  ToolConfigSummary,
+  ToolEntry,
   TrayStatus,
 } from "../api/types.js";
+import { resolveProcessView } from "../api/types.js";
 
 export type StoreListener = () => void;
 export type EqualityFn<T> = (a: T, b: T) => boolean;
@@ -83,8 +84,8 @@ export interface RemoteSummaryConfig {
 
 export interface ConfigStoreState {
   games: GameEntry[];
-  tools: ToolConfigSummary[];
-  managedTools: ManagedToolUnit[];
+  tools: ToolEntry[];
+  processes: ProcessConfig[];
   queues: TaskQueueConfig[];
   schedules: ScheduleItem[];
   settings: GlobalPresetSettings;
@@ -123,7 +124,7 @@ function createInitialConfigState(): ConfigStoreState {
   return {
     games: [],
     tools: [],
-    managedTools: [],
+    processes: [],
     queues: [],
     schedules: [],
     settings: {},
@@ -151,8 +152,6 @@ interface InFlightTracker<T> {
 
 let configInFlight: InFlightTracker<AppStatePayload | null> | null = null;
 let adaptersInFlight: InFlightTracker<AdapterSummaryItem[]> | null = null;
-let managedToolsInFlight: Map<string, InFlightTracker<ManagedToolUnit[]>> =
-  new Map();
 let appMetaInFlight: InFlightTracker<AppMetaState> | null = null;
 let localDiscoveryInFlight: InFlightTracker<LocalDiscoverySummaryState | null> | null =
   null;
@@ -302,9 +301,8 @@ export function subscribeConfig(listener: StoreListener): () => void {
 export function applyAppStateConfig(payload: AppStatePayload): void {
   const cfg = payload.config ?? {};
   const games = Array.isArray(cfg.games) ? cfg.games : [];
-  const tools = Array.isArray(cfg.tools)
-    ? (cfg.tools as ToolConfigSummary[])
-    : [];
+  const tools = Array.isArray(cfg.tools) ? cfg.tools : [];
+  const processes = Array.isArray(cfg.processes) ? cfg.processes : [];
   const queues = normalizeQueues(cfg.queues);
   const schedules = normalizeSchedules(cfg.schedules);
   const settings: GlobalPresetSettings = cfg.settings ?? {};
@@ -317,6 +315,7 @@ export function applyAppStateConfig(payload: AppStatePayload): void {
     ...prev,
     games,
     tools,
+    processes,
     queues,
     schedules,
     settings,
@@ -431,61 +430,6 @@ export async function refreshAdapters(
   })();
 
   adaptersInFlight = { controller, promise };
-  return promise;
-}
-
-export async function refreshManagedTools(
-  gameId?: string,
-  options: RefreshOptions = {},
-): Promise<ManagedToolUnit[]> {
-  const key = gameId ? `game:${gameId}` : "__all__";
-  const existing = managedToolsInFlight.get(key);
-  if (existing && !options.force) {
-    return existing.promise;
-  }
-  if (existing && options.force) {
-    existing.controller.abort();
-    managedToolsInFlight.delete(key);
-  }
-
-  const controller = new AbortController();
-  const unlink = linkExternalSignal(controller, options.signal);
-  const qs = gameId ? `?game_id=${encodeURIComponent(gameId)}` : "";
-
-  const promise = (async (): Promise<ManagedToolUnit[]> => {
-    try {
-      const res = await apiFetch<ManagedToolsListResponse>(
-        `/api/tools/managed${qs}`,
-        { signal: controller.signal },
-      );
-      if (controller.signal.aborted) return state.managedTools;
-      const list = Array.isArray(res.managed_tools)
-        ? res.managed_tools
-        : Array.isArray(res.tools)
-          ? res.tools
-          : [];
-      if (!gameId) {
-        setState((prev) => ({
-          ...prev,
-          managedTools: list,
-          lastSyncAt: Date.now(),
-        }));
-      }
-      return list;
-    } catch (error) {
-      if (controller.signal.aborted || isAbortError(error)) {
-        return state.managedTools;
-      }
-      throw error;
-    } finally {
-      unlink();
-      if (managedToolsInFlight.get(key)?.controller === controller) {
-        managedToolsInFlight.delete(key);
-      }
-    }
-  })();
-
-  managedToolsInFlight.set(key, { controller, promise });
   return promise;
 }
 
@@ -614,7 +558,6 @@ export async function refreshLocalDiscovery(
 }
 
 export interface RefreshAllOptions extends RefreshOptions {
-  includeManagedTools?: boolean;
   includeLocalDiscovery?: boolean;
 }
 
@@ -631,9 +574,6 @@ export async function refreshAll(
       refreshAdapters(options),
       refreshAppMeta(options),
     ];
-    if (options.includeManagedTools) {
-      tasks.push(refreshManagedTools(undefined, options));
-    }
     if (options.includeLocalDiscovery) {
       tasks.push(refreshLocalDiscovery(options));
     }
@@ -659,10 +599,6 @@ export function cancelPendingConfigRequests(): void {
     adaptersInFlight.controller.abort();
     adaptersInFlight = null;
   }
-  for (const tracker of managedToolsInFlight.values()) {
-    tracker.controller.abort();
-  }
-  managedToolsInFlight.clear();
   if (appMetaInFlight) {
     appMetaInFlight.controller.abort();
     appMetaInFlight = null;
@@ -680,18 +616,18 @@ export function cancelPendingConfigRequests(): void {
 
 export function patchToolMetadata(
   toolId: string,
-  patch: Partial<ToolConfigSummary>,
+  patch: Partial<ToolEntry>,
 ): void {
   if (!toolId) return;
   setState((prev) => {
     let changed = false;
     const nextTools = prev.tools.map((tool) => {
       if (tool.id !== toolId) return tool;
-      const updated: ToolConfigSummary = { ...tool };
+      const updated: ToolEntry = { ...tool };
       let toolChanged = false;
       for (const [k, v] of Object.entries(patch)) {
         if (v === undefined) continue;
-        const key = k as keyof ToolConfigSummary;
+        const key = k as keyof ToolEntry;
         if (!Object.is(updated[key], v)) {
           (updated as unknown as Record<string, unknown>)[key] = v;
           toolChanged = true;
@@ -703,6 +639,50 @@ export function patchToolMetadata(
     if (!changed) return prev;
     return { ...prev, tools: nextTools };
   });
+}
+
+export function patchProcessMetadata(
+  processId: string,
+  patch: Partial<ProcessConfig>,
+): void {
+  if (!processId) return;
+  setState((prev) => {
+    let changed = false;
+    const nextProcesses = prev.processes.map((process) => {
+      if (process.id !== processId) return process;
+      const updated: ProcessConfig = { ...process };
+      let processChanged = false;
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === undefined) continue;
+        const key = k as keyof ProcessConfig;
+        if (!Object.is(updated[key], v)) {
+          (updated as unknown as Record<string, unknown>)[key] = v;
+          processChanged = true;
+        }
+      }
+      if (processChanged) changed = true;
+      return processChanged ? updated : process;
+    });
+    if (!changed) return prev;
+    return { ...prev, processes: nextProcesses };
+  });
+}
+
+export function applyProcessStatusChange(
+  processId: string,
+  patch: { status?: string; lastRunTime?: string | null; webUiUrl?: string },
+): void {
+  if (!processId) return;
+  patchProcessMetadata(processId, {
+    ...(patch.status !== undefined ? { last_status: patch.status } : {}),
+    ...(patch.lastRunTime !== undefined ? { last_run_time: patch.lastRunTime } : {}),
+  });
+  if (patch.webUiUrl !== undefined) {
+    const process = state.processes.find((item) => item.id === processId);
+    if (process?.tool_id) {
+      patchToolMetadata(process.tool_id, { web_ui_url: patch.webUiUrl });
+    }
+  }
 }
 
 export function upsertGame(game: GameEntry): void {
@@ -724,7 +704,7 @@ export function removeGame(gameId: string): void {
   });
 }
 
-export function upsertTool(tool: ToolConfigSummary): void {
+export function upsertTool(tool: ToolEntry): void {
   setState((prev) => {
     const idx = prev.tools.findIndex((item) => item.id === tool.id);
     const nextTools =
@@ -738,13 +718,31 @@ export function upsertTool(tool: ToolConfigSummary): void {
 export function removeTool(toolId: string): void {
   setState((prev) => {
     const nextTools = prev.tools.filter((item) => item.id !== toolId);
-    if (nextTools.length === prev.tools.length) return prev;
-    return { ...prev, tools: nextTools };
+    const nextProcesses = prev.processes.filter((item) => item.tool_id !== toolId);
+    if (nextTools.length === prev.tools.length && nextProcesses.length === prev.processes.length) {
+      return prev;
+    }
+    return { ...prev, tools: nextTools, processes: nextProcesses };
   });
 }
 
-export function setManagedTools(managedTools: ManagedToolUnit[]): void {
-  setState((prev) => ({ ...prev, managedTools }));
+export function upsertProcess(process: ProcessConfig): void {
+  setState((prev) => {
+    const idx = prev.processes.findIndex((item) => item.id === process.id);
+    const nextProcesses =
+      idx >= 0
+        ? prev.processes.map((item, i) => (i === idx ? process : item))
+        : [...prev.processes, process];
+    return { ...prev, processes: nextProcesses };
+  });
+}
+
+export function removeProcess(processId: string): void {
+  setState((prev) => {
+    const nextProcesses = prev.processes.filter((item) => item.id !== processId);
+    if (nextProcesses.length === prev.processes.length) return prev;
+    return { ...prev, processes: nextProcesses };
+  });
 }
 
 export function upsertQueue(queue: TaskQueueConfig): void {
@@ -869,12 +867,41 @@ export function useGames(): GameEntry[] {
   return useConfigSelector((s) => s.games);
 }
 
-export function useTools(): ToolConfigSummary[] {
+export function useTools(): ToolEntry[] {
   return useConfigSelector((s) => s.tools);
 }
 
-export function useManagedTools(): ManagedToolUnit[] {
-  return useConfigSelector((s) => s.managedTools);
+export function useProcesses(): ProcessConfig[] {
+  return useConfigSelector((s) => s.processes);
+}
+
+export function useToolById(toolId: string | null | undefined): ToolEntry | null {
+  return useConfigSelector((s) =>
+    toolId ? s.tools.find((item) => item.id === toolId) ?? null : null,
+  );
+}
+
+export function useProcessById(
+  processId: string | null | undefined,
+): ProcessConfig | null {
+  return useConfigSelector((s) =>
+    processId ? s.processes.find((item) => item.id === processId) ?? null : null,
+  );
+}
+
+export function useResolvedProcesses(): ResolvedProcess[] {
+  const processes = useProcesses();
+  const tools = useTools();
+  const games = useGames();
+  return useMemo(() => {
+    const toolMap = new Map(tools.map((tool) => [tool.id, tool]));
+    const gameMap = new Map(games.map((game) => [game.id, game]));
+    return processes.map((process) => {
+      const tool = toolMap.get(process.tool_id) ?? null;
+      const game = tool?.game_id ? gameMap.get(tool.game_id) ?? null : null;
+      return resolveProcessView(process, tool, game);
+    });
+  }, [processes, tools, games]);
 }
 
 export function useQueues(): TaskQueueConfig[] {
@@ -903,17 +930,19 @@ export const configStore = {
   applyAppStateConfig,
   refreshConfig,
   refreshAdapters,
-  refreshManagedTools,
   refreshAppMeta,
   refreshLocalDiscovery,
   refreshAll,
   cancelPendingRequests: cancelPendingConfigRequests,
   patchToolMetadata,
+  patchProcessMetadata,
+  applyProcessStatusChange,
   upsertGame,
   removeGame,
   upsertTool,
   removeTool,
-  setManagedTools,
+  upsertProcess,
+  removeProcess,
   upsertQueue,
   removeQueue,
   upsertSchedule,

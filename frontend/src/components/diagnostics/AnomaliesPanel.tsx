@@ -230,36 +230,38 @@ export function AnomaliesPanel({ onOpenHistoryLog }: AnomaliesPanelProps) {
   return (
     <GabCollapsible
       title="异常诊断"
-      icon={<ShieldAlert className="h-[15px] w-[15px]" aria-hidden="true" />}
+      icon={<ShieldAlert className="h-4 w-4" aria-hidden="true" />}
       ariaLabel="异常诊断与运行历史"
-      surface="card"
+      surface="plain"
       open={sectionOpen}
       onOpenChange={setSectionOpen}
       meta={
-        <GabBadge
-          tone={anomalies.length > 0 ? "danger" : "neutral"}
-          size="sm"
-          mono
+        <span
+          className={`optical-tabular font-mono ${
+            anomalies.length > 0 ? "text-status-danger" : ""
+          }`}
         >
           {anomalies.length} 异常
-        </GabBadge>
+        </span>
       }
       actions={
         <GabButton
-          variant="secondary"
+          variant="ghost"
           size="sm"
+          iconOnly
           onClick={requestClear}
           disabled={clearing || anomalies.length === 0}
           aria-label="清空异常记录"
+          title="清空异常记录"
         >
           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-          清空异常
         </GabButton>
       }
+      bodyClassName="pt-1.5"
     >
-      <div id={sectionBodyId} className="px-3 pb-3 pt-0.5">
+      <div id={sectionBodyId} className="pb-1">
         {visibleAnomalies.length === 0 ? (
-          <div className="px-2 py-3 text-center text-xs text-ink-muted">
+          <div className="py-2 text-center text-xs text-ink-muted">
             <p>
               {anomalies.length === 0
                 ? "运行平稳，暂无异常报告。"
@@ -298,7 +300,7 @@ export function AnomaliesPanel({ onOpenHistoryLog }: AnomaliesPanelProps) {
               return (
                 <div
                   key={anomaly.id}
-                  className="rounded-opt-md bg-surface-3 px-3 py-2.5"
+                  className="rounded-opt-md bg-surface-2 px-3 py-2.5"
                 >
                     <div className="flex min-w-0 items-center gap-1.5">
                       <GabBadge tone="danger" size="sm" mono>
@@ -398,7 +400,7 @@ export function AnomaliesPanel({ onOpenHistoryLog }: AnomaliesPanelProps) {
 
                     {previewOpen ? (
                       <div
-                        className="mt-2 rounded-opt-md bg-surface-3 p-2.5"
+                        className="mt-2 rounded-opt-md bg-surface-1 p-2.5"
                         role="region"
                         aria-label={`异常诊断报告预览 ${toolName}`}
                       >
@@ -433,7 +435,7 @@ export function AnomaliesPanel({ onOpenHistoryLog }: AnomaliesPanelProps) {
                             {tailLogs.join("\n")}
                           </pre>
                         ) : (
-                          <p className="rounded-opt-md bg-surface-3 px-2.5 py-2 font-mono text-xs text-ink-muted">
+                          <p className="rounded-opt-md bg-surface-1 px-2.5 py-2 font-mono text-xs text-ink-muted">
                             无日志快照
                           </p>
                         )}

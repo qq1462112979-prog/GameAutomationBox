@@ -35,6 +35,12 @@
           d.setAttribute("data-prism", P[p.prism] === 1 ? p.prism : f.prism);
           d.setAttribute("data-ambient", A[p.ambient] === 1 ? p.ambient : f.ambient);
           d.setAttribute("data-font", F[p.font] === 1 ? p.font : f.font);
+          var fs = "editorial";
+          try {
+            var rawFs = localStorage.getItem("gab_font_style_v2");
+            if (rawFs === "editorial" || rawFs === "optical") fs = rawFs;
+          } catch (e) {}
+          d.setAttribute("data-gab-cjk-font", fs);
           var r =
             typeof p.reduced === "boolean"
               ? p.reduced

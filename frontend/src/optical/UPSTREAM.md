@@ -13,22 +13,25 @@ Phase 1–3 React console can be built offline, reproducibly, and under GAB cons
 | Vendored location | `frontend/src/optical/` |
 | Role in GAB | Internal UI foundation layer (tokens, runtime engine, React primitives) |
 
-## Vendored Files (14)
+## Vendored Files (17)
 
 | File | Layer | Purpose |
 | --- | --- | --- |
-| `core/optical-tokens.css` | Core | 4D theme tokens, tonal surfaces, prism/glass/DOF/toast/dialog/collapsible CSS engine (including nested-prism hover exclusion) |
+| `core/optical-tokens.css` | Core | 4D theme tokens, tonal surfaces, prism/glass/DOF/toast/dialog/collapsible CSS engine (including nested-prism hover exclusion & glass popover/split styles) |
 | `core/optical-engine.ts` | Core | Framework-agnostic runtime: config state, anti-FOUC script, spotlight, toast stack, overlay `inert`, scrollbars, sliders |
 | `core/tailwind-theme.css` | Core | Tailwind v4 `@theme` mapping from Optical tokens to utility classes |
 | `core/tailwind-v3-preset.ts` | Core | Optional Tailwind v3 preset mirror from upstream `src/core/` |
 | `react/index.ts` | React | Public barrel exporting primitives, hooks, and config types |
 | `react/OpticalProvider.tsx` | React | Root provider binding `initOpticalEngine`, config subscription, delegated spotlights, overlay state |
+| `react/OpticalAnchorNav.tsx` | React | Vertical waterfall anchor navigation with scroll-spy, smooth scroll & sliding active rail |
 | `react/OpticalCollapse.tsx` | React | Measured-height zero-CLS collapse / workbench disclosure container |
 | `react/OpticalCollapsibleCard.tsx` | React | Standardized borderless collapsible card with single left chevron button & plain/surface variants |
+| `react/OpticalPopover.tsx` | React | Glass portal popover anchored to trigger with optional 1:1 width lock & split dividers |
 | `react/OpticalSegmentedControl.tsx` | React | Gliding-pill radiogroup segmented control |
-| `react/OpticalSelect.tsx` | React | Portal-anchored combobox replacing native `<select>` with 3-tier `xs`/`sm`/`md` height parity |
+| `react/OpticalSelect.tsx` | React | Portal-anchored combobox replacing native `<select>` with editable mode, trigger-width lock & 3-tier `xs`/`sm`/`md` height parity |
 | `react/OpticalSlideView.tsx` | React | Horizontal directional slide transition container for page/tab/drilldown navigation |
 | `react/OpticalScrollArea.tsx` | React | Overlay floating-scrollbar container |
+| `react/OpticalScrollEdgeFade.tsx` | React | Smooth-transition top/bottom edge blur-mask indicator for scrollable regions |
 | `react/useOpticalConfig.ts` | React | Reactive 4D config hook (works inside or outside the provider) |
 | `react/usePrismSpotlight.ts` | React | Element-scoped rAF prism spotlight binder |
 
