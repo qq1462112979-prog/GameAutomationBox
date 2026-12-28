@@ -1286,6 +1286,10 @@
     padding: 12px 16px;
   }
 
+  .gab-cal-kpi-slab-compact {
+    padding: 10px 12px;
+  }
+
   /* 彻底扁平化 0-4 级主题反色阶梯亮度方块（无背景框、无立体倒角；0 级与 1-4 级强区分度） */
   .gab-cal-tile {
     position: relative;
@@ -1322,6 +1326,12 @@
     width: 24px;
     height: 24px;
     border-radius: 5px;
+  }
+
+  .gab-cal-tile-month-compact {
+    width: 32px;
+    height: 32px;
+    border-radius: 7px;
   }
 
   .gab-cal-tile-year {

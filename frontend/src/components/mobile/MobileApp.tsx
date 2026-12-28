@@ -3,6 +3,8 @@ import {
   Activity,
   ArrowDown,
   CalendarClock,
+  CalendarDays,
+  List,
   LogOut,
   MonitorSmartphone,
   Play,
@@ -57,12 +59,50 @@ import {
   wsBridge,
   type WsStatus,
 } from "../../store/index.js";
+import {
+  OpticalCollapse,
+  OpticalSlideView,
+} from "../../optical/react/index.js";
+import { RunHistoryCalendar } from "../dashboard/RunHistoryCalendar.js";
 import { HistoryLogDrawer } from "../diagnostics/HistoryLogDrawer.js";
 import { useConfirm, useToast } from "../overlay/index.js";
 import { RemoteAuthModal } from "../shell/RemoteAuthModal.js";
 import { ShutdownBanner } from "../shell/ShutdownBanner.js";
 import { OpticalToggle, describeError } from "../ui/FormPrimitives.js";
-import { GabBadge, GabButton, type GabBadgeTone } from "../ui/index.js";
+import {
+  GabBadge,
+  GabButton,
+  GabTabs,
+  type GabBadgeTone,
+  type GabTabItem,
+} from "../ui/index.js";
+
+type MobileHistoryViewMode = "list" | "calendar";
+
+const MOBILE_HISTORY_VIEW_MODE_KEY = "gab_mobile_history_view_mode_v1";
+
+function readPersistedMobileHistoryViewMode(): MobileHistoryViewMode {
+  if (typeof window === "undefined") return "list";
+  try {
+    const raw = window.localStorage.getItem(MOBILE_HISTORY_VIEW_MODE_KEY);
+    return raw === "calendar" ? "calendar" : "list";
+  } catch {
+    return "list";
+  }
+}
+
+const MOBILE_HISTORY_VIEW_TABS: GabTabItem[] = [
+  {
+    id: "list",
+    label: "列表",
+    icon: <List className="h-3.5 w-3.5" aria-hidden="true" />,
+  },
+  {
+    id: "calendar",
+    label: "日历",
+    icon: <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />,
+  },
+];
 
 type MobileTab = "overview" | "processes" | "terminal" | "schedules";
 type TerminalSubTab = "logs" | "anomalies" | "history";
@@ -138,6 +178,7 @@ export function MobileApp() {
   const appMeta = useAppMeta();
   const gameIconRev = useConfigSelector((s) => s.gameIconRevision);
   const toolIconRevs = useConfigSelector((s) => s.toolIconRevisions);
+  const globalToolIconRev = useConfigSelector((s) => s.globalToolIconRevision);
 
   const wsStatus = useWsStatus();
   const pollingFallback = useRuntimeSelector((s) => s.pollingFallback);
@@ -159,12 +200,59 @@ export function MobileApp() {
   const [logToolFilter, setLogToolFilter] = useState("all");
   const [autoFollow, setAutoFollow] = useState(true);
   const [historyRunId, setHistoryRunId] = useState<string | null>(null);
+  const [historyViewMode, setHistoryViewMode] = useState<MobileHistoryViewMode>(
+    readPersistedMobileHistoryViewMode,
+  );
+  const [historyRefreshToken, setHistoryRefreshToken] = useState(0);
   const [busyMap, setBusyMap] = useState<Record<string, boolean>>({});
   const [hasToken, setHasToken] = useState(() => Boolean(getRemoteAuthToken()));
 
   const pairHandledRef = useRef(false);
   const logBoxRef = useRef<HTMLDivElement | null>(null);
+  const lastHistorySigRef = useRef<string>("");
   const processMonitor = useProcessMonitor(activeTab === "processes");
+
+  const handleHistoryViewModeChange = useCallback((nextId: string) => {
+    const next: MobileHistoryViewMode = nextId === "calendar" ? "calendar" : "list";
+    setHistoryViewMode(next);
+    try {
+      window.localStorage.setItem(MOBILE_HISTORY_VIEW_MODE_KEY, next);
+    } catch {
+      // ignore storage quota errors
+    }
+  }, []);
+
+  const latestHistorySignature = useMemo(() => {
+    const head = history[0];
+    if (!head) return "empty";
+    return `${head.run_id}|${head.status}|${head.end_time ?? ""}|${history.length}`;
+  }, [history]);
+
+  useEffect(() => {
+    if (
+      activeTab !== "terminal" ||
+      termTab !== "history" ||
+      historyViewMode !== "calendar"
+    ) {
+      return;
+    }
+    if (!lastHistorySigRef.current) {
+      lastHistorySigRef.current = latestHistorySignature;
+      return;
+    }
+    if (lastHistorySigRef.current === latestHistorySignature) return;
+    lastHistorySigRef.current = latestHistorySignature;
+    const timer = window.setTimeout(() => {
+      setHistoryRefreshToken((v) => v + 1);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [activeTab, termTab, historyViewMode, latestHistorySignature]);
+
+  const toolMap = useMemo(() => {
+    const map = new Map<string, ResolvedProcess>();
+    for (const tool of tools) map.set(tool.id, tool);
+    return map;
+  }, [tools]);
 
   const isBusy = useCallback((key: string) => Boolean(busyMap[key]), [busyMap]);
 
@@ -688,29 +776,77 @@ export function MobileApp() {
                     )}
                   </section>
                 ) : (
-                  <section className="rounded-opt-lg bg-surface-1 p-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="text-sm font-medium text-ink-primary">近期运行历史</h2>
-                      <GabButton variant="tonal" size="sm" onClick={() => void refreshAll()}>刷新</GabButton>
-                    </div>
-                    {history.length === 0 ? (
-                      <p className="mt-3 rounded-opt-md bg-surface-2 px-3 py-4 text-center text-xs text-ink-muted">暂无运行历史</p>
-                    ) : (
-                      <div className="mt-3 flex flex-col gap-2">
-                        {history.slice(0, 25).map((rec) => (
-                          <div key={rec.run_id} className="flex items-center gap-2.5 rounded-opt-md bg-surface-2 px-3 py-2.5">
-                            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${historyDot(rec.status || "")}`} />
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate text-xs font-medium text-ink-primary">{rec.tool_name || rec.tool_id || "未命名任务"}</p>
-                              <p className="optical-tabular truncate font-mono text-[10px] text-ink-muted">
-                                {rec.status} · {rec.start_time || "-"} · {typeof rec.duration_seconds === "number" ? formatDuration(rec.duration_seconds) : "-"}
-                              </p>
-                            </div>
-                            <GabButton variant="tonal" size="sm" onClick={() => setHistoryRunId(rec.run_id)}>日志</GabButton>
-                          </div>
-                        ))}
+                  <section className="flex flex-col gap-3" data-testid="mobile-history-panel">
+                    <div className="flex items-center justify-between gap-2 px-0.5">
+                      <h2 className="text-sm font-medium text-ink-primary">运行历史</h2>
+                      <div className="flex items-center gap-1.5">
+                        <GabTabs
+                          items={MOBILE_HISTORY_VIEW_TABS}
+                          value={historyViewMode}
+                          onChange={handleHistoryViewModeChange}
+                          variant="segmented"
+                          size="sm"
+                          ariaLabel="切换运行历史视图"
+                        />
+                        <GabButton
+                          variant="ghost"
+                          size="sm"
+                          iconOnly
+                          onClick={() => {
+                            void refreshAll();
+                            setHistoryRefreshToken((v) => v + 1);
+                          }}
+                          aria-label="刷新运行历史"
+                          title="刷新运行历史"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                        </GabButton>
                       </div>
-                    )}
+                    </div>
+
+                    <OpticalCollapse
+                      open
+                      contentKey={historyViewMode}
+                      allowOverflowWhenSettled
+                    >
+                      <OpticalSlideView
+                        activeKey={historyViewMode}
+                        order={["list", "calendar"]}
+                      >
+                        {historyViewMode === "calendar" ? (
+                          <RunHistoryCalendar
+                            compact
+                            games={games}
+                            toolMap={toolMap}
+                            toolIconRevisions={toolIconRevs}
+                            globalToolIconRevision={globalToolIconRev}
+                            refreshToken={historyRefreshToken}
+                            onOpenHistory={setHistoryRunId}
+                          />
+                        ) : (
+                          <div className="rounded-opt-lg bg-surface-1 p-3">
+                            {history.length === 0 ? (
+                              <p className="rounded-opt-md bg-surface-2 px-3 py-4 text-center text-xs text-ink-muted">暂无运行历史</p>
+                            ) : (
+                              <div className="flex flex-col gap-2">
+                                {history.slice(0, 25).map((rec) => (
+                                  <div key={rec.run_id} className="flex items-center gap-2.5 rounded-opt-md bg-surface-2 px-3 py-2.5">
+                                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${historyDot(rec.status || "")}`} />
+                                    <div className="min-w-0 flex-1">
+                                      <p className="truncate text-xs font-medium text-ink-primary">{rec.tool_name || rec.tool_id || "未命名任务"}</p>
+                                      <p className="optical-tabular truncate font-mono text-[10px] text-ink-muted">
+                                        {rec.status} · {rec.start_time || "-"} · {typeof rec.duration_seconds === "number" ? formatDuration(rec.duration_seconds) : "-"}
+                                      </p>
+                                    </div>
+                                    <GabButton variant="tonal" size="sm" onClick={() => setHistoryRunId(rec.run_id)}>日志</GabButton>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </OpticalSlideView>
+                    </OpticalCollapse>
                   </section>
                 )}
               </div>

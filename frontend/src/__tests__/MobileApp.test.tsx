@@ -42,6 +42,9 @@ const apiMock = vi.hoisted(() => ({
   cancelShutdown: vi.fn(),
   fetchGameProcesses: vi.fn(),
   killAllGameProcesses: vi.fn(),
+  getHistoryCalendar: vi.fn(),
+  getHistoryCalendarYear: vi.fn(),
+  queryHistoryRecords: vi.fn(),
 }));
 
 vi.mock("../api/client.js", async () => {
@@ -64,6 +67,9 @@ vi.mock("../api/client.js", async () => {
     cancelShutdown: apiMock.cancelShutdown,
     fetchGameProcesses: apiMock.fetchGameProcesses,
     killAllGameProcesses: apiMock.killAllGameProcesses,
+    getHistoryCalendar: apiMock.getHistoryCalendar,
+    getHistoryCalendarYear: apiMock.getHistoryCalendarYear,
+    queryHistoryRecords: apiMock.queryHistoryRecords,
   };
 });
 
@@ -286,6 +292,98 @@ beforeEach(() => {
   apiMock.fetchGameProcesses.mockResolvedValue(EMPTY_GAME_PROCESSES);
   apiMock.killAllGameProcesses.mockReset();
   apiMock.killAllGameProcesses.mockResolvedValue({ success: true, message: "已清理所有相关进程" });
+  apiMock.getHistoryCalendar.mockReset();
+  apiMock.getHistoryCalendar.mockImplementation(async (params?: { month?: string }) => {
+    const month = params?.month || "2026-12";
+    const dayDate = `${month}-12`;
+    return {
+      success: true,
+      month,
+      today: dayDate,
+      summary: {
+        total_runs: 3,
+        completed: 2,
+        failed: 1,
+        stuck: 0,
+        terminated: 0,
+        abnormal: 1,
+        success_rate: 66.7,
+        total_duration_seconds: 180,
+        avg_daily_duration_seconds: 180,
+        active_days: 1,
+        current_streak_days: 1,
+        longest_streak_days: 1,
+      },
+      days: [
+        {
+          date: dayDate,
+          total: 3,
+          completed: 2,
+          failed: 1,
+          stuck: 0,
+          terminated: 0,
+          abnormal: 1,
+          total_duration_seconds: 180,
+        },
+      ],
+      available_months: [month],
+    };
+  });
+  apiMock.getHistoryCalendarYear.mockReset();
+  apiMock.getHistoryCalendarYear.mockImplementation(async (params?: { year?: number }) => {
+    const year = params?.year || 2026;
+    return {
+      success: true,
+      year,
+      today: `${year}-12-12`,
+      summary: {
+        total_runs: 3,
+        completed: 2,
+        failed: 1,
+        stuck: 0,
+        terminated: 0,
+        abnormal: 1,
+        success_rate: 66.7,
+        total_duration_seconds: 180,
+        avg_daily_duration_seconds: 180,
+        active_days: 1,
+        current_streak_days: 1,
+        longest_streak_days: 1,
+      },
+      days: [
+        {
+          date: `${year}-12-12`,
+          total: 3,
+          completed: 2,
+          failed: 1,
+          stuck: 0,
+          terminated: 0,
+          abnormal: 1,
+          total_duration_seconds: 180,
+        },
+      ],
+      available_years: [year],
+    };
+  });
+  apiMock.queryHistoryRecords.mockReset();
+  apiMock.queryHistoryRecords.mockResolvedValue({
+    success: true,
+    total: 1,
+    records: [
+      {
+        run_id: "mob-run-1",
+        tool_id: "t1",
+        tool_name: "日常脚本",
+        game_id: "g1",
+        game_name: "测试游戏",
+        start_time: "2026-12-12 08:30:00",
+        end_time: "2026-12-12 08:33:00",
+        duration_seconds: 180,
+        exit_code: 0,
+        status: "completed",
+      },
+    ],
+  });
 });
 
 afterEach(() => {
@@ -461,6 +559,60 @@ describe("MobileApp", () => {
     });
     await waitFor(() => {
       expect(getToastRegion()).toHaveTextContent("已取消自动关机");
+    });
+  });
+
+  it("switches to compact history calendar view, renders no-table daily list, and supports year view & touch swipe", async () => {
+    renderMobile();
+
+    fireEvent.click(getNavTab("终端"));
+    fireEvent.click(screen.getByRole("tab", { name: "运行历史" }));
+    fireEvent.click(screen.getByRole("tab", { name: "日历" }));
+
+    const cal = await screen.findByTestId("run-history-calendar");
+    expect(cal).toHaveAttribute("data-compact", "true");
+    expect(window.localStorage.getItem("gab_mobile_history_view_mode_v1")).toBe("calendar");
+
+    // 移动端当日明细采用无横滚列表而非宽表格
+    const detail = await screen.findByTestId("calendar-day-detail");
+    await waitFor(() => {
+      expect(within(detail).getByRole("listitem")).toHaveTextContent("日常脚本");
+    });
+    expect(detail.querySelector("table")).toBeNull();
+
+    // 移动端禁用粘滞悬停浮层
+    const anyCell = cal.querySelector<HTMLButtonElement>('[data-in-range="true"]');
+    expect(anyCell).toBeTruthy();
+    expect(anyCell!.className).toContain("gab-cal-tile-month-compact");
+    fireEvent.mouseEnter(anyCell!);
+    expect(screen.queryByTestId("calendar-hover-tooltip")).toBeNull();
+
+    // 切换到年汇总后隐藏当日明细列表，点击年汇总格跳回月汇总
+    fireEvent.click(within(cal).getByRole("tab", { name: "年汇总" }));
+    const yearMap = await screen.findByTestId("calendar-year-heatmap");
+    expect(yearMap).toBeInTheDocument();
+    expect(screen.queryByTestId("calendar-day-detail")).toBeNull();
+
+    const yearCell = yearMap.querySelector<HTMLButtonElement>('[data-in-range="true"]');
+    expect(yearCell).toBeTruthy();
+    fireEvent.click(yearCell!);
+    await screen.findByTestId("calendar-month-workspace");
+
+    // 触摸左右滑动切换月份
+    const workspace = screen.getByTestId("calendar-month-workspace");
+    const headingBefore = screen.getByTestId("calendar-period-heading").textContent;
+    const makeTouchPointer = (type: string, clientX: number) => {
+      const evt = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY: 160, button: -1 });
+      Object.defineProperty(evt, "pointerId", { value: 7 });
+      Object.defineProperty(evt, "pointerType", { value: "touch" });
+      return evt;
+    };
+    workspace.dispatchEvent(makeTouchPointer("pointerdown", 240));
+    workspace.dispatchEvent(makeTouchPointer("pointermove", 140));
+    workspace.dispatchEvent(makeTouchPointer("pointerup", 140));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("calendar-period-heading").textContent).not.toBe(headingBefore);
     });
   });
 });

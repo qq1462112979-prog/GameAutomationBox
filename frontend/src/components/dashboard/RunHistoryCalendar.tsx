@@ -102,6 +102,8 @@ export interface RunHistoryCalendarProps {
   globalToolIconRevision?: number;
   refreshToken: number;
   onOpenHistory: (runId: string) => void;
+  /** 移动端窄屏紧凑模式（居中触控色块 + 无横滚当日明细列表 + 禁用粘滞 hover 浮层） */
+  compact?: boolean;
 }
 
 export function RunHistoryCalendar({
@@ -111,6 +113,7 @@ export function RunHistoryCalendar({
   globalToolIconRevision,
   refreshToken,
   onOpenHistory,
+  compact = false,
 }: RunHistoryCalendarProps) {
   const currentMonth = useMemo(() => getCurrentLocalMonth(), []);
   const currentYear = useMemo(() => getCurrentLocalYear(), []);
@@ -356,7 +359,13 @@ export function RunHistoryCalendar({
 
   const handleMonthPointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
-      if (typeof event.button === "number" && event.button !== 0) return;
+      if (
+        event.pointerType === "mouse" &&
+        typeof event.button === "number" &&
+        event.button !== 0
+      ) {
+        return;
+      }
       const pointerId = typeof event.pointerId === "number" ? event.pointerId : 1;
       const st = monthDragRef.current;
       if (st.holdTimer !== null) {
@@ -530,6 +539,7 @@ export function RunHistoryCalendar({
       isToday: boolean,
       stats: HistoryCalendarDay | null
     ) => {
+      if (compact) return;
       const rect = el.getBoundingClientRect();
       setHoveredTile({
         date,
@@ -545,7 +555,7 @@ export function RunHistoryCalendar({
         },
       });
     },
-    []
+    [compact]
   );
 
   const hideTileTooltip = useCallback((date?: string) => {
@@ -609,87 +619,183 @@ export function RunHistoryCalendar({
   const periodSlideKey = granularity === "month" ? `m:${month}` : `y:${year}`;
   const contentSlideKey = `${periodSlideKey}|${gameFilter}|${statusFilter}`;
 
+  const kpiSlabClass = compact
+    ? "gab-cal-kpi-slab gab-cal-kpi-slab-compact"
+    : "gab-cal-kpi-slab";
+  const kpiNumClass = compact
+    ? "gab-num optical-tabular text-lg font-semibold text-ink-primary"
+    : "gab-num optical-tabular text-xl font-semibold text-ink-primary";
+
   return (
     <div
-      className="flex flex-col space-y-4 pb-20 lg:h-[596px]"
+      className={
+        compact
+          ? "flex flex-col space-y-3 pb-2"
+          : "flex flex-col space-y-4 pb-20 lg:h-[596px]"
+      }
       data-testid="run-history-calendar"
+      data-compact={compact ? "true" : undefined}
     >
       {/* 顶部控制条：统一 Sans 排版 + 标准分段控件 */}
-      <div className="flex min-h-[32px] shrink-0 flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-1.5">
-          <GabButton
-            variant="ghost"
-            size="sm"
-            iconOnly
-            onClick={() => handleShiftPeriod(-1)}
-            aria-label={granularity === "month" ? "上个月" : "上一年"}
-            title={granularity === "month" ? "上个月" : "上一年"}
-          >
-            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-          </GabButton>
-          <OpticalSlideView
-            activeKey={periodSlideKey}
-            direction={periodSlideDir}
-            className="min-w-[92px] text-center"
-          >
-            <span
-              className="gab-type-row-title optical-tabular inline-block font-semibold text-ink-primary"
-              data-testid="calendar-period-heading"
-            >
-              {granularity === "month"
-                ? formatMonthHeading(month)
-                : formatYearHeading(year)}
-            </span>
-          </OpticalSlideView>
-          <GabButton
-            variant="ghost"
-            size="sm"
-            iconOnly
-            onClick={() => handleShiftPeriod(1)}
-            aria-label={granularity === "month" ? "下个月" : "下一年"}
-            title={granularity === "month" ? "下个月" : "下一年"}
-          >
-            <ChevronRight className="h-4 w-4" aria-hidden="true" />
-          </GabButton>
-          {!isViewingCurrentPeriod ? (
+      {compact ? (
+        <div className="flex shrink-0 flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1">
+              <GabButton
+                variant="ghost"
+                size="sm"
+                iconOnly
+                onClick={() => handleShiftPeriod(-1)}
+                aria-label={granularity === "month" ? "上个月" : "上一年"}
+                title={granularity === "month" ? "上个月" : "上一年"}
+              >
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              </GabButton>
+              <OpticalSlideView
+                activeKey={periodSlideKey}
+                direction={periodSlideDir}
+                className="min-w-[84px] text-center"
+              >
+                <span
+                  className="gab-type-row-title optical-tabular inline-block font-semibold text-ink-primary"
+                  data-testid="calendar-period-heading"
+                >
+                  {granularity === "month"
+                    ? formatMonthHeading(month)
+                    : formatYearHeading(year)}
+                </span>
+              </OpticalSlideView>
+              <GabButton
+                variant="ghost"
+                size="sm"
+                iconOnly
+                onClick={() => handleShiftPeriod(1)}
+                aria-label={granularity === "month" ? "下个月" : "下一年"}
+                title={granularity === "month" ? "下个月" : "下一年"}
+              >
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              </GabButton>
+              {!isViewingCurrentPeriod ? (
+                <GabButton
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleJumpCurrent}
+                  className="shrink-0 px-1.5 text-xs"
+                >
+                  {granularity === "month" ? "本月" : "今年"}
+                </GabButton>
+              ) : null}
+            </div>
+
+            <GabTabs
+              items={GRANULARITY_TABS}
+              value={granularity}
+              onChange={handleGranularityChange}
+              variant="segmented"
+              size="sm"
+              ariaLabel="切换月汇总或年汇总"
+              className="shrink-0"
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <OpticalSelect<string>
+              options={gameSelectOptions}
+              value={gameFilter}
+              onChange={handleGameFilterChange}
+              ariaLabel="按游戏筛选运行历史"
+              size="sm"
+              className="min-w-0 flex-1"
+              triggerClassName="w-full"
+            />
+            <GabTabs
+              items={STATUS_FILTER_TABS}
+              value={statusFilter}
+              onChange={handleStatusFilterChange}
+              variant="segmented"
+              size="sm"
+              ariaLabel="按状态筛选运行历史"
+              className="shrink-0"
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="flex min-h-[32px] shrink-0 flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-1.5">
             <GabButton
               variant="ghost"
               size="sm"
-              onClick={handleJumpCurrent}
-              className="ml-0.5"
+              iconOnly
+              onClick={() => handleShiftPeriod(-1)}
+              aria-label={granularity === "month" ? "上个月" : "上一年"}
+              title={granularity === "month" ? "上个月" : "上一年"}
             >
-              {granularity === "month" ? "回到本月" : "回到今年"}
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </GabButton>
-          ) : null}
-        </div>
+            <OpticalSlideView
+              activeKey={periodSlideKey}
+              direction={periodSlideDir}
+              className="min-w-[92px] text-center"
+            >
+              <span
+                className="gab-type-row-title optical-tabular inline-block font-semibold text-ink-primary"
+                data-testid="calendar-period-heading"
+              >
+                {granularity === "month"
+                  ? formatMonthHeading(month)
+                  : formatYearHeading(year)}
+              </span>
+            </OpticalSlideView>
+            <GabButton
+              variant="ghost"
+              size="sm"
+              iconOnly
+              onClick={() => handleShiftPeriod(1)}
+              aria-label={granularity === "month" ? "下个月" : "下一年"}
+              title={granularity === "month" ? "下个月" : "下一年"}
+            >
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </GabButton>
+            {!isViewingCurrentPeriod ? (
+              <GabButton
+                variant="ghost"
+                size="sm"
+                onClick={handleJumpCurrent}
+                className="ml-0.5"
+              >
+                {granularity === "month" ? "回到本月" : "回到今年"}
+              </GabButton>
+            ) : null}
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <GabTabs
-            items={GRANULARITY_TABS}
-            value={granularity}
-            onChange={handleGranularityChange}
-            variant="segmented"
-            size="sm"
-            ariaLabel="切换月汇总或年汇总"
-          />
-          <OpticalSelect<string>
-            options={gameSelectOptions}
-            value={gameFilter}
-            onChange={handleGameFilterChange}
-            ariaLabel="按游戏筛选运行历史"
-            size="sm"
-            triggerClassName="w-[156px]"
-          />
-          <GabTabs
-            items={STATUS_FILTER_TABS}
-            value={statusFilter}
-            onChange={handleStatusFilterChange}
-            variant="segmented"
-            size="sm"
-            ariaLabel="按状态筛选运行历史"
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <GabTabs
+              items={GRANULARITY_TABS}
+              value={granularity}
+              onChange={handleGranularityChange}
+              variant="segmented"
+              size="sm"
+              ariaLabel="切换月汇总或年汇总"
+            />
+            <OpticalSelect<string>
+              options={gameSelectOptions}
+              value={gameFilter}
+              onChange={handleGameFilterChange}
+              ariaLabel="按游戏筛选运行历史"
+              size="sm"
+              triggerClassName="w-[156px]"
+            />
+            <GabTabs
+              items={STATUS_FILTER_TABS}
+              value={statusFilter}
+              onChange={handleStatusFilterChange}
+              variant="segmented"
+              size="sm"
+              ariaLabel="按状态筛选运行历史"
+            />
+          </div>
         </div>
-      </div>
+      )}
 
       {/* 周期 / 粒度 / 游戏 / 状态切换：OpticalCollapse 平滑高度形变 + OpticalSlideView 方向滑动 */}
       <OpticalCollapse
@@ -700,22 +806,28 @@ export function RunHistoryCalendar({
       <OpticalSlideView
         activeKey={contentSlideKey}
         direction={contentSlideDir}
-        paneClassName="flex flex-col gap-4 lg:h-[468px]"
+        paneClassName={
+          compact ? "flex flex-col gap-3" : "flex flex-col gap-4 lg:h-[468px]"
+        }
       >
       {/* KPI 直线切割概览带（3px 纯画布切割缝，零细线） */}
       <div
-        className="gab-cal-kpi-grid shrink-0 grid-cols-2 lg:grid-cols-4"
+        className={
+          compact
+            ? "gab-cal-kpi-grid shrink-0 grid-cols-2"
+            : "gab-cal-kpi-grid shrink-0 grid-cols-2 lg:grid-cols-4"
+        }
         data-testid="calendar-kpi-strip"
       >
-        <div className="gab-cal-kpi-slab">
+        <div className={kpiSlabClass}>
           <div className="gab-type-meta text-ink-muted">{periodNoun}执行</div>
           <div className="mt-1 flex items-baseline gap-1">
-            <span className="gab-num optical-tabular text-xl font-semibold text-ink-primary">
+            <span className={kpiNumClass}>
               {summary ? summary.total_runs : "—"}
             </span>
             <span className="gab-unit text-xs text-ink-muted">次</span>
           </div>
-          <div className="gab-type-meta optical-tabular mt-1 flex items-center gap-2 text-ink-subtle">
+          <div className="gab-type-meta optical-tabular mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-ink-subtle">
             <span>活跃 {summary?.active_days ?? 0} 天</span>
             {summary &&
             (granularity === "year"
@@ -731,10 +843,10 @@ export function RunHistoryCalendar({
           </div>
         </div>
 
-        <div className="gab-cal-kpi-slab">
+        <div className={kpiSlabClass}>
           <div className="gab-type-meta text-ink-muted">成功率</div>
           <div className="mt-1 flex items-baseline gap-0.5">
-            <span className="gab-num optical-tabular text-xl font-semibold text-ink-primary">
+            <span className={kpiNumClass}>
               {summary && summary.success_rate !== null
                 ? `${summary.success_rate.toFixed(1)}%`
                 : "—"}
@@ -745,10 +857,10 @@ export function RunHistoryCalendar({
           </div>
         </div>
 
-        <div className="gab-cal-kpi-slab">
+        <div className={kpiSlabClass}>
           <div className="gab-type-meta text-ink-muted">累计耗时</div>
           <div className="mt-1 flex items-baseline gap-1">
-            <span className="gab-num optical-tabular text-xl font-semibold text-ink-primary">
+            <span className={kpiNumClass}>
               {summary ? formatCompactDuration(summary.total_duration_seconds) : "—"}
             </span>
           </div>
@@ -760,11 +872,11 @@ export function RunHistoryCalendar({
           </div>
         </div>
 
-        <div className="gab-cal-kpi-slab">
+        <div className={kpiSlabClass}>
           <div className="gab-type-meta text-ink-muted">异常记录</div>
           <div className="mt-1 flex items-baseline gap-1">
             <span
-              className={`gab-num optical-tabular text-xl font-semibold ${
+              className={`gab-num optical-tabular ${compact ? "text-lg" : "text-xl"} font-semibold ${
                 summary && summary.abnormal > 0
                   ? "text-status-danger"
                   : "text-ink-primary"
@@ -800,7 +912,11 @@ export function RunHistoryCalendar({
       {granularity === "month" ? (
         /* ── 月汇总视图：整块高度彻底定死（网格行显式 minmax(0,1fr) 防止右侧明细撑破截断）+ 整区左右滑动切月 ── */
         <div
-          className="gab-cal-month-workspace grid grid-cols-1 gap-6 lg:min-h-0 lg:flex-1 lg:grid-cols-[auto_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]"
+          className={
+            compact
+              ? "gab-cal-month-workspace flex flex-col gap-4"
+              : "gab-cal-month-workspace grid grid-cols-1 gap-6 lg:min-h-0 lg:flex-1 lg:grid-cols-[auto_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]"
+          }
           data-testid="calendar-month-workspace"
           data-grabbing={isGrabbingMonth ? "true" : undefined}
           style={
@@ -814,9 +930,19 @@ export function RunHistoryCalendar({
           onPointerCancel={handleMonthPointerEnd}
           onClickCapture={handleMonthClickCapture}
         >
-          {/* 左侧：极简扁平主题反色梯度色块矩阵 */}
-          <div className="w-fit pt-0.5" data-testid="calendar-month-grid">
-            <div className="mb-2 grid grid-cols-7 gap-1.5" aria-hidden="true">
+          {/* 左侧/上方：极简扁平主题反色梯度色块矩阵 */}
+          <div
+            className={compact ? "mx-auto w-fit pt-0.5" : "w-fit pt-0.5"}
+            data-testid="calendar-month-grid"
+          >
+            <div
+              className={
+                compact
+                  ? "mb-2 grid grid-cols-7 gap-2"
+                  : "mb-2 grid grid-cols-7 gap-1.5"
+              }
+              aria-hidden="true"
+            >
               {WEEKDAY_LABELS_MON_FIRST.map((dayLabel) => (
                 <div
                   key={dayLabel}
@@ -828,7 +954,7 @@ export function RunHistoryCalendar({
             </div>
 
             <div
-              className={`grid grid-cols-7 gap-1.5 transition-opacity duration-150 ${
+              className={`grid grid-cols-7 ${compact ? "gap-2" : "gap-1.5"} transition-opacity duration-150 ${
                 calendarLoading ? "opacity-60" : "opacity-100"
               }`}
               role="grid"
@@ -882,7 +1008,11 @@ export function RunHistoryCalendar({
                       }
                     }}
                     onBlur={() => hideTileTooltip(cell.date)}
-                    className={`gab-cal-tile gab-cal-tile-month optical-prism prism-hover ${
+                    className={`gab-cal-tile ${
+                      compact
+                        ? "gab-cal-tile-month-compact"
+                        : "gab-cal-tile-month"
+                    } optical-prism prism-hover ${
                       isSelected ? "prism-active optical-active-beam" : ""
                     }`}
                   >
@@ -898,9 +1028,13 @@ export function RunHistoryCalendar({
             </div>
           </div>
 
-          {/* 右侧：融入画布背景的当日运行历史列表（严格 min-h-0 约束确保内部纵向滚动条生效 + 底部渐隐过渡） */}
+          {/* 右侧/下方：融入画布背景的当日运行历史列表（严格 min-h-0 约束确保内部纵向滚动条生效 + 底部渐隐过渡） */}
           <div
-            className="flex h-[320px] min-h-0 min-w-0 flex-col lg:h-full"
+            className={
+              compact
+                ? "flex h-[288px] min-h-0 min-w-0 flex-col"
+                : "flex h-[320px] min-h-0 min-w-0 flex-col lg:h-full"
+            }
             data-testid="calendar-day-detail"
           >
             <OpticalSlideView
@@ -909,7 +1043,7 @@ export function RunHistoryCalendar({
               className="flex min-h-0 flex-1 flex-col"
               paneClassName="flex min-h-0 flex-1 flex-col"
             >
-            <div className="mb-2 flex h-7 shrink-0 items-center justify-between gap-2">
+            <div className="mb-2 flex min-h-[28px] shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
               <div className="flex items-center gap-2">
                 <h4 className="gab-type-row-title font-semibold text-ink-primary">
                   {formatDateHeading(selectedDate)}
@@ -920,7 +1054,7 @@ export function RunHistoryCalendar({
                   </GabBadge>
                 ) : null}
               </div>
-              <div className="gab-type-meta optical-tabular flex items-center gap-2 text-ink-muted">
+              <div className="gab-type-meta optical-tabular flex flex-wrap items-center gap-x-2 gap-y-0.5 text-ink-muted">
                 <span>共 {selectedDayStats?.total ?? dayRecords.length} 次</span>
                 {selectedDayStats && selectedDayStats.total > 0 ? (
                   <>
@@ -949,7 +1083,11 @@ export function RunHistoryCalendar({
             <div className="relative flex min-h-0 flex-1 flex-col border-t border-b border-divider">
               <div
                 ref={dayListScrollRef}
-                className="min-h-0 flex-1 overflow-x-auto overflow-y-auto gab-scroll-thin"
+                className={
+                  compact
+                    ? "min-h-0 flex-1 overflow-y-auto overscroll-contain gab-scroll-thin"
+                    : "min-h-0 flex-1 overflow-x-auto overflow-y-auto gab-scroll-thin"
+                }
               >
               {dayLoading ? (
                 <div className="space-y-2 py-3" aria-busy="true">
@@ -972,6 +1110,72 @@ export function RunHistoryCalendar({
                     重新加载
                   </GabButton>
                 </div>
+              ) : compact ? (
+                dayRecords.length === 0 ? (
+                  <div className="gab-type-meta flex h-full min-h-[200px] items-center justify-center px-3 text-center text-ink-muted">
+                    {statusFilter === "abnormal"
+                      ? "当日无异常运行记录"
+                      : "当日无运行记录"}
+                  </div>
+                ) : (
+                  <div className="divide-y divide-divider" role="list">
+                    {dayRecords.map((record) => {
+                      const tool = record.tool_id
+                        ? toolMap.get(record.tool_id)
+                        : undefined;
+                      const avatarTool =
+                        tool ??
+                        (record.tool_id
+                          ? { id: record.tool_id, name: record.tool_name }
+                          : null);
+                      const revision =
+                        (record.tool_id
+                          ? toolIconRevisions?.[record.tool_id]
+                          : undefined) ??
+                        globalToolIconRevision ??
+                        0;
+                      const statusMeta = resolveHistoryStatusMeta(record);
+
+                      return (
+                        <button
+                          key={record.run_id}
+                          type="button"
+                          role="listitem"
+                          onClick={() => onOpenHistory(record.run_id)}
+                          aria-label={`查看 ${record.tool_name || record.tool_id || "未知任务"} 运行日志`}
+                          className="group flex w-full cursor-pointer items-center gap-2.5 px-1.5 py-2.5 text-left transition-colors hover:bg-surface-1/60 focus-visible:outline-[1.5px] focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--opt-focus-outline)]"
+                        >
+                          <ToolAvatar
+                            tool={avatarTool}
+                            size={22}
+                            revision={revision}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="gab-type-body truncate font-medium text-ink-primary">
+                              {record.tool_name || record.tool_id || "未知任务"}
+                            </p>
+                            <p className="optical-tabular mt-0.5 font-mono text-[11px] tabular-nums text-ink-muted">
+                              {formatClockTime(record.start_time)} ·{" "}
+                              {formatCompactDuration(record.duration_seconds)}
+                            </p>
+                          </div>
+                          <GabBadge
+                            tone={statusMeta.tone}
+                            size="sm"
+                            dot
+                            className="shrink-0"
+                          >
+                            {statusMeta.label}
+                          </GabBadge>
+                          <ChevronRight
+                            className="h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-ink-primary"
+                            aria-hidden="true"
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )
               ) : (
                 <table className="optical-table w-full min-w-[440px] border-collapse text-left">
                   <thead className="sticky top-0 z-[1] bg-canvas text-[11px] font-mono text-ink-subtle">
@@ -1210,8 +1414,8 @@ export function RunHistoryCalendar({
       </OpticalSlideView>
       </OpticalCollapse>
 
-      {/* 原生 SSOT 玻璃浮层（直接复用 `.optical-popover`，零手写描边） */}
-      {hoveredTile && typeof document !== "undefined"
+      {/* 原生 SSOT 玻璃浮层（直接复用 `.optical-popover`，零手写描边；移动端触控模式下禁用防粘滞遮挡） */}
+      {!compact && hoveredTile && typeof document !== "undefined"
         ? createPortal(
             <div
               ref={tooltipRef}
