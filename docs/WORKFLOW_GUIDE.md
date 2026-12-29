@@ -28,6 +28,9 @@
   3. `src-tauri/Cargo.toml` 中的 `version`
   4. `src-tauri/tauri.conf.json` 中的 `"version"`
   5. `gab/web/index.html` 顶栏版本徽章（如 `vX.Y.Z`）
+* **Android 远端壳可选同步（涉及移动端迭代时）**：
+  * `mobile/package.json` 中的 `"version"`
+  * `mobile/android/app/build.gradle` 中的 `versionName` 与递增 `versionCode`
 
 ---
 
@@ -39,6 +42,7 @@
 | **局部 / 全局架构体检** | 运行 `py .agents/skills/gab-architecture-audit/scripts/audit_repo.py --scope global` | 检查模块体量阈值、依赖对齐、版本号同步、废弃文件、开源卫生与文档一致性 |
 | **改了桌面窗口外观/图标/Tauri 壳/根启动器** | 运行 `py scripts/build_desktop.py` | 同时编译 Tauri 原生桌面壳（`bin/GameAutomationBox.exe`）与 `src-launcher` 根启动器（`bin/GameAutomationBox_Launcher.exe` 并同步至根目录 `GameAutomationBox.exe`） |
 | **正式出包（绿色便携版）** | 运行 `py scripts/build_release.py --zip` | 自动读取版本号，封装后端与资源至 `dist/GameAutomationBox_vX.Y.Z/`（含 `versions/vX.Y.Z/` + `current.txt` 布局）并同步生成 `.zip` 与 `.sha256` 摘要 |
+| **构建 Android 远端控制 APK** | 运行 `py scripts/build_android.py`（可附加 `--install --device <adb>`） | 构建 `frontend/dist-mobile/`、执行 `cap sync android` 并经 Gradle 编译 `dist/GameAutomationBox-Remote-vX.Y.Z-debug.apk`（不打包运行内核） |
 | **一键部署到本机日常目录** | 双击 `rdp-deploy.cmd`（依赖上游 `repo-deployer >= 0.3.0`） | 读取入库部署契约 `.deployer.json` 与本机私有覆盖 `.deployer.local.json`（仅填 `target_dir`，已入 `.gitignore`），自动构建便携版并以 `safe` 模式原子同步至本机日常运行目录，无损保留 `data/` 与 `tools/` |
 
 > 注：`data/`、`tools/`、`build/`、`dist/`、`*.spec` 均已加入 `.gitignore`，不会污染 Git 仓库。
