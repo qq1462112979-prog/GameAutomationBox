@@ -448,25 +448,26 @@ suite("GAB Optical Lens v3.0 Rewrite Real-Browser E2E Acceptance", () => {
         await gameNameInput.waitFor({ state: "visible" });
         assert.equal(await gameNameInput.inputValue(), "测试游戏 Alpha", "Inline game editor must hydrate the active game fields");
 
-        // Wheel over the inline editor must scroll the shared workspace main container
-        const mainScroll = page.locator("main.gab-workspace-main");
-        await mainScroll.evaluate((el) => {
+        // Wheel over the inline editor must scroll its dedicated body container while keeping VerticalAnchorNav + footer docked
+        const gameEditorBody = gameRegion.locator('[data-testid="game-editor-scroll-body"]');
+        await gameEditorBody.waitFor({ state: "visible" });
+        await gameEditorBody.evaluate((el) => {
             el.scrollTop = 0;
         });
         await page.waitForTimeout(100);
-        const beforeGameWheel = await mainScroll.evaluate((el) => el.scrollTop);
-        const regionBox = await gameRegion.boundingBox();
-        assert.ok(regionBox, "Inline game editor region must have a bounding box");
+        const beforeGameWheel = await gameEditorBody.evaluate((el) => el.scrollTop);
+        const bodyBox = await gameEditorBody.boundingBox();
+        assert.ok(bodyBox, "Inline game editor scroll body must have a bounding box");
         await page.mouse.move(
-            Math.min(1240, regionBox.x + regionBox.width - 80),
-            Math.max(80, Math.min(700, regionBox.y + 80)),
+            bodyBox.x + bodyBox.width / 2,
+            Math.max(80, Math.min(700, bodyBox.y + 80)),
         );
         await page.mouse.wheel(0, 360);
         await page.waitForTimeout(200);
-        const afterGameWheel = await mainScroll.evaluate((el) => el.scrollTop);
+        const afterGameWheel = await gameEditorBody.evaluate((el) => el.scrollTop);
         assert.ok(
             afterGameWheel > beforeGameWheel,
-            `Wheel over inline game editor must scroll workspace main (before=${beforeGameWheel}, after=${afterGameWheel})`,
+            `Wheel over inline game editor must scroll dedicated body (before=${beforeGameWheel}, after=${afterGameWheel})`,
         );
 
         const inlineFooter = inlineEditor.locator("footer");
@@ -670,7 +671,7 @@ suite("GAB Optical Lens v3.0 Rewrite Real-Browser E2E Acceptance", () => {
         // Diagnostics Rail: single-stream sections render and scroll smoothly + verify /api/system/game-processes speed
         const rail = page.locator('aside[aria-label="右侧诊断与监控"]');
         await rail.waitFor({ state: "visible" });
-        assert.ok((await rail.textContent())?.includes("实时监控与诊断"), "Diagnostics rail header must be visible");
+        await rail.locator('[data-rail-section="cockpit"]').waitFor({ state: "visible" });
         const railSections = rail.locator("[data-rail-section]");
         const railSectionIds = ["cockpit", "processes", "terminal", "diagnostics"];
         assert.equal(
@@ -821,12 +822,17 @@ suite("GAB Optical Lens v3.0 Rewrite Real-Browser E2E Acceptance", () => {
             };
         });
         assert.ok(navCheck, "Mobile viewport and bottom nav must both exist");
-        assert.equal(navCheck.insideViewport, false, "Fixed mobile bottom nav MUST sit outside #optical-viewport");
-        assert.equal(navCheck.position, "fixed", "Mobile bottom nav must use position: fixed");
+        assert.equal(navCheck.insideViewport, false, "Docked mobile bottom nav MUST sit outside #optical-viewport");
+        assert.ok(
+            navCheck.position === "fixed" || navCheck.position === "absolute",
+            `Mobile bottom nav must use fixed/absolute docking, got ${navCheck.position}`,
+        );
         assert.ok(Math.abs(navCheck.bottom - 844) <= 2, `Mobile bottom nav must anchor at viewport bottom (844), got ${navCheck.bottom}`);
 
-        // Open ConfirmProvider modal on /m via emergency kill button -> verify nav stays anchored under DOF
-        await page.locator('[data-testid="mobile-emergency-kill"] button', { hasText: "一键清理" }).click();
+        // Switch to Monitor page and open ConfirmProvider modal via emergency kill button -> verify nav stays anchored under DOF
+        await page.locator('[data-testid="mobile-bottom-nav"] button', { hasText: "监控" }).click();
+        await page.waitForSelector('[data-testid="mobile-page-monitor"]', { state: "visible" });
+        await page.locator('[data-testid="mobile-monitor-processes"] button', { hasText: "一键清理" }).click();
         const mobileConfirm = page.locator('[role="alertdialog"].optical-dialog[data-open="true"]');
         await mobileConfirm.waitFor({ state: "visible" });
         await page.waitForTimeout(250);
@@ -854,28 +860,27 @@ suite("GAB Optical Lens v3.0 Rewrite Real-Browser E2E Acceptance", () => {
         await mobileConfirm.locator("button", { hasText: "取消" }).click();
         await mobileConfirm.waitFor({ state: "detached" });
 
-        // Open HistoryLogDrawer on /m -> verify bottom nav still stays anchored
-        await page.locator('[data-testid="mobile-bottom-nav"] button', { hasText: "终端" }).click();
-        await page.waitForSelector('[data-testid="mobile-page-terminal"]', { state: "visible" });
-        await page.locator('[data-testid="mobile-page-terminal"] [role="tab"]', { hasText: "运行历史" }).click();
-        await page.locator('[data-testid="mobile-page-terminal"] button', { hasText: "日志" }).first().click();
+        // Switch to History page and open full-page history detail -> verify slide-in detail renders and closes cleanly
+        await page.locator('[data-testid="mobile-bottom-nav"] button', { hasText: "历史" }).click();
+        await page.waitForSelector('[data-testid="mobile-page-history"]', { state: "visible" });
+        await page.locator('[data-testid="mobile-history-list"] button[role="listitem"]').first().click();
 
-        const mobileDrawer = page.locator('.optical-drawer[data-open="true"]');
-        await mobileDrawer.waitFor({ state: "visible" });
+        const mobileDetail = page.locator('[data-testid="mobile-history-detail"]');
+        await mobileDetail.waitFor({ state: "visible" });
         await page.waitForTimeout(250);
 
-        const navDuringDrawer = await page.evaluate(() => {
+        await mobileDetail.locator('button[aria-label="返回执行记录"]').click();
+        await mobileDetail.waitFor({ state: "detached" });
+
+        const navAfterDetail = await page.evaluate(() => {
             const nav = document.querySelector('[data-testid="mobile-bottom-nav"]');
             const rect = nav?.getBoundingClientRect();
             return { bottom: rect?.bottom ?? -1 };
         });
         assert.ok(
-            Math.abs(navDuringDrawer.bottom - 844) <= 2,
-            `Mobile bottom nav must remain anchored at bottom=844 when drawer opens, got ${navDuringDrawer.bottom}`,
+            Math.abs(navAfterDetail.bottom - 844) <= 2,
+            `Mobile bottom nav must remain anchored at bottom=844 after detail closes, got ${navAfterDetail.bottom}`,
         );
-
-        await mobileDrawer.locator("button", { hasText: "关闭" }).click();
-        await mobileDrawer.waitFor({ state: "detached" });
 
         assert.deepEqual(pageErrors, [], `Mobile PWA page errors:\n${pageErrors.join("\n")}`);
         assert.deepEqual(consoleErrors, [], `Mobile PWA console errors:\n${consoleErrors.join("\n")}`);

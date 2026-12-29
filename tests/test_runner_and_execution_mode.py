@@ -399,18 +399,24 @@ class TestBattleEditorAdapterAndCleanup(unittest.TestCase):
         config_manager.config.tools = orig_tools + [tool_entry]
         config_manager.config.processes = orig_processes + [proc]
         try:
-            res = runner_service.takeover_web_service(resolved, auto_start=False)
-            self.assertTrue(res["success"])
-            self.assertTrue(res["ready"])
-            self.assertFalse(res["embeddable"])
-            self.assertIn("frame-ancestors", res["block_reason"])
+            with (
+                patch.object(config_manager, "save"),
+                patch.object(config_manager, "patch_tool_fields"),
+                patch.object(config_manager, "save_tool"),
+                patch.object(config_manager, "save_process"),
+            ):
+                res = runner_service.takeover_web_service(resolved, auto_start=False)
+                self.assertTrue(res["success"])
+                self.assertTrue(res["ready"])
+                self.assertFalse(res["embeddable"])
+                self.assertIn("frame-ancestors", res["block_reason"])
 
-            client = TestClient(app)
-            api_resp = client.post(f"/api/processes/{proc.id}/web-takeover?auto_start=false")
-            self.assertEqual(api_resp.status_code, 200)
-            body = api_resp.json()
-            self.assertTrue(body["ready"])
-            self.assertFalse(body["embeddable"])
+                client = TestClient(app)
+                api_resp = client.post(f"/api/processes/{proc.id}/web-takeover?auto_start=false")
+                self.assertEqual(api_resp.status_code, 200)
+                body = api_resp.json()
+                self.assertTrue(body["ready"])
+                self.assertFalse(body["embeddable"])
         finally:
             config_manager.config.tools = orig_tools
             config_manager.config.processes = orig_processes
@@ -606,7 +612,11 @@ class TestBattleEditorAdapterAndCleanup(unittest.TestCase):
                 return True
 
             with patch("gab.services.runner.execute_single_attempt", side_effect=fake_execute), \
-                 patch.object(runner_service, "_interruptible_sleep", side_effect=fake_sleep):
+                 patch.object(runner_service, "_interruptible_sleep", side_effect=fake_sleep), \
+                 patch("gab.services.runner.config_manager.add_history_record"), \
+                 patch("gab.services.runner.config_manager.save_anomaly"), \
+                 patch("gab.services.runner.config_manager.save"), \
+                 patch("gab.services.runner.remote_inbox_service.append_event"):
                 rec = runner_service.run_tool_sync(tool)
 
             self.assertEqual(rec.status, "completed")
@@ -676,6 +686,9 @@ class TestBattleEditorAdapterAndCleanup(unittest.TestCase):
             with (
                 patch("gab.services.process_launcher.config_manager.add_history_record"),
                 patch("gab.services.process_launcher.config_manager.patch_tool_fields"),
+                patch("gab.services.process_launcher.config_manager.save_anomaly"),
+                patch("gab.services.process_launcher.config_manager.save"),
+                patch("gab.services.process_launcher.remote_inbox_service.append_event"),
                 patch("gab.services.process_launcher.process_monitor_service.find_existing_instance_pid", return_value=None),
                 patch("gab.services.process_launcher.web_takeover_service.reclaim_tool_web_ports"),
                 patch.object(runner, "broadcast_event"),
@@ -705,6 +718,9 @@ class TestBattleEditorAdapterAndCleanup(unittest.TestCase):
             with (
                 patch("gab.services.process_launcher.config_manager.add_history_record"),
                 patch("gab.services.process_launcher.config_manager.patch_tool_fields"),
+                patch("gab.services.process_launcher.config_manager.save_anomaly"),
+                patch("gab.services.process_launcher.config_manager.save"),
+                patch("gab.services.process_launcher.remote_inbox_service.append_event"),
                 patch("gab.services.process_launcher.process_monitor_service.find_existing_instance_pid", return_value=None),
                 patch("gab.services.process_launcher.web_takeover_service.reclaim_tool_web_ports"),
                 patch.object(runner, "broadcast_event"),

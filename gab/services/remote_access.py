@@ -59,12 +59,17 @@ _RATE_LIMIT_WINDOW_SEC = 300.0
 _RATE_LIMIT_MAX_ATTEMPTS = 8
 
 # 标准独立移动端 WebView 壳（Tauri Mobile / Capacitor / Ionic）默认放行的本地 Origin
+# 仅精确放行无端口标准壳 Origin（_normalize_origin 会保留非默认端口，如 http://localhost:5173 仍会被严格拦截）
 _DEFAULT_MOBILE_SHELL_ORIGINS = {
     "http://tauri.localhost",
     "https://tauri.localhost",
     "tauri://localhost",
+    "http://capacitor.localhost",
+    "https://capacitor.localhost",
     "capacitor://localhost",
     "ionic://localhost",
+    "http://localhost",
+    "https://localhost",
 }
 
 

@@ -384,6 +384,50 @@
         "title": "CustomRemoteEndpointPayload",
         "type": "object"
       },
+      "DailyReportTriggerRequest": {
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "force": {
+            "default": true,
+            "title": "Force",
+            "type": "boolean"
+          }
+        },
+        "title": "DailyReportTriggerRequest",
+        "type": "object"
+      },
+      "DailyReportTriggerResponse": {
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/RemoteInboxItemModel"
+          },
+          "report": {
+            "additionalProperties": true,
+            "title": "Report",
+            "type": "object"
+          },
+          "success": {
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "title": "DailyReportTriggerResponse",
+        "type": "object"
+      },
       "DialogPickRequest": {
         "properties": {
           "filetypes": {
@@ -1214,6 +1258,69 @@
         "title": "HistoryQueryResponse",
         "type": "object"
       },
+      "HistorySyncManifestMonth": {
+        "properties": {
+          "abnormal_count": {
+            "default": 0,
+            "title": "Abnormal Count",
+            "type": "integer"
+          },
+          "etag": {
+            "default": "",
+            "title": "Etag",
+            "type": "string"
+          },
+          "latest_start_time": {
+            "default": "",
+            "title": "Latest Start Time",
+            "type": "string"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "record_count": {
+            "default": 0,
+            "title": "Record Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "month"
+        ],
+        "title": "HistorySyncManifestMonth",
+        "type": "object"
+      },
+      "HistorySyncManifestResponse": {
+        "properties": {
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/HistorySyncManifestMonth"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "schema_version": {
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "success": {
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "generated_at"
+        ],
+        "title": "HistorySyncManifestResponse",
+        "type": "object"
+      },
       "InspectCliRequest": {
         "properties": {
           "adapter_id": {
@@ -1935,6 +2042,28 @@
             ],
             "title": "Custom Remote Urls"
           },
+          "daily_report_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Report Enabled"
+          },
+          "daily_report_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Report Time"
+          },
           "enabled": {
             "anyOf": [
               {
@@ -2014,6 +2143,98 @@
           }
         },
         "title": "RemoteConfigRequest",
+        "type": "object"
+      },
+      "RemoteInboxItemModel": {
+        "properties": {
+          "created_at": {
+            "default": "",
+            "title": "Created At",
+            "type": "string"
+          },
+          "date": {
+            "default": "",
+            "title": "Date",
+            "type": "string"
+          },
+          "dedupe_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dedupe Key"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          },
+          "summary": {
+            "default": "",
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "id",
+          "kind",
+          "severity"
+        ],
+        "title": "RemoteInboxItemModel",
+        "type": "object"
+      },
+      "RemoteInboxResponse": {
+        "properties": {
+          "has_more": {
+            "default": false,
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RemoteInboxItemModel"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "latest_seq": {
+            "default": 0,
+            "title": "Latest Seq",
+            "type": "integer"
+          },
+          "success": {
+            "default": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "title": "RemoteInboxResponse",
         "type": "object"
       },
       "RemotePairRequest": {
@@ -4033,6 +4254,25 @@
         "summary": "Get History Calendar Year"
       }
     },
+    "/api/history/sync-manifest": {
+      "get": {
+        "description": "获取按月运行历史同步清单与确定性 ETag，供移动端做增量同步",
+        "operationId": "get_history_sync_manifest_api_history_sync_manifest_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistorySyncManifestResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get History Sync Manifest"
+      }
+    },
     "/api/history/{run_id}/log": {
       "get": {
         "description": "获取指定运行记录留档的有界终端监控日志（默认读取尾部 256KB，按 UTF-8 字符边界安全截断）",
@@ -5479,6 +5719,40 @@
           }
         },
         "summary": "Save Remote Access Config"
+      },
+      "put": {
+        "operationId": "save_remote_access_config_api_remote_config_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoteConfigRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Remote Access Config"
       }
     },
     "/api/remote/devices": {
@@ -5660,6 +5934,119 @@
           }
         },
         "summary": "Get Remote Handshake"
+      }
+    },
+    "/api/remote/inbox": {
+      "get": {
+        "description": "增量查询离线通知箱事件（since_seq=0 返回最新尾页，since_seq>0 按游标增量拉取）",
+        "operationId": "get_remote_inbox_api_remote_inbox_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "since_seq",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Since Seq",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteInboxResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Remote Inbox"
+      }
+    },
+    "/api/remote/inbox/daily-report": {
+      "post": {
+        "description": "手动生成或强制刷新指定日期的运行日报（非法日期返回 400）",
+        "operationId": "trigger_daily_report_api_remote_inbox_daily_report_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DailyReportTriggerRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Req"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyReportTriggerResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Trigger Daily Report"
       }
     },
     "/api/remote/info": {

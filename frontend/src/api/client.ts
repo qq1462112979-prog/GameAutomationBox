@@ -7,6 +7,7 @@ import type {
   AdaptersListResponse,
   AdapterTestResponse,
   AppStatePayload,
+  DailyReportTriggerResponse,
   DeleteGameResponse,
   DeleteProcessResponse,
   DeleteScheduleResponse,
@@ -26,6 +27,7 @@ import type {
   HistoryCalendarYearResponse,
   HistoryLogResponse,
   HistoryQueryResponse,
+  HistorySyncManifestResponse,
   LaunchGameResponse,
   LocalDiscoveryImportItem,
   LocalDiscoveryImportResponse,
@@ -46,6 +48,7 @@ import type {
   RemoteFirewallActionResponse,
   RemoteHandshakeResponse,
   RemoteInfoResponse,
+  RemoteInboxResponse,
   RemotePairingQrResponse,
   RestartServerResponse,
   RestoreConfigSnapshotResponse,
@@ -101,6 +104,10 @@ export type {
   CliInspectResult,
   CloseToTrayBehavior,
   ConfigSchemaBlackboxStatus,
+  DailyReportAbnormalItem,
+  DailyReportGameBreakdown,
+  DailyReportPayload,
+  DailyReportTriggerResponse,
   DeleteGameResponse,
   DeleteScheduleResponse,
   DialogPickResponse,
@@ -119,6 +126,8 @@ export type {
   HistoryCalendarYearResponse,
   HistoryLogResponse,
   HistoryQueryResponse,
+  HistorySyncManifestMonth,
+  HistorySyncManifestResponse,
   LaunchGameResponse,
   LocalDiscoveryImportItem,
   LocalDiscoveryImportResponse,
@@ -142,6 +151,10 @@ export type {
   RemoteEndpointItem,
   RemoteHandshakeResponse,
   RemoteInfoResponse,
+  RemoteInboxItem,
+  RemoteInboxItemKind,
+  RemoteInboxResponse,
+  RemoteInboxSeverity,
   RemoteLanInterfaceItem,
   RemotePairingQrResponse,
   RestartServerResponse,
@@ -204,6 +217,39 @@ let tokenInitialized = false;
 let apiBaseUrl: string = "";
 let baseUrlInitialized = false;
 let unauthorizedHandler: (() => void) | null = null;
+let apiEndpointRevision = 0;
+const apiEndpointRevisionListeners = new Set<() => void>();
+
+function bumpApiEndpointRevision(): void {
+  apiEndpointRevision += 1;
+  for (const listener of apiEndpointRevisionListeners) {
+    try {
+      listener();
+    } catch {
+      // Isolate subscriber failures so one listener cannot block others.
+    }
+  }
+}
+
+/** Monotonic revision incremented whenever the remote API base URL or auth token changes. */
+export function getApiEndpointRevision(): number {
+  return apiEndpointRevision;
+}
+
+/** Subscribe to endpoint/auth changes for `useSyncExternalStore` consumers (e.g. icon URLs). */
+export function subscribeApiEndpointRevision(listener: () => void): () => void {
+  apiEndpointRevisionListeners.add(listener);
+  return () => {
+    apiEndpointRevisionListeners.delete(listener);
+  };
+}
+
+/** Resolves an API path against the explicit remote base URL when configured. */
+export function resolveApiUrl(path: string): string {
+  const base = getApiBaseUrl();
+  const isAbsolute = /^https?:\/\//i.test(path);
+  return isAbsolute || !base ? path : `${base}${path}`;
+}
 
 function readStoredToken(): string | null {
   if (typeof window === "undefined") return null;
@@ -252,6 +298,7 @@ export function setApiBaseUrl(baseUrl: string | null): void {
   baseUrlInitialized = true;
   const clean = (baseUrl ?? "").trim().replace(/\/+$/, "");
   apiBaseUrl = clean;
+  bumpApiEndpointRevision();
   if (typeof window === "undefined") return;
   try {
     if (clean) {
@@ -282,6 +329,7 @@ export function setRemoteAuthToken(
   const clean = token && token.trim() ? token.trim() : null;
   const remember = options.remember !== false;
   authToken = clean;
+  bumpApiEndpointRevision();
   if (typeof window === "undefined") return;
   try {
     if (clean) {
@@ -337,13 +385,98 @@ function getOrCreateRemoteDeviceId(): string {
   return generated;
 }
 
+export interface ClientIdentityMeta {
+  clientType?: string;
+  deviceName?: string;
+  appVersion?: string;
+}
+
+let clientIdentityOverride: ClientIdentityMeta | null = null;
+
+/** Sets or clears standalone mobile client identity metadata (never persisted in browser storage). */
+export function setClientIdentityOverride(meta: ClientIdentityMeta | null): void {
+  if (!meta) {
+    clientIdentityOverride = null;
+    return;
+  }
+  clientIdentityOverride = {
+    ...(meta.clientType ? { clientType: meta.clientType } : {}),
+    ...(meta.deviceName ? { deviceName: meta.deviceName } : {}),
+    ...(meta.appVersion ? { appVersion: meta.appVersion } : {}),
+  };
+}
+
+export function getClientIdentityOverride(): ClientIdentityMeta | null {
+  return clientIdentityOverride ? { ...clientIdentityOverride } : null;
+}
+
+/**
+ * Returns non-sensitive client identity fields for WebSocket handshakes
+ * (browsers/WebViews cannot attach custom X-GAB-* headers to WebSocket upgrades).
+ * Never includes auth tokens.
+ */
+export function getRemoteClientWsMeta(): {
+  deviceId: string;
+  clientType: string;
+  deviceName?: string;
+  appVersion?: string;
+} | null {
+  if (typeof window === "undefined") return null;
+  const deviceId = getOrCreateRemoteDeviceId();
+  const clientType = detectClientTypeHeader();
+  const deviceName = clientIdentityOverride?.deviceName?.trim() || undefined;
+  const appVersion = clientIdentityOverride?.appVersion?.trim() || undefined;
+  return {
+    deviceId,
+    clientType,
+    ...(deviceName ? { deviceName } : {}),
+    ...(appVersion ? { appVersion } : {}),
+  };
+}
+
 function detectClientTypeHeader(): string {
+  const overrideType = clientIdentityOverride?.clientType?.trim();
+  if (overrideType) return overrideType;
   if (typeof window === "undefined") return "web_desktop";
   const pathname = window.location.pathname || "";
   if (pathname === "/m" || pathname.startsWith("/m/") || pathname.startsWith("/mobile")) {
     return "mobile_pwa";
   }
   return "web_desktop";
+}
+
+/** Fetch header values must be ISO-8859-1; percent-encode non-ASCII safely while keeping ASCII names clean. */
+function toHeaderSafeValue(raw: string): string {
+  const cleaned = raw.replace(/[\r\n]+/g, " ").trim();
+  if (!cleaned) return "";
+  if (/^[\x20-\x7E]+$/.test(cleaned)) return cleaned;
+  try {
+    return encodeURIComponent(cleaned);
+  } catch {
+    return cleaned.replace(/[^\x20-\x7E]+/g, "").trim();
+  }
+}
+
+interface RemoteClientMeta {
+  device_name?: string;
+  client_type?: string;
+  app_version?: string;
+  device_id?: string;
+}
+
+function buildRemoteClientMeta(clientMeta?: RemoteClientMeta): RemoteClientMeta {
+  const override = clientIdentityOverride;
+  const merged: RemoteClientMeta = {};
+  if (override?.clientType?.trim()) merged.client_type = override.clientType.trim();
+  if (override?.deviceName?.trim()) merged.device_name = override.deviceName.trim();
+  if (override?.appVersion?.trim()) merged.app_version = override.appVersion.trim();
+  if (clientMeta) {
+    for (const key of ["device_name", "client_type", "app_version", "device_id"] as const) {
+      const value = clientMeta[key];
+      if (value !== undefined) merged[key] = value;
+    }
+  }
+  return merged;
 }
 
 /**
@@ -374,10 +507,19 @@ export async function apiFetch<T>(path: string, init: ApiFetchInit = {}): Promis
       headers["X-GAB-Client-Type"] = detectClientTypeHeader();
     }
   }
+  const identityOverride = clientIdentityOverride;
+  if (identityOverride?.deviceName && !lowerKeys.includes("x-gab-device-name")) {
+    const safeName = toHeaderSafeValue(identityOverride.deviceName);
+    if (safeName) headers["X-GAB-Device-Name"] = safeName;
+  }
+  if (identityOverride?.appVersion && !lowerKeys.includes("x-gab-app-version")) {
+    const safeVersion = toHeaderSafeValue(identityOverride.appVersion);
+    if (safeVersion) headers["X-GAB-App-Version"] = safeVersion;
+  }
 
   const base = getApiBaseUrl();
   const isAbsolute = /^https?:\/\//i.test(path);
-  const resolvedUrl = isAbsolute ? path : base ? `${base}${path}` : path;
+  const resolvedUrl = resolveApiUrl(path);
 
   let response: Response;
   try {
@@ -520,6 +662,88 @@ export function fetchRemoteHandshake(): Promise<RemoteHandshakeResponse> {
   return apiGet<RemoteHandshakeResponse>("/api/remote/handshake");
 }
 
+/**
+ * Directly probes a candidate endpoint's public handshake endpoint with a hard
+ * timeout. Never mutates global `baseUrl` and omits cookies/credentials.
+ */
+export async function probeRemoteHandshakeAt(
+  baseUrl: string,
+  timeoutMs = 2500
+): Promise<RemoteHandshakeResponse> {
+  const trimmed = (baseUrl || "").trim().replace(/\/+$/, "");
+  if (!trimmed) {
+    throw new ApiError("缺少探测地址", 0);
+  }
+  const resolvedBase = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
+  let response: Response;
+  try {
+    response = await fetch(`${resolvedBase}/api/remote/handshake`, {
+      method: "GET",
+      credentials: "omit",
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+    });
+  } catch (cause) {
+    const isAbort =
+      (cause instanceof DOMException && cause.name === "AbortError") ||
+      (typeof cause === "object" &&
+        cause !== null &&
+        "name" in cause &&
+        (cause as { name?: unknown }).name === "AbortError");
+    const message = isAbort
+      ? `连接探测超时 (${timeoutMs}ms)`
+      : cause instanceof Error
+        ? cause.message
+        : "网络探测失败";
+    throw new ApiError(message, 0);
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!response.ok) {
+    throw new ApiError(`HTTP ${response.status} ${response.statusText}`.trim(), response.status);
+  }
+  return (await response.json()) as RemoteHandshakeResponse;
+}
+
+export function fetchRemoteInbox(params?: {
+  sinceSeq?: number;
+  limit?: number;
+  kind?: string;
+  signal?: AbortSignal;
+}): Promise<RemoteInboxResponse> {
+  const qs = buildQueryString([
+    ["since_seq", params?.sinceSeq],
+    ["limit", params?.limit],
+    ["kind", params?.kind],
+  ]);
+  const path = `/api/remote/inbox${qs}` as GetApiPathWithQuery;
+  return apiGet<RemoteInboxResponse>(
+    path,
+    params?.signal ? { signal: params.signal } : undefined
+  );
+}
+
+export function triggerDailyReport(payload?: {
+  date?: string;
+  force?: boolean;
+}): Promise<DailyReportTriggerResponse> {
+  return apiPost<DailyReportTriggerResponse>(
+    "/api/remote/inbox/daily-report",
+    payload ?? { force: true }
+  );
+}
+
+export function getHistorySyncManifest(
+  signal?: AbortSignal
+): Promise<HistorySyncManifestResponse> {
+  return apiGet<HistorySyncManifestResponse>(
+    "/api/history/sync-manifest",
+    signal ? { signal } : undefined
+  );
+}
+
 export function fetchRemoteAuthStatus(): Promise<RemoteAuthStatus> {
   return apiGet<RemoteAuthStatus>("/api/remote/auth-status");
 }
@@ -532,7 +756,7 @@ export async function loginRemotePin(
   const res = await apiPost<RemoteLoginResponse>("/api/remote/auth", {
     pin,
     remember,
-    ...(clientMeta ?? {}),
+    ...buildRemoteClientMeta(clientMeta),
   });
   if (res.success && typeof res.token === "string" && res.token.length > 0) {
     setRemoteAuthToken(res.token, { remember });
@@ -563,7 +787,7 @@ export async function pairRemoteWithCode(
     server_name?: string;
     message?: string;
     error?: string;
-  }>("/api/remote/pair", { code, remember, ...(clientMeta ?? {}) });
+  }>("/api/remote/pair", { code, remember, ...buildRemoteClientMeta(clientMeta) });
   if (res.success && typeof res.token === "string" && res.token.length > 0) {
     setRemoteAuthToken(res.token, { remember });
   }
@@ -948,7 +1172,7 @@ export function getGameIconUrl(params: {
     ["size", params.size ?? 64],
     ["v", params.v],
   ]);
-  return appendRemoteTokenQuery(`/api/games/icon${qs}`);
+  return appendRemoteTokenQuery(resolveApiUrl(`/api/games/icon${qs}`));
 }
 
 // ---------------------------------------------------------------------------
@@ -977,7 +1201,7 @@ export function getToolIconUrl(
     ["v", revision],
   ]);
   return appendRemoteTokenQuery(
-    `/api/tools/${encodeURIComponent(toolId)}/icon${qs}`
+    resolveApiUrl(`/api/tools/${encodeURIComponent(toolId)}/icon${qs}`)
   );
 }
 

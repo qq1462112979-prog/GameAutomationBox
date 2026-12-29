@@ -38,6 +38,11 @@ as-is instead of fighting or overriding its token system.
   - **Nested tonal-container redline ($\le 2$ layers)**: primary panel (`L1`) may contain one child
     tonal `L2` sub-card. Deeper sections separate with `border-divider`, spacing, and typography
     hierarchy rather than nested boxed borders.
+  - **分隔线唯一 Token 红线**：全站分隔线必须使用上游真实 Token `border-divider` / `divide-divider`
+    （`--opt-divider`），严禁编写未定义的 `border-border-*`（会退化为 `currentColor` 亮白线）；
+    移动端玻璃底栏不额外叠加 `border-t`。
+  - **图标无框扁平红线（Frameless Icon Rule）**：严禁给图标或默认占位图标添加线条外框
+    （`border`），默认占位统一由 `frontend/src/lib/icons.tsx` SSOT 以无框扁平矢量渲染。
 - **Desktop shell viewport lock**: `html[data-gab-shell="desktop"]` (set by `App.tsx`) locks
   `height: 100%; overflow: hidden; scrollbar-gutter: auto;` and `#root` to `100dvh`, eliminating any
   outer document scrollbar or black bottom bar. Mobile `/m` is unaffected. Inner scroll viewports use
@@ -298,6 +303,11 @@ Four-theme tonal ladder (`app.css` `--gab-setting-*`, zero `--opt-*` overrides, 
 
 ### 7.4 Button, Badge, Tabs, Collapsible & Auto-Save Contracts
 
+- **图标无框扁平红线（Frameless Icon Rule）**：严禁给图标或默认占位图标添加线条外框（`border`），
+  默认占位统一由 `frontend/src/lib/icons.tsx` SSOT 以无框扁平矢量渲染。
+- **分隔线唯一 Token 红线**：全站分隔线必须使用上游真实 Token `border-divider` / `divide-divider`
+  （`--opt-divider`），严禁编写未定义的 `border-border-*`（会退化为 `currentColor` 亮白线）；
+  移动端玻璃底栏不额外叠加 `border-t`。
 - **`GabButton`** (`components/ui/GabButton.tsx`): locked tiers `sm` `h-7 px-3 text-xs` (28px),
   `md` `h-8 px-3.5 text-[13px]` (32px), `lg` `h-9 px-4 text-[13px]` (36px); all tiers enforce
   `leading-none` (`line-height: 1`) so CJK fallback glyphs (`HarmonyOS Sans SC` / `Microsoft YaHei`)

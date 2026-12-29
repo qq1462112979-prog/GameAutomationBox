@@ -50,6 +50,16 @@ import {
   shiftMonth,
 } from "../../lib/calendarUtils.js";
 import { ToolAvatar } from "../../lib/icons.js";
+import { RunHistoryRecordList } from "./RunHistoryRecordList.js";
+import {
+  cacheCalendarMonth,
+  cacheCalendarYear,
+  cacheDayRecords,
+  getCachedCalendarMonth,
+  getCachedCalendarYear,
+  getCachedDayRecords,
+  useOfflineCache,
+} from "../../mobile/offlineSyncStore.js";
 import {
   OpticalCollapse,
   OpticalScrollEdgeFade,
@@ -57,7 +67,13 @@ import {
   OpticalSlideView,
   type OpticalSlideDirection,
 } from "../../optical/react/index.js";
-import { GabBadge, GabButton, GabTabs, type GabTabItem } from "../ui/index.js";
+import {
+  GabBadge,
+  GabButton,
+  GabStatusText,
+  GabTabs,
+  type GabTabItem,
+} from "../ui/index.js";
 
 const ALL_GAMES_VALUE = "__all__";
 const UNASSIGNED_GAME_VALUE = "__unassigned__";
@@ -95,6 +111,15 @@ interface TooltipCoords {
   placement: "top" | "bottom";
 }
 
+const pad2 = (value: number): string => String(value).padStart(2, "0");
+
+function formatOfflineSyncTime(timestamp: number): string {
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return "";
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
 export interface RunHistoryCalendarProps {
   games: GameEntry[];
   toolMap: ReadonlyMap<string, ResolvedProcess>;
@@ -104,6 +129,10 @@ export interface RunHistoryCalendarProps {
   onOpenHistory: (runId: string) => void;
   /** 移动端窄屏紧凑模式（居中触控色块 + 无横滚当日明细列表 + 禁用粘滞 hover 浮层） */
   compact?: boolean;
+  /** 独立移动端主机缓存 ID；设置后支持离线缓存展示与在线写穿。 */
+  offlineServerId?: string | null;
+  /** 当前离线模式：跳过网络拉取并直接渲染本地缓存。 */
+  isOffline?: boolean;
 }
 
 export function RunHistoryCalendar({
@@ -114,6 +143,8 @@ export function RunHistoryCalendar({
   refreshToken,
   onOpenHistory,
   compact = false,
+  offlineServerId = null,
+  isOffline = false,
 }: RunHistoryCalendarProps) {
   const currentMonth = useMemo(() => getCurrentLocalMonth(), []);
   const currentYear = useMemo(() => getCurrentLocalYear(), []);
@@ -133,10 +164,12 @@ export function RunHistoryCalendar({
   const [yearData, setYearData] = useState<HistoryCalendarYearResponse | null>(null);
   const [calendarLoading, setCalendarLoading] = useState<boolean>(true);
   const [calendarError, setCalendarError] = useState<string | null>(null);
+  const [calendarOfflineFallback, setCalendarOfflineFallback] = useState<boolean>(false);
 
   const [dayRecords, setDayRecords] = useState<RunHistoryRecord[]>([]);
   const [dayLoading, setDayLoading] = useState<boolean>(false);
   const [dayError, setDayError] = useState<string | null>(null);
+  const [dayOfflineFallback, setDayOfflineFallback] = useState<boolean>(false);
 
   const [localRetryTick, setLocalRetryTick] = useState<number>(0);
   const [hoveredTile, setHoveredTile] = useState<HoveredTileInfo | null>(null);
@@ -167,12 +200,59 @@ export function RunHistoryCalendar({
 
   const apiGameId = gameFilter === ALL_GAMES_VALUE ? undefined : gameFilter;
   const apiStatus = statusFilter === "abnormal" ? "abnormal" : undefined;
+  const offlineCache = useOfflineCache(offlineServerId ?? null);
+  const offlineLastSyncedAt = offlineCache?.lastSyncedAt ?? 0;
+  const isDefaultCacheView =
+    gameFilter === ALL_GAMES_VALUE && statusFilter === "all";
 
-  // 拉取月度或年度聚合统计
+  // 拉取月度或年度聚合统计（离线时直接播种本地缓存，在线时写穿缓存）
   useEffect(() => {
     const controller = new AbortController();
-    setCalendarLoading(true);
+    const canUseCache = Boolean(offlineServerId) && isDefaultCacheView;
+    const cachedMonth =
+      granularity === "month" && canUseCache && offlineServerId
+        ? getCachedCalendarMonth(offlineServerId, month)
+        : null;
+    const cachedYear =
+      granularity === "year" && canUseCache && offlineServerId
+        ? getCachedCalendarYear(offlineServerId, year)
+        : null;
+    const hasCached = Boolean(cachedMonth || cachedYear);
+
     setCalendarError(null);
+
+    if (cachedMonth) {
+      setMonthData(cachedMonth);
+      setSelectedDate((prev) => {
+        if (prev.startsWith(`${cachedMonth.month}-`)) {
+          return prev;
+        }
+        return pickDefaultSelectedDate(
+          cachedMonth.month,
+          cachedMonth.days,
+          cachedMonth.today
+        );
+      });
+    } else if (cachedYear) {
+      setYearData(cachedYear);
+    }
+
+    if (isOffline) {
+      if (!hasCached) {
+        if (granularity === "month") {
+          setMonthData(null);
+        } else {
+          setYearData(null);
+        }
+      }
+      setCalendarOfflineFallback(hasCached);
+      setCalendarLoading(false);
+      return () => {
+        controller.abort();
+      };
+    }
+
+    setCalendarLoading(true);
 
     if (granularity === "month") {
       getHistoryCalendar({
@@ -184,6 +264,12 @@ export function RunHistoryCalendar({
         .then((res) => {
           if (controller.signal.aborted) return;
           setMonthData(res);
+          setCalendarOfflineFallback(false);
+          if (offlineServerId && isDefaultCacheView) {
+            void cacheCalendarMonth(offlineServerId, month, res).catch(
+              () => undefined
+            );
+          }
           setSelectedDate((prev) => {
             if (prev.startsWith(`${res.month}-`)) {
               return prev;
@@ -193,6 +279,12 @@ export function RunHistoryCalendar({
         })
         .catch((err: unknown) => {
           if (controller.signal.aborted) return;
+          if (cachedMonth) {
+            setMonthData(cachedMonth);
+            setCalendarOfflineFallback(true);
+            setCalendarError(null);
+            return;
+          }
           const msg = err instanceof Error ? err.message : "加载月度统计失败";
           setCalendarError(msg);
         })
@@ -211,9 +303,21 @@ export function RunHistoryCalendar({
         .then((res) => {
           if (controller.signal.aborted) return;
           setYearData(res);
+          setCalendarOfflineFallback(false);
+          if (offlineServerId && isDefaultCacheView) {
+            void cacheCalendarYear(offlineServerId, year, res).catch(
+              () => undefined
+            );
+          }
         })
         .catch((err: unknown) => {
           if (controller.signal.aborted) return;
+          if (cachedYear) {
+            setYearData(cachedYear);
+            setCalendarOfflineFallback(true);
+            setCalendarError(null);
+            return;
+          }
           const msg = err instanceof Error ? err.message : "加载年度统计失败";
           setCalendarError(msg);
         })
@@ -227,14 +331,48 @@ export function RunHistoryCalendar({
     return () => {
       controller.abort();
     };
-  }, [granularity, month, year, apiGameId, apiStatus, refreshToken, localRetryTick]);
+  }, [
+    granularity,
+    month,
+    year,
+    apiGameId,
+    apiStatus,
+    refreshToken,
+    localRetryTick,
+    offlineServerId,
+    isOffline,
+    isDefaultCacheView,
+    offlineLastSyncedAt,
+  ]);
 
-  // 仅在月汇总模式下按选中日拉取当日明细
+  // 仅在月汇总模式下按选中日拉取当日明细（离线缓存优先 + 在线写穿）
   useEffect(() => {
     if (granularity !== "month" || !selectedDate) return;
     const controller = new AbortController();
-    setDayLoading(true);
+    const canUseCache = Boolean(offlineServerId) && isDefaultCacheView;
+    const cachedDay =
+      canUseCache && offlineServerId
+        ? getCachedDayRecords(offlineServerId, selectedDate)
+        : null;
+
     setDayError(null);
+
+    if (cachedDay) {
+      setDayRecords(cachedDay);
+    }
+
+    if (isOffline) {
+      if (!cachedDay) {
+        setDayRecords([]);
+      }
+      setDayOfflineFallback(Boolean(cachedDay));
+      setDayLoading(false);
+      return () => {
+        controller.abort();
+      };
+    }
+
+    setDayLoading(true);
 
     queryHistoryRecords({
       date: selectedDate,
@@ -245,10 +383,23 @@ export function RunHistoryCalendar({
     })
       .then((res) => {
         if (controller.signal.aborted) return;
-        setDayRecords(Array.isArray(res.records) ? res.records : []);
+        const records = Array.isArray(res.records) ? res.records : [];
+        setDayRecords(records);
+        setDayOfflineFallback(false);
+        if (offlineServerId && isDefaultCacheView) {
+          void cacheDayRecords(offlineServerId, selectedDate, records).catch(
+            () => undefined
+          );
+        }
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
+        if (cachedDay) {
+          setDayRecords(cachedDay);
+          setDayOfflineFallback(true);
+          setDayError(null);
+          return;
+        }
         const msg = err instanceof Error ? err.message : "加载当日运行记录失败";
         setDayError(msg);
       })
@@ -261,7 +412,18 @@ export function RunHistoryCalendar({
     return () => {
       controller.abort();
     };
-  }, [granularity, selectedDate, apiGameId, apiStatus, refreshToken, localRetryTick]);
+  }, [
+    granularity,
+    selectedDate,
+    apiGameId,
+    apiStatus,
+    refreshToken,
+    localRetryTick,
+    offlineServerId,
+    isOffline,
+    isDefaultCacheView,
+    offlineLastSyncedAt,
+  ]);
 
   const gameSelectOptions = useMemo(
     () => [
@@ -625,6 +787,14 @@ export function RunHistoryCalendar({
   const kpiNumClass = compact
     ? "gab-num optical-tabular text-lg font-semibold text-ink-primary"
     : "gab-num optical-tabular text-xl font-semibold text-ink-primary";
+  const showOfflineBadge =
+    Boolean(offlineServerId) &&
+    (isOffline || calendarOfflineFallback || dayOfflineFallback);
+  const offlineCacheEmpty =
+    Boolean(offlineServerId) &&
+    isOffline &&
+    (granularity === "month" ? !monthData : !yearData);
+  const offlineTimeLabel = formatOfflineSyncTime(offlineLastSyncedAt);
 
   return (
     <div
@@ -893,6 +1063,30 @@ export function RunHistoryCalendar({
         </div>
       </div>
 
+      {showOfflineBadge ? (
+        <div
+          className="flex items-center"
+          data-testid="calendar-offline-badge"
+        >
+          <GabStatusText tone={isOffline ? "warning" : "info"}>
+            离线缓存{offlineTimeLabel ? ` · 已同步 ${offlineTimeLabel}` : ""}
+          </GabStatusText>
+        </div>
+      ) : null}
+
+      {offlineCacheEmpty ? (
+        <div
+          className="flex items-center"
+          data-testid="calendar-offline-empty"
+        >
+          <GabStatusText tone="neutral" dot={false}>
+            {granularity === "month"
+              ? "该月份暂无本地缓存，连上主机后自动同步"
+              : "该年份暂无本地缓存，连上主机后自动同步"}
+          </GabStatusText>
+        </div>
+      ) : null}
+
       {calendarError ? (
         <div className="flex items-center justify-between gap-3 rounded-opt-md bg-surface-1 px-4 py-2.5 text-status-danger">
           <div className="flex items-center gap-2 text-xs">
@@ -919,11 +1113,12 @@ export function RunHistoryCalendar({
           }
           data-testid="calendar-month-workspace"
           data-grabbing={isGrabbingMonth ? "true" : undefined}
-          style={
-            monthDragOffsetX !== 0
+          style={{
+            ...(compact ? { touchAction: "pan-y" as const } : {}),
+            ...(monthDragOffsetX !== 0
               ? { transform: `translate3d(${monthDragOffsetX}px, 0, 0)` }
-              : undefined
-          }
+              : {}),
+          }}
           onPointerDown={handleMonthPointerDown}
           onPointerMove={handleMonthPointerMove}
           onPointerUp={handleMonthPointerEnd}
@@ -1032,7 +1227,7 @@ export function RunHistoryCalendar({
           <div
             className={
               compact
-                ? "flex h-[288px] min-h-0 min-w-0 flex-col"
+                ? "flex min-h-0 min-w-0 flex-col"
                 : "flex h-[320px] min-h-0 min-w-0 flex-col lg:h-full"
             }
             data-testid="calendar-day-detail"
@@ -1085,11 +1280,11 @@ export function RunHistoryCalendar({
                 ref={dayListScrollRef}
                 className={
                   compact
-                    ? "min-h-0 flex-1 overflow-y-auto overscroll-contain gab-scroll-thin"
+                    ? "min-h-0"
                     : "min-h-0 flex-1 overflow-x-auto overflow-y-auto gab-scroll-thin"
                 }
               >
-              {dayLoading ? (
+              {dayLoading && dayRecords.length === 0 ? (
                 <div className="space-y-2 py-3" aria-busy="true">
                   {[0, 1, 2].map((idx) => (
                     <div
@@ -1118,63 +1313,13 @@ export function RunHistoryCalendar({
                       : "当日无运行记录"}
                   </div>
                 ) : (
-                  <div className="divide-y divide-divider" role="list">
-                    {dayRecords.map((record) => {
-                      const tool = record.tool_id
-                        ? toolMap.get(record.tool_id)
-                        : undefined;
-                      const avatarTool =
-                        tool ??
-                        (record.tool_id
-                          ? { id: record.tool_id, name: record.tool_name }
-                          : null);
-                      const revision =
-                        (record.tool_id
-                          ? toolIconRevisions?.[record.tool_id]
-                          : undefined) ??
-                        globalToolIconRevision ??
-                        0;
-                      const statusMeta = resolveHistoryStatusMeta(record);
-
-                      return (
-                        <button
-                          key={record.run_id}
-                          type="button"
-                          role="listitem"
-                          onClick={() => onOpenHistory(record.run_id)}
-                          aria-label={`查看 ${record.tool_name || record.tool_id || "未知任务"} 运行日志`}
-                          className="group flex w-full cursor-pointer items-center gap-2.5 px-1.5 py-2.5 text-left transition-colors hover:bg-surface-1/60 focus-visible:outline-[1.5px] focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--opt-focus-outline)]"
-                        >
-                          <ToolAvatar
-                            tool={avatarTool}
-                            size={22}
-                            revision={revision}
-                          />
-                          <div className="min-w-0 flex-1">
-                            <p className="gab-type-body truncate font-medium text-ink-primary">
-                              {record.tool_name || record.tool_id || "未知任务"}
-                            </p>
-                            <p className="optical-tabular mt-0.5 font-mono text-[11px] tabular-nums text-ink-muted">
-                              {formatClockTime(record.start_time)} ·{" "}
-                              {formatCompactDuration(record.duration_seconds)}
-                            </p>
-                          </div>
-                          <GabBadge
-                            tone={statusMeta.tone}
-                            size="sm"
-                            dot
-                            className="shrink-0"
-                          >
-                            {statusMeta.label}
-                          </GabBadge>
-                          <ChevronRight
-                            className="h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-ink-primary"
-                            aria-hidden="true"
-                          />
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <RunHistoryRecordList
+                    records={dayRecords}
+                    toolMap={toolMap}
+                    toolIconRevisions={toolIconRevisions}
+                    globalToolIconRevision={globalToolIconRevision}
+                    onSelectRecord={(record) => onOpenHistory(record.run_id)}
+                  />
                 )
               ) : (
                 <table className="optical-table w-full min-w-[440px] border-collapse text-left">

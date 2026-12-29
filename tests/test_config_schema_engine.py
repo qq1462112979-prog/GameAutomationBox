@@ -367,7 +367,10 @@ class TestConfigSnapshotAndRunnerIntegration(unittest.TestCase):
             with patch("gab.services.config_snapshot.config_snapshot_service", snap_svc), \
                  patch("gab.services.runner.subprocess.Popen", side_effect=RuntimeError("boom launch")), \
                  patch.object(config_manager, "add_history_record"), \
-                 patch.object(config_manager, "patch_tool_fields"):
+                 patch.object(config_manager, "save_anomaly"), \
+                 patch.object(config_manager, "save"), \
+                 patch.object(config_manager, "patch_tool_fields"), \
+                 patch("gab.services.runner.remote_inbox_service.append_event"):
                 rec = runner_service.run_tool_sync(
                     resolved,
                     config_override={
@@ -511,7 +514,8 @@ class TestConfigSchemaApiEndpoints(unittest.TestCase):
                      patch.object(config_manager, "add_history_record"), \
                      patch.object(config_manager, "save_anomaly"), \
                      patch.object(config_manager, "save"), \
-                     patch.object(config_manager, "patch_tool_fields"):
+                     patch.object(config_manager, "patch_tool_fields"), \
+                     patch("gab.services.runner.remote_inbox_service.append_event"):
                     runner_service.run_tool_sync(resolved)
 
                 self.assertEqual(len(observed_during_run), 1)
@@ -681,7 +685,8 @@ class TestConfigSchemaApiEndpoints(unittest.TestCase):
                      patch.object(config_manager, "add_history_record"), \
                      patch.object(config_manager, "save_anomaly"), \
                      patch.object(config_manager, "save"), \
-                     patch.object(config_manager, "patch_tool_fields"):
+                     patch.object(config_manager, "patch_tool_fields"), \
+                     patch("gab.services.runner.remote_inbox_service.append_event"):
                     runner_service.run_tool_sync(bb_resolved)
 
                 self.assertEqual(observed_bytes, [profile_a_bytes])
@@ -810,7 +815,8 @@ class TestConfigSchemaApiEndpoints(unittest.TestCase):
                      patch.object(config_manager, "add_history_record"), \
                      patch.object(config_manager, "save_anomaly"), \
                      patch.object(config_manager, "save"), \
-                     patch.object(config_manager, "patch_tool_fields"):
+                     patch.object(config_manager, "patch_tool_fields"), \
+                     patch("gab.services.runner.remote_inbox_service.append_event"):
                     runner_service.run_tool_sync(resolved)
 
                 # 运行期间：主序列只精准改任务顺序与开关、完整保留 webPort=28888；附属文件写入采集的 opt_captured_bytes

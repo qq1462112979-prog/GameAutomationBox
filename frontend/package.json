@@ -6,11 +6,19 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:mobile-app": "tsc --noEmit && vite build --mode mobile-app",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "gen:api": "openapi-typescript src/api/openapi.json -o src/api/schema.d.ts"
   },
   "dependencies": {
+    "@capacitor/app": "^7.1.2",
+    "@capacitor/barcode-scanner": "^2.2.6",
+    "@capacitor/core": "^7.6.11",
+    "@capacitor/device": "^7.0.5",
+    "@capacitor/network": "^7.0.4",
+    "@capacitor/preferences": "^7.0.4",
+    "@capacitor/status-bar": "^7.0.6",
     "@fontsource-variable/geist": "^5.2.0",
     "@fontsource-variable/geist-mono": "^5.2.0",
     "@fontsource-variable/inter": "^5.2.0",

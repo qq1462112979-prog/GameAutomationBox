@@ -17,6 +17,15 @@ data/
 
 # ===== 前端构建产物与依赖（由 frontend/ Vite 构建生成，不入库）=====
 gab/web/dist/
+frontend/dist-mobile/
+
+# ===== Android Capacitor 原生构建缓存与本机 SDK 路径（不入库）=====
+mobile/android/local.properties
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/app/src/main/assets/public/
+mobile/android/capacitor-cordova-android-plugins/
 
 # ===== 运行时动态库与二进制 =====
 WebView2Loader.dll

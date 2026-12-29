@@ -3,6 +3,7 @@ import {
   fetchRemoteAuthStatus,
   getApiBaseUrl,
   getRemoteAuthToken,
+  getRemoteClientWsMeta,
   setRemoteAuthToken,
   setUnauthorizedHandler,
 } from "../api/client.js";
@@ -47,12 +48,67 @@ const DEFAULT_POLL_INTERVAL_MS = 3000;
 const DEFAULT_STATUS_REFRESH_DEBOUNCE_MS = 300;
 const WS_CLOSE_UNAUTHORIZED = 4401;
 
+export type WsCustomEventCallback = (payload: Record<string, unknown>) => void;
+
+const wsCustomListeners = new Map<string, Set<WsCustomEventCallback>>();
+
+/**
+ * Lightweight decoupled listener for raw WS message types (e.g.
+ * `remote_inbox_updated`, `status_change`) without importing store internals.
+ */
+export function onWsCustomEvent(
+  eventType: string,
+  cb: WsCustomEventCallback,
+): () => void {
+  let bucket = wsCustomListeners.get(eventType);
+  if (!bucket) {
+    bucket = new Set();
+    wsCustomListeners.set(eventType, bucket);
+  }
+  bucket.add(cb);
+  return () => {
+    const current = wsCustomListeners.get(eventType);
+    if (!current) return;
+    current.delete(cb);
+    if (current.size === 0) wsCustomListeners.delete(eventType);
+  };
+}
+
+function emitWsCustomEvent(
+  eventType: string,
+  payload: Record<string, unknown>,
+): void {
+  const bucket = wsCustomListeners.get(eventType);
+  if (!bucket || bucket.size === 0) return;
+  for (const cb of Array.from(bucket)) {
+    try {
+      cb(payload);
+    } catch {
+      // Listener errors must never break the WS message pipeline.
+    }
+  }
+}
+
 function resolveDefaultWsUrl(): { url: string; useFrameAuth: boolean } {
   const token = getRemoteAuthToken();
   const useFrameAuth = Boolean(token);
-  const query = useFrameAuth ? "?auth=frame" : "";
-
+  const params = new URLSearchParams();
+  if (useFrameAuth) {
+    params.set("auth", "frame");
+  }
   const explicitBase = getApiBaseUrl();
+  if (explicitBase) {
+    const meta = getRemoteClientWsMeta();
+    if (meta) {
+      params.set("device_id", meta.deviceId);
+      params.set("client_type", meta.clientType);
+      if (meta.deviceName) params.set("device_name", meta.deviceName);
+      if (meta.appVersion) params.set("app_version", meta.appVersion);
+    }
+  }
+  const queryStr = params.toString();
+  const query = queryStr ? `?${queryStr}` : "";
+
   if (explicitBase) {
     try {
       const parsed = new URL(explicitBase);
@@ -116,11 +172,19 @@ export class WsBridge {
   /**
    * High-level app bootstrap: checks remote auth status, hydrates initial
    * config + runtime + logs via `/api/state`, and starts the WS bridge.
+   * When `strict` is true (used by standalone MobileAppShell), throws if
+   * initial state hydration fails due to network/CORS/HTTP errors instead
+   * of pretending the host connection is healthy.
    */
-  async bootstrap(options?: WsBridgeOptions): Promise<boolean> {
+  async bootstrap(
+    options?: WsBridgeOptions & { strict?: boolean },
+  ): Promise<boolean> {
     if (options) {
       this.configure(options);
     }
+
+    let bootstrapError: unknown = null;
+    let stateLoaded = false;
 
     runtimeStore.setWsStatus("connecting");
     try {
@@ -137,11 +201,13 @@ export class WsBridge {
         this.handleUnauthorized();
         return false;
       }
+      bootstrapError = error;
     }
 
     try {
       const payload = await configStore.refreshConfig();
       if (payload) {
+        stateLoaded = true;
         const maxLines = payload.config?.settings?.max_log_lines;
         if (typeof maxLines === "number" && Number.isFinite(maxLines)) {
           logStore.setMaxLogLines(maxLines);
@@ -156,6 +222,12 @@ export class WsBridge {
         this.handleUnauthorized();
         return false;
       }
+      bootstrapError = error;
+    }
+
+    if (options?.strict && !stateLoaded && bootstrapError !== null) {
+      runtimeStore.setWsStatus("disconnected");
+      throw bootstrapError;
     }
 
     void configStore.refreshAppMeta().catch(() => {});
@@ -455,6 +527,14 @@ export class WsBridge {
       default:
         break;
     }
+
+    const customPayload =
+      msg.data &&
+      typeof msg.data === "object" &&
+      !Array.isArray(msg.data)
+        ? (msg.data as Record<string, unknown>)
+        : msg;
+    emitWsCustomEvent(type, customPayload);
   }
 
   private handleUnauthorized(): void {

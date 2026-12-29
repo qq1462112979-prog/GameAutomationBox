@@ -36,6 +36,7 @@ from gab.services.process_launcher import (
     terminate_process_tree as launcher_terminate_process_tree,
 )
 from gab.services.process_monitor import KNOWN_EMULATOR_EXES
+from gab.services.remote_inbox import remote_inbox_service
 from gab.services.tool_manager import normalize_tool_root
 from gab.services.web_takeover import web_takeover_service
 
@@ -500,6 +501,22 @@ class RunnerService:
             exit_code=-1,
             tail_logs=tail_logs or [summary],
         )
+        try:
+            payload = record.model_dump()
+            payload["game_name"] = tool.game_name or ""
+            payload["error_summary"] = summary
+            remote_inbox_service.append_event(
+                kind="run_failed",
+                severity="error",
+                title=f"启动失败：{tool.name}",
+                summary=summary,
+                item_id=f"run_failed:{record.run_id}",
+                date=(record.start_time or "")[:10],
+                dedupe_key=f"run_failed:{record.run_id}",
+                payload=payload,
+            )
+        except Exception:
+            pass
         self.broadcast_event("status_change", {"tool_id": tool.id, "status": tool.last_status, "record": record.model_dump()})
         return record
 
@@ -795,6 +812,32 @@ class RunnerService:
         )
         config_manager.save_anomaly(report)
         self.broadcast_event("anomaly", report.model_dump())
+        try:
+            dedupe = f"watchdog_anomaly:{record.run_id}:{anomaly_type}"
+            remote_inbox_service.append_event(
+                kind="watchdog_anomaly",
+                severity="error",
+                title=f"异常报告：{tool.name}",
+                summary=f"[{tool.name}] {anomaly_type}: {summary}",
+                item_id=dedupe,
+                date=(record.start_time or "")[:10],
+                dedupe_key=dedupe,
+                payload={
+                    "report_id": report.id,
+                    "run_id": record.run_id,
+                    "tool_id": tool.id,
+                    "tool_name": tool.name,
+                    "game_id": tool.game_id or "",
+                    "game_name": tool.game_name or "",
+                    "anomaly_type": anomaly_type,
+                    "summary": summary,
+                    "runtime_seconds": runtime_sec,
+                    "exit_code": exit_code,
+                    "policy_taken": report.policy_taken,
+                },
+            )
+        except Exception:
+            pass
         return report
 
     def launch_tool_client(self, tool: ResolvedProcess, background: bool = False) -> Dict[str, Any]:

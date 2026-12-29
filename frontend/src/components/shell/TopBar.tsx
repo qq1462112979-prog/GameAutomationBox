@@ -32,6 +32,7 @@ import {
   type WsStatus,
 } from "../../store/index.js";
 import { GabButton } from "../ui/index.js";
+import { GabLogo } from "../ui/GabLogo.js";
 
 export interface TopBarProps {
   onNavigate?: (view: NavView) => void;
@@ -180,22 +181,7 @@ export function TopBar({
           title="GameAutomationBox"
           className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-opt-md transition-colors duration-150 hover:bg-surface-hover focus-visible:outline-[1.5px] focus-visible:outline-offset-2 focus-visible:outline-[var(--opt-focus-outline)]"
         >
-          <svg
-            viewBox="0 0 64 64"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            className="h-5 w-5 shrink-0 text-ink-primary"
-            aria-hidden="true"
-          >
-            <polygon
-              points="32.00,8.01 42.87,26.84 14.60,38.15"
-              fill="currentColor"
-            />
-            <polygon
-              points="10.08,45.99 45.70,31.74 59.00,54.78 5.00,54.78"
-              fill="currentColor"
-            />
-          </svg>
+          <GabLogo className="h-5 w-5 shrink-0 text-ink-primary" />
         </button>
 
         {/* Left-aligned primary navigation: pure text luminance, zero badges/pills */}

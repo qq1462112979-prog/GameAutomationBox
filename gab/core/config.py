@@ -40,7 +40,8 @@ from gab.core.models import (
 )
 
 BASE_DIR = get_app_base_dir()
-DATA_DIR = BASE_DIR / "data"
+_ENV_DATA_DIR = os.environ.get("GAB_DATA_DIR", "").strip()
+DATA_DIR = Path(_ENV_DATA_DIR).resolve() if _ENV_DATA_DIR else (BASE_DIR / "data")
 TOOLS_DIR = get_local_tools_dir()
 LOGS_DIR = DATA_DIR / "logs"
 REPORTS_DIR = DATA_DIR / "reports"

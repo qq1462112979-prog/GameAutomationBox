@@ -349,6 +349,80 @@ class TestRemotePortAndAndroidProtocol(unittest.TestCase):
         self.assertEqual(r_del.status_code, 200)
         self.assertFalse(any(d["device_id"] == "dev_pixel8_lan" for d in r_del.json()["devices"]))
 
+    def test_capacitor_android_origins_cors_ws_and_deduplicated_device_tracking(self):
+        config_manager.config.remote.enabled = True
+        config_manager.config.remote.require_pin = False
+        config_manager.config.remote.allow_mobile_app_cors = True
+
+        remote_client = TestClient(
+            app,
+            base_url="http://192.168.5.8:13579",
+            client=("192.168.5.10", 55300),
+        )
+        local_client = TestClient(
+            app,
+            base_url="http://127.0.0.1:13579",
+            client=("127.0.0.1", 55301),
+        )
+
+        # 1. 标准 Capacitor Android 无端口 Origin（含独立 capacitor.localhost 与默认 localhost）均通过预检
+        for allowed_origin in (
+            "http://capacitor.localhost",
+            "https://capacitor.localhost",
+            "http://localhost",
+            "https://localhost",
+        ):
+            pre = remote_client.options(
+                "/api/state",
+                headers={
+                    "Origin": allowed_origin,
+                    "Access-Control-Request-Method": "GET",
+                    "Access-Control-Request-Headers": "x-gab-device-id,x-gab-client-type,x-gab-device-name,x-gab-app-version",
+                },
+            )
+            self.assertEqual(pre.status_code, 204, msg=f"failed for origin {allowed_origin}")
+            self.assertEqual(pre.headers.get("access-control-allow-origin"), allowed_origin)
+            self.assertEqual(pre.headers.get("access-control-allow-credentials"), "true")
+
+        # 2. 带显式端口的任意本地开发服务器 Origin 必须继续拒绝
+        for blocked_origin in ("http://localhost:5173", "http://localhost:3000", "http://127.0.0.1:8080"):
+            pre_bad = remote_client.options("/api/state", headers={"Origin": blocked_origin})
+            self.assertEqual(pre_bad.status_code, 403, msg=f"should block {blocked_origin}")
+
+        # 3. 模拟 Android Capacitor App 免 PIN 模式访问 /api/state + /api/history/sync-manifest + /ws
+        encoded_name = "%E5%B0%8F%E7%B1%B3%2015"  # "小米 15"
+        api_headers = {
+            "Origin": "http://capacitor.localhost",
+            "X-GAB-Device-Id": "dev_android_mi15",
+            "X-GAB-Client-Type": "android_app",
+            "X-GAB-Device-Name": encoded_name,
+            "X-GAB-App-Version": "1.1.0",
+        }
+        r_state = remote_client.get("/api/state", headers=api_headers)
+        self.assertEqual(r_state.status_code, 200)
+        self.assertEqual(r_state.headers.get("access-control-allow-origin"), "http://capacitor.localhost")
+
+        r_manifest = remote_client.get("/api/history/sync-manifest", headers=api_headers)
+        self.assertEqual(r_manifest.status_code, 200)
+        self.assertEqual(r_manifest.headers.get("access-control-allow-origin"), "http://capacitor.localhost")
+
+        with remote_client.websocket_connect(
+            f"/ws?device_id=dev_android_mi15&client_type=android_app&device_name={encoded_name}&app_version=1.1.0",
+            headers={"Origin": "http://capacitor.localhost"},
+        ) as ws:
+            first = ws.receive_json()
+            self.assertEqual(first["type"], "init_logs")
+
+        # 4. 设备管理仅保留 1 条去重后的 Android 客户端记录，且中文设备名与版本号已正确解码
+        devs_resp = local_client.get("/api/remote/devices")
+        self.assertEqual(devs_resp.status_code, 200)
+        from_phone = [d for d in devs_resp.json()["devices"] if d.get("last_ip") == "192.168.5.10"]
+        self.assertEqual(len(from_phone), 1)
+        self.assertEqual(from_phone[0]["device_id"], "dev_android_mi15")
+        self.assertEqual(from_phone[0]["client_type"], "android_app")
+        self.assertEqual(from_phone[0]["device_name"], "小米 15")
+        self.assertEqual(from_phone[0]["app_version"], "1.1.0")
+
 
 if __name__ == "__main__":
     unittest.main()

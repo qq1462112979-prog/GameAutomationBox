@@ -13,7 +13,7 @@ import webbrowser  # noqa: F401 - 由 routers/system.py 复用，保留导出供
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Coroutine, Dict, List, Optional, Set, Tuple
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
@@ -27,6 +27,7 @@ from gab.services.config_snapshot import config_snapshot_service
 from gab.services.log_watchdog import build_log_batch_message
 from gab.services.remote_access import is_local_request, remote_auth_manager
 from gab.services.remote_devices import remote_device_store
+from gab.services.remote_inbox import remote_inbox_service
 from gab.services.runner import runner_service
 from gab.services.scheduler import scheduler_service
 from gab.services.self_updater import self_updater_service
@@ -37,6 +38,19 @@ from gab.services.windows_scheduler import windows_scheduler_service
 
 def _read_app_version() -> str:
     return read_app_package_version(get_resource_root(), fallback="1.0.0")
+
+
+def _collect_active_run_ids() -> Set[str]:
+    """收集 runner 当前真实活跃执行中的 run_id 集合，供离线日报与同步清单规范化状态"""
+    active_ids: Set[str] = set()
+    active_contexts = getattr(runner_service, "active_contexts", None)
+    if isinstance(active_contexts, dict):
+        for ctx in list(active_contexts.values()):
+            run_rec = getattr(ctx, "run_record", None)
+            rid = getattr(run_rec, "run_id", None)
+            if isinstance(rid, str) and rid:
+                active_ids.add(rid)
+    return active_ids
 
 
 class WSConnectionManager:
@@ -212,6 +226,9 @@ async def _app_lifespan(_app: FastAPI):
     runner_service.add_ws_listener(ws_manager.broadcast_from_thread)
     config_snapshot_service.restore_all_stale_snapshots(emit_log=runner_service.emit_system_log)
     scheduler_service.start_background_scheduler()
+    remote_inbox_service.set_broadcast_callback(runner_service.broadcast_event)
+    remote_inbox_service.set_active_run_ids_provider(_collect_active_run_ids)
+    remote_inbox_service.start()
     windows_scheduler_service.sync_all_configured_schedules()
     runner_service.emit_system_log("GameAutomationBox (GAB) 核心服务已就绪。")
 
@@ -271,6 +288,9 @@ async def _app_lifespan(_app: FastAPI):
     finally:
         startup_cancel.set()
         runner_service.remove_ws_listener(ws_manager.broadcast_from_thread)
+        remote_inbox_service.stop()
+        remote_inbox_service.set_broadcast_callback(None)
+        remote_inbox_service.set_active_run_ids_provider(None)
         scheduler_service.stop_background_scheduler()
         tray_service.stop()
         await ws_manager.close_all()
@@ -395,6 +415,19 @@ def _remote_non_local_fail_closed(local_req: bool) -> bool:
     return rc.require_pin and not (rc.pin_code or "").strip()
 
 
+def _decode_client_header(raw: Optional[str]) -> str:
+    """安全解码前端经 encodeURIComponent 编码的非 ASCII 客户端元信息头"""
+    text = (raw or "").strip()
+    if not text:
+        return ""
+    if "%" in text:
+        try:
+            text = unquote(text).strip()
+        except Exception:
+            pass
+    return text
+
+
 def _apply_cors_headers(response: Response, origin: str, *, public_wildcard: bool = False) -> None:
     if public_wildcard:
         response.headers["Access-Control-Allow-Origin"] = "*"
@@ -498,10 +531,11 @@ async def remote_auth_and_cache_middleware(request: Request, call_next):
         if token_info is None:
             added = remote_device_store.touch_observed_client(
                 client_ip=client_host or "",
-                device_name=request.headers.get("x-gab-device-name") or "",
-                client_type=request.headers.get("x-gab-client-type") or "",
+                device_name=_decode_client_header(request.headers.get("x-gab-device-name")),
+                client_type=_decode_client_header(request.headers.get("x-gab-client-type")),
+                app_version=_decode_client_header(request.headers.get("x-gab-app-version")),
                 user_agent=request.headers.get("user-agent") or "",
-                device_id=request.headers.get("x-gab-device-id") or "",
+                device_id=_decode_client_header(request.headers.get("x-gab-device-id")),
             )
             if added:
                 ws_manager.broadcast_from_thread({"type": "remote_devices_changed"})
@@ -620,12 +654,25 @@ async def websocket_endpoint(websocket: WebSocket):
             else None
         )
         if ws_token_info is None and not (auth_needed and want_frame_auth):
+            ws_device_id = _decode_client_header(
+                websocket.headers.get("x-gab-device-id") or websocket.query_params.get("device_id")
+            )
+            ws_client_type = _decode_client_header(
+                websocket.headers.get("x-gab-client-type") or websocket.query_params.get("client_type")
+            )
+            ws_device_name = _decode_client_header(
+                websocket.headers.get("x-gab-device-name") or websocket.query_params.get("device_name")
+            )
+            ws_app_version = _decode_client_header(
+                websocket.headers.get("x-gab-app-version") or websocket.query_params.get("app_version")
+            )
             added = remote_device_store.touch_observed_client(
                 client_ip=client_host or "",
-                device_name=websocket.headers.get("x-gab-device-name") or "",
-                client_type=websocket.headers.get("x-gab-client-type") or "",
+                device_name=ws_device_name,
+                client_type=ws_client_type,
+                app_version=ws_app_version,
                 user_agent=websocket.headers.get("user-agent") or "",
-                device_id=websocket.headers.get("x-gab-device-id") or "",
+                device_id=ws_device_id,
             )
             if added:
                 ws_manager.broadcast_from_thread({"type": "remote_devices_changed"})

@@ -34,7 +34,7 @@
 * `GET /api/system/self-update/check`、`GET /api/system/self-update/status`、`POST /api/system/self-update/apply`。
 * `POST /api/settings`、`GET /api/window/monitors`。
 * `GET /api/system/game-processes`、`POST /api/system/kill-process`、`POST /api/system/kill-all-games`。
-* `POST /api/logs/clear`、`POST /api/anomalies/clear`、`GET /api/history/calendar`（按月日历聚合统计，支持 `month`/`game_id`/`tool_id`/`status=abnormal`）、`GET /api/history/calendar/year`（按年日历聚合统计，支持 `year`/`game_id`/`tool_id`/`status=abnormal`）、`GET /api/history`（按单日/月份筛选历史明细）、`GET /api/history/{run_id}/log`（跨热缓存与按月归档分片检索）、`POST /api/history/{run_id}/open-file`、`POST /api/dialog/pick`。
+* `POST /api/logs/clear`、`POST /api/anomalies/clear`、`GET /api/history/calendar`（按月日历聚合统计，支持 `month`/`game_id`/`tool_id`/`status=abnormal`）、`GET /api/history/calendar/year`（按年日历聚合统计，支持 `year`/`game_id`/`tool_id`/`status=abnormal`）、`GET /api/history`（按单日/月份筛选历史明细）、`GET /api/history/sync-manifest`（按月历史同步清单与确定性 `sha256` ETag，含记录数/异常数/最新时间）、`GET /api/history/{run_id}/log`（跨热缓存与按月归档分片检索）、`POST /api/history/{run_id}/open-file`、`POST /api/dialog/pick`。
 
 ### 游戏与模拟器（`games.py`）
 
@@ -63,13 +63,14 @@
 ### 远程访问与配对（`remote.py`）
 
 * 公开握手与认证：`GET /api/remote/handshake`（协议版本、`server_id`/`server_name`、能力声明）、`GET /api/remote/auth-status`、`POST /api/remote/auth`、`POST /api/remote/pair`、`POST /api/remote/logout`。
-* 远程配置、配对与防火墙：`GET /api/remote/info`（支持 `?refresh=true` 跳过网卡/防火墙短 TTL 缓存实时探测）、`POST /api/remote/config`（含端口、网卡绑定、多自定义地址、CORS 开关）、`POST /api/remote/generate-pin`、`POST /api/remote/pairing-qr`（支持 `mode="pwa" | "app"` 双模配对与 `gab://pair` 多候选地址载荷）、`POST /api/remote/firewall-allow`（同时返回最新 `firewall` 状态）、`POST /api/remote/firewall-revoke`（同时返回最新 `firewall` 状态）、`POST /api/remote/restart-server`（返回 `target_port`/`port_changed`）。
+* 远程配置、配对与防火墙：`GET /api/remote/info`（支持 `?refresh=true` 跳过网卡/防火墙短 TTL 缓存实时探测，并返回 `daily_report_enabled`/`daily_report_time`）、`POST/PUT /api/remote/config`（含端口、网卡绑定、多自定义地址、CORS 开关与每日日报开关/时间，非法 `HH:MM` 返回 `400`）、`POST /api/remote/generate-pin`、`POST /api/remote/pairing-qr`（支持 `mode="pwa" | "app"` 双模配对与 `gab://pair` 多候选地址载荷）、`POST /api/remote/firewall-allow`（同时返回最新 `firewall` 状态）、`POST /api/remote/firewall-revoke`（同时返回最新 `firewall` 状态）、`POST /api/remote/restart-server`（返回 `target_port`/`port_changed`）。
+* 离线通知箱与运行日报（需常规鉴权，非公共路径）：`GET /api/remote/inbox`（支持 `since_seq`/`limit`/`kind` 增量同步，返回 `latest_seq`/`has_more`/`items`；`since_seq=0` 取最新尾页，`since_seq>0` 按游标顺序翻页）、`POST /api/remote/inbox/daily-report`（请求体 `date`/`force`，生成或刷新指定日期日报，非法日期返回 `400`）；`GET /api/remote/handshake` 的 `capabilities` 额外声明 `offline_inbox` 与 `calendar_sync_manifest`。
 * 已授权设备会话管理（本机独占）：`GET /api/remote/devices`、`DELETE /api/remote/devices/{device_id}`、`POST /api/remote/devices/revoke-all`。
 
 ## 5. 实时推送与轮询降级契约
 
 * **WebSocket `GET /ws`**：连接建立后立即推送首帧 `{"type": "init_logs", "data": {...}}`，包含 `logs`（最近 300 条）、`running_tools`、`queue_state`、`schedule_states`、`shutdown_remaining_seconds`。
-* **增量广播事件**：`log`、`logs_cleared`、`monitor_tick`、`status_change`、`queue_update`、`schedule_update`、`anomaly`、`process_refresh`、`shutdown_countdown`（前端 `gab/web/js/core/api.js` 统一分发并驱动状态原地更新）。
+* **增量广播事件**：`log`、`logs_cleared`、`monitor_tick`、`status_change`、`queue_update`、`schedule_update`、`anomaly`、`process_refresh`、`shutdown_countdown`、`remote_inbox_updated`（携带 `latest_seq` 与 `item`，供移动端按 `id` 幂等 upsert；前端 `gab/web/js/core/api.js` 统一分发并驱动状态原地更新）。
 * **HTTP 轮询降级**：`GET /api/events/poll` 返回 `logs`（最近 200 条）、`running_tools`、`queue_state`、`schedule_states`、`shutdown_remaining_seconds`；当 WebSocket 不可用或断线时前端自动切换轮询（远程鉴权规则与普通 `/api/*` 一致，如需可附带令牌）。
 
 ## 6. 变更纪律

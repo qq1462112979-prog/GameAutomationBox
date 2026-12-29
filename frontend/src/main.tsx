@@ -50,11 +50,23 @@ function migrateLegacyOpticalDefaults(): void {
 migrateLegacyOpticalDefaults();
 applyCjkFontTheme(getStoredCjkFontTheme(), false);
 
+const IS_STANDALONE_MOBILE_BUILD = import.meta.env.MODE === "mobile-app";
+
 const MobileApp = lazy(() =>
   import("./components/mobile/MobileApp.js").then((m) => ({
     default: m.MobileApp,
   })),
 );
+
+// Bundle isolation: only the `mobile-app` Vite build references MobileAppShell
+// and its `@capacitor/*` native dependencies (PC `gab/web/dist/` excludes them).
+const MobileAppShell = IS_STANDALONE_MOBILE_BUILD
+  ? lazy(() =>
+      import("./components/mobile/MobileAppShell.js").then((m) => ({
+        default: m.MobileAppShell,
+      })),
+    )
+  : null;
 
 function isMobilePortalRoute(pathname: string): boolean {
   return (
@@ -82,7 +94,11 @@ createRoot(rootElement).render(
     >
       <ToastProvider>
         <ConfirmProvider>
-          {mobileRoute ? (
+          {IS_STANDALONE_MOBILE_BUILD && MobileAppShell ? (
+            <Suspense fallback={null}>
+              <MobileAppShell />
+            </Suspense>
+          ) : mobileRoute ? (
             <Suspense fallback={null}>
               <MobileApp />
             </Suspense>

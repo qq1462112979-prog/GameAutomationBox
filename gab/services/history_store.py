@@ -2,6 +2,7 @@
 """按月分片运行历史存储、旧数据无损回填与日历统计聚合服务"""
 
 import calendar
+import hashlib
 import json
 import re
 import threading
@@ -521,6 +522,71 @@ class HistoryStore:
                 "current_streak_days": current_streak,
             },
             "days": days_list,
+        }
+
+    def build_sync_manifest(self, active_run_ids: Optional[Set[str]] = None) -> Dict[str, Any]:
+        """构建按月历史同步清单（含确定性内容 ETag，供移动端增量同步）"""
+        active_set = active_run_ids or set()
+        manifest_months: List[Dict[str, Any]] = []
+        for month in self.list_available_months():
+            raw_records = self.load_month_records(month)
+            canonical_entries: List[List[Any]] = []
+            abnormal_count = 0
+            latest_start_time = ""
+            for rec in raw_records:
+                run_id = str(rec.get("run_id") or "")
+                eff_status = normalize_effective_status(rec, active_set)
+                start_time = str(rec.get("start_time") or "")
+                end_time = str(rec.get("end_time") or "")
+                dur_raw = rec.get("duration_seconds", 0.0)
+                try:
+                    duration_seconds = round(float(dur_raw if dur_raw is not None else 0.0), 3)
+                except (TypeError, ValueError):
+                    duration_seconds = 0.0
+                exit_code = rec.get("exit_code")
+                game_id = str(rec.get("game_id") or "")
+                tool_id = str(rec.get("tool_id") or "")
+                canonical_entries.append([
+                    run_id,
+                    eff_status,
+                    start_time,
+                    end_time,
+                    duration_seconds,
+                    exit_code,
+                    game_id,
+                    tool_id,
+                ])
+                if eff_status in ABNORMAL_STATUSES:
+                    abnormal_count += 1
+                if start_time > latest_start_time:
+                    latest_start_time = start_time
+
+            canonical_entries.sort(
+                key=lambda entry: json.dumps(entry, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            )
+            canonical_payload = json.dumps(
+                {
+                    "schema_version": 1,
+                    "month": month,
+                    "records": canonical_entries,
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+            etag = "sha256:" + hashlib.sha256(canonical_payload.encode("utf-8")).hexdigest()
+            manifest_months.append({
+                "month": month,
+                "record_count": len(raw_records),
+                "abnormal_count": abnormal_count,
+                "latest_start_time": latest_start_time,
+                "etag": etag,
+            })
+
+        return {
+            "schema_version": 1,
+            "generated_at": datetime.now().isoformat(timespec="seconds"),
+            "months": manifest_months,
         }
 
     def list_available_years(self) -> List[int]:

@@ -402,6 +402,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/history/sync-manifest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get History Sync Manifest
+         * @description 获取按月运行历史同步清单与确定性 ETag，供移动端做增量同步
+         */
+        get: operations["get_history_sync_manifest_api_history_sync_manifest_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/history/{run_id}/log": {
         parameters: {
             query?: never;
@@ -922,7 +942,8 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
+        /** Save Remote Access Config */
+        put: operations["save_remote_access_config_api_remote_config_put"];
         /** Save Remote Access Config */
         post: operations["save_remote_access_config_api_remote_config_post"];
         delete?: never;
@@ -1047,6 +1068,46 @@ export interface paths {
         get: operations["get_remote_handshake_api_remote_handshake_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/remote/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Remote Inbox
+         * @description 增量查询离线通知箱事件（since_seq=0 返回最新尾页，since_seq>0 按游标增量拉取）
+         */
+        get: operations["get_remote_inbox_api_remote_inbox_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/remote/inbox/daily-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Trigger Daily Report
+         * @description 手动生成或强制刷新指定日期的运行日报（非法日期返回 400）
+         */
+        post: operations["trigger_daily_report_api_remote_inbox_daily_report_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2196,6 +2257,29 @@ export interface components {
              */
             url: string;
         };
+        /** DailyReportTriggerRequest */
+        DailyReportTriggerRequest: {
+            /** Date */
+            date?: string | null;
+            /**
+             * Force
+             * @default true
+             */
+            force: boolean;
+        };
+        /** DailyReportTriggerResponse */
+        DailyReportTriggerResponse: {
+            item: components["schemas"]["RemoteInboxItemModel"];
+            /** Report */
+            report?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+        };
         /** DialogPickRequest */
         DialogPickRequest: {
             /** Filetypes */
@@ -2748,6 +2832,48 @@ export interface components {
              */
             total: number;
         };
+        /** HistorySyncManifestMonth */
+        HistorySyncManifestMonth: {
+            /**
+             * Abnormal Count
+             * @default 0
+             */
+            abnormal_count: number;
+            /**
+             * Etag
+             * @default
+             */
+            etag: string;
+            /**
+             * Latest Start Time
+             * @default
+             */
+            latest_start_time: string;
+            /** Month */
+            month: string;
+            /**
+             * Record Count
+             * @default 0
+             */
+            record_count: number;
+        };
+        /** HistorySyncManifestResponse */
+        HistorySyncManifestResponse: {
+            /** Generated At */
+            generated_at: string;
+            /** Months */
+            months?: components["schemas"]["HistorySyncManifestMonth"][];
+            /**
+             * Schema Version
+             * @default 1
+             */
+            schema_version: number;
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
+        };
         /** InspectCliRequest */
         InspectCliRequest: {
             /**
@@ -3107,6 +3233,10 @@ export interface components {
             custom_remote_url?: string | null;
             /** Custom Remote Urls */
             custom_remote_urls?: components["schemas"]["CustomRemoteEndpointPayload"][] | null;
+            /** Daily Report Enabled */
+            daily_report_enabled?: boolean | null;
+            /** Daily Report Time */
+            daily_report_time?: string | null;
             /** Enabled */
             enabled?: boolean | null;
             /** Listen Host */
@@ -3121,6 +3251,63 @@ export interface components {
             server_name?: string | null;
             /** Token Ttl Hours */
             token_ttl_hours?: number | null;
+        };
+        /** RemoteInboxItemModel */
+        RemoteInboxItemModel: {
+            /**
+             * Created At
+             * @default
+             */
+            created_at: string;
+            /**
+             * Date
+             * @default
+             */
+            date: string;
+            /** Dedupe Key */
+            dedupe_key?: string | null;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Payload */
+            payload?: {
+                [key: string]: unknown;
+            };
+            /** Seq */
+            seq: number;
+            /** Severity */
+            severity: string;
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+        };
+        /** RemoteInboxResponse */
+        RemoteInboxResponse: {
+            /**
+             * Has More
+             * @default false
+             */
+            has_more: boolean;
+            /** Items */
+            items?: components["schemas"]["RemoteInboxItemModel"][];
+            /**
+             * Latest Seq
+             * @default 0
+             */
+            latest_seq: number;
+            /**
+             * Success
+             * @default true
+             */
+            success: boolean;
         };
         /** RemotePairRequest */
         RemotePairRequest: {
@@ -4504,6 +4691,26 @@ export interface operations {
             };
         };
     };
+    get_history_sync_manifest_api_history_sync_manifest_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistorySyncManifestResponse"];
+                };
+            };
+        };
+    };
     get_history_task_log_api_history__run_id__log_get: {
         parameters: {
             query?: {
@@ -5552,6 +5759,39 @@ export interface operations {
             };
         };
     };
+    save_remote_access_config_api_remote_config_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoteConfigRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     save_remote_access_config_api_remote_config_post: {
         parameters: {
             query?: never;
@@ -5758,6 +5998,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    get_remote_inbox_api_remote_inbox_get: {
+        parameters: {
+            query?: {
+                since_seq?: number;
+                limit?: number;
+                kind?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteInboxResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    trigger_daily_report_api_remote_inbox_daily_report_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["DailyReportTriggerRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyReportTriggerResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

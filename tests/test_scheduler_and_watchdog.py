@@ -154,6 +154,7 @@ class TestScheduler(unittest.TestCase):
 
             with (
                 patch.object(config_manager, "save"),
+                patch("gab.services.scheduler.remote_inbox_service.append_event"),
                 patch.object(
                     runner_service,
                     "run_tool_sync",
@@ -343,7 +344,8 @@ class TestSchedulerRuntimeAndWindowsTasks(unittest.TestCase):
                 return TaskRunRecord(tool_id=tool.id, tool_name=tool.name, start_time="2026-01-01 00:00:00", status="terminated")
 
             with patch.object(runner_service, "run_tool_sync", side_effect=fake_run_terminated), \
-                 patch.object(svc, "execute_termination_action") as mock_term_abort:
+                 patch.object(svc, "execute_termination_action") as mock_term_abort, \
+                 patch("gab.services.scheduler.remote_inbox_service.append_event"):
                 res_q = svc.trigger_schedule_now(sched_queue, persist=False)
                 self.assertTrue(res_q["success"])
                 for _ in range(40):
@@ -437,6 +439,7 @@ class TestSchedulerRuntimeAndWindowsTasks(unittest.TestCase):
                 patch.object(runner_service, "stop_tool", return_value={"success": True}) as mock_stop,
                 patch.object(runner_service, "emit_system_log"),
                 patch.object(svc, "execute_termination_action") as mock_term,
+                patch("gab.services.scheduler.remote_inbox_service.append_event"),
             ):
                 res = svc.trigger_schedule_now(sched, persist=False)
                 self.assertTrue(res["success"])

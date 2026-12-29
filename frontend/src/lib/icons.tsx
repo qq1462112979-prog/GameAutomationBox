@@ -1,5 +1,11 @@
-import { useEffect, useRef, useState } from "react";
-import { getGameIconUrl, getToolIconUrl } from "../api/client.js";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Gamepad2, Wrench } from "lucide-react";
+import {
+  getApiEndpointRevision,
+  getGameIconUrl,
+  getToolIconUrl,
+  subscribeApiEndpointRevision,
+} from "../api/client.js";
 
 /** Load lifecycle reported by `<GameIcon />` to callers that need extraction feedback. */
 export type GameIconLoadStatus = "loaded" | "fallback";
@@ -47,65 +53,13 @@ export interface ToolAvatarProps {
   className?: string;
 }
 
-interface MonogramPalette {
-  background: string;
-  foreground: string;
-  border: string;
-}
-
-const MONOGRAM_PALETTE: readonly MonogramPalette[] = [
-  { background: "rgba(59, 130, 246, 0.22)", foreground: "#3b82f6", border: "rgba(59, 130, 246, 0.38)" },
-  { background: "rgba(16, 185, 129, 0.22)", foreground: "#10b981", border: "rgba(16, 185, 129, 0.38)" },
-  { background: "rgba(245, 158, 11, 0.22)", foreground: "#f59e0b", border: "rgba(245, 158, 11, 0.38)" },
-  { background: "rgba(236, 72, 153, 0.22)", foreground: "#ec4899", border: "rgba(236, 72, 153, 0.38)" },
-  { background: "rgba(139, 92, 246, 0.22)", foreground: "#8b5cf6", border: "rgba(139, 92, 246, 0.38)" },
-  { background: "rgba(20, 184, 166, 0.22)", foreground: "#14b8a6", border: "rgba(20, 184, 166, 0.38)" },
-  { background: "rgba(249, 115, 22, 0.22)", foreground: "#f97316", border: "rgba(249, 115, 22, 0.38)" },
-  { background: "rgba(99, 102, 241, 0.22)", foreground: "#6366f1", border: "rgba(99, 102, 241, 0.38)" },
-];
-
-function hashStringFnv1a(input: string): number {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < input.length; i += 1) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return hash >>> 0;
-}
-
-function getPalette(seed: string): MonogramPalette {
-  const index = hashStringFnv1a(seed) % MONOGRAM_PALETTE.length;
-  return MONOGRAM_PALETTE[index] ?? MONOGRAM_PALETTE[0];
-}
-
-function getMonogram(name: string | undefined, fallback: string): string {
-  const clean = (name ?? "").trim();
-  if (!clean) return fallback;
-  const words = clean.split(/[\s_\-./]+/).filter(Boolean);
-  if (words.length >= 2) {
-    const first = Array.from(words[0] ?? "")[0] ?? "";
-    const second = Array.from(words[1] ?? "")[0] ?? "";
-    if (/^[\x00-\x7F]$/.test(first) && /^[\x00-\x7F]$/.test(second)) {
-      return `${first}${second}`.toUpperCase();
-    }
-  }
-  const characters = Array.from(clean).filter((char) => char.trim().length > 0);
-  if (characters.length === 0) return fallback;
-  const head = characters.slice(0, 2).join("");
-  return /^[\x00-\x7F]+$/.test(head) ? head.toUpperCase() : head;
-}
-
-function getGameFallbackInitials(game: GameIconGame | null | undefined): string {
-  const name = (game?.name ?? "").trim();
-  if (name) return getMonogram(name, "G");
-  const platform = (game?.platform ?? "").trim().toLowerCase();
-  if (platform === "pc") return "PC";
-  if (platform === "emulator" || platform === "android") return "安卓";
-  const iconKey = (game?.icon_key ?? "").trim();
-  if (iconKey && iconKey.toLowerCase() !== "generic") {
-    return getMonogram(iconKey, "G");
-  }
-  return "G";
+/** Subscribe to remote endpoint/auth changes so icon URLs refresh in place. */
+function useApiEndpointRevision(): number {
+  return useSyncExternalStore(
+    subscribeApiEndpointRevision,
+    getApiEndpointRevision,
+    getApiEndpointRevision
+  );
 }
 
 /**
@@ -161,7 +115,8 @@ function resolveGameIconUrl(
 }
 
 /**
- * Game icon with automatic graceful fallback to a deterministic monogram badge.
+ * Game icon loaded from the host backend (`/api/games/icon`) with a restrained
+ * neutral Lucide glyph fallback when no extractable icon is available.
  * Query parameters match legacy `buildGameIconUrlFromGame` + `/api/games/icon`.
  */
 export function GameIcon({
@@ -172,24 +127,26 @@ export function GameIcon({
   overrideUrl,
   onLoadStatus,
 }: GameIconProps) {
+  const endpointRevision = useApiEndpointRevision();
   const url = resolveGameIconUrl(game, size, revision, overrideUrl);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const lastStatusRef = useRef<GameIconLoadStatus | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const showImage = Boolean(url) && failedUrl !== url;
 
-  // Reset failure cache whenever the computed URL changes so a new path/package retries.
+  // Reset failure cache whenever the computed URL or host endpoint changes so a new
+  // path/package/host/token retries the real extracted icon.
   useEffect(() => {
     setFailedUrl(null);
     lastStatusRef.current = null;
-  }, [url]);
+  }, [endpointRevision, url]);
 
   useEffect(() => {
     if (showImage) return;
     if (lastStatusRef.current === "fallback") return;
     lastStatusRef.current = "fallback";
     onLoadStatus?.("fallback");
-  }, [onLoadStatus, showImage, url]);
+  }, [endpointRevision, onLoadStatus, showImage, url]);
 
   // Cached images may finish before React attaches onLoad; probe completeness and
   // treat a completed-but-empty image as a failed extraction.
@@ -213,7 +170,7 @@ export function GameIcon({
       }
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [failedUrl, onLoadStatus, showImage, url]);
+  }, [endpointRevision, failedUrl, onLoadStatus, showImage, url]);
 
   if (showImage) {
     return (
@@ -246,11 +203,8 @@ export function GameIcon({
     );
   }
 
-  const initials = getGameFallbackInitials(game);
-  const palette = getPalette(
-    game?.id || game?.icon_key || game?.name || "game"
-  );
   const name = (game?.name ?? "").trim();
+  const glyphSize = Math.max(10, Math.round(size * 0.72));
 
   return (
     <span
@@ -258,28 +212,25 @@ export function GameIcon({
       aria-label={name ? `${name} 图标` : "游戏图标"}
       title={name || undefined}
       className={[
-        "inline-flex shrink-0 select-none items-center justify-center border font-semibold leading-none text-ink-primary",
+        "inline-flex shrink-0 select-none items-center justify-center text-ink-tertiary",
         className,
       ]
         .filter(Boolean)
         .join(" ")}
-      style={{
-        width: size,
-        height: size,
-        borderRadius: size >= 32 ? 10 : 6,
-        backgroundColor: palette.background,
-        borderColor: palette.border,
-        fontSize: Math.max(9, Math.round(size * 0.42)),
-      }}
+      style={{ width: size, height: size }}
     >
-      {initials}
+      <Gamepad2
+        aria-hidden="true"
+        strokeWidth={1.75}
+        style={{ width: glyphSize, height: glyphSize }}
+      />
     </span>
   );
 }
 
 /**
- * Tool icon avatar with a deterministic colored monogram fallback (matches legacy
- * `getToolAvatarHtml` positioning while avoiding broken images).
+ * Tool icon avatar loaded from the host backend (`/api/tools/{id}/icon`) with a
+ * restrained neutral Lucide glyph fallback when no icon is available.
  */
 export function ToolAvatar({
   tool = null,
@@ -287,6 +238,7 @@ export function ToolAvatar({
   revision,
   className = "",
 }: ToolAvatarProps) {
+  const endpointRevision = useApiEndpointRevision();
   const url = tool?.id
     ? getToolIconUrl(tool.id, revision, resolveHiDpiIconRequestSize(size))
     : "";
@@ -296,7 +248,7 @@ export function ToolAvatar({
 
   useEffect(() => {
     setFailedUrl(null);
-  }, [url]);
+  }, [endpointRevision, url]);
 
   useEffect(() => {
     if (!showImage) return;
@@ -308,7 +260,7 @@ export function ToolAvatar({
       }
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [failedUrl, showImage, url]);
+  }, [endpointRevision, failedUrl, showImage, url]);
 
   if (showImage) {
     return (
@@ -337,10 +289,8 @@ export function ToolAvatar({
     );
   }
 
-  const labelName = (tool?.name ?? "").trim() || (tool?.id ?? "").trim();
-  const initials = getMonogram(labelName, "T");
-  const palette = getPalette(tool?.id || tool?.name || tool?.icon_key || "tool");
   const title = (tool?.name ?? "").trim();
+  const glyphSize = Math.max(10, Math.round(size * 0.72));
 
   return (
     <span
@@ -348,21 +298,18 @@ export function ToolAvatar({
       aria-label={title ? `${title} 图标` : "脚本图标"}
       title={title || undefined}
       className={[
-        "inline-flex shrink-0 select-none items-center justify-center border font-semibold leading-none text-ink-primary",
+        "inline-flex shrink-0 select-none items-center justify-center text-ink-tertiary",
         className,
       ]
         .filter(Boolean)
         .join(" ")}
-      style={{
-        width: size,
-        height: size,
-        borderRadius: size >= 36 ? 10 : 8,
-        backgroundColor: palette.background,
-        borderColor: palette.border,
-        fontSize: Math.max(10, Math.round(size * 0.4)),
-      }}
+      style={{ width: size, height: size }}
     >
-      {initials}
+      <Wrench
+        aria-hidden="true"
+        strokeWidth={1.75}
+        style={{ width: glyphSize, height: glyphSize }}
+      />
     </span>
   );
 }

@@ -151,6 +151,7 @@ class RemoteDeviceStore:
         now = time.time()
         norm_type = self._normalize_client_type(client_type)
         resolved_name = self._infer_device_name(device_name, norm_type, user_agent)
+        clean_app_version = (app_version or "").strip()[:32]
         clean_dev_id = (device_id or "").strip()[:40]
         if not clean_dev_id or not all(ch.isalnum() or ch in ("_", "-") for ch in clean_dev_id):
             clean_dev_id = f"dev_{secrets.token_hex(6)}"
@@ -242,6 +243,7 @@ class RemoteDeviceStore:
         client_ip: str = "",
         device_name: str = "",
         client_type: str = "",
+        app_version: str = "",
         user_agent: str = "",
         device_id: str = "",
     ) -> bool:
@@ -261,6 +263,7 @@ class RemoteDeviceStore:
                 else "web_desktop"
             )
         resolved_name = self._infer_device_name(device_name, norm_type, user_agent)
+        clean_app_version = (app_version or "").strip()[:32]
 
         clean_dev_id = (device_id or "").strip()[:40]
         if not clean_dev_id or not all(ch.isalnum() or ch in ("_", "-") for ch in clean_dev_id):
@@ -285,15 +288,18 @@ class RemoteDeviceStore:
 
             existing = self._observed.get(clean_dev_id)
             if existing is not None:
+                effective_version = clean_app_version or str(existing.get("app_version") or "")
                 changed = (
                     existing.get("last_ip") != clean_ip
                     or existing.get("device_name") != resolved_name
                     or existing.get("client_type") != norm_type
+                    or existing.get("app_version") != effective_version
                 )
                 existing["last_seen_at"] = now
                 existing["last_ip"] = clean_ip
                 existing["device_name"] = resolved_name
                 existing["client_type"] = norm_type
+                existing["app_version"] = effective_version
                 existing["user_agent"] = (user_agent or "").strip()[:160]
                 return changed
 
@@ -301,7 +307,7 @@ class RemoteDeviceStore:
                 "device_id": clean_dev_id,
                 "device_name": resolved_name,
                 "client_type": norm_type,
-                "app_version": "",
+                "app_version": clean_app_version,
                 "user_agent": (user_agent or "").strip()[:160],
                 "created_at": now,
                 "last_seen_at": now,

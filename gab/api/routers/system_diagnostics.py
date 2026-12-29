@@ -295,6 +295,21 @@ class HistoryQueryResponse(BaseModel):
     records: List[Dict[str, Any]] = Field(default_factory=list)
 
 
+class HistorySyncManifestMonth(BaseModel):
+    month: str
+    record_count: int = 0
+    abnormal_count: int = 0
+    latest_start_time: str = ""
+    etag: str = ""
+
+
+class HistorySyncManifestResponse(BaseModel):
+    success: bool = True
+    schema_version: int = 1
+    generated_at: str
+    months: List[HistorySyncManifestMonth] = Field(default_factory=list)
+
+
 def _get_active_run_ids() -> Set[str]:
     """获取当前 runner 真实活跃执行中的 run_id 集合"""
     active_ids: Set[str] = set()
@@ -346,6 +361,20 @@ def get_history_calendar_year(
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/api/history/sync-manifest", response_model=HistorySyncManifestResponse)
+def get_history_sync_manifest():
+    """获取按月运行历史同步清单与确定性 ETag，供移动端做增量同步"""
+    manifest = config_manager._history_store.build_sync_manifest(
+        active_run_ids=_get_active_run_ids(),
+    )
+    return {
+        "success": True,
+        "schema_version": manifest.get("schema_version", 1),
+        "generated_at": manifest.get("generated_at", ""),
+        "months": manifest.get("months", []),
+    }
 
 
 @router.get("/api/history", response_model=HistoryQueryResponse)

@@ -4,11 +4,12 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 import socket
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Set
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from gab.core.config import config_manager
@@ -35,6 +36,7 @@ from gab.services.remote_access import (
     revoke_firewall_rules,
 )
 from gab.services.remote_devices import remote_device_store
+from gab.services.remote_inbox import remote_inbox_service
 from gab.services.runner import runner_service
 from gab.services.tray_service import tray_service
 
@@ -79,6 +81,42 @@ class RemoteConfigRequest(BaseModel):
     token_ttl_hours: Optional[int] = None
     allow_mobile_app_cors: Optional[bool] = None
     cors_allowed_origins: Optional[List[str]] = None
+    daily_report_enabled: Optional[bool] = None
+    daily_report_time: Optional[str] = None
+
+
+RemoteConfigUpdateRequest = RemoteConfigRequest
+
+
+class RemoteInboxItemModel(BaseModel):
+    seq: int
+    id: str
+    kind: str
+    severity: str
+    title: str = ""
+    summary: str = ""
+    created_at: str = ""
+    date: str = ""
+    dedupe_key: Optional[str] = None
+    payload: Dict[str, Any] = Field(default_factory=dict)
+
+
+class RemoteInboxResponse(BaseModel):
+    success: bool = True
+    latest_seq: int = 0
+    has_more: bool = False
+    items: List[RemoteInboxItemModel] = Field(default_factory=list)
+
+
+class DailyReportTriggerRequest(BaseModel):
+    date: Optional[str] = None
+    force: bool = True
+
+
+class DailyReportTriggerResponse(BaseModel):
+    success: bool = True
+    item: RemoteInboxItemModel
+    report: Dict[str, Any] = Field(default_factory=dict)
 
 
 class PairingQrRequest(BaseModel):
@@ -154,6 +192,18 @@ def _broadcast_remote_devices_changed() -> None:
         pass
 
 
+def _get_active_run_ids_for_inbox() -> Set[str]:
+    active_ids: Set[str] = set()
+    active_contexts = getattr(runner_service, "active_contexts", None)
+    if isinstance(active_contexts, dict):
+        for ctx in list(active_contexts.values()):
+            rec = getattr(ctx, "run_record", None)
+            rid = getattr(rec, "run_id", None)
+            if isinstance(rid, str) and rid:
+                active_ids.add(rid)
+    return active_ids
+
+
 def _extract_client_meta(request: Request, req_obj: Any) -> Dict[str, str]:
     headers = request.headers
     return {
@@ -219,6 +269,8 @@ def _build_remote_info(request: Request, *, force_refresh: bool = False) -> Dict
         "token_ttl_hours": rc.token_ttl_hours or 168,
         "allow_mobile_app_cors": rc.allow_mobile_app_cors,
         "cors_allowed_origins": list(rc.cors_allowed_origins or []),
+        "daily_report_enabled": rc.daily_report_enabled,
+        "daily_report_time": rc.daily_report_time,
         "is_admin": is_user_admin(),
         "firewall": firewall_status,
         "endpoints": endpoints,
@@ -254,6 +306,8 @@ def get_remote_handshake(request: Request):
             "multi_endpoint_pair": True,
             "ws_frame_auth": True,
             "cors_mobile_shell": rc.allow_mobile_app_cors,
+            "offline_inbox": True,
+            "calendar_sync_manifest": True,
         },
     }
 
@@ -383,12 +437,45 @@ def logout_remote_session(request: Request, response: Response):
     return {"success": True}
 
 
+@router.get("/api/remote/inbox", response_model=RemoteInboxResponse)
+def get_remote_inbox(
+    since_seq: int = 0,
+    limit: int = 50,
+    kind: Optional[str] = None,
+):
+    """增量查询离线通知箱事件（since_seq=0 返回最新尾页，since_seq>0 按游标增量拉取）"""
+    res = remote_inbox_service.list_items(since_seq=since_seq, limit=limit, kind=kind)
+    return {
+        "success": True,
+        "latest_seq": res.get("latest_seq", 0),
+        "has_more": bool(res.get("has_more", False)),
+        "items": res.get("items", []),
+    }
+
+
+@router.post("/api/remote/inbox/daily-report", response_model=DailyReportTriggerResponse)
+def trigger_daily_report(req: Optional[DailyReportTriggerRequest] = Body(default=None)):
+    """手动生成或强制刷新指定日期的运行日报（非法日期返回 400）"""
+    payload = req or DailyReportTriggerRequest()
+    try:
+        result = remote_inbox_service.generate_daily_report(
+            date_str=payload.date,
+            force=payload.force,
+            active_run_ids=_get_active_run_ids_for_inbox(),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    report = result.get("payload") if isinstance(result.get("payload"), dict) else {}
+    return {"success": True, "item": result, "report": report}
+
+
 @router.get("/api/remote/info")
 def get_remote_access_info(request: Request, refresh: bool = False):
     return _build_remote_info(request, force_refresh=refresh)
 
 
 @router.post("/api/remote/config", dependencies=[Depends(require_local_request)])
+@router.put("/api/remote/config", dependencies=[Depends(require_local_request)])
 def save_remote_access_config(req: RemoteConfigRequest, request: Request):
     current_rc = config_manager.config.remote
     enabled = current_rc.enabled if req.enabled is None else req.enabled
@@ -450,6 +537,18 @@ def save_remote_access_config(req: RemoteConfigRequest, request: Request):
                 validated_origins.append(cleaned_o)
         new_cors_origins = validated_origins
 
+    new_daily_report_enabled = (
+        current_rc.daily_report_enabled
+        if req.daily_report_enabled is None
+        else req.daily_report_enabled
+    )
+    new_daily_report_time = current_rc.daily_report_time
+    if req.daily_report_time is not None:
+        cleaned_time = req.daily_report_time.strip()
+        if not re.match(r"^(?:[01]\d|2[0-3]):[0-5]\d$", cleaned_time):
+            raise HTTPException(status_code=400, detail="日报推送时间必须为 HH:MM (00:00~23:59) 格式")
+        new_daily_report_time = cleaned_time
+
     with config_manager._lock:
         rc = config_manager.config.remote
         config_manager.config.port = new_port
@@ -458,6 +557,8 @@ def save_remote_access_config(req: RemoteConfigRequest, request: Request):
         rc.require_pin = require_pin
         rc.token_ttl_hours = token_ttl_hours
         rc.server_name = new_server_name
+        rc.daily_report_enabled = new_daily_report_enabled
+        rc.daily_report_time = new_daily_report_time
         if req.allow_mobile_app_cors is not None:
             rc.allow_mobile_app_cors = req.allow_mobile_app_cors
         if new_cors_origins is not None:

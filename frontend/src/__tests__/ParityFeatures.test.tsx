@@ -44,6 +44,8 @@ vi.mock("../api/client.js", () => {
       const query = buildQuery({ size, v: revision });
       return `/api/tools/${encodeURIComponent(toolId)}/icon${query}`;
     },
+    getApiEndpointRevision: (): number => 0,
+    subscribeApiEndpointRevision: (): (() => void) => () => {},
   };
 });
 
@@ -105,7 +107,7 @@ describe("TimePicker", () => {
 });
 
 describe("icons", () => {
-  it("renders GameIcon image and falls back to a monogram after a load error", () => {
+  it("renders GameIcon image and falls back to a neutral SVG glyph after a load error", () => {
     const onLoadStatus = vi.fn();
     const { container } = render(
       <GameIcon
@@ -133,13 +135,15 @@ describe("icons", () => {
     fireEvent.error(img);
 
     const fallback = screen.getByRole("img", { name: "赛博朋克 图标" });
-    expect(fallback.tagName).toBe("SPAN");
-    expect(fallback).toHaveTextContent("赛博");
+    expect(fallback.querySelector("svg")).not.toBeNull();
+    expect(fallback.textContent).toBe("");
+    expect(fallback).not.toHaveClass("border");
+    expect(fallback).not.toHaveClass("bg-surface-2");
     expect(container.querySelector("img")).toBeNull();
     expect(onLoadStatus).toHaveBeenCalledWith("fallback");
   });
 
-  it("renders ToolAvatar image and falls back to a monogram after a load error", () => {
+  it("renders ToolAvatar image and falls back to a neutral SVG glyph after a load error", () => {
     const { container } = render(
       <ToolAvatar
         tool={{ id: "tool-1", name: "日常脚本" }}
@@ -158,8 +162,10 @@ describe("icons", () => {
     fireEvent.error(img);
 
     const fallback = screen.getByRole("img", { name: "日常脚本 图标" });
-    expect(fallback.tagName).toBe("SPAN");
-    expect(fallback).toHaveTextContent("日常");
+    expect(fallback.querySelector("svg")).not.toBeNull();
+    expect(fallback.textContent).toBe("");
+    expect(fallback).not.toHaveClass("border");
+    expect(fallback).not.toHaveClass("bg-surface-2");
     expect(container.querySelector("img")).toBeNull();
   });
 });

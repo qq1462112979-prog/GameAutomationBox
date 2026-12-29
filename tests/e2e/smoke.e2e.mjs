@@ -151,9 +151,10 @@ suite("GAB Frontend E2E Smoke", () => {
 
         const mobileNav = page.locator('[data-testid="mobile-bottom-nav"]');
         const mobileTabs = [
-            { tab: "processes", label: "进程" },
-            { tab: "terminal", label: "终端" },
-            { tab: "schedules", label: "定时" },
+            { tab: "library", label: "脚本库" },
+            { tab: "monitor", label: "监控" },
+            { tab: "history", label: "历史" },
+            { tab: "inbox", label: "通知" },
             { tab: "overview", label: "总览" },
         ];
         for (const item of mobileTabs) {

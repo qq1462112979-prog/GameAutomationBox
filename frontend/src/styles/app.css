@@ -183,6 +183,21 @@
     min-height: 0;
     overflow: hidden;
   }
+
+  /* Mobile shell: lock the document viewport so the internal scroll container
+     stays strictly above the docked bottom nav bar (scrollbar never hides behind it). */
+  html[data-gab-shell="mobile"],
+  html[data-gab-shell="mobile"] body,
+  html[data-gab-shell="mobile"] #root {
+    height: 100dvh;
+    max-height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  html[data-gab-shell="mobile"] #root {
+    scrollbar-gutter: auto;
+  }
 }
 
 @layer components {
@@ -1418,5 +1433,107 @@
 
   html[data-ui-density="compact"] .gab-cal-kpi-slab {
     padding: 10px 12px;
+  }
+
+  /* Standalone Android shell: keep the overlaid mobile header clear of the system status bar. */
+  .gab-mobile-safe-top {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  /* Smooth single-row cross-fade when a scrolled section header merges into the mobile top bar. */
+  @keyframes gab-mobile-header-swap {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 4px, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+  .gab-mobile-header-swap {
+    animation: gab-mobile-header-swap 160ms var(--opt-ease, cubic-bezier(0.22, 1, 0.36, 1)) both;
+  }
+  html[data-optical-reduced="true"] .gab-mobile-header-swap {
+    animation: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .gab-mobile-header-swap {
+      animation: none;
+    }
+  }
+
+  /* Mobile OLED surface contrast step: elevate standalone item cards (`.gab-panel`
+     and KPI readout cards) from Z1 (--opt-surface-1) to Z2 (--opt-surface-2) while
+     keeping large list/section containers (`.gab-card`, e.g. history list) at subtle Z1.
+     Nested badges step to Z3 (--opt-surface-3) following DESIGN_MAPPING §7.1. */
+  html[data-gab-shell="mobile"] .gab-panel,
+  html[data-gab-shell="mobile"] [data-testid="mobile-kpi-bar"] .gab-card {
+    background-color: var(--opt-surface-2);
+  }
+  html[data-gab-shell="mobile"] .gab-panel .gab-subpanel,
+  html[data-gab-shell="mobile"] .gab-panel .gab-row-card {
+    background-color: var(--opt-surface-1);
+  }
+  html[data-gab-shell="mobile"] .gab-panel .gab-badge:not(.gab-badge-tone-running):not(.gab-badge-blue) {
+    background: var(--opt-surface-3);
+  }
+
+  /* Mobile full-page detail view slide transitions (GPU translate3d; reduced-motion aware). */
+  @keyframes gab-mobile-page-enter {
+    from {
+      transform: translate3d(100%, 0, 0);
+    }
+    to {
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes gab-mobile-page-exit {
+    from {
+      transform: translate3d(0, 0, 0);
+    }
+    to {
+      transform: translate3d(100%, 0, 0);
+    }
+  }
+
+  .gab-mobile-page-enter,
+  .gab-mobile-page-exit,
+  [data-gab-mobile-page][data-state="open"],
+  [data-gab-mobile-page][data-state="closing"] {
+    will-change: transform;
+    animation-duration: 260ms;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    animation-fill-mode: both;
+  }
+
+  .gab-mobile-page-enter,
+  [data-gab-mobile-page][data-state="open"] {
+    animation-name: gab-mobile-page-enter;
+  }
+
+  .gab-mobile-page-exit,
+  [data-gab-mobile-page][data-state="closing"] {
+    animation-name: gab-mobile-page-exit;
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .gab-mobile-page-enter,
+    .gab-mobile-page-exit,
+    [data-gab-mobile-page][data-state="open"],
+    [data-gab-mobile-page][data-state="closing"] {
+      animation: none;
+      will-change: auto;
+    }
+  }
+
+  html[data-optical-reduced="true"] .gab-mobile-page-enter,
+  html[data-optical-reduced="true"] .gab-mobile-page-exit,
+  html[data-optical-reduced="true"] [data-gab-mobile-page][data-state="open"],
+  html[data-optical-reduced="true"] [data-gab-mobile-page][data-state="closing"] {
+    animation: none;
+    will-change: auto;
   }
 }

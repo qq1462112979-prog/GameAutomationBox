@@ -8,8 +8,10 @@ import type {
   RemoteAuthStatus,
   ScheduleItem,
 } from "../api/types.js";
-import { MobileApp } from "../components/mobile/MobileApp.js";
+import { MobileApp, type MobileStandaloneContext } from "../components/mobile/MobileApp.js";
 import { ConfirmProvider, ToastProvider } from "../components/overlay/index.js";
+import { hydrateHost, ingestLiveInboxItem } from "../mobile/index.js";
+import { resetHostStore, resetOfflineSyncStore } from "../mobile/index.js";
 import { OpticalProvider, type OpticalConfig } from "../optical/react/index.js";
 import {
   applyAppStateConfig,
@@ -45,6 +47,7 @@ const apiMock = vi.hoisted(() => ({
   getHistoryCalendar: vi.fn(),
   getHistoryCalendarYear: vi.fn(),
   queryHistoryRecords: vi.fn(),
+  getHistoryLog: vi.fn(),
 }));
 
 vi.mock("../api/client.js", async () => {
@@ -70,6 +73,7 @@ vi.mock("../api/client.js", async () => {
     getHistoryCalendar: apiMock.getHistoryCalendar,
     getHistoryCalendarYear: apiMock.getHistoryCalendarYear,
     queryHistoryRecords: apiMock.queryHistoryRecords,
+    getHistoryLog: apiMock.getHistoryLog,
   };
 });
 
@@ -177,6 +181,8 @@ function resetAllStores(): void {
   resetLogStore();
   resetProcessMonitorStore();
   resetUiStore();
+  resetHostStore();
+  resetOfflineSyncStore();
 }
 
 function seedStores(options: StateOptions = {}): AppStatePayload {
@@ -191,12 +197,12 @@ function seedStores(options: StateOptions = {}): AppStatePayload {
   return seededPayload;
 }
 
-function renderMobile() {
+function renderMobile(standaloneContext?: MobileStandaloneContext) {
   return render(
     <OpticalProvider defaults={OPTICAL_DEFAULTS} storageKey="gab-mobile-test-optical">
       <ToastProvider>
         <ConfirmProvider>
-          <MobileApp />
+          <MobileApp standaloneContext={standaloneContext} />
         </ConfirmProvider>
       </ToastProvider>
     </OpticalProvider>,
@@ -257,6 +263,18 @@ beforeEach(() => {
     }
     return { success: true };
   });
+  apiMock.getHistoryLog.mockReset();
+  apiMock.getHistoryLog.mockImplementation(async (runId: string) => ({
+    success: true,
+    run_id: runId,
+    tool_name: "日常脚本",
+    status: "completed",
+    duration_seconds: 180,
+    content: "\u001b[32mhello mobile detail log\u001b[0m",
+    truncated: false,
+    returned_bytes: 33,
+    total_bytes: 33,
+  }));
   apiMock.apiFetch.mockReset();
   apiMock.apiFetch.mockResolvedValue({ success: true, tools: [] });
   apiMock.fetchRemoteAuthStatus.mockReset();
@@ -403,23 +421,55 @@ afterEach(() => {
     "data-font",
     "data-optical-reduced",
     "data-overlay-open",
+    "data-gab-shell",
   ]) {
     document.documentElement.removeAttribute(attr);
   }
 });
 
 describe("MobileApp", () => {
-  it("renders fixed bottom nav OUTSIDE #optical-viewport so DOF overlay scaling never detaches it", async () => {
+  it("renders docked viewport shell, GAB logo, single scrollable main, and bottom nav OUTSIDE #optical-viewport", async () => {
     renderMobile();
+
+    expect(document.documentElement).toHaveAttribute("data-gab-shell", "mobile");
+    const header = screen.getByTestId("mobile-header");
+    expect(header.querySelectorAll("polygon").length).toBeGreaterThanOrEqual(2);
+    expect(within(header).queryByText("GB")).toBeNull();
+    expect(within(header).queryByText("GAB")).toBeNull();
 
     const viewport = document.getElementById("optical-viewport");
     const bottomNav = screen.getByTestId("mobile-bottom-nav");
     expect(viewport).not.toBeNull();
-    expect(bottomNav).toHaveClass("fixed");
+    expect(header).toHaveClass("optical-flat-nav", "absolute", "inset-x-0", "top-0");
+    expect(header).not.toHaveClass("optical-liquid-glass");
+    expect(bottomNav).not.toHaveClass("fixed");
+    expect(bottomNav).toHaveClass("optical-liquid-glass", "absolute", "inset-x-0", "bottom-0");
+    expect(bottomNav).not.toHaveClass("border-t");
+    expect(bottomNav.className).not.toContain("border-border-subtle");
+    const libraryIcon = getNavTab("脚本库").querySelector("svg");
+    expect(libraryIcon).not.toBeNull();
+    expect(libraryIcon).toHaveClass("lucide-terminal");
     expect(viewport?.contains(bottomNav)).toBe(false);
     expect(bottomNav.parentElement).not.toBe(viewport);
 
+    const mains = screen.getAllByRole("main");
+    expect(mains).toHaveLength(1);
+    const main = mains[0]!;
+    expect(main).toHaveClass(
+      "h-full",
+      "w-full",
+      "overflow-y-auto",
+      "overscroll-y-contain",
+      "pt-0",
+      "pb-0",
+    );
+    expect(main.querySelector('[class*="pt-[calc(3rem+env(safe-area-inset-top,0px))]"]')).not.toBeNull();
+    expect(viewport?.contains(main)).toBe(true);
+    expect(main.closest("#optical-viewport")).toBe(viewport);
+
     // Open a ConfirmProvider overlay via emergency kill and verify bottom nav stays outside #optical-viewport
+    fireEvent.click(getNavTab("监控"));
+    await screen.findByText("02 / 托管进程");
     fireEvent.click(screen.getByRole("button", { name: "一键清理" }));
     const dialog = await screen.findByRole("alertdialog", { name: "一键清理全部进程" });
     expect(viewport?.contains(bottomNav)).toBe(false);
@@ -451,15 +501,19 @@ describe("MobileApp", () => {
     });
   });
 
-  it("switches between the four bottom navigation tabs", async () => {
+  it("switches between the five bottom navigation tabs", async () => {
     renderMobile();
 
     expect(getNavTab("总览")).toHaveAttribute("aria-current", "page");
     expect(screen.getByTestId("mobile-page-overview")).toBeInTheDocument();
 
-    fireEvent.click(getNavTab("进程"));
-    expect(screen.getByTestId("mobile-page-processes")).toBeInTheDocument();
-    expect(getNavTab("进程")).toHaveAttribute("aria-current", "page");
+    fireEvent.click(getNavTab("脚本库"));
+    expect(screen.getByTestId("mobile-page-library")).toBeInTheDocument();
+    expect(getNavTab("脚本库")).toHaveAttribute("aria-current", "page");
+
+    fireEvent.click(getNavTab("监控"));
+    expect(screen.getByTestId("mobile-page-monitor")).toBeInTheDocument();
+    expect(getNavTab("监控")).toHaveAttribute("aria-current", "page");
     expect(getNavTab("总览")).not.toHaveAttribute("aria-current");
     await waitFor(() => {
       expect(apiMock.apiGet).toHaveBeenCalledWith(
@@ -468,18 +522,135 @@ describe("MobileApp", () => {
       );
     });
 
-    fireEvent.click(getNavTab("终端"));
-    expect(screen.getByTestId("mobile-page-terminal")).toBeInTheDocument();
-    expect(getNavTab("终端")).toHaveAttribute("aria-current", "page");
+    fireEvent.click(getNavTab("历史"));
+    expect(screen.getByTestId("mobile-page-history")).toBeInTheDocument();
+    expect(getNavTab("历史")).toHaveAttribute("aria-current", "page");
 
-    fireEvent.click(getNavTab("定时"));
-    expect(screen.getByTestId("mobile-page-schedules")).toBeInTheDocument();
-    expect(getNavTab("定时")).toHaveAttribute("aria-current", "page");
+    fireEvent.click(getNavTab("通知"));
+    expect(screen.getByTestId("mobile-page-inbox")).toBeInTheDocument();
+    expect(getNavTab("通知")).toHaveAttribute("aria-current", "page");
 
     fireEvent.click(getNavTab("总览"));
     expect(screen.getByTestId("mobile-page-overview")).toBeInTheDocument();
     expect(getNavTab("总览")).toHaveAttribute("aria-current", "page");
-    expect(getNavTab("定时")).not.toHaveAttribute("aria-current");
+    expect(getNavTab("通知")).not.toHaveAttribute("aria-current");
+  });
+
+  it("switches tabs via horizontal touch swipe with edge/vertical guards", () => {
+    renderMobile();
+    const main = screen.getByTestId("mobile-page-overview");
+    const swipe = (
+      startX: number,
+      startY: number,
+      endX: number,
+      endY: number,
+    ) => {
+      fireEvent.touchStart(main, {
+        touches: [{ clientX: startX, clientY: startY, identifier: 1 }],
+        changedTouches: [{ clientX: startX, clientY: startY, identifier: 1 }],
+      });
+      fireEvent.touchMove(main, {
+        touches: [{ clientX: endX, clientY: endY, identifier: 1 }],
+        changedTouches: [{ clientX: endX, clientY: endY, identifier: 1 }],
+      });
+      fireEvent.touchEnd(main, {
+        touches: [],
+        changedTouches: [{ clientX: endX, clientY: endY, identifier: 1 }],
+      });
+    };
+
+    // Vertical scroll never flips tabs.
+    swipe(300, 200, 330, 420);
+    expect(screen.getByTestId("mobile-page-overview")).toBeInTheDocument();
+
+    // Swipe left advances to the next tab (forward slide).
+    swipe(300, 200, 180, 210);
+    expect(screen.getByTestId("mobile-page-library")).toBeInTheDocument();
+    expect(
+      document.querySelector('.optical-slide-pane[data-slide-dir="forward"]'),
+    ).not.toBeNull();
+
+    // Swipe from the screen edge is ignored (Android system back gesture).
+    swipe(10, 200, 160, 205);
+    expect(screen.getByTestId("mobile-page-library")).toBeInTheDocument();
+
+    // Swipe right returns to the previous tab (backward slide).
+    swipe(180, 200, 320, 210);
+    expect(screen.getByTestId("mobile-page-overview")).toBeInTheDocument();
+
+    // Non-scrollable ancestors (e.g. negative-margin sticky wrappers or truncate text
+    // where scrollWidth > clientWidth with overflow-x: visible/hidden) MUST NOT block swipe.
+    const overviewHeader = screen
+      .getByTestId("mobile-page-overview")
+      .querySelector('[data-mobile-sticky-header="true"]') as HTMLElement;
+    expect(overviewHeader).not.toBeNull();
+    Object.defineProperty(overviewHeader, "scrollWidth", { value: 420, configurable: true });
+    Object.defineProperty(overviewHeader, "clientWidth", { value: 390, configurable: true });
+    fireEvent.touchStart(overviewHeader, {
+      touches: [{ clientX: 280, clientY: 180, identifier: 2 }],
+      changedTouches: [{ clientX: 280, clientY: 180, identifier: 2 }],
+    });
+    fireEvent.touchMove(overviewHeader, {
+      touches: [{ clientX: 160, clientY: 185, identifier: 2 }],
+      changedTouches: [{ clientX: 160, clientY: 185, identifier: 2 }],
+    });
+    fireEvent.touchEnd(overviewHeader, {
+      touches: [],
+      changedTouches: [{ clientX: 160, clientY: 185, identifier: 2 }],
+    });
+    expect(screen.getByTestId("mobile-page-library")).toBeInTheDocument();
+
+    // Layered optical glass: overlaid header (.optical-flat-nav) & bottom nav (.optical-liquid-glass)
+    // refract scrolling <main> content directly without double-scrim .optical-pb-* layers suffocating them.
+    expect(document.querySelector(".optical-pb-top.optical-pb-scoped")).toBeNull();
+    expect(document.querySelector(".optical-pb-bottom.optical-pb-scoped")).toBeNull();
+    expect(screen.getByTestId("mobile-header")).toHaveClass("optical-flat-nav", "absolute", "top-0");
+    expect(screen.getByTestId("mobile-bottom-nav")).toHaveClass("optical-liquid-glass", "absolute", "bottom-0");
+
+    // Scrolling past a section header collapses its title + actions directly into the single top glass bar.
+    const libraryMain = screen.getByTestId("mobile-page-library");
+    const mobileHeader = screen.getByTestId("mobile-header");
+    const librarySection = libraryMain.querySelector(
+      '[data-mobile-sticky-header="true"]',
+    ) as HTMLElement;
+    expect(librarySection).not.toBeNull();
+    expect(mobileHeader).toHaveAttribute("data-merged-section", "false");
+
+    vi.spyOn(mobileHeader, "getBoundingClientRect").mockReturnValue({
+      top: 0,
+      bottom: 48,
+      left: 0,
+      right: 390,
+      width: 390,
+      height: 48,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    vi.spyOn(librarySection, "getBoundingClientRect").mockReturnValue({
+      top: 20,
+      bottom: 64,
+      left: 0,
+      right: 390,
+      width: 390,
+      height: 44,
+      x: 0,
+      y: 20,
+      toJSON: () => ({}),
+    });
+    Object.defineProperty(libraryMain, "scrollTop", { value: 40, writable: true, configurable: true });
+    fireEvent.scroll(libraryMain);
+
+    expect(mobileHeader).toHaveAttribute("data-merged-section", "true");
+    expect(screen.getByTestId("mobile-header-merged-title")).toHaveTextContent("01 / 全部流程");
+    expect(librarySection).toHaveAttribute("data-merged", "true");
+
+    // Scrolling back to top restores the default host/status header cleanly.
+    Object.defineProperty(libraryMain, "scrollTop", { value: 0, writable: true, configurable: true });
+    fireEvent.scroll(libraryMain);
+    expect(mobileHeader).toHaveAttribute("data-merged-section", "false");
+    expect(screen.queryByTestId("mobile-header-merged")).toBeNull();
+    expect(librarySection).toHaveAttribute("data-merged", "false");
   });
 
   it("starts the idle queue from overview", async () => {
@@ -488,7 +659,7 @@ describe("MobileApp", () => {
     });
     renderMobile();
 
-    fireEvent.click(screen.getByRole("button", { name: /执行 默认队列/ }));
+    fireEvent.click(screen.getByRole("button", { name: "运行流水线" }));
 
     await waitFor(() => {
       expect(apiMock.startQueue).toHaveBeenCalledWith("q1");
@@ -510,7 +681,7 @@ describe("MobileApp", () => {
     });
     renderMobile();
 
-    fireEvent.click(screen.getByRole("button", { name: "中止序列" }));
+    fireEvent.click(screen.getByRole("button", { name: "停止流水线" }));
 
     await waitFor(() => {
       expect(apiMock.stopActiveQueue).toHaveBeenCalledTimes(1);
@@ -520,11 +691,9 @@ describe("MobileApp", () => {
     });
   });
 
-  it("triggers a schedule and toggles its enabled switch in schedules tab", async () => {
+  it("triggers a schedule and toggles its enabled switch from overview", async () => {
     seedStores({ schedules: [makeSchedule()] });
     renderMobile();
-
-    fireEvent.click(getNavTab("定时"));
 
     fireEvent.click(screen.getByRole("switch", { name: "启用定时 每日计划" }));
     await waitFor(() => {
@@ -533,7 +702,8 @@ describe("MobileApp", () => {
       );
     });
 
-    const triggerButton = screen.getByRole("button", { name: "立即触发" });
+    const schedules = screen.getByTestId("mobile-schedules-card");
+    const triggerButton = within(schedules).getByRole("button", { name: /立即运行/ });
     await waitFor(() => {
       expect(triggerButton).toBeEnabled();
     });
@@ -562,16 +732,13 @@ describe("MobileApp", () => {
     });
   });
 
-  it("switches to compact history calendar view, renders no-table daily list, and supports year view & touch swipe", async () => {
+  it("renders compact history calendar view, no-table daily list, and supports year view & touch swipe", async () => {
     renderMobile();
 
-    fireEvent.click(getNavTab("终端"));
-    fireEvent.click(screen.getByRole("tab", { name: "运行历史" }));
-    fireEvent.click(screen.getByRole("tab", { name: "日历" }));
+    fireEvent.click(getNavTab("历史"));
 
     const cal = await screen.findByTestId("run-history-calendar");
     expect(cal).toHaveAttribute("data-compact", "true");
-    expect(window.localStorage.getItem("gab_mobile_history_view_mode_v1")).toBe("calendar");
 
     // 移动端当日明细采用无横滚列表而非宽表格
     const detail = await screen.findByTestId("calendar-day-detail");
@@ -614,5 +781,128 @@ describe("MobileApp", () => {
     await waitFor(() => {
       expect(screen.getByTestId("calendar-period-heading").textContent).not.toBe(headingBefore);
     });
+  });
+
+  it("renders overview read-only pipeline preview without editor controls", async () => {
+    seedStores();
+    renderMobile();
+
+    const pipeline = screen.getByTestId("mobile-pipeline-card");
+    expect(within(pipeline).getByText("01 / 自动化流水线")).toBeInTheDocument();
+    expect(within(pipeline).getByText("运行流水线")).toBeInTheDocument();
+    expect(within(pipeline).queryByText("调整步骤与结束动作")).toBeNull();
+    expect(within(pipeline).queryByRole("button", { name: /移除步骤/ })).toBeNull();
+    expect(within(pipeline).queryByRole("button", { name: /上移步骤/ })).toBeNull();
+    expect(within(pipeline).queryByRole("button", { name: /下移步骤/ })).toBeNull();
+    expect(within(pipeline).queryByRole("button", { name: /添加步骤/ })).toBeNull();
+  });
+
+  it("opens full-page history detail on row click, shows metadata and log, and closes with Back", async () => {
+    renderMobile();
+    fireEvent.click(getNavTab("历史"));
+
+    const row = await screen.findByTestId("mobile-history-row-mob-run-1");
+    fireEvent.click(row);
+
+    const detail = await screen.findByTestId("mobile-history-detail");
+    expect(detail).toHaveAttribute("data-gab-mobile-page", "true");
+    expect(detail).toHaveAttribute("data-state", "open");
+    expect(within(detail).getByText("日常脚本")).toBeInTheDocument();
+    expect(await within(detail).findByText(/hello mobile detail log/)).toBeInTheDocument();
+    // Replaces the desktop HistoryLogDrawer portal
+    expect(document.querySelector(".optical-drawer")).toBeNull();
+
+    fireEvent.click(within(detail).getByRole("button", { name: "返回执行记录" }));
+    await waitFor(() => {
+      expect(screen.queryByTestId("mobile-history-detail")).not.toBeInTheDocument();
+    });
+  });
+
+  it("shows only daily reports in inbox and counts unread daily reports in the bottom nav badge", async () => {
+    await hydrateHost("srv_inbox_app");
+    await ingestLiveInboxItem(
+      "srv_inbox_app",
+      {
+        seq: 1,
+        id: "daily_report:2026-12-28",
+        kind: "daily_report",
+        severity: "success",
+        title: "2026-12-28 运行日报",
+        summary: "运行正常",
+        created_at: "2026-12-28T23:30:00",
+        date: "2026-12-28",
+        dedupe_key: null,
+        payload: { date: "2026-12-28", total_runs: 2, completed: 2, abnormal: 0, total_duration_seconds: 60 },
+      },
+      1,
+    );
+    await ingestLiveInboxItem(
+      "srv_inbox_app",
+      {
+        seq: 2,
+        id: "run_failed:2",
+        kind: "run_failed",
+        severity: "error",
+        title: "流程运行失败",
+        summary: "失败事件",
+        created_at: "2026-12-28T12:00:00",
+        date: "2026-12-28",
+        dedupe_key: null,
+        payload: {},
+      },
+      2,
+    );
+    await ingestLiveInboxItem(
+      "srv_inbox_app",
+      {
+        seq: 3,
+        id: "queue_completed:3",
+        kind: "queue_completed",
+        severity: "success",
+        title: "队列执行完成",
+        summary: "完成事件",
+        created_at: "2026-12-28T13:00:00",
+        date: "2026-12-28",
+        dedupe_key: null,
+        payload: {},
+      },
+      3,
+    );
+    await ingestLiveInboxItem(
+      "srv_inbox_app",
+      {
+        seq: 4,
+        id: "daily_report:2026-12-29",
+        kind: "daily_report",
+        severity: "warning",
+        title: "2026-12-29 运行日报",
+        summary: "有异常",
+        created_at: "2026-12-29T23:30:00",
+        date: "2026-12-29",
+        dedupe_key: null,
+        payload: { date: "2026-12-29", total_runs: 3, completed: 2, abnormal: 1, total_duration_seconds: 120 },
+      },
+      4,
+    );
+
+    renderMobile({
+      serverId: "srv_inbox_app",
+      serverName: "测试主机",
+      routeLabel: "LAN",
+      isOffline: true,
+      offlineReason: "离线测试",
+    });
+
+    // 2 unread daily reports out of 4 total unread inbox items
+    expect(screen.getByTestId("mobile-nav-badge-inbox")).toHaveTextContent("2");
+
+    fireEvent.click(getNavTab("通知"));
+    const inbox = await screen.findByTestId("mobile-inbox-view");
+    expect(within(inbox).getByText("01 / 每日运行日报")).toBeInTheDocument();
+    expect(within(inbox).getByText("2026-12-28 运行日报")).toBeInTheDocument();
+    expect(within(inbox).getByText("2026-12-29 运行日报")).toBeInTheDocument();
+    expect(within(inbox).queryByText("流程运行失败")).toBeNull();
+    expect(within(inbox).queryByText("队列执行完成")).toBeNull();
+    expect(within(inbox).queryByRole("tab")).toBeNull();
   });
 });

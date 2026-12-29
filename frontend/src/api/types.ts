@@ -1438,6 +1438,8 @@ export interface RemoteInfoResponse {
   token_ttl_hours?: number;
   allow_mobile_app_cors?: boolean;
   cors_allowed_origins?: string[];
+  daily_report_enabled?: boolean;
+  daily_report_time?: string;
   is_admin?: boolean;
   firewall?: RemoteFirewallStatus;
   endpoints?: RemoteEndpointItem[];
@@ -1458,6 +1460,8 @@ export interface RemoteConfigPayload {
   token_ttl_hours?: number;
   allow_mobile_app_cors?: boolean;
   cors_allowed_origins?: string[];
+  daily_report_enabled?: boolean;
+  daily_report_time?: string;
 }
 
 export interface RemotePairingQrResponse {
@@ -1494,7 +1498,92 @@ export interface RemoteHandshakeResponse {
     multi_endpoint_pair: boolean;
     ws_frame_auth: boolean;
     cors_mobile_shell: boolean;
+    offline_inbox?: boolean;
+    calendar_sync_manifest?: boolean;
   };
+}
+
+export type RemoteInboxItemKind =
+  | "daily_report"
+  | "run_failed"
+  | "watchdog_anomaly"
+  | "queue_completed";
+
+export type RemoteInboxSeverity = "info" | "success" | "warning" | "error";
+
+export interface DailyReportGameBreakdown {
+  game_id: string;
+  game_name: string;
+  total: number;
+  completed: number;
+  abnormal: number;
+  total_duration_seconds: number;
+}
+
+export interface DailyReportAbnormalItem {
+  run_id: string;
+  process_name: string;
+  game_name: string;
+  status: string;
+  start_time: string;
+  exit_code: number | null;
+  error_summary: string;
+}
+
+export interface DailyReportPayload {
+  date: string;
+  total_runs: number;
+  completed: number;
+  failed: number;
+  stuck: number;
+  terminated: number;
+  running: number;
+  abnormal: number;
+  total_duration_seconds: number;
+  unique_processes: number;
+  games: DailyReportGameBreakdown[];
+  abnormal_items: DailyReportAbnormalItem[];
+}
+
+export interface RemoteInboxItem {
+  seq: number;
+  id: string;
+  kind: RemoteInboxItemKind | string;
+  severity: RemoteInboxSeverity | string;
+  title: string;
+  summary: string;
+  created_at: string;
+  date: string;
+  dedupe_key?: string | null;
+  payload: Record<string, unknown>;
+}
+
+export interface RemoteInboxResponse {
+  success: boolean;
+  latest_seq: number;
+  has_more: boolean;
+  items: RemoteInboxItem[];
+}
+
+export interface DailyReportTriggerResponse {
+  success: boolean;
+  item: RemoteInboxItem;
+  report?: Partial<DailyReportPayload> & Record<string, unknown>;
+}
+
+export interface HistorySyncManifestMonth {
+  month: string;
+  record_count: number;
+  abnormal_count: number;
+  latest_start_time: string;
+  etag: string;
+}
+
+export interface HistorySyncManifestResponse {
+  success: boolean;
+  schema_version: number;
+  generated_at: string;
+  months: HistorySyncManifestMonth[];
 }
 
 export interface RemoteDevicesResponse {

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import {
   acquireOverlayLock,
   getActiveOverlayCount,
+  getTopEscapeHandler,
   registerEscapeHandler,
   releaseOverlayLock,
   resetOverlayLockForTests,
@@ -9,6 +10,7 @@ import {
 
 export {
   acquireOverlayLock,
+  getTopEscapeHandler,
   registerEscapeHandler,
   releaseOverlayLock,
 };

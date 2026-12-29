@@ -646,6 +646,22 @@ class RemoteAccessConfig(BaseModel):
         default_factory=list,
         description="额外允许跨域访问的 Origin 白名单 (如 https://gab.example.com)",
     )
+    daily_report_enabled: bool = Field(
+        default=True,
+        description="是否启用每日运行日报自动生成与离线通知箱推送",
+    )
+    daily_report_time: str = Field(
+        default="23:30",
+        description="每日运行日报自动生成时间 (HH:MM, 00:00~23:59)",
+    )
+
+    @field_validator("daily_report_time", mode="before")
+    @classmethod
+    def _normalize_daily_report_time(cls, v: Any) -> str:
+        cleaned = str(v or "").strip()
+        if not re.match(r"^(?:[01]\d|2[0-3]):[0-5]\d$", cleaned):
+            return "23:30"
+        return cleaned
 
     @model_validator(mode="after")
     def _normalize_remote_fields(self) -> "RemoteAccessConfig":

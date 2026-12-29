@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">GAB Remote</string>
+    <string name="title_activity_main">GAB Remote</string>
+    <string name="package_name">io.gameautomationbox.remote</string>
+    <string name="custom_url_scheme">io.gameautomationbox.remote</string>
+</resources>

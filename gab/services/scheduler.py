@@ -20,6 +20,7 @@ from gab.core.models import (
     OnStuckPolicy,
 )
 from gab.core.config import config_manager
+from gab.services.remote_inbox import remote_inbox_service
 from gab.services.runner import runner_service
 
 
@@ -340,6 +341,35 @@ class QueueSchedulerService:
             runner_service.emit_system_log(
                 f"========== 任务序列 【{queue.name}】 执行完毕 (综合结果: {'已手动中止' if was_stopped else ('全部成功' if all_succeeded else '部分未完成/异常')}) =========="
             )
+            try:
+                verdict_text = (
+                    "已手动中止"
+                    if was_stopped
+                    else ("全部步骤成功" if all_succeeded else "部分步骤未完成或异常")
+                )
+                queue_severity = "warning" if was_stopped else ("success" if all_succeeded else "error")
+                queue_key = f"queue_completed:{queue.id}:{time.time_ns()}"
+                step_results_snapshot = [
+                    dict(r) for r in self.active_queue_state.get("step_results", [])
+                ]
+                remote_inbox_service.append_event(
+                    kind="queue_completed",
+                    severity=queue_severity,
+                    title=f"任务序列完成：{queue.name}",
+                    summary=f"队列【{queue.name}】{verdict_text}（共 {len(steps)} 项任务）",
+                    item_id=queue_key,
+                    dedupe_key=queue_key,
+                    payload={
+                        "queue_id": queue.id,
+                        "queue_name": queue.name,
+                        "all_succeeded": all_succeeded,
+                        "was_stopped": was_stopped,
+                        "total_steps": len(steps),
+                        "step_results": step_results_snapshot,
+                    },
+                )
+            except Exception:
+                pass
         finally:
             was_stopped = bool(self.active_queue_state.get("stop_requested"))
             with self._lock:

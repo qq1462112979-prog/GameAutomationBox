@@ -33,6 +33,7 @@ import {
   type VerticalAnchorNavItem,
 } from "../ui/VerticalAnchorNav.js";
 import { RemoteConnectAndPairingSection } from "./remote/RemoteConnectAndPairingSection.js";
+import { RemoteDailyReportSection } from "./remote/RemoteDailyReportSection.js";
 import { RemoteDevicesSection } from "./remote/RemoteDevicesSection.js";
 import {
   copyToClipboard,
@@ -55,6 +56,8 @@ interface RemoteDraft {
   tokenTtlHours: number;
   allowMobileAppCors: boolean;
   corsAllowedOrigins: string[];
+  dailyReportEnabled: boolean;
+  dailyReportTime: string;
 }
 
 function buildInitialDraft(info: RemoteInfoResponse | null): RemoteDraft {
@@ -73,7 +76,18 @@ function buildInitialDraft(info: RemoteInfoResponse | null): RemoteDraft {
     tokenTtlHours: info?.token_ttl_hours ?? 168,
     allowMobileAppCors: info?.allow_mobile_app_cors !== false,
     corsAllowedOrigins: info?.cors_allowed_origins ?? [],
+    dailyReportEnabled: info?.daily_report_enabled !== false,
+    dailyReportTime: info?.daily_report_time ?? "23:30",
   };
+}
+
+function validateDailyReportTime(raw: string): string | null {
+  const cleaned = (raw || "").trim();
+  if (!cleaned) return "请选择日报生成时间";
+  if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(cleaned)) {
+    return "日报时间格式应为 HH:MM（00:00–23:59）";
+  }
+  return null;
 }
 
 function validatePinDraft(requirePin: boolean, rawPin: string): string | null {
@@ -200,6 +214,15 @@ export function RemotePortalTab() {
       ) {
         payload.cors_allowed_origins = nextDraft.corsAllowedOrigins;
       }
+      const baselineDailyEnabled =
+        infoRef.current?.daily_report_enabled !== false;
+      if (nextDraft.dailyReportEnabled !== baselineDailyEnabled) {
+        payload.daily_report_enabled = nextDraft.dailyReportEnabled;
+      }
+      const baselineDailyTime = infoRef.current?.daily_report_time ?? "23:30";
+      if (nextDraft.dailyReportTime.trim() !== baselineDailyTime) {
+        payload.daily_report_time = nextDraft.dailyReportTime.trim();
+      }
       return payload;
     },
     [],
@@ -213,6 +236,8 @@ export function RemotePortalTab() {
       if (pErr) return pErr;
       const portRes = validatePortInput(snapshot.portText);
       if (!portRes.valid) return portRes.error ?? "端口无效";
+      const timeErr = validateDailyReportTime(snapshot.dailyReportTime);
+      if (timeErr) return timeErr;
       return null;
     },
     save: async (snapshot) => {
@@ -693,6 +718,7 @@ export function RemotePortalTab() {
     if (isLocal) {
       base.push({ id: "devices", label: "远程设备管理" });
     }
+    base.push({ id: "dailyReport", label: "离线日报与同步" });
     return base;
   }, [isLocal]);
 
@@ -702,10 +728,9 @@ export function RemotePortalTab() {
     arrivedSection,
     registerSection,
     handleSelectSection,
-  } = useWaterfallAnchorNav<"connect" | "network" | "security" | "devices">(
-    remoteSections,
-    "connect",
-  );
+  } = useWaterfallAnchorNav<
+    "connect" | "network" | "security" | "devices" | "dailyReport"
+  >(remoteSections, "connect");
 
   return (
     <div
@@ -886,6 +911,30 @@ export function RemotePortalTab() {
               />
             </div>
           ) : null}
+
+          {/* 05 / 离线日报与同步 */}
+          <div
+            ref={registerSection("dailyReport")}
+            data-waterfall-section="dailyReport"
+            data-arrived={arrivedSection === "dailyReport" ? "true" : undefined}
+            className="gab-waterfall-section scroll-mt-2"
+          >
+            <RemoteDailyReportSection
+              isLocal={isLocal}
+              enabled={draft.dailyReportEnabled}
+              time={draft.dailyReportTime}
+              timeError={validateDailyReportTime(draft.dailyReportTime)}
+              onToggleEnabled={(next) =>
+                updateDraft((prev) => ({
+                  ...prev,
+                  dailyReportEnabled: next,
+                }))
+              }
+              onTimeChange={(next) =>
+                updateDraft((prev) => ({ ...prev, dailyReportTime: next }))
+              }
+            />
+          </div>
         </div>
         <ScrollEdgeFade
           targetRef={bodyScrollRef}

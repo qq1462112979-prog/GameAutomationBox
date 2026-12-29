@@ -38,6 +38,7 @@ from gab.services.log_watchdog import (
     stdout_reader_loop,
 )
 from gab.services.process_monitor import process_monitor_service
+from gab.services.remote_inbox import remote_inbox_service
 from gab.services.web_takeover import web_takeover_service
 
 
@@ -445,6 +446,27 @@ def _finalize_attempt_record(
     if own_ctx:
         runner.broadcast_event("process_refresh", {"tool_id": tool.id, "status": tool.last_status})
         runner.broadcast_event("monitor_tick", runner.get_running_tools_summary())
+
+    if (not will_retry) and record.status in ("failed", "stuck"):
+        try:
+            status_label = "任务执行失败" if record.status == "failed" else "任务卡死异常"
+            payload = record.model_dump()
+            payload["game_name"] = tool.game_name or ""
+            remote_inbox_service.append_event(
+                kind="run_failed",
+                severity="error",
+                title=f"{status_label}：{tool.name}",
+                summary=(
+                    f"流程 [{tool.name}] 最终状态: {record.status}，"
+                    f"耗时 {record.duration_seconds}s，退出码 {exit_code if exit_code is not None else '-'}"
+                ),
+                item_id=f"run_failed:{record.run_id}",
+                date=(record.start_time or "")[:10],
+                dedupe_key=f"run_failed:{record.run_id}",
+                payload=payload,
+            )
+        except Exception:
+            pass
 
 
 def execute_single_attempt(

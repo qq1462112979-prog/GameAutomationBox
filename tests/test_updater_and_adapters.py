@@ -141,6 +141,8 @@ class TestUpdaterAndAdapterSpecs(unittest.TestCase):
         }
         with (
             patch("gab.services.updater.config_manager.patch_tool_fields"),
+            patch("gab.services.updater.config_manager.save_tool"),
+            patch("gab.services.updater.config_manager.save"),
             patch("gab.services.updater.fetch_latest_github_release", return_value=fake_release) as mock_rel,
             patch("gab.services.updater.fetch_latest_github_commit") as mock_cm,
         ):
@@ -164,6 +166,8 @@ class TestUpdaterAndAdapterSpecs(unittest.TestCase):
         )
         with (
             patch("gab.services.updater.config_manager.patch_tool_fields"),
+            patch("gab.services.updater.config_manager.save_tool"),
+            patch("gab.services.updater.config_manager.save"),
             patch("gab.services.updater.fetch_latest_github_release", return_value=fake_release),
             patch("gab.services.updater.fetch_latest_github_commit") as mock_cm2,
         ):
@@ -298,6 +302,8 @@ class TestUpdaterAndAdapterSpecs(unittest.TestCase):
                 patch("gab.services.updater.safe_extract_zip") as mock_extract,
                 patch.object(UpdaterService, "safe_extract_and_merge"),
                 patch("gab.services.updater.config_manager.patch_tool_fields"),
+                patch("gab.services.updater.config_manager.save_tool"),
+                patch("gab.services.updater.config_manager.save"),
                 patch("gab.services.updater.runner_service.emit_system_log"),
             ):
                 svc._run_github_release_update(tool)

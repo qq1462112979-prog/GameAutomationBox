@@ -1,0 +1,14 @@
+{
+  "appId": "io.gameautomationbox.remote",
+  "appName": "GAB Remote",
+  "webDir": "../frontend/dist-mobile",
+  "server": {
+    "hostname": "capacitor.localhost",
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#0a0a0a"
+  }
+}
