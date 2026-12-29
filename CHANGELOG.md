@@ -5,6 +5,24 @@
 
 ---
 
+## [v1.2.0] - 2026-12-29 (独立 Android 远端控制 App、运行汇总日历、离线日报同步与分层光学玻璃交互)
+
+### 1. 独立 Android 远端控制应用（Capacitor 7）与多线路互联协议
+* **纯远端 Android 壳工程 (`mobile/`)**：基于 Capacitor 7 复用 `frontend/dist-mobile/` 构建产物，零内核打包；新增 [`scripts/build_android.py`](./scripts/build_android.py) 支持一键构建 APK 与 USB/Wi-Fi ADB 直装，配套纯正 GAB 极简三角矢量启动图标与启动页资源。
+* **多主机与多线路并发择优**：新增 `hostStore.ts` 多主机持久化、`endpointRacer.ts` 多线路（LAN / Tailscale / Astral 等虚拟局域网 / 自定义公网地址）并发探测与自动故障转移、`pairUri.ts` + ZXing 无 GMS 离线扫码及 `gab://pair` 聚合配对深链；支持主机端监听端口与网卡范围配置、Windows 防火墙规则一键切换放行/清理、5 分钟一次性免输 PIN 聚合扫码与持久化设备会话识别/吊销。
+* **离线通知箱与按月 ETag 运行历史同步**：后端新增 `gab/services/remote_inbox.py` 与增量序号同步协议，每日定时生成并投递当日运行日报；`gab/services/history_store.py` 扩展按月 ETag 清单与增量拉取，移动端经 `offlineSyncStore.ts`（IndexedDB）实现离线查看历史日历与日报。
+
+### 2. 移动端 5 大视图重构、主机端 SSOT 复用与分层光学玻璃
+* **与主机端对齐的 5 页架构**：重构移动端为「总览（KPI + 流水线只读预览 + 多周期定时计划）」「脚本库（平铺全部流程 + 主机端工具图标）」「监控（运行中任务 / 托管进程 / 实时终端单流顺排）」「历史（运行汇总日历 + 复用主机端 `RunHistoryRecordList` 的 20 条分页记录列表 + 切入切出整页详情）」「通知（日报离线箱）」，支持左右滑动切页与 Android 原生返回手势 LIFO 路由栈（`backNavigation.ts`）。
+* **上游 Optical Lens 分层玻璃与单行融顶**：全站图标统一为无框扁平规范（`frontend/src/lib/icons.tsx` 与 `GabLogo.tsx`），分隔线全量收敛至 `border-divider` / `divide-divider`；移动端顶栏采用 `.optical-flat-nav`、底栏采用 `.optical-liquid-glass` 叠层渲染（`100dvh` 滚动内容自顶栏与底栏玻璃下方流过），并通过 `MobileSectionHeader` React Portal 实现 iOS 风格分区标题滚动吸顶与顶栏单行融合。
+
+### 3. 运行汇总日历、桌面体验增强与工程基建
+* **运行汇总日历与按月分片存储**：`history_store.py` 支持按月分片与旧热历史无损回填，主机端与移动端同步上线月/年汇总日历热力图、按游戏筛选、异常筛选与单日明细抽屉；抽取共享 `RunHistoryRecordList` 消除双端重复实现。
+* **桌面端快捷体验与一键部署**：`ToolGroupCard` 新增工具 GUI 直接启动与 WebUI 快捷跳转入口；同步 Optical Lens v3.1.0 原语并集成 `repo-deployer v0.3.0` 纯 ASCII 部署跳板（`rdp-deploy.cmd` + `.deployer.json`）。
+* **测试沙箱隔离**：补充 `tests/__init__.py` 默认 `GAB_DATA_DIR` 隔离及 `test_remote_inbox_and_history_sync.py`、`test_remote_port_and_android_protocol.py` 等完整前后端单测，彻底杜绝测试污染工作区 `data/`。
+
+---
+
 ## [v1.1.0] - 2026-12-28 (Tool/Process 三层实体彻底解耦、典雅排印体系与 Optical Lens 交互精修)
 
 ### 1. 后端 Schema v2：Game → Tool → Process 一等公民彻底解耦

@@ -1,8 +1,8 @@
 # GAB 迭代进展与工程红线看板 (PROGRESS)
 
-> 当前版本基线：`v1.1.0`（2026-12-28）。本文件为滚动状态板，详细变更见 [`CHANGELOG.md`](../CHANGELOG.md)，产品边界见 [`PRD.md`](./PRD.md)。
+> 当前版本基线：`v1.2.0`（2026-12-29）。本文件为滚动状态板，详细变更见 [`CHANGELOG.md`](../CHANGELOG.md)，产品边界见 [`PRD.md`](./PRD.md)。
 
-## 1. 当前交付状态（v1.1.0）
+## 1. 当前交付状态（v1.2.0）
 
 | 领域 | 状态 | 说明 |
 | :--- | :--- | :--- |
@@ -11,7 +11,8 @@
 | Watchdog 闭环 | 已稳定 | `Monitor -> Judge -> Action`，stdout 完整闭环，外部日志选填，精简默认项折叠与一键恢复默认 |
 | 多周期定时调度 | 已稳定 | `daily` / `weekly` / `interval` / `monthly` / `once`，同步 Windows 任务计划 `\GAB` 目录 |
 | PC / 模拟器窗口控制 | 已稳定 | 引擎指纹与窗口参数注入、多品牌模拟器驱动与冷启动分辨率同步；仅自动化流程生效（手动启动游戏不干预）；统一 `ResolutionInput` 分段控件 |
-| 系统托盘与远程 PWA | 已稳定 | 托盘保活、配对码/口令鉴权、`/m` 移动端与二维码配对 |
+| 系统托盘、远程 PWA 与 Android App | 已稳定 | 托盘保活、监听端口/网卡配置、多线路聚合扫码配对、独立 Capacitor 7 Android 远端 App（多主机并发择优、离线日报箱、按月 ETag 历史同步、分层光学玻璃与单行融顶交互） |
+| 运行汇总日历与历史分片 | 已稳定 | `history_store.py` 按月分片与热历史无损回填、主/移双端日历热力图、共享 `RunHistoryRecordList` 与 `remote_inbox.py` 每日运行日报 |
 | 版本根启动器与自更新 | 已稳定 | `versions/vX.Y.Z/` + `current.txt` 无锁切换、校验摘要、旧版本自动清理 |
 | 本地 `tools/` 发现导入 | 已稳定 | 启动摘要探测、批量导入弹窗重做、便携相对路径规范化 |
 | 开源仓库与文档卫生 | 已稳定 | 根目录文档白名单、LICENSE、个人路径禁令与 `audit_repo.py` 自动守卫 |
@@ -29,13 +30,12 @@
 | Phase 3 | 已完成 | 默认切换：`/` 与 `/m` 由 `frontend/` 构建产物（`gab/web/dist/`，`base: "/static/dist/"`）承载；`/next` 保留别名，`/legacy` 与 `/legacy/m` 保留应急回退；接入 `build_desktop.py`、`build_release.py` 与 CI |
 | Phase 4（Optical SSOT 收敛与实时保存） | 已完成 | 5 层 Surface 阶梯（4 主题零撞色）、6+1 语义字体、4 模正交焦点光效与 `.gab-running-beam` 常驻流光、统一原语（`GabButton`/`GabTabs`/`GabCollapsible`/`GabBadge`/`useAutoSave`）、毛玻璃单 Logo 顶栏转置、根滚槽与黑条修复、右侧栏单流与日志防抖、Pipeline 前后端 Process SSOT 清理、全站非高危配置实时保存与 4 KPI 全跳转 |
 
-* **验证覆盖**：Vitest 136/136、Python unittest 198/198、Pyrefly 0 告警、上游 Optical Lens 模板单测 20/20（`OPTICAL_SYNC_DIFFS=0`）、`audit_repo.py` 本地审计通过。
-* **下一候选**：v0.8 发版；推送后关闭 `#45` / `#46` / `#47`；P0 Notification Hook 与适配器生态扩展。
+* **最新验证覆盖（v1.2.0）**：前端 Vitest **19 套 / 209 项**通过、TypeScript 零错误、后端全量 `unittest` / Ruff / Pyrefly / `check_frontend.py --strict` / `audit_repo.py --scope global --ci` 通过，独立 Android APK 真机实测验收。
 
 ## 3. 活跃优先级（下一迭代候选）
 
-1. **v0.8 发版与 Issue 收口**：推送后关闭 `#45` / `#46` / `#47`，按发版流程完成 v0.8 打包。
-2. **P0 Notification Hook & Adapter Ecosystem**：在调度终局与 Watchdog 节点补齐通用通知推送出口；扩展经实测核实的 `specs/*.yml` 适配器生态，保持内核零特判。
+1. **Android 签名发布与通知增强**：为 Android Remote App 规划正式 Release 签名分发与按需外部推送（Webhook / 邮件 / 桌面通知）。
+2. **适配器生态扩展**：扩展经实测核实的 `specs/*.yml` 适配器生态，保持内核零特判。
 3. **可观测性与诊断**：持续增强日志脱敏、异常归因与运行历史追溯体验。
 4. **测试覆盖**：围绕新服务 / 新路由补充隔离型单元测试与 Playwright 冒烟用例，保持 CI 全绿。
 5. **文档同步**：模块增删、拆分或目录调整时同步更新根目录 `AGENTS.md` 第 1 节代码地图与相关文档。
