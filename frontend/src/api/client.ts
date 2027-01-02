@@ -75,9 +75,11 @@ import type {
   ToolInspectResponse,
   ToolLaunchGuiResponse,
   ToolSnapshotsResponse,
+  ToolUpdateCancelResponse,
   ToolUpdateCheckResponse,
   ToolUpdateExecuteResponse,
   ToolUpdateProgressResponse,
+  ToolUpdateTasksResponse,
   ToolWindowTakeoverResponse,
   TrayStatusResponse,
   WebTakeoverResponse,
@@ -183,9 +185,11 @@ export type {
   ToolInspectResponse,
   ToolLaunchGuiResponse,
   ToolSnapshotsResponse,
+  ToolUpdateCancelResponse,
   ToolUpdateCheckResponse,
   ToolUpdateExecuteResponse,
   ToolUpdateProgressResponse,
+  ToolUpdateTasksResponse,
   ToolWebTakeoverResponse,
   ToolWindowTakeoverResponse,
   TrayStatus,
@@ -1259,6 +1263,18 @@ export function getToolUpdateProgress(
   const path =
     `/api/tools/${encodeURIComponent(toolId)}/update-progress` as GetApiPath;
   return apiGet<ToolUpdateProgressResponse>(path);
+}
+
+export function cancelToolUpdate(
+  toolId: string
+): Promise<ToolUpdateCancelResponse> {
+  const path =
+    `/api/tools/${encodeURIComponent(toolId)}/update/cancel` as PostApiPath;
+  return apiPost<ToolUpdateCancelResponse>(path);
+}
+
+export function listActiveToolUpdateTasks(): Promise<ToolUpdateTasksResponse> {
+  return apiGet<ToolUpdateTasksResponse>("/api/tools/update-tasks");
 }
 
 export function getLocalDiscoverySummary(): Promise<LocalDiscoverySummary> {

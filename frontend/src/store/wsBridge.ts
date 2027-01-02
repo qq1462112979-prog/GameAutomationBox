@@ -13,6 +13,7 @@ import type {
   RunHistoryRecord,
   RunningToolSnapshot,
   ScheduleState,
+  ToolUpdateProgressResponse,
 } from "../api/types.js";
 import { configStore } from "./configStore.js";
 import {
@@ -23,6 +24,7 @@ import {
 import { processMonitorStore } from "./processMonitorStore.js";
 import { remoteInfoStore } from "./remoteInfoStore.js";
 import { runtimeStore } from "./runtimeStore.js";
+import { toolUpdateStore } from "./toolUpdateStore.js";
 
 export interface WsBridgeOptions {
   /** Optional explicit WebSocket URL (otherwise derived from `window.location`). */
@@ -213,6 +215,9 @@ export class WsBridge {
           logStore.setMaxLogLines(maxLines);
         }
         runtimeStore.applyRuntimeSnapshot(payload);
+        if (payload.tool_updates) {
+          toolUpdateStore.hydrateActiveTasks(payload.tool_updates);
+        }
         if (Array.isArray(payload.logs)) {
           logStore.replaceLogs(payload.logs);
         }
@@ -493,6 +498,14 @@ export class WsBridge {
         break;
       }
 
+      case "tool_update_progress": {
+        const data = msg.data;
+        if (data && typeof data === "object" && !Array.isArray(data)) {
+          toolUpdateStore.applyProgressEvent(data as ToolUpdateProgressResponse);
+        }
+        break;
+      }
+
       case "config_updated":
       case "state_refresh": {
         this.scheduleStatusRefresh();
@@ -641,6 +654,9 @@ export class WsBridge {
       void runtimeStore
         .refreshRuntime()
         .then((payload) => {
+          if (payload && payload.tool_updates) {
+            toolUpdateStore.hydrateActiveTasks(payload.tool_updates);
+          }
           if (payload && Array.isArray(payload.logs)) {
             logStore.replaceLogs(payload.logs);
           }
@@ -674,6 +690,9 @@ export class WsBridge {
         .then((payload) => {
           if (payload && !controller.signal.aborted) {
             runtimeStore.applyRuntimeSnapshot(payload);
+            if (payload.tool_updates) {
+              toolUpdateStore.hydrateActiveTasks(payload.tool_updates);
+            }
           }
         })
         .catch((error: unknown) => {

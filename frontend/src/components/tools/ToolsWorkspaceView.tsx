@@ -824,6 +824,13 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
     [updateRunner]
   );
 
+  const handleCancelToolUpdate = useCallback(
+    async (tool: ToolEntry) => {
+      await updateRunner.requestCancelUpdate(tool);
+    },
+    [updateRunner]
+  );
+
   const handleToggleAllCollapse = useCallback((expanded: boolean) => {
     setCollapseAllSignal((prev) => ({
       seq: prev.seq + 1,
@@ -1285,6 +1292,7 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
                       onOpenAdapterEditor={handleOpenAdapterEditor}
                       onCheckToolUpdate={handleCheckToolUpdate}
                       onExecuteToolUpdate={handleExecuteToolUpdate}
+                      onCancelToolUpdate={handleCancelToolUpdate}
                       checkingUpdate={updateRunner.isChecking(toolId)}
                       updatingTool={updateRunner.isUpdating(toolId)}
                       updateProgress={updateRunner.getProgress(toolId)}

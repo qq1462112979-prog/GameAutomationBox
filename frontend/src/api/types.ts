@@ -1066,11 +1066,33 @@ export interface RestoreConfigSnapshotResponse {
 }
 
 export interface ToolUpdateProgressResponse {
+  tool_id?: string;
+  sibling_tool_ids?: string[];
+  root_key?: string;
   status: string;
   percent: number;
   speed_str?: string;
   message?: string;
+  cancellable?: boolean;
+  downloaded_bytes?: number;
+  total_bytes?: number;
+  asset_name?: string;
+  new_version?: string;
+  updated_at?: number;
   error?: string | null;
+}
+
+export interface ToolUpdateCancelResponse {
+  success: boolean;
+  status?: string;
+  tool_id?: string;
+  message?: string;
+  error?: string;
+}
+
+export interface ToolUpdateTasksResponse {
+  success: boolean;
+  tasks: Record<string, ToolUpdateProgressResponse>;
 }
 
 export interface ToolUpdateCheckResponse {
@@ -1692,6 +1714,7 @@ export interface AppStatePayload {
   anomalies: AnomalyReport[];
   logs: string[];
   tray_status: TrayStatus;
+  tool_updates?: Record<string, ToolUpdateProgressResponse>;
 }
 
 export interface PollEventsPayload {
@@ -1700,6 +1723,7 @@ export interface PollEventsPayload {
   queue_state: QueueState;
   schedule_states: Record<string, ScheduleState>;
   shutdown_remaining_seconds: number;
+  tool_updates?: Record<string, ToolUpdateProgressResponse>;
 }
 
 export interface WsInitLogsData {
@@ -1760,5 +1784,10 @@ export type WsEventMessage =
   | {
       type: "shutdown_countdown";
       data: WsShutdownCountdownData;
+      timestamp?: string;
+    }
+  | {
+      type: "tool_update_progress";
+      data: ToolUpdateProgressResponse;
       timestamp?: string;
     };

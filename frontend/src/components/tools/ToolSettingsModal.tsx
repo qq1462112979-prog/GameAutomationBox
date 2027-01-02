@@ -55,7 +55,9 @@ const UPDATE_STATUS_LABELS: Record<string, string> = {
   preparing: "正在准备更新…",
   downloading: "正在下载更新包…",
   extracting: "正在解压并覆盖安装…",
+  cancelling: "正在中止更新…",
   completed: "更新已完成",
+  cancelled: "更新已取消",
   failed: "更新失败",
   idle: "无更新任务进行中",
 };
@@ -513,6 +515,11 @@ export function ToolSettingsModal({
     });
   };
 
+  const handleCancelUpdate = async () => {
+    if (!tool || !updating) return;
+    await updateRunner.requestCancelUpdate(tool);
+  };
+
   const handleCreateTool = async () => {
     if (!isCreate || busy) return;
     const trimmedName = name.trim();
@@ -877,21 +884,33 @@ export function ToolSettingsModal({
                 ) : null}
                 检测更新
               </GabButton>
-              <GabButton
-                size="sm"
-                variant="primary"
-                onClick={() => void handleExecuteUpdate()}
-                disabled={!canOperate || updating || checkingUpdate}
-                aria-busy={updating || undefined}
-              >
-                {updating ? (
-                  <RefreshCw
-                    className="h-3.5 w-3.5 animate-spin"
-                    aria-hidden="true"
-                  />
-                ) : null}
-                {updating ? "更新中…" : "立即更新"}
-              </GabButton>
+              {updating ? (
+                <GabButton
+                  size="sm"
+                  variant="danger"
+                  onClick={() => void handleCancelUpdate()}
+                  disabled={
+                    progress?.isCancelling === true ||
+                    progress?.cancellable === false
+                  }
+                  aria-busy={progress?.isCancelling || undefined}
+                >
+                  {progress?.isCancelling
+                    ? "正在中止…"
+                    : progress?.cancellable === false
+                      ? "安装中…"
+                      : "中止更新"}
+                </GabButton>
+              ) : (
+                <GabButton
+                  size="sm"
+                  variant="primary"
+                  onClick={() => void handleExecuteUpdate()}
+                  disabled={!canOperate || checkingUpdate}
+                >
+                  立即更新
+                </GabButton>
+              )}
             </div>
           }
           bodyClassName="space-y-4"

@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+### 新增与优化
+* **工具更新器全链路重构与可取消机制**：重构 `gab/services/updater.py` 与 `github_release_client.py`，严格按 `UpdateMethod` 分派更新策略（支持 `git_pull` 分支参数与 `builtin` 守护态追踪）、按规范化 `root_dir` 防止跨游戏同目录并发覆盖并自动同步兄弟工具版本号、将进程占用释放延后至下载校验与临时解压完成后执行，并在流式下载/解压前与子进程执行期注入可中断取消信号；新增 `POST /api/tools/{tool_id}/update/cancel`、`GET /api/tools/update-tasks` 与 `tool_update_progress` WS 广播（`/api/state` 与 `/api/events/poll` 同步附带 `tool_updates`）。
+* **前端全局更新状态仓与圆环进度中止控件**：新增 `frontend/src/store/toolUpdateStore.ts`（接入 WS 实时进度与刷新恢复）并将 `useToolUpdateRunner` 收敛为全局 Store 薄封装，彻底消除 `ToolGroupCard` 与 `ToolSettingsModal` 状态割裂；新增 `ToolUpdateActionButton` 控件，工具更新期间自动禁用并平滑过渡替换原更新按钮为带 SVG 圆环进度条的居中暂停/中止按钮（遵循 Route A 与减动效规范）。
+
 ### 修复与体验优化
 * **Windows 进程树清理与管道读取防死锁**：为 `taskkill_by_pid` / `taskkill_by_image` 补充超时保护，新增递归子孙进程快照与防 PID 复用安全清理（`snapshot_descendant_processes` / `cleanup_descendant_snapshot`），杜绝根进程先退出导致的孤儿进程漏杀；Windows 管道读取改用 `PeekNamedPipe` 非阻塞探测与停止信号退出，避免孙进程持有 stdout 写端时 `close()` 内核死锁，并在 Watchdog 收尾阶段主动广播 `finishing` 状态。
 * **运行态平滑计时与非队列任务状态对齐**：在 `runtimeStore` 新增 `useLiveToolDelta` 本地 1s 平滑计时补偿（并在同步停滞 >= 8s 时主动拉齐运行快照），接入 PC 驾驶舱（`CockpitCard`）与移动端监控页（`MobileMonitorTab`）；修复单任务/定时计划在流水线外运行时 `DashboardView` 顶部状态与 KPI 副标题仍显示「空闲待命」的问题。

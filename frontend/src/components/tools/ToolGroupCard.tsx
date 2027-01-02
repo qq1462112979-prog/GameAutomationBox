@@ -8,9 +8,9 @@ import {
 } from "react";
 import {
   Copy,
-  Download,
   Globe,
   Monitor,
+  Pause,
   Play,
   Plus,
   RefreshCw,
@@ -52,6 +52,7 @@ import {
   isNewerVersion,
   normalizeDirPath,
 } from "./toolsConstants.js";
+import { ToolUpdateActionButton } from "./ToolUpdateActionButton.js";
 
 export type AdapterSummary = AdapterSummaryItem;
 
@@ -90,6 +91,7 @@ export interface ToolGroupCardProps {
   onOpenAdapterEditor?: (adapterId: string) => void;
   onCheckToolUpdate: (tool: ToolEntry) => Promise<void>;
   onExecuteToolUpdate: (tool: ToolEntry) => Promise<void>;
+  onCancelToolUpdate?: (tool: ToolEntry) => Promise<void> | void;
   checkingUpdate?: boolean;
   updatingTool?: boolean;
   updateProgress?: ToolUpdateProgressState | null;
@@ -185,6 +187,7 @@ export function ToolGroupCard({
   onOpenAdapterEditor,
   onCheckToolUpdate,
   onExecuteToolUpdate,
+  onCancelToolUpdate,
   checkingUpdate = false,
   updatingTool = false,
   updateProgress,
@@ -436,6 +439,11 @@ export function ToolGroupCard({
     void Promise.resolve(onExecuteToolUpdate(tool)).catch(() => undefined);
   }, [checkingUpdate, onExecuteToolUpdate, tool, updateActive]);
 
+  const handleCancelUpdate = useCallback(() => {
+    if (!updateActive || !onCancelToolUpdate) return;
+    void Promise.resolve(onCancelToolUpdate(tool)).catch(() => undefined);
+  }, [onCancelToolUpdate, tool, updateActive]);
+
   const handleGroupContextMenu = useCallback(
     (event: ReactMouseEvent<HTMLElement>) => {
       if (!contextMenu) return;
@@ -471,14 +479,30 @@ export function ToolGroupCard({
               },
             ]
           : []),
-        {
-          id: "tool-group-update",
-          label: hasUpdate ? `更新本体 (${latestVersion})` : "检测更新",
-          icon: <RefreshCw className={MENU_ICON_CLASS} aria-hidden="true" />,
-          disabled: checkingUpdate || updateActive,
-          onSelect: () =>
-            hasUpdate ? handleExecuteUpdate() : handleCheckUpdate(),
-        },
+        updateActive
+          ? {
+              id: "tool-group-update",
+              label: updateProgress?.isCancelling
+                ? "正在中止更新…"
+                : updateProgress?.cancellable === false
+                  ? "正在覆盖安装…"
+                  : `中止更新 (${updatePercent}%)`,
+              icon: <Pause className={MENU_ICON_CLASS} aria-hidden="true" />,
+              danger: updateProgress?.cancellable !== false && !updateProgress?.isCancelling,
+              disabled:
+                !onCancelToolUpdate ||
+                updateProgress?.isCancelling === true ||
+                updateProgress?.cancellable === false,
+              onSelect: handleCancelUpdate,
+            }
+          : {
+              id: "tool-group-update",
+              label: hasUpdate ? `更新本体 (${latestVersion})` : "检测更新",
+              icon: <RefreshCw className={MENU_ICON_CLASS} aria-hidden="true" />,
+              disabled: checkingUpdate || updateActive,
+              onSelect: () =>
+                hasUpdate ? handleExecuteUpdate() : handleCheckUpdate(),
+            },
         { id: "tool-group-divider", type: "divider" },
         {
           id: "tool-group-delete",
@@ -500,6 +524,7 @@ export function ToolGroupCard({
       adapterId,
       checkingUpdate,
       contextMenu,
+      handleCancelUpdate,
       handleCheckUpdate,
       handleExecuteUpdate,
       handleLaunchGui,
@@ -508,6 +533,7 @@ export function ToolGroupCard({
       hasWebUi,
       latestVersion,
       launchingGui,
+      onCancelToolUpdate,
       onCreateProcess,
       onDeleteToolGroup,
       onOpenToolSettings,
@@ -516,6 +542,9 @@ export function ToolGroupCard({
       tool,
       toolName,
       updateActive,
+      updatePercent,
+      updateProgress?.cancellable,
+      updateProgress?.isCancelling,
     ]
   );
 
@@ -649,7 +678,22 @@ export function ToolGroupCard({
       ) : null}
       <span aria-hidden="true">·</span>
       <span className="optical-tabular">{`${processes.length} 个流程`}</span>
-      {hasUpdate ? (
+      {updateActive ? (
+        <GabBadge
+          tone="running"
+          size="sm"
+          mono
+          title={updateProgress?.message || `正在更新工具本体 (${updatePercent}%)`}
+        >
+          {updateProgress?.isCancelling
+            ? "正在中止…"
+            : updateProgress?.status === "extracting"
+              ? "安装中…"
+              : updateProgress?.status === "preparing"
+                ? "准备更新…"
+                : `更新中 ${updatePercent}%`}
+        </GabBadge>
+      ) : hasUpdate ? (
         <GabBadge
           tone="warning"
           size="sm"
@@ -664,47 +708,16 @@ export function ToolGroupCard({
 
   const headerActions = (
     <>
-      {updateActive ? (
-        <GabButton
-          size="sm"
-          variant="tonal"
-          iconOnly
-          disabled
-          aria-busy="true"
-          title={updateProgress?.message || `正在更新工具本体 (${updatePercent}%)`}
-          aria-label={`更新中 ${updatePercent}%`}
-        >
-          <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-        </GabButton>
-      ) : hasUpdate ? (
-        <GabButton
-          size="sm"
-          variant="tonal"
-          iconOnly
-          onClick={handleExecuteUpdate}
-          disabled={checkingUpdate}
-          title="更新工具本体"
-          aria-label="更新本体"
-        >
-          <Download className="h-3.5 w-3.5" aria-hidden="true" />
-        </GabButton>
-      ) : (
-        <GabButton
-          size="sm"
-          variant="ghost"
-          iconOnly
-          onClick={handleCheckUpdate}
-          disabled={checkingUpdate}
-          aria-busy={checkingUpdate || undefined}
-          title="检测工具更新"
-          aria-label="检测更新"
-        >
-          <RefreshCw
-            className={`h-3.5 w-3.5 ${checkingUpdate ? "animate-spin" : ""}`.trim()}
-            aria-hidden="true"
-          />
-        </GabButton>
-      )}
+      <ToolUpdateActionButton
+        hasUpdate={hasUpdate}
+        latestVersion={latestVersion}
+        checkingUpdate={checkingUpdate}
+        updating={updateActive}
+        progress={updateProgress}
+        onCheckUpdate={handleCheckUpdate}
+        onExecuteUpdate={handleExecuteUpdate}
+        onCancelUpdate={onCancelToolUpdate ? handleCancelUpdate : undefined}
+      />
 
       <GabButton
         size="sm"

@@ -136,6 +136,20 @@ export {
 } from "./processMonitorStore.js";
 
 export {
+  applyProgressEvent as applyToolUpdateProgressEvent,
+  getToolUpdateSnapshot,
+  hydrateActiveTasks as hydrateActiveToolUpdates,
+  resetToolUpdateStore,
+  subscribeToolUpdates,
+  toolUpdateStore,
+  useToolUpdateStore,
+  type ExecuteToolUpdateCallbacks,
+  type ToolUpdateCheckResult,
+  type ToolUpdateProgressState,
+  type ToolUpdateStoreState,
+} from "./toolUpdateStore.js";
+
+export {
   DEFAULT_RIGHT_RAIL_WIDTH,
   MAX_RIGHT_RAIL_WIDTH,
   MIN_RIGHT_RAIL_WIDTH,

@@ -1718,6 +1718,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tools/update-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Active Tool Update Tasks */
+        get: operations["list_active_tool_update_tasks_api_tools_update_tasks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tools/{tool_id}": {
         parameters: {
             query?: never;
@@ -1865,6 +1882,23 @@ export interface paths {
         get: operations["get_tool_update_status_api_tools__tool_id__update_status_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tools/{tool_id}/update/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Tool Update */
+        post: operations["cancel_tool_update_api_tools__tool_id__update_cancel_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7007,6 +7041,26 @@ export interface operations {
             };
         };
     };
+    list_active_tool_update_tasks_api_tools_update_tasks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
     remove_tool_entry_api_tools__tool_id__delete: {
         parameters: {
             query?: never;
@@ -7261,6 +7315,37 @@ export interface operations {
         };
     };
     get_tool_update_status_api_tools__tool_id__update_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tool_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_tool_update_api_tools__tool_id__update_cancel_post: {
         parameters: {
             query?: never;
             header?: never;
