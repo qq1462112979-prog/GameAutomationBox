@@ -1591,23 +1591,19 @@
     padding: 0;
     border: 0;
     border-radius: 9999px;
-    background: var(--opt-accent-bg);
-    color: var(--opt-accent-fg);
+    background: transparent;
+    color: var(--opt-text-secondary);
     cursor: pointer;
-    transition:
-      background-color 160ms var(--opt-ease),
-      color 160ms var(--opt-ease),
-      transform 160ms var(--opt-ease),
-      opacity 160ms var(--opt-ease);
   }
 
-  .gab-update-progress-btn:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--opt-accent-fg) 22%, transparent);
-    transform: scale(1.04);
+  .gab-update-progress-btn:hover,
+  .gab-update-progress-btn:active,
+  .gab-update-progress-btn:focus {
+    background: transparent;
   }
 
-  .gab-update-progress-btn:active:not(:disabled) {
-    transform: scale(0.96);
+  .gab-update-progress-btn:focus:not(:focus-visible) {
+    outline: none;
   }
 
   .gab-update-progress-btn:focus-visible {
@@ -1617,14 +1613,13 @@
 
   .gab-update-progress-btn:disabled {
     cursor: default;
-    opacity: 0.72;
   }
 
   .gab-update-ring-svg {
     position: absolute;
-    inset: 2px;
-    width: 24px;
-    height: 24px;
+    inset: 3px;
+    width: 22px;
+    height: 22px;
     transform: rotate(-90deg);
     pointer-events: none;
   }
@@ -1635,14 +1630,14 @@
 
   .gab-update-ring-track {
     fill: none;
-    stroke: var(--opt-surface-3);
-    stroke-width: 2.2;
+    stroke: color-mix(in srgb, var(--opt-text-muted) 26%, transparent);
+    stroke-width: 1.75;
   }
 
   .gab-update-ring-arc {
     fill: none;
-    stroke: currentColor;
-    stroke-width: 2.2;
+    stroke: var(--opt-accent-fg);
+    stroke-width: 1.75;
     stroke-linecap: round;
     transition: stroke-dashoffset 260ms var(--opt-ease);
   }
@@ -1650,13 +1645,30 @@
   .gab-update-pause-icon {
     position: relative;
     z-index: 1;
+    color: var(--opt-text-secondary);
     fill: currentColor;
-    stroke-width: 2.2;
-    transition: opacity 160ms var(--opt-ease);
+    stroke: currentColor;
+    stroke-width: 1.5;
+    opacity: 0.78;
+    transition:
+      color 160ms var(--opt-ease),
+      opacity 160ms var(--opt-ease);
   }
 
+  .gab-update-progress-btn:hover:not(:disabled) .gab-update-pause-icon,
+  .gab-update-progress-btn:focus-visible:not(:disabled) .gab-update-pause-icon {
+    color: var(--opt-text-primary);
+    opacity: 1;
+  }
+
+  .gab-update-progress-btn:active:not(:disabled) .gab-update-pause-icon {
+    color: var(--opt-text-primary);
+    opacity: 0.85;
+  }
+
+  .gab-update-progress-btn:disabled .gab-update-pause-icon,
   .gab-update-progress-btn[data-cancelling="true"] .gab-update-pause-icon {
-    opacity: 0.45;
+    opacity: 0.35;
   }
 
   @media (prefers-reduced-motion: reduce) {

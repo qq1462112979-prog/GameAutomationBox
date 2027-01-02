@@ -13,7 +13,7 @@ export interface ToolUpdateActionButtonProps {
   onCancelUpdate?: () => void;
 }
 
-const RING_RADIUS = 10;
+const RING_RADIUS = 9.5;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 function buildProgressTitle(
@@ -93,8 +93,9 @@ export function ToolUpdateActionButton({
         {hasUpdate ? (
           <GabButton
             size="sm"
-            variant="tonal"
+            variant="ghost"
             iconOnly
+            className="text-accent-fg"
             onClick={onExecuteUpdate}
             disabled={checkingUpdate || active}
             tabIndex={active ? -1 : undefined}
