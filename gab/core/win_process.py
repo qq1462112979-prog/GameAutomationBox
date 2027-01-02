@@ -184,8 +184,8 @@ def request_graceful_shutdown(delay_sec: float = 0.5, force_fallback_sec: float 
 _SAFE_IMAGE_NAME_RE = re.compile(r"^[A-Za-z0-9._\- ]+$")
 
 
-def taskkill_by_pid(pid: int, tree: bool = False) -> bool:
-    """使用无 shell 列表参数强杀指定 PID（可选进程树），避免命令拼接风险"""
+def taskkill_by_pid(pid: int, tree: bool = False, timeout: float = 8.0) -> bool:
+    """使用无 shell 列表参数强杀指定 PID（可选进程树），带超时保护避免僵死进程阻塞"""
     if os.name != "nt":
         return False
     if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
@@ -195,14 +195,20 @@ def taskkill_by_pid(pid: int, tree: bool = False) -> bool:
         cmd.append("/T")
     cmd.extend(["/PID", str(pid)])
     try:
-        res = subprocess.run(cmd, shell=False, capture_output=True, creationflags=NO_WINDOW_FLAGS)
+        res = subprocess.run(
+            cmd,
+            shell=False,
+            capture_output=True,
+            timeout=timeout,
+            creationflags=NO_WINDOW_FLAGS,
+        )
         return res.returncode == 0
     except Exception:
         return False
 
 
-def taskkill_by_image(image_name: str) -> bool:
-    """使用无 shell 列表参数按镜像名强杀进程，严格校验文件名避免注入"""
+def taskkill_by_image(image_name: str, timeout: float = 8.0) -> bool:
+    """使用无 shell 列表参数按镜像名强杀进程，严格校验文件名并带超时保护"""
     if os.name != "nt":
         return False
     clean_name = os.path.basename((image_name or "").strip())
@@ -213,11 +219,63 @@ def taskkill_by_image(image_name: str) -> bool:
             ["taskkill", "/F", "/IM", clean_name],
             shell=False,
             capture_output=True,
+            timeout=timeout,
             creationflags=NO_WINDOW_FLAGS,
         )
         return res.returncode == 0
     except Exception:
         return False
+
+
+def snapshot_descendant_processes(pid: int) -> List[Tuple[int, float]]:
+    """在终止父进程前快照其所有递归子孙进程的 (pid, create_time)，避免父进程先退出导致孤儿漏杀"""
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        return []
+    try:
+        import psutil
+
+        parent = psutil.Process(pid)
+        snapshot: List[Tuple[int, float]] = []
+        for child in parent.children(recursive=True):
+            try:
+                snapshot.append((child.pid, float(child.create_time())))
+            except Exception:
+                pass
+        return snapshot
+    except Exception:
+        return []
+
+
+def cleanup_descendant_snapshot(
+    snapshot: List[Tuple[int, float]],
+    emit_log: Optional[Callable[[str], None]] = None,
+) -> int:
+    """清理快照中仍存活且 create_time 一致的遗留子孙进程（防止 PID 复用误杀），返回清理数量"""
+    if not snapshot:
+        return 0
+    killed = 0
+    try:
+        import psutil
+    except Exception:
+        return 0
+
+    for child_pid, expected_ct in snapshot:
+        if child_pid <= 0:
+            continue
+        try:
+            proc = psutil.Process(child_pid)
+            if not proc.is_running():
+                continue
+            if abs(float(proc.create_time()) - expected_ct) > 1.0:
+                continue
+            proc.kill()
+            killed += 1
+        except psutil.NoSuchProcess:
+            continue
+        except Exception as e:
+            if emit_log:
+                emit_log(f"清理遗留子进程 (PID={child_pid}) 时遇到异常: {e}")
+    return killed
 
 
 def split_safe_command(raw_cmd: str) -> List[str]:

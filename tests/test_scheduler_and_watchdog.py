@@ -693,3 +693,167 @@ class TestSchedulerRuntimeAndWindowsTasks(unittest.TestCase):
             terminate_mock = MagicMock()
             finish_resident_process(ctx, lambda *_args, **_kwargs: None, terminate_mock)
             terminate_mock.assert_not_called()
+
+    def test_stdout_reader_no_deadlock_when_grandchild_holds_pipe(self):
+        """孙进程继承 stdout 写端时，置位 stop_event 后读取线程与 proc.stdout.close() 必须及时退出不死锁"""
+        import subprocess
+        import sys
+        import threading
+        import time
+        import psutil
+        from gab.services.log_watchdog import ActiveProcessContext, stdout_reader_loop
+
+        child_code = "import time; time.sleep(30)"
+        parent_code = (
+            "import subprocess, sys; "
+            f"c = subprocess.Popen([sys.executable, '-c', {child_code!r}]); "
+            "print('CHILD_PID=' + str(c.pid), flush=True)"
+        )
+        proc = subprocess.Popen(
+            [sys.executable, "-c", parent_code],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            bufsize=0,
+        )
+        child_pid = None
+        tool = ToolConfig(id="t_pipe_guard", name="PipeGuard")
+        ctx = ActiveProcessContext(
+            tool,
+            TaskRunRecord(tool_id=tool.id, tool_name=tool.name, start_time="2026-12-29 15:00:00"),
+            process=proc,
+        )
+        stop_ev = threading.Event()
+        seen: list[str] = []
+
+        def _on_evt(ev: str, data: dict):
+            if ev == "log":
+                seen.append(str(data.get("line", "")))
+
+        reader = threading.Thread(target=stdout_reader_loop, args=(ctx, _on_evt, stop_ev), daemon=True)
+        reader.start()
+        try:
+            proc.wait(timeout=5.0)
+            deadline = time.time() + 2.0
+            while time.time() < deadline and not any("CHILD_PID=" in ln for ln in seen):
+                time.sleep(0.05)
+            for ln in seen:
+                if "CHILD_PID=" in ln:
+                    child_pid = int(ln.split("CHILD_PID=", 1)[1].strip())
+                    break
+            self.assertIsNotNone(child_pid, f"未捕获孙进程 PID，日志: {seen}")
+
+            stop_ev.set()
+            reader.join(timeout=1.5)
+            self.assertFalse(reader.is_alive(), "置位 stop_event 后 stdout 读取线程仍卡死")
+
+            close_done = threading.Event()
+
+            def _close_streams():
+                if proc.stdin:
+                    proc.stdin.close()
+                if proc.stdout:
+                    proc.stdout.close()
+                close_done.set()
+
+            closer = threading.Thread(target=_close_streams, daemon=True)
+            closer.start()
+            closer.join(timeout=1.5)
+            self.assertTrue(close_done.is_set(), "孙进程仍持有写端时 proc.stdout.close() 发生死锁")
+        finally:
+            stop_ev.set()
+            if child_pid:
+                try:
+                    psutil.Process(child_pid).kill()
+                except Exception:
+                    pass
+            try:
+                proc.kill()
+                proc.wait(timeout=2.0)
+            except Exception:
+                pass
+
+    def test_finish_resident_process_cleans_descendants_when_root_exits_fast(self):
+        """Watchdog 收尾时即使根进程 terminate() 立即退出，也必须清理已快照的派生子进程"""
+        import subprocess
+        import sys
+        import time
+        import psutil
+        from gab.services.log_watchdog import ActiveProcessContext, finish_resident_process
+
+        child_code = "import time; time.sleep(30)"
+        parent_code = (
+            "import subprocess, sys, time; "
+            f"c = subprocess.Popen([sys.executable, '-c', {child_code!r}]); "
+            "print('DESC_PID=' + str(c.pid), flush=True); "
+            "time.sleep(30)"
+        )
+        proc = subprocess.Popen(
+            [sys.executable, "-c", parent_code],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            bufsize=0,
+        )
+        desc_pid = None
+        try:
+            raw_line = proc.stdout.readline() if proc.stdout else b""
+            decoded = raw_line.decode("utf-8", errors="replace").strip()
+            self.assertIn("DESC_PID=", decoded)
+            desc_pid = int(decoded.split("DESC_PID=", 1)[1].strip())
+            self.assertTrue(psutil.pid_exists(desc_pid))
+
+            tool = ToolConfig(
+                id="t_desc_clean",
+                name="DescClean",
+                watchdog=WatchdogConfig(enabled=True, resident_mode=False),
+            )
+            ctx = ActiveProcessContext(
+                tool,
+                TaskRunRecord(tool_id=tool.id, tool_name=tool.name, start_time="2026-12-29 15:00:00"),
+                process=proc,
+                use_gui=False,
+            )
+            finish_resident_process(ctx, lambda *_a, **_kw: None, lambda *_a, **_kw: None)
+
+            deadline = time.time() + 3.0
+            while time.time() < deadline and psutil.pid_exists(desc_pid):
+                time.sleep(0.05)
+            self.assertFalse(psutil.pid_exists(desc_pid), "根进程退出后派生子进程未被清理，沦为孤儿进程")
+        finally:
+            if desc_pid:
+                try:
+                    psutil.Process(desc_pid).kill()
+                except Exception:
+                    pass
+            try:
+                proc.kill()
+                proc.wait(timeout=2.0)
+            except Exception:
+                pass
+            for s in (proc.stdin, proc.stdout):
+                if s:
+                    try:
+                        s.close()
+                    except Exception:
+                        pass
+
+    def test_taskkill_uses_timeout_and_handles_timeout_expired(self):
+        """taskkill_by_pid / taskkill_by_image 必须设置超时并在超时时安全返回 False"""
+        import os
+        import subprocess
+        from gab.core.win_process import taskkill_by_image, taskkill_by_pid
+
+        if os.name != "nt":
+            self.skipTest("仅在 Windows 平台校验 taskkill 超时保护")
+
+        with patch(
+            "gab.core.win_process.subprocess.run",
+            side_effect=subprocess.TimeoutExpired(cmd=["taskkill"], timeout=8.0),
+        ) as mock_run:
+            self.assertFalse(taskkill_by_pid(12345, tree=True))
+            self.assertFalse(taskkill_by_image("demo.exe"))
+            self.assertEqual(mock_run.call_count, 2)
+            for call in mock_run.call_args_list:
+                self.assertIn("timeout", call.kwargs)
+                self.assertGreater(call.kwargs["timeout"], 0)

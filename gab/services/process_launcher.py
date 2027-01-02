@@ -14,6 +14,10 @@ import psutil
 
 from gab.core.config import LOGS_DIR, config_manager
 from gab.core.models import GameEntry, ResolvedProcess, TaskRunRecord
+from gab.core.win_process import (
+    cleanup_descendant_snapshot,
+    snapshot_descendant_processes,
+)
 from gab.core.win_utils import (
     DETACHED_FLAGS,
     NO_WINDOW_FLAGS,
@@ -176,6 +180,8 @@ def terminate_process_tree(
 ) -> None:
     """强制递归清理进程树及其派生的所有子进程，以及关联的游戏/模拟器进程"""
     if pid and pid > 0:
+        # 先快照子孙进程，防止 taskkill 先杀父进程后子进程断链成孤儿漏杀
+        descendants = snapshot_descendant_processes(pid)
         taskkill_by_pid(pid, tree=True)
         try:
             parent = psutil.Process(pid)
@@ -190,6 +196,8 @@ def terminate_process_tree(
         except Exception as e:
             if emit_log:
                 emit_log(f"清理进程树 (PID={pid}) 时遇到异常: {e}")
+        if descendants:
+            cleanup_descendant_snapshot(descendants, emit_log=emit_log)
 
     if also_kill_names:
         target_clean = [n.strip() for n in also_kill_names if n and n.strip()]
@@ -599,7 +607,12 @@ def execute_single_attempt(
     runner.broadcast_event("monitor_tick", runner.get_running_tools_summary())
 
     attempt_stop = threading.Event()
-    stdout_thread = threading.Thread(target=stdout_reader_loop, args=(ctx, runner.broadcast_event), daemon=True)
+    stdout_stop = threading.Event()
+    stdout_thread = threading.Thread(
+        target=stdout_reader_loop,
+        args=(ctx, runner.broadcast_event, stdout_stop),
+        daemon=True,
+    )
     stdout_thread.start()
     ext_log_thread = threading.Thread(
         target=external_log_tail_loop,
@@ -624,7 +637,10 @@ def execute_single_attempt(
         broadcast_fn=runner.broadcast_event,
     )
 
-    stdout_thread.join(timeout=1.0)
+    # 先留出短窗口排空已缓冲输出，再置位停止信号退出读取线程，避免孙进程持有写端导致 close() 死锁
+    stdout_thread.join(timeout=0.3)
+    stdout_stop.set()
+    stdout_thread.join(timeout=1.5)
     exit_code = proc.poll()
     runtime_sec = round(time.time() - ctx.start_ts, 2)
     exit_code, runtime_sec = _adopt_existing_instance_if_needed(
@@ -636,12 +652,17 @@ def execute_single_attempt(
     if own_ctx:
         ctx.is_active = False
     ext_log_thread.join(timeout=2.0)
-    for stream in (proc.stdin, proc.stdout):
-        if stream:
-            try:
-                stream.close()
-            except Exception:
-                pass
+    if proc.stdin:
+        try:
+            proc.stdin.close()
+        except Exception:
+            pass
+    # 仅在读取线程已确认退出时关闭 stdout，杜绝 Windows 下挂起同步 ReadFile + CloseHandle 内核死锁
+    if proc.stdout and not stdout_thread.is_alive():
+        try:
+            proc.stdout.close()
+        except Exception:
+            pass
 
     if own_ctx:
         with runner._lock:

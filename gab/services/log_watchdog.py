@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from gab.core.models import AnomalyReport, GameEntry, ResolvedProcess, TaskRunRecord
+from gab.core.win_process import cleanup_descendant_snapshot, snapshot_descendant_processes
 from gab.core.win_utils import decode_console_bytes
 
 MAX_STDOUT_LINE_CHARS = 4096
@@ -281,21 +282,116 @@ def inspect_log_event(ctx: ActiveProcessContext, text: str):
             ctx.blocked_candidate_reason = ""
 
 
-def stdout_reader_loop(ctx: ActiveProcessContext, broadcast_fn: Callable[[str, Any], None]):
+def _emit_stdout_line(
+    ctx: ActiveProcessContext,
+    raw_line: bytes,
+    broadcast_fn: Callable[[str, Any], None],
+) -> None:
+    decoded = decode_console_bytes(raw_line).strip()
+    if decoded:
+        if len(decoded) > MAX_STDOUT_LINE_CHARS:
+            decoded = decoded[: MAX_STDOUT_LINE_CHARS - 16] + "... [truncated]"
+        inspect_log_event(ctx, decoded)
+        line = ctx.append_log(decoded)
+        broadcast_fn("log", {"tool_id": ctx.tool.id, "line": line})
+
+
+def _get_win32_pipe_handle(stream: Any) -> Optional[Tuple[int, int]]:
+    """若当前在 Windows 上且 stream 对应真实的 Win32 匿名/命名管道，返回 (fd, osfhandle)"""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        import msvcrt
+
+        fd = stream.fileno()
+        if not isinstance(fd, int) or fd < 0:
+            return None
+        handle = msvcrt.get_osfhandle(fd)
+        file_type = ctypes.windll.kernel32.GetFileType(ctypes.c_void_p(handle))
+        if file_type != 0x0003:  # FILE_TYPE_PIPE
+            return None
+        return fd, handle
+    except Exception:
+        return None
+
+
+def _stdout_reader_win32_pipe(
+    ctx: ActiveProcessContext,
+    fd: int,
+    handle: int,
+    broadcast_fn: Callable[[str, Any], None],
+    stop_event: Optional[threading.Event] = None,
+) -> None:
+    """Windows 管道非阻塞探测读取：先 PeekNamedPipe 再按需 os.read，杜绝孙进程继承管道句柄时 close() 内核死锁"""
+    import ctypes
+    from ctypes import wintypes
+
+    peek = ctypes.windll.kernel32.PeekNamedPipe
+    peek.argtypes = [
+        wintypes.HANDLE,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+        ctypes.POINTER(wintypes.DWORD),
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    peek.restype = wintypes.BOOL
+
+    avail = wintypes.DWORD(0)
+    buf = b""
+    max_partial_bytes = MAX_STDOUT_LINE_CHARS * 4
+
+    try:
+        while True:
+            ok = peek(wintypes.HANDLE(handle), None, 0, None, ctypes.byref(avail), None)
+            if not ok:
+                break
+            if avail.value > 0:
+                chunk = os.read(fd, min(avail.value, 65536))
+                if not chunk:
+                    break
+                buf += chunk
+                while b"\n" in buf:
+                    raw_line, buf = buf.split(b"\n", 1)
+                    _emit_stdout_line(ctx, raw_line, broadcast_fn)
+                if len(buf) > max_partial_bytes:
+                    _emit_stdout_line(ctx, buf, broadcast_fn)
+                    buf = b""
+            else:
+                if stop_event is not None and stop_event.is_set():
+                    break
+                time.sleep(0.05)
+    except Exception:
+        pass
+    finally:
+        if buf:
+            try:
+                _emit_stdout_line(ctx, buf, broadcast_fn)
+            except Exception:
+                pass
+
+
+def stdout_reader_loop(
+    ctx: ActiveProcessContext,
+    broadcast_fn: Callable[[str, Any], None],
+    stop_event: Optional[threading.Event] = None,
+):
     proc = ctx.process
     if not proc or not proc.stdout:
+        return
+    win_pipe = _get_win32_pipe_handle(proc.stdout)
+    if win_pipe is not None:
+        fd, handle = win_pipe
+        _stdout_reader_win32_pipe(ctx, fd, handle, broadcast_fn, stop_event=stop_event)
         return
     try:
         for raw_line in iter(proc.stdout.readline, b""):
             if not raw_line:
                 break
-            decoded = decode_console_bytes(raw_line).strip()
-            if decoded:
-                if len(decoded) > MAX_STDOUT_LINE_CHARS:
-                    decoded = decoded[: MAX_STDOUT_LINE_CHARS - 16] + "... [truncated]"
-                inspect_log_event(ctx, decoded)
-                line = ctx.append_log(decoded)
-                broadcast_fn("log", {"tool_id": ctx.tool.id, "line": line})
+            _emit_stdout_line(ctx, raw_line, broadcast_fn)
+            if stop_event is not None and stop_event.is_set():
+                break
     except Exception:
         pass
 
@@ -411,11 +507,15 @@ def finish_resident_process(
         msg = "[Watchdog 收尾] 脚本已完成任务但未自动退出，正在安全结束后台 CLI 进程..."
         line = ctx.append_log(msg)
         broadcast_fn("log", {"tool_id": ctx.tool.id, "line": line})
+        descendants = snapshot_descendant_processes(getattr(ctx.process, "pid", 0))
         try:
             ctx.process.terminate()
             ctx.process.wait(timeout=2.5)
         except Exception:
             terminate_fn(ctx.process.pid, None)
+        finally:
+            if descendants:
+                cleanup_descendant_snapshot(descendants)
 
 
 def run_post_log_self_check(
@@ -491,6 +591,9 @@ def monitor_active_context(
             since_done = now - (ctx.done_detected_ts or ctx.log_event_ts or now)
             if since_done >= grace and idle_sec >= 3.0:
                 ctx.completed_early_by_watchdog = True
+                ctx.phase = "finishing"
+                ctx.mode_label = "正在收尾..."
+                on_tick_fn()
                 on_finish_resident_fn(ctx)
                 break
             on_tick_fn()
@@ -508,6 +611,9 @@ def monitor_active_context(
                     ctx.done_detected_ts = now
                     ctx.done_detected_reason = "游戏已退出且脚本静默(黑盒完成判定)"
                     ctx.completed_early_by_watchdog = True
+                    ctx.phase = "finishing"
+                    ctx.mode_label = "正在收尾..."
+                    on_tick_fn()
                     on_finish_resident_fn(ctx)
                     break
                 ctx.game_status_label = "收尾确认中"
