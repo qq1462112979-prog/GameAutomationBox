@@ -907,7 +907,16 @@ class UpdaterService:
             tag_name = rel.get("tag_name") or "latest"
             assets = rel.get("assets", [])
 
-            best_asset = select_best_windows_asset(assets, tool_name)
+            from gab.adapters.registry import adapter_registry
+
+            adapter = adapter_registry.get_adapter(getattr(tool, "adapter_id", "generic"))
+            ver_spec = getattr(adapter.spec, "versioning", None)
+            best_asset = select_best_windows_asset(
+                assets,
+                tool_name,
+                include_patterns=getattr(ver_spec, "asset_include_patterns", None),
+                exclude_patterns=getattr(ver_spec, "asset_exclude_patterns", None),
+            )
             if not best_asset:
                 raise RuntimeError("未在 Release 中找到适用于 Windows 系统的 .zip 压缩包资产")
 

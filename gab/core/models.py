@@ -586,6 +586,19 @@ class GlobalPresetSettings(BaseModel):
         default="",
         description="自定义 HTTP/SOCKS5 代理地址，例如 http://127.0.0.1:7890，留空则自动跟随系统环境代理"
     )
+    adapter_catalog_url: str = Field(
+        default="",
+        description="自定义适配器在线目录索引 index.json URL，留空则使用官方默认仓库"
+    )
+    github_token: str = Field(
+        default="",
+        description="可选只读 GitHub 访问令牌（提升公开 API 限额至 5000 次/小时，接口返回时脱敏）"
+    )
+    clear_github_token: bool = Field(
+        default=False,
+        exclude=True,
+        description="仅用于显式清空已保存的 github_token，不落盘"
+    )
 
     # 5. 系统托盘与后台保活
     close_to_tray_behavior: str = Field(

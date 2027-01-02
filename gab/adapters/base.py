@@ -38,6 +38,9 @@ class BaseAdapter(ABC):
     is_user_override: bool = False
     is_deletable: bool = False
     delete_action: str = "none"
+    source_layer: str = "builtin"
+    catalog_version: str = ""
+    catalog_sha256: str = ""
 
     def __init__(self, spec: AdapterSpec, raw_yaml: str = "", file_path: str = ""):
         self.spec = spec
@@ -47,6 +50,9 @@ class BaseAdapter(ABC):
         self.is_user_override: bool = False
         self.is_deletable: bool = False
         self.delete_action: str = "none"
+        self.source_layer: str = "builtin" if self.is_builtin else "local"
+        self.catalog_version: str = ""
+        self.catalog_sha256: str = ""
 
     @property
     def adapter_id(self) -> str:
@@ -89,6 +95,15 @@ class BaseAdapter(ABC):
             "is_user_override": self.is_user_override,
             "is_deletable": self.is_deletable,
             "delete_action": self.delete_action,
+            "source_layer": self.source_layer,
+            "catalog_version": self.catalog_version,
+            "min_gab_version": self.spec.min_gab_version,
+            "tags": list(self.spec.tags or []),
+            "github_repo": self.spec.versioning.github_repo,
+            "update_method": self.spec.versioning.update_method,
+            "installable": bool(self.spec.versioning.installable and self.spec.versioning.github_repo.strip()),
+            "default_install_folder": self.spec.versioning.default_install_folder,
+            "install_notes": self.spec.versioning.install_notes,
             "cli_presets": [p.model_dump() for p in self.spec.cli_parameters.presets],
             "cli_options": self._serialize_declared_cli_options(),
         }
@@ -99,6 +114,9 @@ class BaseAdapter(ABC):
         data["is_user_override"] = self.is_user_override
         data["is_deletable"] = self.is_deletable
         data["delete_action"] = self.delete_action
+        data["source_layer"] = self.source_layer
+        data["catalog_version"] = self.catalog_version
+        data["catalog_sha256"] = self.catalog_sha256
         data["_raw_yaml"] = self.raw_yaml
         data["_file_path"] = self.file_path
         return data

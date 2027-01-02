@@ -16,6 +16,11 @@
 adapter_id: "maafgo_battle_editor"
 name: "MaaFgo 编队编辑器"
 version: "1.0.0"
+min_gab_version: "1.2.0"
+tags:
+  - "FGO"
+  - "MaaFgo"
+  - "WebUI"
 author: "GAB"
 description: "适配 MaaFgo 本地编队与战斗编辑服务 (main.py)：支持端口 18765 防多开回收、service.log 日志观测与进程纳管。"
 
@@ -165,6 +170,10 @@ versioning:
   update_method: "github_release"
   github_repo: "xlxyvergil/MaaFgo"
   branch: "main"
+  installable: false
+  default_install_folder: "MaaFgo"
+  strip_top_dir: "auto"
+  install_notes: "与 MaaFgo 共用工具目录，请先通过 MaaFgo 适配器安装本体"
 
 # 7. 运行环境关联进程与特征词 (均采用小写以匹配扫描器 cmdline)
 runtime:

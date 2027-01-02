@@ -294,6 +294,11 @@ class TestExecutionModeAndCliHelpParsing(unittest.TestCase):
 
 
 class TestBattleEditorAdapterAndCleanup(unittest.TestCase):
+    def setUp(self):
+        from tests.adapter_fixtures import use_sample_adapters_in_registry
+
+        self.enterContext(use_sample_adapters_in_registry())
+
     def test_legacy_web_ui_start_cmd_ignored_and_removed(self):
         legacy = ToolConfig(name="LegacyTool", web_ui_start_cmd="old.cmd")
         self.assertFalse(hasattr(legacy, "web_ui_start_cmd"))

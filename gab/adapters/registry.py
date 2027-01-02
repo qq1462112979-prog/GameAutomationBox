@@ -14,6 +14,7 @@ GameAutomationBox (GAB) - 统一适配器注册与解析中心 (Adapter Registry
 """
 
 import glob
+import json
 import os
 import re
 import threading
@@ -36,6 +37,8 @@ from gab.adapters.schema import SAFE_ADAPTER_ID_RE as _SAFE_ADAPTER_ID_RE
 
 SPECS_DIR = get_resource_root() / "gab" / "adapters" / "specs"
 USER_SPECS_DIR = get_app_base_dir() / "data" / "adapters"
+CATALOG_SPECS_DIR = USER_SPECS_DIR / "catalog"
+CATALOG_MANIFEST_FILENAME = "manifest.json"
 TEMPLATE_FILENAME = "template_adapter.yml"
 _SAFE_ADAPTER_FILE_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 
@@ -48,18 +51,35 @@ def _adapter_file_slug(adapter_id: str) -> str:
 
 
 class AdapterRegistry:
-    """统一脚本适配器注册表与生命周期管理器（支持内置 specs + data/adapters 用户覆盖层）"""
+    """统一脚本适配器注册表与生命周期管理器（三层加载：内置 specs < 目录订阅 data/adapters/catalog < 本地覆写 data/adapters）"""
 
-    def __init__(self, specs_dir: Optional[Path] = None, user_specs_dir: Optional[Path] = None):
+    def __init__(
+        self,
+        specs_dir: Optional[Path] = None,
+        user_specs_dir: Optional[Path] = None,
+        catalog_specs_dir: Optional[Path] = None,
+    ):
         self._lock = threading.RLock()
         self.specs_dir = specs_dir or SPECS_DIR
         self.user_specs_dir: Optional[Path] = (
             user_specs_dir if user_specs_dir is not None else (USER_SPECS_DIR if specs_dir is None else None)
         )
+        if catalog_specs_dir is not None:
+            self.catalog_specs_dir: Optional[Path] = catalog_specs_dir
+        elif self.user_specs_dir is not None:
+            self.catalog_specs_dir = self.user_specs_dir / "catalog"
+        else:
+            self.catalog_specs_dir = None
+
         self.specs_dir.mkdir(parents=True, exist_ok=True)
         if self.user_specs_dir is not None:
             self.user_specs_dir.mkdir(parents=True, exist_ok=True)
+        if self.catalog_specs_dir is not None:
+            self.catalog_specs_dir.mkdir(parents=True, exist_ok=True)
         self._adapters: Dict[str, BaseAdapter] = {}
+        self._builtin_ids: Set[str] = {"generic"}
+        self._catalog_adapters: Dict[str, BaseAdapter] = {}
+        self._local_ids: Set[str] = set()
         self.reload()
 
     @property
@@ -73,19 +93,39 @@ class AdapterRegistry:
             and self.user_specs_dir.resolve() != self.specs_dir.resolve()
         )
 
+    def _read_catalog_manifest(self) -> Dict[str, Dict[str, Any]]:
+        if self.catalog_specs_dir is None:
+            return {}
+        manifest_path = self.catalog_specs_dir / CATALOG_MANIFEST_FILENAME
+        if not manifest_path.is_file():
+            return {}
+        try:
+            data = json.loads(manifest_path.read_text(encoding="utf-8"))
+            items = data.get("adapters") if isinstance(data, dict) else None
+            if isinstance(items, dict):
+                return {str(k): v for k, v in items.items() if isinstance(v, dict)}
+        except Exception:
+            pass
+        return {}
+
     def _load_specs_from_dir(
         self,
         target_dir: Path,
         new_adapters: Dict[str, BaseAdapter],
         *,
-        is_builtin_source: bool,
+        layer: str,
         builtin_ids: Set[str],
+        catalog_ids: Set[str],
+        local_ids: Set[str],
+        catalog_adapters: Dict[str, BaseAdapter],
+        catalog_manifest: Optional[Dict[str, Dict[str, Any]]] = None,
     ) -> None:
         if not target_dir.exists():
             return
         pattern_files = sorted(
             glob.glob(str(target_dir / "*.yml")) + glob.glob(str(target_dir / "*.yaml"))
         )
+        manifest = catalog_manifest or {}
         for fpath in pattern_files:
             if os.path.basename(fpath).lower() == TEMPLATE_FILENAME:
                 continue
@@ -104,28 +144,53 @@ class AdapterRegistry:
                     raw_yaml=content,
                     file_path=fpath,
                 )
-                if is_builtin_source:
+                if layer == "builtin":
                     builtin_ids.add(aid)
+                    adapter.source_layer = "builtin"
                     adapter.is_builtin = True
                     adapter.is_user_override = False
                     adapter.is_deletable = False
                     adapter.delete_action = "none"
+                elif layer == "catalog":
+                    catalog_ids.add(aid)
+                    meta = manifest.get(aid) or {}
+                    adapter.source_layer = "catalog"
+                    adapter.catalog_version = str(meta.get("version") or spec.version)
+                    adapter.catalog_sha256 = str(meta.get("sha256") or "")
+                    has_builtin_base = aid in builtin_ids
+                    adapter.is_builtin = has_builtin_base
+                    adapter.is_user_override = False
+                    adapter.is_deletable = True
+                    adapter.delete_action = "reset" if has_builtin_base else "delete"
+                    catalog_adapters[aid] = adapter
                 else:
-                    is_override = aid in builtin_ids
-                    adapter.is_builtin = is_override
+                    local_ids.add(aid)
+                    adapter.source_layer = "local"
+                    has_builtin_base = aid in builtin_ids
+                    has_catalog_base = aid in catalog_ids
+                    is_override = has_builtin_base or has_catalog_base
+                    adapter.is_builtin = has_builtin_base
                     adapter.is_user_override = is_override
                     adapter.is_deletable = True
                     adapter.delete_action = "reset" if is_override else "delete"
+                    if has_catalog_base and aid in catalog_adapters:
+                        adapter.catalog_version = catalog_adapters[aid].catalog_version
+                        adapter.catalog_sha256 = catalog_adapters[aid].catalog_sha256
                 new_adapters[aid] = adapter
             except Exception as e:
                 print(f"[AdapterRegistry] 加载适配器失败 {fpath}: {e}")
 
     def reload(self):
-        """先加载内置 specs/*.yml，再加载 data/adapters/*.yml 覆盖层（原子替换）"""
+        """按三层优先级原子加载：Layer 0 内置 specs < Layer 1 目录订阅 catalog < Layer 2 本地覆写 user_specs"""
         with self._lock:
             new_adapters: Dict[str, BaseAdapter] = {}
             builtin_ids: Set[str] = {"generic"}
+            catalog_ids: Set[str] = set()
+            local_ids: Set[str] = set()
+            catalog_adapters: Dict[str, BaseAdapter] = {}
+
             generic = GenericScriptAdapter()
+            generic.source_layer = "builtin"
             generic.is_builtin = True
             generic.is_user_override = False
             generic.is_deletable = False
@@ -136,25 +201,73 @@ class AdapterRegistry:
                 self._load_specs_from_dir(
                     self.specs_dir,
                     new_adapters,
-                    is_builtin_source=True,
+                    layer="builtin",
                     builtin_ids=builtin_ids,
+                    catalog_ids=catalog_ids,
+                    local_ids=local_ids,
+                    catalog_adapters=catalog_adapters,
                 )
+                if self.catalog_specs_dir is not None:
+                    self._load_specs_from_dir(
+                        self.catalog_specs_dir,
+                        new_adapters,
+                        layer="catalog",
+                        builtin_ids=builtin_ids,
+                        catalog_ids=catalog_ids,
+                        local_ids=local_ids,
+                        catalog_adapters=catalog_adapters,
+                        catalog_manifest=self._read_catalog_manifest(),
+                    )
                 assert self.user_specs_dir is not None
                 self._load_specs_from_dir(
                     self.user_specs_dir,
                     new_adapters,
-                    is_builtin_source=False,
+                    layer="local",
                     builtin_ids=builtin_ids,
+                    catalog_ids=catalog_ids,
+                    local_ids=local_ids,
+                    catalog_adapters=catalog_adapters,
                 )
             else:
+                if self.catalog_specs_dir is not None:
+                    self._load_specs_from_dir(
+                        self.catalog_specs_dir,
+                        new_adapters,
+                        layer="catalog",
+                        builtin_ids=builtin_ids,
+                        catalog_ids=catalog_ids,
+                        local_ids=local_ids,
+                        catalog_adapters=catalog_adapters,
+                        catalog_manifest=self._read_catalog_manifest(),
+                    )
                 self._load_specs_from_dir(
                     self.specs_dir,
                     new_adapters,
-                    is_builtin_source=False,
+                    layer="local",
                     builtin_ids=builtin_ids,
+                    catalog_ids=catalog_ids,
+                    local_ids=local_ids,
+                    catalog_adapters=catalog_adapters,
                 )
 
             self._adapters = new_adapters
+            self._builtin_ids = builtin_ids
+            self._catalog_adapters = catalog_adapters
+            self._local_ids = local_ids
+
+    def get_layer_state(self, adapter_id: str) -> Dict[str, Any]:
+        """返回指定适配器在三层中的安装与覆盖状态（供在线目录服务计算状态徽标）"""
+        aid = (adapter_id or "").strip()
+        with self._lock:
+            catalog_ad = self._catalog_adapters.get(aid)
+            return {
+                "has_builtin": aid in self._builtin_ids,
+                "has_catalog": catalog_ad is not None,
+                "catalog_version": catalog_ad.catalog_version if catalog_ad else "",
+                "catalog_sha256": catalog_ad.catalog_sha256 if catalog_ad else "",
+                "has_local_override": aid in self._local_ids,
+                "active_layer": self._adapters[aid].source_layer if aid in self._adapters else "",
+            }
 
     def list_adapters(self) -> List[Dict[str, Any]]:
         """返回全部已注册适配器摘要（内置 generic 排在首位）"""
@@ -288,7 +401,7 @@ class AdapterRegistry:
         )
 
     def delete_adapter(self, adapter_id: str) -> Dict[str, Any]:
-        """删除自定义 YAML 适配器或移除内置适配器的用户覆盖层"""
+        """删除自定义/目录 YAML 适配器，或移除用户覆写层以回退到下层（目录/内置）默认"""
         if adapter_id == "generic":
             return {"success": False, "error": "内置通用基准适配器不可删除"}
         with self._lock:
@@ -299,18 +412,32 @@ class AdapterRegistry:
                 return {"success": False, "error": f"内置适配器 [{adapter_id}] 受保护，不可删除"}
             if not ad.file_path or not os.path.exists(ad.file_path):
                 return {"success": False, "error": f"未找到可删除的适配器文件: {adapter_id}"}
-            if self._has_separate_user_dir:
-                assert self.user_specs_dir is not None
-                if Path(ad.file_path).resolve().parent != self.user_specs_dir.resolve():
-                    return {"success": False, "error": f"内置适配器 [{adapter_id}] 受保护，不可删除"}
 
+            resolved_parent = Path(ad.file_path).resolve().parent
+            allowed_parents: List[Path] = []
+            if self._has_separate_user_dir and self.user_specs_dir is not None:
+                allowed_parents.append(self.user_specs_dir.resolve())
+            elif not self._has_separate_user_dir:
+                allowed_parents.append(self.specs_dir.resolve())
+            if self.catalog_specs_dir is not None:
+                allowed_parents.append(self.catalog_specs_dir.resolve())
+
+            if resolved_parent not in allowed_parents:
+                return {"success": False, "error": f"内置适配器 [{adapter_id}] 受保护，不可删除"}
+
+            deleting_catalog_file = (
+                self.catalog_specs_dir is not None
+                and resolved_parent == self.catalog_specs_dir.resolve()
+            )
             action = ad.delete_action if ad.delete_action in ("delete", "reset") else "delete"
             try:
                 os.remove(ad.file_path)
+                if deleting_catalog_file and self.catalog_specs_dir is not None:
+                    self._remove_catalog_manifest_entry(adapter_id)
                 self.reload()
                 restored_detail = self.get_adapter_detail(adapter_id) if action == "reset" else None
                 message = (
-                    f"已移除适配器 [{adapter_id}] 的自定义覆盖并恢复内置默认"
+                    f"已移除适配器 [{adapter_id}] 的自定义覆盖并恢复下层默认"
                     if action == "reset"
                     else f"已删除适配器 [{adapter_id}]"
                 )
@@ -322,6 +449,20 @@ class AdapterRegistry:
                 }
             except Exception as e:
                 return {"success": False, "error": str(e)}
+
+    def _remove_catalog_manifest_entry(self, adapter_id: str) -> None:
+        if self.catalog_specs_dir is None:
+            return
+        manifest_path = self.catalog_specs_dir / CATALOG_MANIFEST_FILENAME
+        if not manifest_path.is_file():
+            return
+        try:
+            data = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("adapters"), dict):
+                data["adapters"].pop(adapter_id, None)
+                write_text_atomic(manifest_path, json.dumps(data, ensure_ascii=False, indent=2))
+        except Exception:
+            pass
 
     def test_adapter_against_directory(
         self,

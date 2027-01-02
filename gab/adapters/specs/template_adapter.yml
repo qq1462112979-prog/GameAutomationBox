@@ -8,8 +8,11 @@
 adapter_id: "example_script"                  # 唯一英文标识 (不可为 generic)
 name: "示例脚本适配器"                         # 下拉框与适配器中心显示名称
 version: "1.0.0"                              # 适配器版本号
+min_gab_version: "1.2.0"                      # 可选：要求的最低 GAB 版本号
 author: "User"                                # 维护者
 description: "标准脚本适配器模板：按需声明特征文件、CLI参数、外部日志与版本探测规则。"
+tags:                                         # 可选：游戏或工具分类标签（供在线目录筛选）
+  - "ExampleGame"
 
 # 1. 目录识别与入口绑定 (Detection)
 detection:
@@ -89,6 +92,12 @@ versioning:
   update_method: "github_release"             # github_release / git_pull / builtin
   github_repo: ""
   branch: "main"
+  installable: false                          # 是否允许在 GAB 内从上游 Release 直接拉取 .zip 便携包安装
+  default_install_folder: ""                  # 默认在 tools/ 下创建的便携目录名（留空取适配器名）
+  asset_include_patterns: []                  # 选填：按优先级匹配的 .zip 资产 glob 白名单（如 ["*win*x86_64*.zip"]）
+  asset_exclude_patterns: []                  # 选填：需要排除的资产 glob 规则（如 ["*arm64*", "*debug*"]）
+  strip_top_dir: "auto"                       # auto | always | never（自动剥离压缩包单一顶层目录）
+  install_notes: ""                           # 选填：安装前/后展示给用户的引导说明
 
 # 6. 运行环境关联进程 (Runtime)
 runtime:

@@ -261,14 +261,17 @@ class TestAdapterBuiltinOverrideAndDeleteContract(unittest.TestCase):
         self.assertEqual(r_list.status_code, 200)
         by_id = {item["adapter_id"]: item for item in r_list.json()["adapters"]}
 
-        for aid in ("generic", "maafgo", "maafgo_battle_editor", "zzzauto"):
-            self.assertIn(aid, by_id)
-            self.assertTrue(by_id[aid]["is_builtin"], f"{aid} should be is_builtin=True")
-            if not by_id[aid]["is_user_override"]:
-                self.assertFalse(by_id[aid]["is_deletable"], f"unoverridden {aid} should not be deletable")
-                self.assertEqual(by_id[aid]["delete_action"], "none")
+        self.assertIn("generic", by_id)
+        self.assertTrue(by_id["generic"]["is_builtin"])
+        self.assertFalse(by_id["generic"]["is_deletable"])
+        self.assertEqual(by_id["generic"]["delete_action"], "none")
+        self.assertEqual(by_id["generic"]["source_layer"], "builtin")
 
-        r_detail = client.get("/api/adapters/maafgo")
+        # 主仓不再硬编码捆绑第三方游戏适配器（已迁出至独立仓库 GameAutomationBox-Adapters）
+        for migrated in ("maafgo", "maafgo_battle_editor", "maagf2", "zzzauto"):
+            self.assertFalse((adapter_registry.specs_dir / f"{migrated}.yml").exists())
+
+        r_detail = client.get("/api/adapters/generic")
         self.assertEqual(r_detail.status_code, 200)
         detail = r_detail.json()["adapter"]
         self.assertTrue(detail["is_builtin"])

@@ -59,19 +59,26 @@ class TestUpdaterAndAdapterSpecs(unittest.TestCase):
             self.assertEqual((dst / "config" / "new_default.json").read_text(encoding="utf-8"), '{"added": true}')
 
     def test_all_builtin_yaml_adapters_load_and_validate(self):
-        adapter_registry.reload()
-        adapters = adapter_registry.list_adapters()
-        ids = {item["adapter_id"] for item in adapters}
-        self.assertIn("generic", ids)
-        self.assertIn("maafgo", ids)
-        self.assertIn("maafgo_battle_editor", ids)
-        self.assertIn("zzzauto", ids)
+        from tests.adapter_fixtures import use_sample_adapters_in_registry
 
-        summary_map = {item["adapter_id"]: item for item in adapters}
-        self.assertEqual(summary_map["maafgo"]["takeover_mode"], "webui")
-        self.assertEqual(summary_map["maafgo_battle_editor"]["takeover_mode"], "webui")
-        self.assertEqual(summary_map["zzzauto"]["takeover_mode"], "native_window")
-        self.assertEqual(summary_map["generic"]["takeover_mode"], "auto")
+        adapter_registry.reload()
+        builtin_ids = {item["adapter_id"] for item in adapter_registry.list_adapters() if item.get("is_builtin")}
+        self.assertEqual(builtin_ids, {"generic"})
+
+        with use_sample_adapters_in_registry():
+            adapters = adapter_registry.list_adapters()
+            ids = {item["adapter_id"] for item in adapters}
+            self.assertIn("generic", ids)
+            self.assertIn("maafgo", ids)
+            self.assertIn("maafgo_battle_editor", ids)
+            self.assertIn("maagf2", ids)
+            self.assertIn("zzzauto", ids)
+
+            summary_map = {item["adapter_id"]: item for item in adapters}
+            self.assertEqual(summary_map["maafgo"]["takeover_mode"], "webui")
+            self.assertEqual(summary_map["maafgo_battle_editor"]["takeover_mode"], "webui")
+            self.assertEqual(summary_map["zzzauto"]["takeover_mode"], "native_window")
+            self.assertEqual(summary_map["generic"]["takeover_mode"], "auto")
 
     def test_probe_version_prefers_git_tag_and_parses_toml_py_files(self):
         import subprocess
@@ -503,23 +510,25 @@ class TestUpdaterAndAdapterSpecs(unittest.TestCase):
 
     def test_adapter_cli_options_preserve_label_and_deduplicate_same_alias(self):
         from gab.adapters.registry import adapter_registry
+        from tests.adapter_fixtures import use_sample_adapters_in_registry
 
-        zzz = adapter_registry.get_adapter_exact("zzzauto")
-        self.assertIsNotNone(zzz)
-        assert zzz is not None
+        with use_sample_adapters_in_registry():
+            zzz = adapter_registry.get_adapter_exact("zzzauto")
+            self.assertIsNotNone(zzz)
+            assert zzz is not None
 
-        summary = zzz.get_summary()
-        self.assertTrue(summary.get("cli_presets"))
-        cli_options = summary.get("cli_options") or []
-        by_flag = {opt["flag"]: opt for opt in cli_options}
-        self.assertIn("-o", by_flag)
-        self.assertEqual(by_flag["-o"].get("label"), "运行一条龙")
-        self.assertTrue(by_flag["-o"].get("default"))
-        self.assertIn("--hibernate", by_flag)
-        self.assertEqual(by_flag["--hibernate"].get("display"), "--hibernate")
-        self.assertEqual(by_flag["--hibernate"].get("label"), "完成后休眠")
+            summary = zzz.get_summary()
+            self.assertTrue(summary.get("cli_presets"))
+            cli_options = summary.get("cli_options") or []
+            by_flag = {opt["flag"]: opt for opt in cli_options}
+            self.assertIn("-o", by_flag)
+            self.assertEqual(by_flag["-o"].get("label"), "运行一条龙")
+            self.assertTrue(by_flag["-o"].get("default"))
+            self.assertIn("--hibernate", by_flag)
+            self.assertEqual(by_flag["--hibernate"].get("display"), "--hibernate")
+            self.assertEqual(by_flag["--hibernate"].get("label"), "完成后休眠")
 
-        inspected = zzz.inspect_cli_options(run_probe=False)
-        inspected_by_flag = {opt["flag"]: opt for opt in inspected["options"]}
-        self.assertEqual(inspected_by_flag["--hibernate"]["display"], "--hibernate")
-        self.assertEqual(inspected_by_flag["--hibernate"]["label"], "完成后休眠")
+            inspected = zzz.inspect_cli_options(run_probe=False)
+            inspected_by_flag = {opt["flag"]: opt for opt in inspected["options"]}
+            self.assertEqual(inspected_by_flag["--hibernate"]["display"], "--hibernate")
+            self.assertEqual(inspected_by_flag["--hibernate"]["label"], "完成后休眠")

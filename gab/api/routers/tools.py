@@ -24,6 +24,7 @@ from gab.services.tool_discovery import (
     inspect_local_tool_candidate,
     scan_local_tools_directory,
 )
+from gab.services.tool_installer import tool_installer_service
 from gab.services.tool_manager import tool_manager
 from gab.services.updater import updater_service
 
@@ -69,6 +70,65 @@ class OpenLocalToolsDirResponse(BaseModel):
 class ToolSaveResponse(BaseModel):
     success: bool
     tool: Dict[str, Any]
+
+
+class ToolInstallStartRequest(BaseModel):
+    adapter_id: str
+    game_id: str = ""
+    tool_name: str = ""
+    install_mode: str = "portable"  # portable | custom
+    folder_name: str = ""
+    custom_dir: str = ""
+    asset_name: str = ""
+    create_default_process: bool = True
+
+
+@router.get("/api/tools/install/preview")
+def preview_upstream_tool_install(adapter_id: str, refresh: bool = False):
+    """按需预览适配器对应的上游最新 Release 及推荐 Windows .zip 资产"""
+    res = tool_installer_service.preview_install(adapter_id, force_refresh=refresh)
+    if not res.get("success"):
+        raise HTTPException(status_code=400, detail=res.get("error", "获取上游 Release 预览失败"))
+    return res
+
+
+@router.get("/api/tools/install-tasks")
+def list_active_tool_install_tasks():
+    """列出当前活跃的上游工具安装任务快照"""
+    return {"success": True, "tasks": tool_installer_service.list_active_install_tasks()}
+
+
+@router.post("/api/tools/install", dependencies=[Depends(require_local_request)])
+def start_upstream_tool_install(req: ToolInstallStartRequest):
+    """从上游 GitHub Release 拉取 .zip 资产并事务化安装至 tools/ 或自定义路径"""
+    res = tool_installer_service.start_install(
+        adapter_id=req.adapter_id,
+        game_id=req.game_id,
+        tool_name=req.tool_name,
+        install_mode=req.install_mode,
+        folder_name=req.folder_name,
+        custom_dir=req.custom_dir,
+        asset_name=req.asset_name,
+        create_default_process=req.create_default_process,
+    )
+    if not res.get("success"):
+        raise HTTPException(status_code=400, detail=res.get("error", "启动工具安装失败"))
+    return res
+
+
+@router.get("/api/tools/install/{install_id}")
+def get_upstream_tool_install_status(install_id: str):
+    """查询指定上游工具安装任务的实时进度"""
+    return tool_installer_service.get_install_status(install_id)
+
+
+@router.post("/api/tools/install/{install_id}/cancel", dependencies=[Depends(require_local_request)])
+def cancel_upstream_tool_install(install_id: str):
+    """中止指定上游工具安装任务并清理临时文件"""
+    res = tool_installer_service.cancel_install(install_id)
+    if not res.get("success"):
+        raise HTTPException(status_code=400, detail=res.get("error", "取消安装失败"))
+    return res
 
 
 @router.get("/api/tools/local-discovery")

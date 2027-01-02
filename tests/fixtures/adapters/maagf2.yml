@@ -18,6 +18,10 @@
 adapter_id: "maagf2"
 name: "MaaGF2Exilium"
 version: "1.0.0"
+min_gab_version: "1.2.0"
+tags:
+  - "少女前线2"
+  - "MAA"
 author: "GAB"
 description: "适配 DarkLingYun/MaaGF2Exilium（少女前线2：追放自动化助手 / MXU）：支持 --autostart 自动运行、内置 WebUI 端口守护与实例任务序列识别。"
 
@@ -183,6 +187,18 @@ versioning:
   update_method: "github_release"
   github_repo: "DarkLingYun/MaaGF2Exilium"
   branch: "main"
+  installable: true
+  default_install_folder: "MaaGF2Exilium"
+  asset_include_patterns:
+    - "*win*x86_64*.zip"
+    - "*win*x64*.zip"
+    - "*.zip"
+  asset_exclude_patterns:
+    - "*arm64*"
+    - "*debug*"
+    - "*source*"
+  strip_top_dir: "auto"
+  install_notes: "首次安装完成后请先启动原版 GUI 配置游戏路径与设备"
 
 # 7. 运行环境关联进程与特征词 (均采用小写以匹配扫描器 cmdline)
 runtime:

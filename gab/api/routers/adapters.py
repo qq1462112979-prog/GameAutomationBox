@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from gab.adapters.registry import adapter_registry
+from gab.services.adapter_catalog import adapter_catalog_service
 from gab.services.remote_access import require_local_request
 
 router = APIRouter()
@@ -48,6 +49,15 @@ class AdapterSummaryResponse(BaseModel):
     is_user_override: bool
     is_deletable: bool
     delete_action: str
+    source_layer: str = "builtin"
+    catalog_version: str = ""
+    min_gab_version: str = ""
+    tags: List[str] = Field(default_factory=list)
+    github_repo: str = ""
+    update_method: str = "github_release"
+    installable: bool = False
+    default_install_folder: str = ""
+    install_notes: str = ""
     cli_options: List[Dict[str, Any]] = Field(default_factory=list)
     cli_presets: List[Dict[str, Any]] = Field(default_factory=list)
 
@@ -99,6 +109,39 @@ class AdapterTestResponse(BaseModel):
 @router.get("/api/adapters", response_model=AdapterListResponse)
 def list_registered_adapters():
     return {"success": True, "adapters": adapter_registry.list_adapters()}
+
+
+@router.get("/api/adapters/catalog")
+def list_online_adapter_catalog(refresh: bool = False):
+    """获取在线适配器目录并合并本地安装/覆写状态（静态索引 + ETag 缓存，零 API 限流）"""
+    try:
+        return adapter_catalog_service.list_catalog_adapters(force_refresh=refresh)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"获取在线适配器目录失败: {exc}")
+
+
+@router.post(
+    "/api/adapters/catalog/{adapter_id}/install",
+    dependencies=[Depends(require_local_request)],
+)
+def install_online_adapter(adapter_id: str, refresh: bool = False):
+    """从在线目录下载、校验并安装/升级适配器至 data/adapters/catalog/"""
+    res = adapter_catalog_service.install_catalog_adapter(adapter_id, force_refresh=refresh)
+    if not res.get("success"):
+        raise HTTPException(status_code=400, detail=res.get("error", "安装在线适配器失败"))
+    return res
+
+
+@router.delete(
+    "/api/adapters/catalog/{adapter_id}",
+    dependencies=[Depends(require_local_request)],
+)
+def uninstall_online_adapter(adapter_id: str):
+    """卸载已订阅的在线目录适配器"""
+    res = adapter_catalog_service.uninstall_catalog_adapter(adapter_id)
+    if not res.get("success"):
+        raise HTTPException(status_code=400, detail=res.get("error", "卸载在线适配器失败"))
+    return res
 
 
 @router.post(

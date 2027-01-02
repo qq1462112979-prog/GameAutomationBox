@@ -244,8 +244,9 @@ class TestPhase1ProcessAndAdapterHardening(unittest.TestCase):
         from gab.api.server import app
         from gab.core.config import config_manager
         from gab.services.runner import runner_service
+        from tests.adapter_fixtures import use_sample_adapters_in_registry
 
-        adapter_registry.reload()
+        self.enterContext(use_sample_adapters_in_registry())
         zzz = adapter_registry.get_adapter("zzzauto")
         self.assertIn("onedragon", zzz.get_process_hints())
         self.assertNotIn("ZenlessZoneZero.exe", zzz.get_associated_processes())
@@ -378,6 +379,11 @@ class TestProcessMonitorAdbCache(unittest.TestCase):
 
 
 class TestProcessMonitorClassification(unittest.TestCase):
+    def setUp(self):
+        from tests.adapter_fixtures import use_sample_adapters_in_registry
+
+        self.enterContext(use_sample_adapters_in_registry())
+
     def test_emulator_and_game_names_not_overwritten_by_tool_or_adapter(self):
         from gab.core.models import ToolEntry
         from gab.services import process_monitor as pm_mod

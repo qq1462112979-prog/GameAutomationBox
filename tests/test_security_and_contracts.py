@@ -685,10 +685,13 @@ class TestLegacyContractGovernance(unittest.TestCase):
 
         self.assertTrue(is_valid_adapter_id("zzz_auto-1"))
         self.assertFalse(is_valid_adapter_id("../bad"))
-        zzz = adapter_registry.get_adapter("zzzauto")
-        self.assertIsNotNone(zzz)
-        seqs = {s.key: s.label_map for s in zzz.spec.config_schema.task_sequences}
-        self.assertIn("one_dragon_group", seqs)
-        self.assertIn("one_dragon_app_legacy", seqs)
-        self.assertEqual(seqs["one_dragon_group"], seqs["one_dragon_app_legacy"])
-        self.assertGreaterEqual(len(seqs["one_dragon_group"]), 20)
+        from tests.adapter_fixtures import use_sample_adapters_in_registry
+
+        with use_sample_adapters_in_registry():
+            zzz = adapter_registry.get_adapter("zzzauto")
+            self.assertIsNotNone(zzz)
+            seqs = {s.key: s.label_map for s in zzz.spec.config_schema.task_sequences}
+            self.assertIn("one_dragon_group", seqs)
+            self.assertIn("one_dragon_app_legacy", seqs)
+            self.assertEqual(seqs["one_dragon_group"], seqs["one_dragon_app_legacy"])
+            self.assertGreaterEqual(len(seqs["one_dragon_group"]), 20)

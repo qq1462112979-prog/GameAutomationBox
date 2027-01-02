@@ -16,6 +16,10 @@
 adapter_id: "maafgo"
 name: "MaaFgo"
 version: "1.2.0"
+min_gab_version: "1.2.0"
+tags:
+  - "FGO"
+  - "MAA"
 author: "GAB"
 description: "适配 MaaFgo / MXU 主程序：支持 --autostart 自动运行、内置 WebUI 12701 端口防漂移守护与真实日志完成态识别。"
 
@@ -180,6 +184,18 @@ versioning:
   update_method: "github_release"
   github_repo: "xlxyvergil/MaaFgo"
   branch: "main"
+  installable: true
+  default_install_folder: "MaaFgo"
+  asset_include_patterns:
+    - "*win*x86_64*.zip"
+    - "*win*x64*.zip"
+    - "*.zip"
+  asset_exclude_patterns:
+    - "*arm64*"
+    - "*debug*"
+    - "*source*"
+  strip_top_dir: "auto"
+  install_notes: "首次安装完成后请先启动原版 GUI 绑定模拟器与实例配置"
 
 # 7. 运行环境关联进程与特征词 (均采用小写以匹配扫描器 cmdline)
 runtime:

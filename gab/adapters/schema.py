@@ -128,6 +128,28 @@ class AdapterVersionSpec(BaseModel):
     update_method: str = "github_release"  # github_release / git_pull / builtin
     github_repo: str = ""
     branch: str = "main"
+    # 上游 Release 资产筛选与首次安装契约（同时服务首次安装与日常更新，仅支持 .zip）
+    installable: bool = Field(default=False, description="是否允许在 GAB 内从上游 Release 直接拉取 .zip 安装")
+    default_install_folder: str = Field(default="", description="默认在 tools/ 下创建的便携安装目录名")
+    asset_include_patterns: List[str] = Field(
+        default_factory=list,
+        description="按优先级匹配的 .zip 资产 glob 白名单（如 ['*win*x86_64*.zip']）",
+    )
+    asset_exclude_patterns: List[str] = Field(
+        default_factory=list,
+        description="需要排除的资产 glob 规则（如 ['*arm64*', '*debug*']）",
+    )
+    strip_top_dir: str = Field(
+        default="auto",
+        description="解压时顶层单一目录剥离策略: auto | always | never",
+    )
+    install_notes: str = Field(default="", description="安装前/安装后向用户展示的引导说明")
+
+    @field_validator("strip_top_dir", mode="before")
+    @classmethod
+    def _normalize_strip_top_dir(cls, v: Any) -> str:
+        norm = str(v or "auto").strip().lower()
+        return norm if norm in ("auto", "always", "never") else "auto"
 
 
 class AdapterRuntimeSpec(BaseModel):
@@ -182,6 +204,8 @@ class AdapterSpec(BaseModel):
         return cleaned
     author: str = "GAB"
     description: str = ""
+    min_gab_version: str = Field(default="", description="该适配器要求 GAB 主程序的最低版本号（留空表示不限制）")
+    tags: List[str] = Field(default_factory=list, description="游戏或工具分类标签，用于在线目录筛选")
     detection: AdapterDetectionSpec = Field(default_factory=AdapterDetectionSpec)
     cli_parameters: AdapterCliSpec = Field(default_factory=AdapterCliSpec)
     observation: AdapterObservationSpec = Field(default_factory=AdapterObservationSpec)

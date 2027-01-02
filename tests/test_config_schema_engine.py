@@ -39,11 +39,16 @@ from gab.core.models import (
 )
 from gab.services.config_snapshot import ConfigSnapshotService
 from gab.services.runner import runner_service
+from tests.adapter_fixtures import use_sample_adapters_in_registry
 
 
 class TestConfigEngineAndSchemas(unittest.TestCase):
     def setUp(self):
-        adapter_registry.reload()
+        self._adapter_ctx = use_sample_adapters_in_registry()
+        self._adapter_ctx.__enter__()
+
+    def tearDown(self):
+        self._adapter_ctx.__exit__(None, None, None)
 
     def test_resolve_safe_tool_path_blocks_traversal(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -277,7 +282,11 @@ class TestConfigEngineAndSchemas(unittest.TestCase):
 
 class TestConfigSnapshotAndRunnerIntegration(unittest.TestCase):
     def setUp(self):
-        adapter_registry.reload()
+        self._adapter_ctx = use_sample_adapters_in_registry()
+        self._adapter_ctx.__enter__()
+
+    def tearDown(self):
+        self._adapter_ctx.__exit__(None, None, None)
 
     def test_snapshot_temporary_override_and_crash_recovery(self):
         ad = adapter_registry.get_adapter("zzzauto")
@@ -386,7 +395,11 @@ class TestConfigSnapshotAndRunnerIntegration(unittest.TestCase):
 
 class TestConfigSchemaApiEndpoints(unittest.TestCase):
     def setUp(self):
-        adapter_registry.reload()
+        self._adapter_ctx = use_sample_adapters_in_registry()
+        self._adapter_ctx.__enter__()
+
+    def tearDown(self):
+        self._adapter_ctx.__exit__(None, None, None)
 
     def test_config_schema_and_snapshot_api_roundtrip(self):
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as snap_dir:

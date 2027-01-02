@@ -4,15 +4,55 @@ GitHub Releases / Commits 抓取、资产匹配与语义化版本比对客户端
 为 UpdaterService 提供无状态的网络请求（API 优先 + 网页端/Atom 回退）与版本号判定逻辑。
 """
 
+import fnmatch
+import hashlib
 import os
 import re
 import threading
+import time
 import urllib.parse
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import requests
 
 from gab.core.config import config_manager
+
+_RELEASE_CACHE_TTL_SEC = 300.0
+_RELEASE_CACHE_LOCK = threading.Lock()
+_RELEASE_CACHE: Dict[str, Dict[str, Any]] = {}
+_API_RATE_LIMIT_RESET_AT: float = 0.0
+_API_RATE_LIMIT_TOKEN_FP: str = ""
+
+
+def clear_github_release_cache() -> None:
+    """清空内存中的 GitHub Release 缓存与限流冷却状态（供测试与强制刷新使用）"""
+    global _API_RATE_LIMIT_RESET_AT, _API_RATE_LIMIT_TOKEN_FP
+    with _RELEASE_CACHE_LOCK:
+        _RELEASE_CACHE.clear()
+        _API_RATE_LIMIT_RESET_AT = 0.0
+        _API_RATE_LIMIT_TOKEN_FP = ""
+
+
+def _token_fingerprint(token: str) -> str:
+    cleaned = (token or "").strip()
+    if not cleaned:
+        return "anon"
+    return hashlib.sha256(cleaned.encode("utf-8")).hexdigest()[:12]
+
+
+def get_github_rate_limit_status() -> Dict[str, Any]:
+    """返回当前 GitHub API 限流熔断冷却状态"""
+    now = time.time()
+    cur_fp = _token_fingerprint(resolve_github_auth_token())
+    with _RELEASE_CACHE_LOCK:
+        active = _API_RATE_LIMIT_RESET_AT > now and _API_RATE_LIMIT_TOKEN_FP == cur_fp
+        remaining = max(0, int(_API_RATE_LIMIT_RESET_AT - now)) if active else 0
+        reset_at = _API_RATE_LIMIT_RESET_AT if active else 0.0
+    return {
+        "limited": active,
+        "reset_at": reset_at,
+        "remaining_seconds": remaining,
+    }
 
 
 class DownloadCancelledError(RuntimeError):
@@ -35,50 +75,106 @@ def get_network_config() -> Dict[str, Any]:
     }
 
 
-def select_best_windows_asset(assets: List[Dict[str, Any]], tool_name: str = "") -> Optional[Dict[str, Any]]:
-    """从 Release 资源列表中智能匹配最适合 Windows 系统的压缩包资产"""
-    if not assets:
-        return None
+_NON_WINDOWS_ASSET_KEYWORDS = (
+    ".apk", "android", "arm64", "armv7", "aarch64",
+    "linux", "macos", "darwin", ".deb", ".rpm", ".dmg", ".pkg", ".appimage",
+)
+_NON_ZIP_ARCHIVE_EXTENSIONS = (
+    ".7z", ".exe", ".msi", ".tar.gz", ".tgz", ".tar.xz", ".rar",
+)
 
-    exclude_kw = [
-        ".apk", "android", "arm64", "armv7", "aarch64",
-        "linux", "macos", "darwin", ".deb", ".rpm", ".dmg", ".pkg", ".appimage",
-    ]
 
-    candidates = []
-    for a in assets:
-        name = (a.get("name") or "").lower()
-        if any(ex in name for ex in exclude_kw):
+def _matches_any_glob(name_lower: str, patterns: Sequence[str]) -> int:
+    """若文件名命中任一 glob 规则，返回其最小索引（优先级最高）；否则返回 -1"""
+    for idx, raw_pat in enumerate(patterns):
+        pat = (raw_pat or "").strip().lower()
+        if not pat:
             continue
-        if name.endswith(".zip"):
-            candidates.append(a)
+        if fnmatch.fnmatchcase(name_lower, pat):
+            return idx
+    return -1
 
-    if not candidates:
-        return None
 
-    clean_tool = re.sub(r"[^a-zA-Z0-9]", "", tool_name.lower())
+def classify_windows_release_assets(
+    assets: List[Dict[str, Any]],
+    tool_name: str = "",
+    include_patterns: Optional[Sequence[str]] = None,
+    exclude_patterns: Optional[Sequence[str]] = None,
+) -> Dict[str, Any]:
+    """
+    从 Release 资产列表中按适配器声明规则 + Windows 启发式规则分类资产：
+    - zip_assets: 全部可用的 Windows .zip 资产（按适配器 include_patterns 优先级与启发式分数降序排列）
+    - non_zip_assets: Windows 平台下的非 .zip 资产（如 .7z / .exe / .msi），仅供前端提示跳转 Release 页
+    - recommended: 排名第一的最佳 .zip 资产（无 .zip 时为 None）
+    """
+    if not assets:
+        return {"recommended": None, "zip_assets": [], "non_zip_assets": []}
 
-    def score_asset(asset: Dict[str, Any]) -> int:
+    inc = [p.strip() for p in (include_patterns or []) if p and p.strip()]
+    exc = [p.strip() for p in (exclude_patterns or []) if p and p.strip()]
+    clean_tool = re.sub(r"[^a-zA-Z0-9]", "", (tool_name or "").lower())
+
+    zip_scored: List[Tuple[int, int, int, Dict[str, Any]]] = []
+    non_zip_assets: List[Dict[str, Any]] = []
+
+    def _heuristic_score(name_lower: str) -> int:
         score = 0
-        name = (asset.get("name") or "").lower()
-        clean_name = re.sub(r"[^a-zA-Z0-9]", "", name)
-
-        if "win" in name or "windows" in name:
+        clean_name = re.sub(r"[^a-zA-Z0-9]", "", name_lower)
+        if "win" in name_lower or "windows" in name_lower:
             score += 50
-        if "x86_64" in name or "x64" in name:
+        if "x86_64" in name_lower or "x64" in name_lower:
             score += 30
-        if name.endswith(".zip"):
+        if name_lower.endswith(".zip"):
             score += 20
-        elif name.endswith(".7z"):
-            score += 10
         if clean_tool and clean_tool in clean_name:
             score += 40
-        if "debug" in name or "symbols" in name:
+        if "debug" in name_lower or "symbols" in name_lower:
             score -= 100
         return score
 
-    candidates.sort(key=score_asset, reverse=True)
-    return candidates[0]
+    for idx, asset in enumerate(assets):
+        name = str(asset.get("name") or "").strip()
+        if not name:
+            continue
+        name_lower = name.lower()
+        if any(ex in name_lower for ex in _NON_WINDOWS_ASSET_KEYWORDS):
+            continue
+        if exc and _matches_any_glob(name_lower, exc) >= 0:
+            continue
+
+        if name_lower.endswith(".zip"):
+            inc_rank = _matches_any_glob(name_lower, inc) if inc else -1
+            # 若声明了 include_patterns，则命中的资产排在未命中资产之前，同组内按声明顺序再按启发式分数
+            priority_bucket = 1 if inc_rank >= 0 else 0
+            pattern_order = -inc_rank if inc_rank >= 0 else -10_000
+            zip_scored.append((priority_bucket, pattern_order, _heuristic_score(name_lower), asset))
+        elif any(name_lower.endswith(ext) for ext in _NON_ZIP_ARCHIVE_EXTENSIONS):
+            if "debug" not in name_lower and "symbols" not in name_lower and not name_lower.endswith(".sha256"):
+                non_zip_assets.append(asset)
+
+    zip_scored.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+    zip_assets = [item[3] for item in zip_scored]
+    return {
+        "recommended": zip_assets[0] if zip_assets else None,
+        "zip_assets": zip_assets,
+        "non_zip_assets": non_zip_assets,
+    }
+
+
+def select_best_windows_asset(
+    assets: List[Dict[str, Any]],
+    tool_name: str = "",
+    include_patterns: Optional[Sequence[str]] = None,
+    exclude_patterns: Optional[Sequence[str]] = None,
+) -> Optional[Dict[str, Any]]:
+    """从 Release 资源列表中智能匹配最适合 Windows 系统的 .zip 压缩包资产"""
+    classified = classify_windows_release_assets(
+        assets,
+        tool_name=tool_name,
+        include_patterns=include_patterns,
+        exclude_patterns=exclude_patterns,
+    )
+    return classified["recommended"]
 
 
 def split_git_describe_version(ver: str) -> Tuple[str, int, str]:
@@ -201,7 +297,14 @@ def github_get(
 
 
 def resolve_github_auth_token() -> str:
-    """读取环境变量中的可选 GitHub 访问令牌"""
+    """读取全局设置或环境变量中的可选 GitHub 访问令牌（设置项优先）"""
+    try:
+        settings = getattr(config_manager.config, "settings", None)
+        cfg_token = str(getattr(settings, "github_token", "") or "").strip()
+        if cfg_token:
+            return cfg_token
+    except Exception:
+        pass
     for env_key in ("GAB_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"):
         val = os.environ.get(env_key, "").strip()
         if val:
@@ -209,47 +312,137 @@ def resolve_github_auth_token() -> str:
     return ""
 
 
-def _build_github_api_headers() -> Dict[str, str]:
+def _build_github_api_headers(etag: str = "") -> Dict[str, str]:
     headers = {"Accept": "application/vnd.github.v3+json", "User-Agent": "GameAutomationBox/1.0"}
     token = resolve_github_auth_token()
     if token:
         headers["Authorization"] = f"Bearer {token}"
+    if etag:
+        headers["If-None-Match"] = etag
     return headers
 
 
-def fetch_latest_github_release(repo: str, net_cfg: Dict[str, Any]) -> Dict[str, Any]:
-    """获取 GitHub 仓库最新 Release 信息与资产列表（API 优先，受限自动回退网页）"""
+def _record_rate_limit_if_needed(resp: requests.Response, token_fp: str) -> bool:
+    """检测响应是否为 GitHub API 速率限制；若是则记录冷却截止时间并返回 True"""
+    global _API_RATE_LIMIT_RESET_AT, _API_RATE_LIMIT_TOKEN_FP
+    if resp.status_code not in (403, 429):
+        return False
+    headers = getattr(resp, "headers", None) or {}
+    remaining = str(headers.get("X-RateLimit-Remaining") or headers.get("x-ratelimit-remaining") or "").strip()
+    body_text = ""
+    try:
+        body_text = (getattr(resp, "text", "") or "").lower()
+    except Exception:
+        body_text = ""
+    is_rate_limited = resp.status_code == 429 or remaining == "0" or "rate limit" in body_text
+    if not is_rate_limited:
+        return False
+
+    now = time.time()
+    reset_at = now + 600.0
+    raw_reset = str(headers.get("X-RateLimit-Reset") or headers.get("x-ratelimit-reset") or "").strip()
+    if raw_reset:
+        try:
+            parsed_reset = float(raw_reset)
+            if parsed_reset > now:
+                reset_at = min(parsed_reset + 2.0, now + 3600.0)
+        except ValueError:
+            pass
+    with _RELEASE_CACHE_LOCK:
+        _API_RATE_LIMIT_RESET_AT = reset_at
+        _API_RATE_LIMIT_TOKEN_FP = token_fp
+    return True
+
+
+def fetch_latest_github_release(
+    repo: str,
+    net_cfg: Dict[str, Any],
+    *,
+    force_refresh: bool = False,
+) -> Dict[str, Any]:
+    """
+    获取 GitHub 仓库最新 Release 信息与资产列表：
+    1. 优先命中短时本地缓存（300s TTL）或 ETag 304 条件请求（不消耗 API 配额）；
+    2. 命中 403/429 API 限流时自动进入冷却期，直接走网页 302 + expanded_assets 回退；
+    3. 支持可选 GitHub Token 提额。
+    """
+    global _API_RATE_LIMIT_RESET_AT, _API_RATE_LIMIT_TOKEN_FP
+    clean_repo = (repo or "").strip().strip("/")
+    cache_key = clean_repo.lower()
+    now = time.time()
+    token_fp = _token_fingerprint(resolve_github_auth_token())
+
+    cached_entry: Optional[Dict[str, Any]] = None
+    api_in_cooldown = False
+    with _RELEASE_CACHE_LOCK:
+        cached_entry = _RELEASE_CACHE.get(cache_key)
+        if (
+            not force_refresh
+            and cached_entry is not None
+            and (now - float(cached_entry.get("fetched_at", 0.0))) < _RELEASE_CACHE_TTL_SEC
+        ):
+            payload = dict(cached_entry["payload"])
+            payload["cached"] = True
+            return payload
+        if _API_RATE_LIMIT_RESET_AT > now and _API_RATE_LIMIT_TOKEN_FP == token_fp:
+            api_in_cooldown = True
+
     proxies = net_cfg.get("proxies") or {}
-    api_headers = _build_github_api_headers()
+    cached_etag = str(cached_entry.get("etag") or "") if (cached_entry and not force_refresh) else ""
+    api_headers = _build_github_api_headers(etag=cached_etag)
     web_headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) GameAutomationBox/1.0"}
 
-    api_url = f"https://api.github.com/repos/{repo}/releases/latest"
+    api_url = f"https://api.github.com/repos/{clean_repo}/releases/latest"
     api_error = ""
     api_status_code = 0
-    try:
-        resp = github_get(api_url, api_headers, proxies, timeout=8)
-        api_status_code = resp.status_code
-        if resp.status_code == 200:
-            data = resp.json()
-            tag_name = data.get("tag_name") or data.get("name") or ""
-            if tag_name:
-                return {
-                    "found": True,
-                    "no_releases": False,
-                    "source": "api",
-                    "tag_name": tag_name,
-                    "release_url": data.get("html_url", f"https://github.com/{repo}/releases/tag/{tag_name}"),
-                    "release_notes": (data.get("body") or "")[:600],
-                    "published_at": data.get("published_at") or "",
-                    "assets": data.get("assets", []),
-                    "error": "",
-                }
-        else:
-            api_error = f"GitHub API HTTP {resp.status_code}"
-    except Exception as e:
-        api_error = str(e)
+    if api_in_cooldown:
+        api_error = "GitHub API 处于限流冷却期，已自动跳过并切换网页回退"
+    else:
+        try:
+            resp = github_get(api_url, api_headers, proxies, timeout=8)
+            api_status_code = resp.status_code
+            if resp.status_code == 304 and cached_entry is not None:
+                with _RELEASE_CACHE_LOCK:
+                    cached_entry["fetched_at"] = time.time()
+                    payload = dict(cached_entry["payload"])
+                payload["cached"] = True
+                return payload
+            if resp.status_code == 200:
+                data = resp.json()
+                tag_name = data.get("tag_name") or data.get("name") or ""
+                if tag_name:
+                    result = {
+                        "found": True,
+                        "no_releases": False,
+                        "source": "api",
+                        "cached": False,
+                        "tag_name": tag_name,
+                        "release_url": data.get("html_url", f"https://github.com/{clean_repo}/releases/tag/{tag_name}"),
+                        "release_notes": (data.get("body") or "")[:600],
+                        "published_at": data.get("published_at") or "",
+                        "assets": data.get("assets", []),
+                        "error": "",
+                    }
+                    resp_headers = getattr(resp, "headers", None) or {}
+                    etag_val = str(resp_headers.get("ETag") or resp_headers.get("etag") or "").strip()
+                    with _RELEASE_CACHE_LOCK:
+                        _RELEASE_CACHE[cache_key] = {
+                            "fetched_at": time.time(),
+                            "etag": etag_val,
+                            "payload": dict(result),
+                        }
+                        if _API_RATE_LIMIT_TOKEN_FP == token_fp:
+                            _API_RATE_LIMIT_RESET_AT = 0.0
+                    return result
+            else:
+                if _record_rate_limit_if_needed(resp, token_fp):
+                    api_error = f"GitHub API 触发速率限制 (HTTP {resp.status_code})，已自动切换网页回退"
+                else:
+                    api_error = f"GitHub API HTTP {resp.status_code}"
+        except Exception as e:
+            api_error = str(e)
 
-    web_latest_url = f"https://github.com/{repo}/releases/latest"
+    web_latest_url = f"https://github.com/{clean_repo}/releases/latest"
     try:
         w_resp = github_get(web_latest_url, web_headers, proxies, timeout=10, allow_redirects=False)
         tag_name = ""
@@ -269,7 +462,7 @@ def fetch_latest_github_release(repo: str, net_cfg: Dict[str, Any]) -> Dict[str,
                 }
             return {"found": False, "no_releases": True, "error": ""}
         elif w_resp.status_code == 200:
-            m = re.search(rf"/{re.escape(repo)}/releases/tag/([^\x22\s<>?#]+)", w_resp.text)
+            m = re.search(rf"/{re.escape(clean_repo)}/releases/tag/([^\x22\s<>?#]+)", w_resp.text)
             if m:
                 tag_name = urllib.parse.unquote(m.group(1).strip("/"))
             else:
@@ -284,7 +477,7 @@ def fetch_latest_github_release(repo: str, net_cfg: Dict[str, Any]) -> Dict[str,
 
         assets: List[Dict[str, Any]] = []
         encoded_tag = urllib.parse.quote(tag_name, safe="")
-        assets_url = f"https://github.com/{repo}/releases/expanded_assets/{encoded_tag}"
+        assets_url = f"https://github.com/{clean_repo}/releases/expanded_assets/{encoded_tag}"
         try:
             a_resp = github_get(assets_url, web_headers, proxies, timeout=10)
             if a_resp.status_code == 200:
@@ -304,17 +497,25 @@ def fetch_latest_github_release(repo: str, net_cfg: Dict[str, Any]) -> Dict[str,
         except Exception:
             pass
 
-        return {
+        result = {
             "found": True,
             "no_releases": False,
             "source": "web",
+            "cached": False,
             "tag_name": tag_name,
-            "release_url": f"https://github.com/{repo}/releases/tag/{tag_name}",
+            "release_url": f"https://github.com/{clean_repo}/releases/tag/{tag_name}",
             "release_notes": "",
             "published_at": "",
             "assets": assets,
             "error": "",
         }
+        with _RELEASE_CACHE_LOCK:
+            _RELEASE_CACHE[cache_key] = {
+                "fetched_at": time.time(),
+                "etag": cached_etag,
+                "payload": dict(result),
+            }
+        return result
     except Exception as e:
         err_detail = f"{api_error}; 网页回退失败: {e}" if api_error else str(e)
         return {"found": False, "no_releases": False, "error": err_detail}

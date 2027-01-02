@@ -26,6 +26,7 @@ from gab.services.remote_access import (
 from gab.services.runner import runner_service
 from gab.services.scheduler import scheduler_service
 from gab.services.self_updater import self_updater_service
+from gab.services.tool_installer import tool_installer_service
 from gab.services.tool_manager import is_under_local_tools_dir
 from gab.services.tray_service import tray_service
 from gab.services.updater import updater_service
@@ -74,6 +75,11 @@ def _sanitized_config_dump() -> Dict[str, Any]:
         "allow_mobile_app_cors": rc.allow_mobile_app_cors,
         "cors_allowed_origins": list(rc.cors_allowed_origins or []),
     }
+    raw_settings = cfg_data.get("settings")
+    if isinstance(raw_settings, dict):
+        has_token = bool((getattr(config_manager.config.settings, "github_token", "") or "").strip())
+        raw_settings["github_token"] = ""
+        raw_settings["has_github_token"] = has_token
     return cfg_data
 
 
@@ -135,6 +141,7 @@ def get_full_state():
         "logs": runner_service.global_logs[-200:],
         "tray_status": tray_service.get_status(),
         "tool_updates": updater_service.list_active_update_tasks(),
+        "tool_installs": tool_installer_service.list_active_install_tasks(),
     }
 
 
@@ -148,6 +155,7 @@ def poll_realtime_events():
         "schedule_states": scheduler_service.get_schedule_states(),
         "shutdown_remaining_seconds": scheduler_service.get_shutdown_remaining_seconds(),
         "tool_updates": updater_service.list_active_update_tasks(),
+        "tool_installs": tool_installer_service.list_active_install_tasks(),
     }
 
 
@@ -237,6 +245,16 @@ def save_global_settings(settings: GlobalPresetSettings):
     prev = config_manager.config.settings
     prev_silent = getattr(prev, "silent_schedule_wakeup", True)
     prev_autostart = getattr(prev, "auto_start_on_boot", False)
+    prev_token = (getattr(prev, "github_token", "") or "").strip()
+
+    incoming_token = (getattr(settings, "github_token", "") or "").strip()
+    if getattr(settings, "clear_github_token", False):
+        resolved_token = ""
+    elif incoming_token:
+        resolved_token = incoming_token
+    else:
+        resolved_token = prev_token
+    settings = settings.model_copy(update={"github_token": resolved_token, "clear_github_token": False})
 
     config_manager.update_settings(settings)
 
@@ -255,9 +273,12 @@ def save_global_settings(settings: GlobalPresetSettings):
         schedules_resynced = True
 
     tray_service.request_refresh(immediate=True)
+    sanitized_settings = settings.model_dump()
+    sanitized_settings["github_token"] = ""
+    sanitized_settings["has_github_token"] = bool(resolved_token)
     return {
         "success": True,
-        "settings": settings.model_dump(),
+        "settings": sanitized_settings,
         "autostart_sync": autostart_sync,
         "schedules_resynced": schedules_resynced,
     }
