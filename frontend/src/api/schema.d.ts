@@ -38,6 +38,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/adapters/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Online Adapter Catalog
+         * @description 获取在线适配器目录并合并本地安装/覆写状态（静态索引 + ETag 缓存，零 API 限流）
+         */
+        get: operations["list_online_adapter_catalog_api_adapters_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/adapters/catalog/{adapter_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Uninstall Online Adapter
+         * @description 卸载已订阅的在线目录适配器
+         */
+        delete: operations["uninstall_online_adapter_api_adapters_catalog__adapter_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/adapters/catalog/{adapter_id}/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install Online Adapter
+         * @description 从在线目录下载、校验并安装/升级适配器至 data/adapters/catalog/
+         */
+        post: operations["install_online_adapter_api_adapters_catalog__adapter_id__install_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/adapters/draft": {
         parameters: {
             query?: never;
@@ -1616,6 +1676,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tools/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Upstream Tool Install
+         * @description 从上游 GitHub Release 拉取 .zip 资产并事务化安装至 tools/ 或自定义路径
+         */
+        post: operations["start_upstream_tool_install_api_tools_install_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tools/install-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Active Tool Install Tasks
+         * @description 列出当前活跃的上游工具安装任务快照
+         */
+        get: operations["list_active_tool_install_tasks_api_tools_install_tasks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tools/install/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Upstream Tool Install
+         * @description 按需预览适配器对应的上游最新 Release 及推荐 Windows .zip 资产
+         */
+        get: operations["preview_upstream_tool_install_api_tools_install_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tools/install/{install_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Upstream Tool Install Status
+         * @description 查询指定上游工具安装任务的实时进度
+         */
+        get: operations["get_upstream_tool_install_status_api_tools_install__install_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tools/install/{install_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Upstream Tool Install
+         * @description 中止指定上游工具安装任务并清理临时文件
+         */
+        post: operations["cancel_upstream_tool_install_api_tools_install__install_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tools/local-discovery": {
         parameters: {
             query?: never;
@@ -2193,6 +2353,11 @@ export interface components {
             adapter_id: string;
             /** Author */
             author: string;
+            /**
+             * Catalog Version
+             * @default
+             */
+            catalog_version: string;
             /** Cli Options */
             cli_options?: {
                 [key: string]: unknown;
@@ -2201,32 +2366,69 @@ export interface components {
             cli_presets?: {
                 [key: string]: unknown;
             }[];
+            /**
+             * Default Install Folder
+             * @default
+             */
+            default_install_folder: string;
             /** Delete Action */
             delete_action: string;
             /** Description */
             description: string;
             /** Execution Mode */
             execution_mode: string;
+            /**
+             * Github Repo
+             * @default
+             */
+            github_repo: string;
             /** Has Cli Flags */
             has_cli_flags: boolean;
             /** Has Config Files */
             has_config_files: boolean;
             /** Has Task Sequence */
             has_task_sequence: boolean;
+            /**
+             * Install Notes
+             * @default
+             */
+            install_notes: string;
+            /**
+             * Installable
+             * @default false
+             */
+            installable: boolean;
             /** Is Builtin */
             is_builtin: boolean;
             /** Is Deletable */
             is_deletable: boolean;
             /** Is User Override */
             is_user_override: boolean;
+            /**
+             * Min Gab Version
+             * @default
+             */
+            min_gab_version: string;
             /** Name */
             name: string;
+            /**
+             * Source Layer
+             * @default builtin
+             */
+            source_layer: string;
             /** Supports Help Probe */
             supports_help_probe: boolean;
             /** Supports Schema Edit */
             supports_schema_edit: boolean;
+            /** Tags */
+            tags?: string[];
             /** Takeover Mode */
             takeover_mode: string;
+            /**
+             * Update Method
+             * @default github_release
+             */
+            update_method: string;
             /** Version */
             version: string;
             /** Web Enabled */
@@ -2535,6 +2737,12 @@ export interface components {
          */
         GlobalPresetSettings: {
             /**
+             * Adapter Catalog Url
+             * @description 自定义适配器在线目录索引 index.json URL，留空则使用官方默认仓库
+             * @default
+             */
+            adapter_catalog_url: string;
+            /**
              * Auto Clear Logs On Run
              * @default false
              */
@@ -2561,6 +2769,12 @@ export interface components {
              */
             check_updates_on_startup: boolean;
             /**
+             * Clear Github Token
+             * @description 仅用于显式清空已保存的 github_token，不落盘
+             * @default false
+             */
+            clear_github_token: boolean;
+            /**
              * Close To Tray Behavior
              * @description 点击窗口关闭按钮时的默认行为: minimize_to_tray | ask | exit
              * @default minimize_to_tray
@@ -2582,6 +2796,12 @@ export interface components {
              * @default https://ghfast.top/
              */
             github_proxy_prefix: string;
+            /**
+             * Github Token
+             * @description 可选只读 GitHub 访问令牌（提升公开 API 限额至 5000 次/小时，接口返回时脱敏）
+             * @default
+             */
+            github_token: string;
             /**
              * Http Proxy
              * @description 自定义 HTTP/SOCKS5 代理地址，例如 http://127.0.0.1:7890，留空则自动跟随系统环境代理
@@ -3693,6 +3913,46 @@ export interface components {
              */
             web_ui_url: string;
         };
+        /** ToolInstallStartRequest */
+        ToolInstallStartRequest: {
+            /** Adapter Id */
+            adapter_id: string;
+            /**
+             * Asset Name
+             * @default
+             */
+            asset_name: string;
+            /**
+             * Create Default Process
+             * @default true
+             */
+            create_default_process: boolean;
+            /**
+             * Custom Dir
+             * @default
+             */
+            custom_dir: string;
+            /**
+             * Folder Name
+             * @default
+             */
+            folder_name: string;
+            /**
+             * Game Id
+             * @default
+             */
+            game_id: string;
+            /**
+             * Install Mode
+             * @default portable
+             */
+            install_mode: string;
+            /**
+             * Tool Name
+             * @default
+             */
+            tool_name: string;
+        };
         /** ToolSaveResponse */
         ToolSaveResponse: {
             /** Success */
@@ -4050,6 +4310,101 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdapterListResponse"];
+                };
+            };
+        };
+    };
+    list_online_adapter_catalog_api_adapters_catalog_get: {
+        parameters: {
+            query?: {
+                refresh?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    uninstall_online_adapter_api_adapters_catalog__adapter_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                adapter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    install_online_adapter_api_adapters_catalog__adapter_id__install_post: {
+        parameters: {
+            query?: {
+                refresh?: boolean;
+            };
+            header?: never;
+            path: {
+                adapter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -6874,6 +7229,153 @@ export interface operations {
                 "application/json": components["schemas"]["InspectCliRequest"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_upstream_tool_install_api_tools_install_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ToolInstallStartRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_active_tool_install_tasks_api_tools_install_tasks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    preview_upstream_tool_install_api_tools_install_preview_get: {
+        parameters: {
+            query: {
+                adapter_id: string;
+                refresh?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_upstream_tool_install_status_api_tools_install__install_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                install_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_upstream_tool_install_api_tools_install__install_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                install_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

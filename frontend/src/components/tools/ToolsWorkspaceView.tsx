@@ -9,6 +9,7 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  CloudDownload,
   FolderOpen,
   Play,
   Plus,
@@ -70,6 +71,7 @@ import { GabButton, GabTabs, PageHeader, type GabTabItem } from "../ui/index.js"
 import { GameModal } from "./GameModal.js";
 import { ProcessDetailView } from "./ProcessDetailView.js";
 import { ToolDiscoveryModal } from "./ToolDiscoveryModal.js";
+import { ToolInstallModal } from "./ToolInstallModal.js";
 import {
   ToolGroupCard,
   type ProcessHeroOriginRect,
@@ -194,6 +196,7 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
   const [inlineEditOpen, setInlineEditOpen] = useState(false);
   const [editingGame, setEditingGame] = useState<GameEntry | null>(null);
   const [discoveryOpen, setDiscoveryOpen] = useState(false);
+  const [installModalOpen, setInstallModalOpen] = useState(false);
   const [toolSettingsTarget, setToolSettingsTarget] =
     useState<ToolSettingsTarget | null>(null);
   const [heroOriginRect, setHeroOriginRect] =
@@ -912,6 +915,16 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
               size="md"
               variant="ghost"
               iconOnly
+              onClick={() => setInstallModalOpen(true)}
+              title="从已加载适配器的上游 GitHub Release 拉取安装工具"
+              aria-label="从上游安装工具"
+            >
+              <CloudDownload className="h-4 w-4" aria-hidden="true" />
+            </GabButton>
+            <GabButton
+              size="md"
+              variant="ghost"
+              iconOnly
               onClick={() => setDiscoveryOpen(true)}
               title={
                 unmanagedCount > 0
@@ -1378,6 +1391,20 @@ export function ToolsWorkspaceView(props?: ToolsWorkspaceViewProps) {
           void configStore.refreshLocalDiscovery({ force: true });
         }}
         onClose={() => setDiscoveryOpen(false)}
+      />
+
+      <ToolInstallModal
+        open={installModalOpen}
+        games={games}
+        initialGameId={
+          resolvedTabId && resolvedTabId !== UNCATEGORIZED_TAB_ID
+            ? resolvedTabId
+            : ""
+        }
+        onInstalled={(installedGameId) => {
+          switchTab(installedGameId || UNCATEGORIZED_TAB_ID);
+        }}
+        onClose={() => setInstallModalOpen(false)}
       />
 
       <ToolSettingsModal

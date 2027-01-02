@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   FolderOpen,
+  KeyRound,
   Loader2,
   TriangleAlert,
 } from "lucide-react";
@@ -34,7 +35,9 @@ import {
 } from "../ui/FormPrimitives.js";
 import { GabButton, OpticalInput } from "../ui/index.js";
 
-type NormalizedSettings = Required<GlobalPresetSettings>;
+type NormalizedSettings = Required<
+  Omit<GlobalPresetSettings, "github_token" | "has_github_token" | "clear_github_token">
+>;
 type UiDensityChoice = "comfortable" | "compact";
 
 export type PreferenceSectionKey = "tray" | "execution" | "paths";
@@ -60,6 +63,7 @@ const DEFAULT_SETTINGS: NormalizedSettings = {
   auto_minimize_on_run: true,
   github_proxy_prefix: "https://ghfast.top/",
   http_proxy: "",
+  adapter_catalog_url: "",
   close_to_tray_behavior: "minimize_to_tray",
   start_minimized_to_tray: false,
   silent_schedule_wakeup: true,
@@ -157,6 +161,10 @@ function normalizeSettings(
       DEFAULT_SETTINGS.github_proxy_prefix
     ),
     http_proxy: toText(source.http_proxy, DEFAULT_SETTINGS.http_proxy),
+    adapter_catalog_url: toText(
+      source.adapter_catalog_url,
+      DEFAULT_SETTINGS.adapter_catalog_url
+    ),
     close_to_tray_behavior: normalizeCloseBehavior(
       source.close_to_tray_behavior
     ),
@@ -225,6 +233,9 @@ export function PreferencesSection({
     String(normalizedServer.max_log_lines)
   );
   const [pickingDir, setPickingDir] = useState(false);
+  const [tokenInput, setTokenInput] = useState("");
+  const [savingToken, setSavingToken] = useState(false);
+  const hasGithubToken = Boolean(serverSettings?.has_github_token);
   const [autostartWarning, setAutostartWarning] = useState<string | null>(null);
   const [lastEditedSection, setLastEditedSection] =
     useState<PreferenceSectionKey>("tray");
@@ -249,7 +260,13 @@ export function PreferencesSection({
         throw new Error(res?.error || "后端未确认保存结果");
       }
       const persisted = normalizeSettings(res.settings ?? payload);
-      setSettings(persisted);
+      setSettings({
+        ...persisted,
+        has_github_token:
+          typeof res.settings?.has_github_token === "boolean"
+            ? res.settings.has_github_token
+            : Boolean(serverSettings?.has_github_token),
+      });
       logStore.setMaxLogLines(persisted.max_log_lines);
       updateOpticalSync({
         uiDensity: persisted.ui_density,
@@ -727,6 +744,151 @@ export function PreferencesSection({
                 }
                 className="font-mono text-xs"
               />
+            </Field>
+
+            <Field
+              label="适配器目录源"
+              htmlFor={`${baseId}-catalog-url`}
+              layout="inline"
+              labelClassName="sm:w-28 whitespace-nowrap"
+              className="md:col-span-2"
+            >
+              <OpticalInput
+                id={`${baseId}-catalog-url`}
+                type="text"
+                surface="z2"
+                value={draft.adapter_catalog_url}
+                spellCheck={false}
+                placeholder="留空使用官方默认（GameAutomationBox-Adapters）"
+                onChange={(event) =>
+                  patchSectionDraft("paths", {
+                    adapter_catalog_url: event.target.value,
+                  })
+                }
+                className="font-mono text-xs"
+              />
+            </Field>
+
+            <Field
+              label="GitHub 令牌"
+              htmlFor={`${baseId}-github-token`}
+              layout="inline"
+              labelClassName="sm:w-28 whitespace-nowrap"
+              className="md:col-span-2"
+            >
+              <div className="space-y-1.5">
+                <div className="flex min-w-0 items-center gap-2">
+                  <OpticalInput
+                    id={`${baseId}-github-token`}
+                    type="password"
+                    surface="z2"
+                    value={tokenInput}
+                    spellCheck={false}
+                    autoComplete="off"
+                    placeholder={
+                      hasGithubToken
+                        ? "已配置只读令牌（输入新令牌可覆盖）"
+                        : "可选：填写只读 PAT 提升公开 API 限额至 5000 次/小时"
+                    }
+                    onChange={(event) => setTokenInput(event.target.value)}
+                    wrapperClassName="min-w-0 flex-1"
+                    className="font-mono text-xs"
+                  />
+                  <GabButton
+                    size="md"
+                    variant="secondary"
+                    disabled={savingToken || !tokenInput.trim()}
+                    onClick={() => {
+                      const trimmed = tokenInput.trim();
+                      if (!trimmed) return;
+                      setSavingToken(true);
+                      void saveGlobalSettings({
+                        ...draftRef.current,
+                        github_token: trimmed,
+                      })
+                        .then((res) => {
+                          if (!res?.success) {
+                            throw new Error(res?.error || "保存 GitHub 令牌失败");
+                          }
+                          const persisted = normalizeSettings(
+                            res.settings ?? draftRef.current
+                          );
+                          setSettings({
+                            ...persisted,
+                            has_github_token: Boolean(res.settings?.has_github_token ?? true),
+                          });
+                          setTokenInput("");
+                          toast.push({
+                            tone: "success",
+                            title: "已保存 GitHub 访问令牌",
+                            description: "令牌仅保存在本机配置中，接口返回时已自动脱敏。",
+                          });
+                        })
+                        .catch((err: unknown) => {
+                          toast.push({
+                            tone: "error",
+                            title: "保存令牌失败",
+                            description: describeError(err, "无法保存 GitHub 令牌"),
+                          });
+                        })
+                        .finally(() => setSavingToken(false));
+                    }}
+                  >
+                    {savingToken ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    保存
+                  </GabButton>
+                  {hasGithubToken ? (
+                    <GabButton
+                      size="md"
+                      variant="ghost"
+                      disabled={savingToken}
+                      onClick={() => {
+                        setSavingToken(true);
+                        void saveGlobalSettings({
+                          ...draftRef.current,
+                          clear_github_token: true,
+                        })
+                          .then((res) => {
+                            if (!res?.success) {
+                              throw new Error(res?.error || "清除令牌失败");
+                            }
+                            const persisted = normalizeSettings(
+                              res.settings ?? draftRef.current
+                            );
+                            setSettings({
+                              ...persisted,
+                              has_github_token: false,
+                            });
+                            setTokenInput("");
+                            toast.push({
+                              tone: "info",
+                              title: "已清除 GitHub 访问令牌",
+                            });
+                          })
+                          .catch((err: unknown) => {
+                            toast.push({
+                              tone: "error",
+                              title: "清除令牌失败",
+                              description: describeError(err, "无法清除 GitHub 令牌"),
+                            });
+                          })
+                          .finally(() => setSavingToken(false));
+                      }}
+                    >
+                      清除
+                    </GabButton>
+                  ) : null}
+                </div>
+                <p className="gab-type-desc">
+                  {hasGithubToken
+                    ? "当前已启用本机只读 GitHub 令牌（脱敏保护，不会明文回传前端）。"
+                    : "未配置时也可正常使用：撞到 60 次/小时匿名限流后会自动切换网页回退通道。"}
+                </p>
+              </div>
             </Field>
           </InlinePairGrid>
         </SectionGroup>

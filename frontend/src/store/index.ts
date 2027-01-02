@@ -196,6 +196,20 @@ export {
 } from "./wsBridge.js";
 
 export {
+  applyInstallProgressEvent,
+  cancelToolInstallTask,
+  getToolInstallSnapshot,
+  hydrateActiveInstallTasks,
+  isToolInstallActive,
+  resetToolInstallStore,
+  startToolInstallTask,
+  subscribeToolInstall,
+  toolInstallStore,
+  useToolInstallState,
+  type ToolInstallStoreState,
+} from "./toolInstallStore.js";
+
+export {
   applyRemoteInfoPatch,
   ensureRemoteInfoLoaded,
   getRemoteInfoSnapshot,

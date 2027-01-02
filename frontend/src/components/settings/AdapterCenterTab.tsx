@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import {
   Boxes,
   CheckCircle2,
+  CloudDownload,
   FileCode2,
   FlaskConical,
   FolderOpen,
@@ -39,9 +40,10 @@ import {
   resolveAdapterOrigin,
   type DraftProbeSummary,
 } from "./AdapterContractPreview.js";
+import { AdapterCatalogPanel } from "./AdapterCatalogPanel.js";
 
 type AdapterFilter = "all" | "builtin" | "custom";
-type PaneMode = "detail" | "builder";
+type PaneMode = "detail" | "builder" | "catalog";
 type PickTarget = "draft" | "test";
 
 function originBadgeTone(meta: {
@@ -289,6 +291,12 @@ export function AdapterCenterTab() {
     setMode("builder");
     setTestResult(null);
     setTestError(null);
+  }, [guardUnsavedEdits]);
+
+  const handleOpenCatalog = useCallback(async () => {
+    const ok = await guardUnsavedEdits("浏览在线适配器目录");
+    if (!ok) return;
+    setMode("catalog");
   }, [guardUnsavedEdits]);
 
   const handleCancelBuilder = useCallback(async () => {
@@ -745,15 +753,26 @@ export function AdapterCenterTab() {
               className="w-full"
             />
 
-            <GabButton
-              size="md"
-              variant="secondary"
-              onClick={() => void handleOpenBuilder()}
-              className="w-full"
-            >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              生成新草稿
-            </GabButton>
+            <div className="grid grid-cols-2 gap-2">
+              <GabButton
+                size="md"
+                variant={mode === "catalog" ? "primary" : "secondary"}
+                onClick={() => void handleOpenCatalog()}
+                className="w-full"
+              >
+                <CloudDownload className="h-3.5 w-3.5" aria-hidden="true" />
+                在线目录
+              </GabButton>
+              <GabButton
+                size="md"
+                variant={mode === "builder" ? "primary" : "secondary"}
+                onClick={() => void handleOpenBuilder()}
+                className="w-full"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                生成新草稿
+              </GabButton>
+            </div>
           </div>
 
           {listError ? (
@@ -822,9 +841,15 @@ export function AdapterCenterTab() {
         </SectionGroup>
       </aside>
 
-      {/* Right Pane: Draft Builder or Adapter Detail & YAML Editor */}
+      {/* Right Pane: Online Catalog, Draft Builder, or Adapter Detail & YAML Editor */}
       <section className="gab-panel min-w-0 overflow-hidden">
-        {mode === "builder" ? (
+        {mode === "catalog" ? (
+          <AdapterCatalogPanel
+            onAdaptersChanged={() => {
+              void refreshList();
+            }}
+          />
+        ) : mode === "builder" ? (
           <>
             <SectionGroup
               title="生成新适配器草稿"

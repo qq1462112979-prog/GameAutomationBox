@@ -13,6 +13,7 @@ import type {
   RunHistoryRecord,
   RunningToolSnapshot,
   ScheduleState,
+  ToolInstallTaskSnapshot,
   ToolUpdateProgressResponse,
 } from "../api/types.js";
 import { configStore } from "./configStore.js";
@@ -24,6 +25,7 @@ import {
 import { processMonitorStore } from "./processMonitorStore.js";
 import { remoteInfoStore } from "./remoteInfoStore.js";
 import { runtimeStore } from "./runtimeStore.js";
+import { toolInstallStore } from "./toolInstallStore.js";
 import { toolUpdateStore } from "./toolUpdateStore.js";
 
 export interface WsBridgeOptions {
@@ -217,6 +219,9 @@ export class WsBridge {
         runtimeStore.applyRuntimeSnapshot(payload);
         if (payload.tool_updates) {
           toolUpdateStore.hydrateActiveTasks(payload.tool_updates);
+        }
+        if (payload.tool_installs) {
+          toolInstallStore.hydrateActiveTasks(payload.tool_installs);
         }
         if (Array.isArray(payload.logs)) {
           logStore.replaceLogs(payload.logs);
@@ -506,6 +511,14 @@ export class WsBridge {
         break;
       }
 
+      case "tool_install_progress": {
+        const data = msg.data;
+        if (data && typeof data === "object" && !Array.isArray(data)) {
+          toolInstallStore.applyProgressEvent(data as ToolInstallTaskSnapshot);
+        }
+        break;
+      }
+
       case "config_updated":
       case "state_refresh": {
         this.scheduleStatusRefresh();
@@ -657,6 +670,9 @@ export class WsBridge {
           if (payload && payload.tool_updates) {
             toolUpdateStore.hydrateActiveTasks(payload.tool_updates);
           }
+          if (payload && payload.tool_installs) {
+            toolInstallStore.hydrateActiveTasks(payload.tool_installs);
+          }
           if (payload && Array.isArray(payload.logs)) {
             logStore.replaceLogs(payload.logs);
           }
@@ -692,6 +708,9 @@ export class WsBridge {
             runtimeStore.applyRuntimeSnapshot(payload);
             if (payload.tool_updates) {
               toolUpdateStore.hydrateActiveTasks(payload.tool_updates);
+            }
+            if (payload.tool_installs) {
+              toolInstallStore.hydrateActiveTasks(payload.tool_installs);
             }
           }
         })

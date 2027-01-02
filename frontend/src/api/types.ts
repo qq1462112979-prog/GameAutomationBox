@@ -1159,6 +1159,7 @@ export interface ToolWindowTakeoverResponse {
 }
 
 export type AdapterDeleteAction = "none" | "reset" | "delete";
+export type AdapterSourceLayer = "builtin" | "catalog" | "local";
 
 export interface AdapterSummaryItem {
   adapter_id: string;
@@ -1180,8 +1181,172 @@ export interface AdapterSummaryItem {
   is_user_override?: boolean;
   is_deletable?: boolean;
   delete_action?: AdapterDeleteAction;
+  source_layer?: AdapterSourceLayer;
+  catalog_version?: string;
+  min_gab_version?: string;
+  tags?: string[];
+  github_repo?: string;
+  update_method?: string;
+  installable?: boolean;
+  default_install_folder?: string;
+  install_notes?: string;
   cli_presets?: ToolCliPreset[];
   cli_options?: ToolCliOption[];
+}
+
+export type AdapterCatalogItemStatus =
+  | "not_installed"
+  | "installed"
+  | "update_available"
+  | "overridden_locally"
+  | "incompatible";
+
+export interface AdapterCatalogItem {
+  adapter_id: string;
+  name: string;
+  version: string;
+  author: string;
+  description: string;
+  min_gab_version?: string;
+  compatible: boolean;
+  tags: string[];
+  github_repo: string;
+  update_method: string;
+  installable: boolean;
+  default_install_folder: string;
+  install_notes: string;
+  execution_mode: string;
+  takeover_mode: string;
+  path: string;
+  download_url?: string;
+  sha256: string;
+  status: AdapterCatalogItemStatus;
+  installed_version: string;
+  has_catalog: boolean;
+  has_local_override: boolean;
+  update_available: boolean;
+}
+
+export interface AdapterCatalogResponse {
+  success: boolean;
+  catalog_url: string;
+  catalog_version: number;
+  generated_at?: string;
+  current_gab_version: string;
+  cached: boolean;
+  stale: boolean;
+  fetched_at: number;
+  source_mode: string;
+  warning?: string;
+  adapters: AdapterCatalogItem[];
+}
+
+export interface AdapterCatalogInstallResponse {
+  success: boolean;
+  message?: string;
+  adapter_id?: string;
+  version?: string;
+  sha256?: string;
+  overridden_locally?: boolean;
+  adapter?: AdapterDetailPayload | null;
+  error?: string;
+}
+
+export interface AdapterCatalogUninstallResponse {
+  success: boolean;
+  adapter_id?: string;
+  message?: string;
+  error?: string;
+}
+
+export interface ToolInstallAssetItem {
+  name: string;
+  size: number;
+  size_mb: number;
+  browser_download_url: string;
+  api_url?: string;
+}
+
+export interface ToolInstallPreviewResponse {
+  success: boolean;
+  adapter_id: string;
+  adapter_name: string;
+  github_repo: string;
+  installable_declared: boolean;
+  tag_name: string;
+  release_url: string;
+  published_at?: string;
+  release_notes?: string;
+  source: string;
+  cached: boolean;
+  rate_limit?: {
+    limited: boolean;
+    reset_at: number;
+    remaining_seconds: number;
+  };
+  recommended_asset: ToolInstallAssetItem | null;
+  zip_assets: ToolInstallAssetItem[];
+  non_zip_assets: ToolInstallAssetItem[];
+  has_supported_zip: boolean;
+  unsupported_reason?: string;
+  default_install_folder: string;
+  default_portable_dir: string;
+  strip_top_dir: string;
+  install_notes?: string;
+  error?: string;
+}
+
+export interface ToolInstallTaskSnapshot {
+  install_id: string;
+  adapter_id?: string;
+  adapter_name?: string;
+  tool_name?: string;
+  game_id?: string;
+  github_repo?: string;
+  target_dir?: string;
+  root_dir?: string;
+  status: string;
+  percent: number;
+  downloaded_bytes?: number;
+  total_bytes?: number;
+  speed_str?: string;
+  source_mode?: string;
+  asset_name?: string;
+  tag_name?: string;
+  message: string;
+  cancellable?: boolean;
+  error?: string | null;
+  install_notes?: string;
+  tool?: ToolEntry;
+  process?: ProcessConfig | null;
+  updated_at?: number;
+}
+
+export interface ToolInstallStartRequest {
+  adapter_id: string;
+  game_id?: string;
+  tool_name?: string;
+  install_mode?: "portable" | "custom";
+  folder_name?: string;
+  custom_dir?: string;
+  asset_name?: string;
+  create_default_process?: boolean;
+}
+
+export interface ToolInstallStartResponse {
+  success: boolean;
+  install_id?: string;
+  task?: ToolInstallTaskSnapshot;
+  message?: string;
+  error?: string;
+}
+
+export interface ToolInstallCancelResponse {
+  success: boolean;
+  install_id?: string;
+  status?: string;
+  message?: string;
+  error?: string;
 }
 
 export interface AdaptersListResponse {
@@ -1338,6 +1503,10 @@ export interface GlobalPresetSettings {
   auto_minimize_on_run?: boolean;
   github_proxy_prefix?: string;
   http_proxy?: string;
+  adapter_catalog_url?: string;
+  github_token?: string;
+  has_github_token?: boolean;
+  clear_github_token?: boolean;
   close_to_tray_behavior?: CloseToTrayBehavior;
   start_minimized_to_tray?: boolean;
   silent_schedule_wakeup?: boolean;
@@ -1634,6 +1803,9 @@ export interface AdapterDetailPayload {
   is_user_override?: boolean;
   is_deletable?: boolean;
   delete_action?: AdapterDeleteAction;
+  source_layer?: AdapterSourceLayer;
+  catalog_version?: string;
+  catalog_sha256?: string;
   execution_mode?: string;
   takeover_mode?: string;
   _raw_yaml?: string;
@@ -1715,6 +1887,7 @@ export interface AppStatePayload {
   logs: string[];
   tray_status: TrayStatus;
   tool_updates?: Record<string, ToolUpdateProgressResponse>;
+  tool_installs?: Record<string, ToolInstallTaskSnapshot>;
 }
 
 export interface PollEventsPayload {
@@ -1724,6 +1897,7 @@ export interface PollEventsPayload {
   schedule_states: Record<string, ScheduleState>;
   shutdown_remaining_seconds: number;
   tool_updates?: Record<string, ToolUpdateProgressResponse>;
+  tool_installs?: Record<string, ToolInstallTaskSnapshot>;
 }
 
 export interface WsInitLogsData {

@@ -13,21 +13,27 @@ export type DraftProbeSummary = NonNullable<
 
 export interface AdapterOriginMeta {
   isBuiltin: boolean;
+  isCatalog: boolean;
   isUserOverride: boolean;
   isDeletable: boolean;
   deleteAction: AdapterDeleteAction;
-  badgeLabel: "内置" | "内置 · 已覆写" | "自定义";
+  badgeLabel: "内置" | "内置 · 已覆写" | "目录" | "目录 · 已覆写" | "自定义";
   badgeClass: string;
 }
 
 export function resolveAdapterOrigin(
   item: Pick<
     AdapterSummaryItem | AdapterDetailPayload,
-    "is_builtin" | "is_user_override" | "is_deletable" | "delete_action"
+    | "is_builtin"
+    | "is_user_override"
+    | "is_deletable"
+    | "delete_action"
+    | "source_layer"
   > | null | undefined
 ): AdapterOriginMeta {
   const isBuiltin = Boolean(item?.is_builtin);
   const isUserOverride = Boolean(item?.is_user_override);
+  const isCatalog = item?.source_layer === "catalog";
   const deleteAction: AdapterDeleteAction =
     item?.delete_action === "none" ||
     item?.delete_action === "reset" ||
@@ -46,6 +52,7 @@ export function resolveAdapterOrigin(
   if (isBuiltin && isUserOverride) {
     return {
       isBuiltin,
+      isCatalog,
       isUserOverride,
       isDeletable,
       deleteAction,
@@ -57,6 +64,7 @@ export function resolveAdapterOrigin(
   if (isBuiltin) {
     return {
       isBuiltin,
+      isCatalog,
       isUserOverride,
       isDeletable,
       deleteAction,
@@ -64,8 +72,32 @@ export function resolveAdapterOrigin(
       badgeClass: "bg-surface-2 text-ink-muted",
     };
   }
+  if (isUserOverride && !isBuiltin) {
+    return {
+      isBuiltin,
+      isCatalog: true,
+      isUserOverride,
+      isDeletable,
+      deleteAction,
+      badgeLabel: "目录 · 已覆写",
+      badgeClass:
+        "bg-[var(--gab-status-warning-bg)] text-[var(--gab-status-warning-fg)]",
+    };
+  }
+  if (isCatalog) {
+    return {
+      isBuiltin,
+      isCatalog,
+      isUserOverride,
+      isDeletable,
+      deleteAction,
+      badgeLabel: "目录",
+      badgeClass: "bg-surface-2 text-accent-fg",
+    };
+  }
   return {
     isBuiltin,
+    isCatalog,
     isUserOverride,
     isDeletable,
     deleteAction,

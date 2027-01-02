@@ -145,6 +145,11 @@
             "title": "Author",
             "type": "string"
           },
+          "catalog_version": {
+            "default": "",
+            "title": "Catalog Version",
+            "type": "string"
+          },
           "cli_options": {
             "items": {
               "additionalProperties": true,
@@ -161,6 +166,11 @@
             "title": "Cli Presets",
             "type": "array"
           },
+          "default_install_folder": {
+            "default": "",
+            "title": "Default Install Folder",
+            "type": "string"
+          },
           "delete_action": {
             "title": "Delete Action",
             "type": "string"
@@ -171,6 +181,11 @@
           },
           "execution_mode": {
             "title": "Execution Mode",
+            "type": "string"
+          },
+          "github_repo": {
+            "default": "",
+            "title": "Github Repo",
             "type": "string"
           },
           "has_cli_flags": {
@@ -185,6 +200,16 @@
             "title": "Has Task Sequence",
             "type": "boolean"
           },
+          "install_notes": {
+            "default": "",
+            "title": "Install Notes",
+            "type": "string"
+          },
+          "installable": {
+            "default": false,
+            "title": "Installable",
+            "type": "boolean"
+          },
           "is_builtin": {
             "title": "Is Builtin",
             "type": "boolean"
@@ -197,8 +222,18 @@
             "title": "Is User Override",
             "type": "boolean"
           },
+          "min_gab_version": {
+            "default": "",
+            "title": "Min Gab Version",
+            "type": "string"
+          },
           "name": {
             "title": "Name",
+            "type": "string"
+          },
+          "source_layer": {
+            "default": "builtin",
+            "title": "Source Layer",
             "type": "string"
           },
           "supports_help_probe": {
@@ -209,8 +244,20 @@
             "title": "Supports Schema Edit",
             "type": "boolean"
           },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
           "takeover_mode": {
             "title": "Takeover Mode",
+            "type": "string"
+          },
+          "update_method": {
+            "default": "github_release",
+            "title": "Update Method",
             "type": "string"
           },
           "version": {
@@ -802,6 +849,12 @@
       "GlobalPresetSettings": {
         "description": "全局基本预设与界面自定义设置",
         "properties": {
+          "adapter_catalog_url": {
+            "default": "",
+            "description": "自定义适配器在线目录索引 index.json URL，留空则使用官方默认仓库",
+            "title": "Adapter Catalog Url",
+            "type": "string"
+          },
           "auto_clear_logs_on_run": {
             "default": false,
             "title": "Auto Clear Logs On Run",
@@ -828,6 +881,12 @@
             "title": "Check Updates On Startup",
             "type": "boolean"
           },
+          "clear_github_token": {
+            "default": false,
+            "description": "仅用于显式清空已保存的 github_token，不落盘",
+            "title": "Clear Github Token",
+            "type": "boolean"
+          },
           "close_to_tray_behavior": {
             "default": "minimize_to_tray",
             "description": "点击窗口关闭按钮时的默认行为: minimize_to_tray | ask | exit",
@@ -848,6 +907,12 @@
             "default": "https://ghfast.top/",
             "description": "GitHub Release 下载加速镜像前缀，留空则直连，常用如 https://ghfast.top/ 或 https://ghproxy.net/",
             "title": "Github Proxy Prefix",
+            "type": "string"
+          },
+          "github_token": {
+            "default": "",
+            "description": "可选只读 GitHub 访问令牌（提升公开 API 限额至 5000 次/小时，接口返回时脱敏）",
+            "title": "Github Token",
             "type": "string"
           },
           "http_proxy": {
@@ -2701,6 +2766,54 @@
         "title": "ToolEntry",
         "type": "object"
       },
+      "ToolInstallStartRequest": {
+        "properties": {
+          "adapter_id": {
+            "title": "Adapter Id",
+            "type": "string"
+          },
+          "asset_name": {
+            "default": "",
+            "title": "Asset Name",
+            "type": "string"
+          },
+          "create_default_process": {
+            "default": true,
+            "title": "Create Default Process",
+            "type": "boolean"
+          },
+          "custom_dir": {
+            "default": "",
+            "title": "Custom Dir",
+            "type": "string"
+          },
+          "folder_name": {
+            "default": "",
+            "title": "Folder Name",
+            "type": "string"
+          },
+          "game_id": {
+            "default": "",
+            "title": "Game Id",
+            "type": "string"
+          },
+          "install_mode": {
+            "default": "portable",
+            "title": "Install Mode",
+            "type": "string"
+          },
+          "tool_name": {
+            "default": "",
+            "title": "Tool Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "adapter_id"
+        ],
+        "title": "ToolInstallStartRequest",
+        "type": "object"
+      },
       "ToolSaveResponse": {
         "properties": {
           "success": {
@@ -3151,6 +3264,131 @@
           }
         },
         "summary": "List Registered Adapters"
+      }
+    },
+    "/api/adapters/catalog": {
+      "get": {
+        "description": "获取在线适配器目录并合并本地安装/覆写状态（静态索引 + ETag 缓存，零 API 限流）",
+        "operationId": "list_online_adapter_catalog_api_adapters_catalog_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Refresh",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Online Adapter Catalog"
+      }
+    },
+    "/api/adapters/catalog/{adapter_id}": {
+      "delete": {
+        "description": "卸载已订阅的在线目录适配器",
+        "operationId": "uninstall_online_adapter_api_adapters_catalog__adapter_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "adapter_id",
+            "required": true,
+            "schema": {
+              "title": "Adapter Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Uninstall Online Adapter"
+      }
+    },
+    "/api/adapters/catalog/{adapter_id}/install": {
+      "post": {
+        "description": "从在线目录下载、校验并安装/升级适配器至 data/adapters/catalog/",
+        "operationId": "install_online_adapter_api_adapters_catalog__adapter_id__install_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "adapter_id",
+            "required": true,
+            "schema": {
+              "title": "Adapter Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Refresh",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Install Online Adapter"
       }
     },
     "/api/adapters/draft": {
@@ -6931,6 +7169,184 @@
           }
         },
         "summary": "Inspect Tool Cli Options"
+      }
+    },
+    "/api/tools/install": {
+      "post": {
+        "description": "从上游 GitHub Release 拉取 .zip 资产并事务化安装至 tools/ 或自定义路径",
+        "operationId": "start_upstream_tool_install_api_tools_install_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolInstallStartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Upstream Tool Install"
+      }
+    },
+    "/api/tools/install-tasks": {
+      "get": {
+        "description": "列出当前活跃的上游工具安装任务快照",
+        "operationId": "list_active_tool_install_tasks_api_tools_install_tasks_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Active Tool Install Tasks"
+      }
+    },
+    "/api/tools/install/preview": {
+      "get": {
+        "description": "按需预览适配器对应的上游最新 Release 及推荐 Windows .zip 资产",
+        "operationId": "preview_upstream_tool_install_api_tools_install_preview_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "adapter_id",
+            "required": true,
+            "schema": {
+              "title": "Adapter Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Refresh",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Upstream Tool Install"
+      }
+    },
+    "/api/tools/install/{install_id}": {
+      "get": {
+        "description": "查询指定上游工具安装任务的实时进度",
+        "operationId": "get_upstream_tool_install_status_api_tools_install__install_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "install_id",
+            "required": true,
+            "schema": {
+              "title": "Install Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Upstream Tool Install Status"
+      }
+    },
+    "/api/tools/install/{install_id}/cancel": {
+      "post": {
+        "description": "中止指定上游工具安装任务并清理临时文件",
+        "operationId": "cancel_upstream_tool_install_api_tools_install__install_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "install_id",
+            "required": true,
+            "schema": {
+              "title": "Install Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Upstream Tool Install"
       }
     },
     "/api/tools/local-discovery": {

@@ -1,5 +1,8 @@
 import type { paths } from "./schema.js";
 import type {
+  AdapterCatalogInstallResponse,
+  AdapterCatalogResponse,
+  AdapterCatalogUninstallResponse,
   AdapterDeleteResponse,
   AdapterDetailResponse,
   AdapterDraftResponse,
@@ -73,6 +76,11 @@ import type {
   ToolsListResponse,
   ToolInspectCliResponse,
   ToolInspectResponse,
+  ToolInstallCancelResponse,
+  ToolInstallPreviewResponse,
+  ToolInstallStartRequest,
+  ToolInstallStartResponse,
+  ToolInstallTaskSnapshot,
   ToolLaunchGuiResponse,
   ToolSnapshotsResponse,
   ToolUpdateCancelResponse,
@@ -183,6 +191,11 @@ export type {
   ToolConfigSchemaResponse,
   ToolInspectCliResponse,
   ToolInspectResponse,
+  ToolInstallCancelResponse,
+  ToolInstallPreviewResponse,
+  ToolInstallStartRequest,
+  ToolInstallStartResponse,
+  ToolInstallTaskSnapshot,
   ToolLaunchGuiResponse,
   ToolSnapshotsResponse,
   ToolUpdateCancelResponse,
@@ -1699,4 +1712,76 @@ export function testAdapter(
   const path =
     `/api/adapters/${encodeURIComponent(adapterId)}/test` as PostApiPath;
   return apiPost<AdapterTestResponse>(path, payload);
+}
+
+export function listAdapterCatalog(
+  refresh = false
+): Promise<AdapterCatalogResponse> {
+  const path = (
+    refresh ? "/api/adapters/catalog?refresh=true" : "/api/adapters/catalog"
+  ) as GetApiPath;
+  return apiGet<AdapterCatalogResponse>(path);
+}
+
+export function installCatalogAdapter(
+  adapterId: string,
+  refresh = false
+): Promise<AdapterCatalogInstallResponse> {
+  const base = `/api/adapters/catalog/${encodeURIComponent(adapterId)}/install`;
+  const path = (refresh ? `${base}?refresh=true` : base) as PostApiPath;
+  return apiPost<AdapterCatalogInstallResponse>(path);
+}
+
+export function uninstallCatalogAdapter(
+  adapterId: string
+): Promise<AdapterCatalogUninstallResponse> {
+  const path =
+    `/api/adapters/catalog/${encodeURIComponent(adapterId)}` as DeleteApiPath;
+  return apiDelete<AdapterCatalogUninstallResponse>(path);
+}
+
+export function previewUpstreamToolInstall(
+  adapterId: string,
+  refresh = false
+): Promise<ToolInstallPreviewResponse> {
+  const qs = new URLSearchParams({ adapter_id: adapterId });
+  if (refresh) qs.set("refresh", "true");
+  return apiGet<ToolInstallPreviewResponse>(
+    `/api/tools/install/preview?${qs.toString()}` as GetApiPath,
+  );
+}
+
+export function startUpstreamToolInstall(
+  payload: ToolInstallStartRequest
+): Promise<ToolInstallStartResponse> {
+  return apiPost<ToolInstallStartResponse>(
+    "/api/tools/install" as PostApiPath,
+    payload,
+  );
+}
+
+export function getUpstreamToolInstallStatus(
+  installId: string
+): Promise<ToolInstallTaskSnapshot> {
+  const path =
+    `/api/tools/install/${encodeURIComponent(installId)}` as GetApiPath;
+  return apiGet<ToolInstallTaskSnapshot>(path);
+}
+
+export function listActiveToolInstallTasks(): Promise<{
+  success: boolean;
+  tasks: Record<string, ToolInstallTaskSnapshot>;
+}> {
+  return apiGet<{
+    success: boolean;
+    tasks: Record<string, ToolInstallTaskSnapshot>;
+  }>("/api/tools/install-tasks" as GetApiPath);
+}
+
+export function cancelUpstreamToolInstall(
+  installId: string
+): Promise<ToolInstallCancelResponse> {
+  const path =
+    `/api/tools/install/${encodeURIComponent(installId)}/cancel` as PostApiPath;
+  return apiPost<ToolInstallCancelResponse>(path);
 }
