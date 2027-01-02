@@ -66,6 +66,18 @@ def safe_extract_zip(zip_path: PathLike, extract_dir: PathLike, *, verify_crc: b
         zf.extractall(extract_real)
 
 
+def resolve_extracted_payload_dir(extract_dir: PathLike, strip_top_dir: str = "auto") -> Path:
+    """根据 strip_top_dir 策略（auto/never）解析解压后的有效载荷根目录，自动忽略 __MACOSX"""
+    base = Path(extract_dir)
+    mode = (strip_top_dir or "auto").strip().lower()
+    if mode == "never":
+        return base
+    entries = [p for p in base.iterdir() if p.name != "__MACOSX"]
+    if len(entries) == 1 and entries[0].is_dir():
+        return entries[0]
+    return base
+
+
 def build_no_proxy_opener() -> urllib.request.OpenerDirector:
     """构造显式绕过系统代理的本机 urllib Opener"""
     return urllib.request.build_opener(urllib.request.ProxyHandler({}))

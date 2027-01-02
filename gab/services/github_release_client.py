@@ -59,6 +59,54 @@ class DownloadCancelledError(RuntimeError):
     """当用户主动中止下载任务时抛出，禁止触发备用线路重试"""
 
 
+class DownloadProgressTracker:
+    """流式下载进度节流器：统一计算进度百分比、实时速率与展示文案，供更新器与安装器复用"""
+
+    def __init__(
+        self,
+        on_tick: Callable[[Dict[str, Any]], Any],
+        *,
+        min_interval: float = 0.35,
+        cancel_event: Optional[threading.Event] = None,
+    ) -> None:
+        self._on_tick = on_tick
+        self._min_interval = min_interval
+        self._cancel_event = cancel_event
+        self._last_time = time.time()
+        self._last_bytes = 0
+
+    def reset(self) -> None:
+        self._last_time = time.time()
+        self._last_bytes = 0
+
+    def __call__(self, downloaded: int, total_length: int) -> None:
+        if self._cancel_event is not None and self._cancel_event.is_set():
+            return
+        now = time.time()
+        elapsed = now - self._last_time
+        if elapsed < self._min_interval:
+            return
+        speed_mb = (downloaded - self._last_bytes) / (1024 * 1024) / elapsed
+        pct = min(99, max(0, int((downloaded / total_length) * 100))) if total_length > 0 else 0
+        speed_str = f"{speed_mb:.1f} MB/s"
+        message = (
+            f"下载中 {pct}% ({speed_str})"
+            if total_length > 0
+            else f"已下载 {round(downloaded / (1024 * 1024), 1)} MB ({speed_str})"
+        )
+        self._on_tick(
+            {
+                "percent": pct,
+                "downloaded_bytes": downloaded,
+                "total_bytes": total_length,
+                "speed_str": speed_str,
+                "message": message,
+            }
+        )
+        self._last_time = now
+        self._last_bytes = downloaded
+
+
 def get_network_config() -> Dict[str, Any]:
     """获取当前配置的网络代理与 GitHub 加速镜像前缀"""
     settings = config_manager.config.settings

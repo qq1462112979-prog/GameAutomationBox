@@ -468,6 +468,40 @@ class TestUpstreamToolInstaller(unittest.TestCase):
                 leftovers = [p.name for p in tools_dir.iterdir() if p.name.startswith(".gab_install_")]
                 self.assertEqual(leftovers, [])
 
+    def test_shared_payload_dir_resolver_and_progress_tracker(self) -> None:
+        from gab.core.io_utils import resolve_extracted_payload_dir
+        from gab.services.github_release_client import DownloadProgressTracker
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            inner = root / "DemoTool-v1"
+            inner.mkdir()
+            (root / "__MACOSX").mkdir()
+            self.assertEqual(resolve_extracted_payload_dir(root, "auto"), inner)
+            self.assertEqual(resolve_extracted_payload_dir(root, "never"), root)
+
+            (root / "README.txt").write_text("hi", encoding="utf-8")
+            self.assertEqual(resolve_extracted_payload_dir(root, "auto"), root)
+
+        ticks = []
+        cancel_ev = threading.Event()
+        tracker = DownloadProgressTracker(ticks.append, min_interval=0.05, cancel_event=cancel_ev)
+        # 紧邻构造时刻应被节流
+        tracker(512 * 1024, 2 * 1024 * 1024)
+        self.assertEqual(ticks, [])
+
+        time.sleep(0.06)
+        tracker(1024 * 1024, 2 * 1024 * 1024)
+        self.assertEqual(len(ticks), 1)
+        self.assertEqual(ticks[0]["percent"], 50)
+        self.assertIn("MB/s", ticks[0]["speed_str"])
+
+        # 取消后不再上报
+        cancel_ev.set()
+        time.sleep(0.06)
+        tracker(2 * 1024 * 1024, 2 * 1024 * 1024)
+        self.assertEqual(len(ticks), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -18,12 +18,13 @@ import shutil
 import tempfile
 import threading
 import subprocess
+import zipfile
 from datetime import datetime
 from typing import Dict, Any, Optional, List, Tuple
 import psutil
 
 from gab.core.config import config_manager
-from gab.core.io_utils import safe_extract_zip
+from gab.core.io_utils import resolve_extracted_payload_dir, safe_extract_zip
 from gab.core.models import ResolvedProcess, ToolEntry, UpdateMethod
 from gab.core.win_utils import (
     NO_WINDOW_FLAGS,
@@ -33,6 +34,7 @@ from gab.core.win_utils import (
 )
 from gab.services.github_release_client import (
     DownloadCancelledError,
+    DownloadProgressTracker,
     download_github_release_asset,
     extract_commit_sha,
     fetch_latest_github_commit,
@@ -956,53 +958,31 @@ class UpdaterService:
             )
 
             # 步骤 2-3: 执行流式下载（自动兼容加速镜像、私有仓库 API 鉴权与实时取消中断）
-            progress_state = {
-                "last_log_time": time.time(),
-                "last_log_bytes": 0,
-                "last_logged_bucket": -1,
-            }
+            last_logged_bucket = -1
 
-            def _on_attempt(_mode: str, target_url: str) -> None:
-                progress_state["last_log_time"] = time.time()
-                progress_state["last_log_bytes"] = 0
-                runner_service.emit_system_log(f"[{tool_name}] 正在连接下载源: {target_url[:60]}...", tool_id)
-
-            def _on_attempt_error(_mode: str, exc: Exception) -> None:
-                runner_service.emit_system_log(f"[{tool_name}] 下载源连接失败，尝试备用线路: {exc}", tool_id)
-
-            def _on_progress(downloaded: int, total_length: int) -> None:
-                if ev.is_set():
-                    return
-                now = time.time()
-                duration = now - progress_state["last_log_time"]
-                if duration < 0.4:
-                    return
-                speed_mb = (downloaded - progress_state["last_log_bytes"]) / (1024 * 1024) / duration
-                pct = int((downloaded / total_length) * 100) if total_length > 0 else 0
-                pct = min(99, max(0, pct))
-                speed_str = f"{speed_mb:.1f} MB/s"
-
-                self._update_task_fields(
-                    tool_id,
-                    {
-                        "percent": pct,
-                        "downloaded_bytes": downloaded,
-                        "total_bytes": total_length,
-                        "speed_str": speed_str,
-                        "message": f"下载中 {pct}% ({speed_str})",
-                    },
-                )
-
+            def _on_progress_tick(patch: Dict[str, Any]) -> None:
+                nonlocal last_logged_bucket
+                self._update_task_fields(tool_id, patch)
+                pct = int(patch.get("percent") or 0)
+                total_length = int(patch.get("total_bytes") or 0)
+                downloaded = int(patch.get("downloaded_bytes") or 0)
+                speed_str = str(patch.get("speed_str") or "")
                 bucket = pct // 20
-                if bucket > progress_state["last_logged_bucket"] and pct > 0:
-                    progress_state["last_logged_bucket"] = bucket
+                if bucket > last_logged_bucket and pct > 0 and total_length > 0:
+                    last_logged_bucket = bucket
                     runner_service.emit_system_log(
                         f"[{tool_name}] 下载进度: {pct}% ({round(downloaded/(1024*1024), 1)}/{round(total_length/(1024*1024), 1)} MB, {speed_str})",
                         tool_id,
                     )
 
-                progress_state["last_log_time"] = now
-                progress_state["last_log_bytes"] = downloaded
+            tracker = DownloadProgressTracker(_on_progress_tick, min_interval=0.4, cancel_event=ev)
+
+            def _on_attempt(_mode: str, target_url: str) -> None:
+                tracker.reset()
+                runner_service.emit_system_log(f"[{tool_name}] 正在连接下载源: {target_url[:60]}...", tool_id)
+
+            def _on_attempt_error(_mode: str, exc: Exception) -> None:
+                runner_service.emit_system_log(f"[{tool_name}] 下载源连接失败，尝试备用线路: {exc}", tool_id)
 
             try:
                 dl_res = download_github_release_asset(
@@ -1013,7 +993,7 @@ class UpdaterService:
                     release_source=release_source,
                     expected_size=int(asset_size),
                     timeout=20,
-                    on_progress=_on_progress,
+                    on_progress=tracker,
                     on_attempt=_on_attempt,
                     on_attempt_error=_on_attempt_error,
                     cancel_event=ev,
@@ -1048,18 +1028,17 @@ class UpdaterService:
 
             temp_extract_dir = os.path.join(tempfile.gettempdir(), f"gab_ext_{tool_id}_{uuid.uuid4().hex[:6]}")
             os.makedirs(temp_extract_dir, exist_ok=True)
-            safe_extract_zip(temp_zip_path, temp_extract_dir, verify_crc=True)
+            try:
+                safe_extract_zip(temp_zip_path, temp_extract_dir, verify_crc=True)
+            except zipfile.BadZipFile as exc:
+                raise RuntimeError(f"下载的文件不是有效的 .zip 压缩包: {exc}") from exc
 
             if ev.is_set():
                 raise DownloadCancelledError("更新已取消")
 
-            # 检查解压根层级：若解压目录只包含一个单文件夹且无平级文件，自动下沉一级
-            extracted_items = os.listdir(temp_extract_dir)
-            actual_src_dir = temp_extract_dir
-            if len(extracted_items) == 1:
-                single_sub = os.path.join(temp_extract_dir, extracted_items[0])
-                if os.path.isdir(single_sub):
-                    actual_src_dir = single_sub
+            # 按适配器 strip_top_dir 策略归一化解压根目录（自动忽略 __MACOSX）
+            strip_mode = str(getattr(ver_spec, "strip_top_dir", "auto") or "auto")
+            actual_src_dir = str(resolve_extracted_payload_dir(temp_extract_dir, strip_mode))
 
             # 步骤 5: 进入覆盖安装临界区——锁定取消、延迟至此再释放目录占用进程并合并覆盖
             self._update_task_fields(

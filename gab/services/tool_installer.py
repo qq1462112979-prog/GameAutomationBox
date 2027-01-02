@@ -25,7 +25,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from gab.adapters.registry import adapter_registry
 from gab.adapters.tool_inspector import ToolInspector
 from gab.core.config import config_manager
-from gab.core.io_utils import safe_extract_zip
+from gab.core.io_utils import resolve_extracted_payload_dir, safe_extract_zip
 from gab.core.models import (
     OnStuckPolicy,
     ProcessConfig,
@@ -42,6 +42,7 @@ from gab.core.win_utils import (
 )
 from gab.services.github_release_client import (
     DownloadCancelledError,
+    DownloadProgressTracker,
     classify_windows_release_assets,
     download_github_release_asset,
     fetch_latest_github_release,
@@ -107,17 +108,6 @@ def _format_asset_summary(asset: Dict[str, Any]) -> Dict[str, Any]:
         "browser_download_url": str(asset.get("browser_download_url") or "").strip(),
         "api_url": str(asset.get("url") or "").strip(),
     }
-
-
-def _resolve_extracted_payload_dir(extract_dir: Path, strip_top_dir: str) -> Path:
-    """根据 strip_top_dir 策略决定最终落盘的源目录"""
-    mode = (strip_top_dir or "auto").strip().lower()
-    if mode == "never":
-        return extract_dir
-    entries = [p for p in extract_dir.iterdir() if p.name != "__MACOSX"]
-    if len(entries) == 1 and entries[0].is_dir():
-        return entries[0]
-    return extract_dir
 
 
 class ToolInstallerService:
@@ -522,11 +512,14 @@ class ToolInstallerService:
                 install_id,
             )
 
-            progress_state = {"last_time": time.time(), "last_bytes": 0}
+            tracker = DownloadProgressTracker(
+                lambda patch: self._patch_task(install_id, patch),
+                min_interval=0.35,
+                cancel_event=cancel_ev,
+            )
 
             def _on_attempt(mode: str, _url: str) -> None:
-                progress_state["last_time"] = time.time()
-                progress_state["last_bytes"] = 0
+                tracker.reset()
                 mode_label = "镜像加速" if mode == "mirror" else ("GitHub API" if mode == "api" else "GitHub 直连")
                 self._patch_task(
                     install_id,
@@ -536,29 +529,6 @@ class ToolInstallerService:
                     },
                 )
 
-            def _on_progress(downloaded: int, total_length: int) -> None:
-                if cancel_ev.is_set():
-                    return
-                now = time.time()
-                elapsed = now - progress_state["last_time"]
-                if elapsed < 0.35:
-                    return
-                speed_mb = (downloaded - progress_state["last_bytes"]) / (1024 * 1024) / elapsed
-                pct = min(99, max(0, int((downloaded / total_length) * 100))) if total_length > 0 else 0
-                speed_str = f"{speed_mb:.1f} MB/s"
-                self._patch_task(
-                    install_id,
-                    {
-                        "percent": pct,
-                        "downloaded_bytes": downloaded,
-                        "total_bytes": total_length,
-                        "speed_str": speed_str,
-                        "message": f"下载中 {pct}% ({speed_str})" if total_length > 0 else f"已下载 {round(downloaded / (1024 * 1024), 1)} MB ({speed_str})",
-                    },
-                )
-                progress_state["last_time"] = now
-                progress_state["last_bytes"] = downloaded
-
             dl_res = download_github_release_asset(
                 browser_download_url=download_url,
                 dest_path=str(temp_zip),
@@ -567,7 +537,7 @@ class ToolInstallerService:
                 release_source=release_source,
                 expected_size=asset_size,
                 timeout=25,
-                on_progress=_on_progress,
+                on_progress=tracker,
                 on_attempt=_on_attempt,
                 cancel_event=cancel_ev,
             )
@@ -588,18 +558,14 @@ class ToolInstallerService:
             )
 
             try:
-                with zipfile.ZipFile(temp_zip, "r") as zf:
-                    bad_file = zf.testzip()
-                    if bad_file is not None:
-                        raise RuntimeError(f"压缩包 CRC 校验失败，损坏文件: {bad_file}")
-                safe_extract_zip(str(temp_zip), str(temp_extract))
+                safe_extract_zip(str(temp_zip), str(temp_extract), verify_crc=True)
             except zipfile.BadZipFile as exc:
                 raise RuntimeError(f"下载的文件不是有效的 .zip 压缩包: {exc}") from exc
 
             if cancel_ev.is_set():
                 raise DownloadCancelledError("安装已取消")
 
-            payload_dir = _resolve_extracted_payload_dir(temp_extract, ver.strip_top_dir)
+            payload_dir = resolve_extracted_payload_dir(temp_extract, ver.strip_top_dir)
             if not any(payload_dir.iterdir()):
                 raise RuntimeError("解压后的压缩包内容为空")
 
