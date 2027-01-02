@@ -26,6 +26,7 @@ import {
   runtimeStore,
   useConfigSelector,
   useFilteredLogs,
+  useLiveToolDelta,
   useProcessMonitor,
   useQueueState,
   useResolvedProcesses,
@@ -112,6 +113,15 @@ export function MobileMonitorTab({
   const toolEntries = useTools();
   const toolStates = useToolStates();
   const queueState = useQueueState();
+  const handleStaleRuntime = useCallback(() => {
+    if (!isOffline) {
+      void runtimeStore.refreshRuntime().catch(() => {});
+    }
+  }, [isOffline]);
+  const liveDeltaSec = useLiveToolDelta(
+    !isOffline && Object.keys(toolStates).length > 0,
+    handleStaleRuntime,
+  );
   const history = useRunHistory();
   const anomalies = useWatchdogAlerts();
   const toolIconRevisions = useConfigSelector((s) => s.toolIconRevisions);
@@ -538,7 +548,9 @@ export function MobileMonitorTab({
                       </p>
                       <p className="optical-tabular mt-0.5 font-mono text-[10px] text-ink-muted">
                         PID {snap.pid ?? "-"} ·{" "}
-                        {formatDuration(Math.max(0, snap.elapsed_seconds ?? 0))}
+                        {formatDuration(
+                          Math.max(0, (snap.elapsed_seconds ?? 0) + liveDeltaSec),
+                        )}
                       </p>
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-1.5">

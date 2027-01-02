@@ -1,4 +1,4 @@
-import { useCallback, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { apiGet } from "../api/client.js";
 import type {
   AnomalyReport,
@@ -61,6 +61,7 @@ export interface RuntimeStoreState {
   processRefreshSeq: number;
   lastHeartbeatAt: number | null;
   lastSyncAt: number | null;
+  toolStatesSyncedAt: number | null;
 }
 
 const MAX_HISTORY_RECORDS = 100;
@@ -189,6 +190,7 @@ function createInitialRuntimeState(): RuntimeStoreState {
     processRefreshSeq: 0,
     lastHeartbeatAt: null,
     lastSyncAt: null,
+    toolStatesSyncedAt: null,
   };
 }
 
@@ -289,12 +291,14 @@ export function setToolStates(
       nextToolStates,
       prev.webuiServices,
     );
+    const now = Date.now();
     return {
       ...prev,
       toolStates: nextToolStates,
       runningToolIds: nextIds,
       webuiServices: nextServices,
-      lastSyncAt: Date.now(),
+      lastSyncAt: now,
+      toolStatesSyncedAt: now,
     };
   });
 }
@@ -468,6 +472,7 @@ export function applyRuntimeSnapshot(
         : prev.shutdownRemainingSeconds;
     const nextTray = payload.tray_status ?? prev.trayStatus;
 
+    const now = Date.now();
     return {
       ...prev,
       toolStates: nextToolStates,
@@ -479,7 +484,9 @@ export function applyRuntimeSnapshot(
       watchdogAlerts: nextAlerts,
       shutdownRemainingSeconds: nextShutdown,
       trayStatus: nextTray,
-      lastSyncAt: Date.now(),
+      lastSyncAt: now,
+      toolStatesSyncedAt:
+        payload.running_tools !== undefined ? now : prev.toolStatesSyncedAt,
     };
   });
 }
@@ -606,6 +613,44 @@ export function useRunningToolIds(): string[] {
 
 export function useToolStates(): Record<string, RunningToolSnapshot> {
   return useRuntimeSelector((s) => s.toolStates);
+}
+
+/**
+ * 本地 1s 平滑计时补偿：当存在运行中任务且后端短暂未推送 monitor_tick（如准备/收尾/WS静默）时，
+ * 按距离最近一次 toolStates 同步的时间差平滑递增耗时，并在停滞 >= 8s 时触发主动拉齐回调。
+ */
+export function useLiveToolDelta(
+  active: boolean,
+  onStale?: () => void,
+  staleThresholdSeconds = 8,
+): number {
+  const syncedAt = useRuntimeSelector((s) => s.toolStatesSyncedAt);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const lastStaleTriggerRef = useRef(0);
+
+  useEffect(() => {
+    if (!active) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [active]);
+
+  const deltaSec =
+    active && syncedAt != null
+      ? Math.max(0, Math.floor((nowMs - syncedAt) / 1000))
+      : 0;
+
+  useEffect(() => {
+    if (!active || !onStale || deltaSec < staleThresholdSeconds) return;
+    const now = Date.now();
+    if (now - lastStaleTriggerRef.current < staleThresholdSeconds * 1000) return;
+    lastStaleTriggerRef.current = now;
+    onStale();
+  }, [active, deltaSec, onStale, staleThresholdSeconds]);
+
+  return deltaSec;
 }
 
 export function useQueueState(): NormalizedQueueState {

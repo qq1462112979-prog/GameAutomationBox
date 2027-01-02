@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -14,6 +14,7 @@ import {
   createEmptyToolEntry,
 } from "../components/tools/toolsConstants.js";
 import { DashboardView } from "../components/dashboard/DashboardView.js";
+import { CockpitCard } from "../components/diagnostics/CockpitCard.js";
 import { PipelineSection } from "../components/dashboard/PipelineSection.js";
 import { SchedulesSection } from "../components/dashboard/SchedulesSection.js";
 import {
@@ -31,6 +32,7 @@ import {
   resetProcessMonitorStore,
   resetRuntimeStore,
   resetUiStore,
+  setToolStates,
   wsBridge,
 } from "../store/index.js";
 
@@ -1241,11 +1243,13 @@ describe("formatScheduleSummary", () => {
   });
 
   it("formats once schedules with current-year short dates, other-year full dates, and unset fallback", () => {
+    const currentYear = new Date().getFullYear();
+    const otherYear = currentYear + 2;
     expect(
       formatScheduleSummary(
         makeSchedule({
           schedule_mode: "once",
-          once_datetime: "2026-12-31 23:59",
+          once_datetime: `${currentYear}-12-31 23:59`,
         }),
       ),
     ).toBe("单次 12-31 23:59");
@@ -1253,10 +1257,10 @@ describe("formatScheduleSummary", () => {
       formatScheduleSummary(
         makeSchedule({
           schedule_mode: "once",
-          once_datetime: "2029-01-05 08:00",
+          once_datetime: `${otherYear}-01-05 08:00`,
         }),
       ),
-    ).toBe("单次 2029-01-05 08:00");
+    ).toBe(`单次 ${otherYear}-01-05 08:00`);
     expect(
       formatScheduleSummary(
         makeSchedule({
@@ -1265,5 +1269,107 @@ describe("formatScheduleSummary", () => {
         }),
       ),
     ).toBe("单次 未设置时间");
+  });
+});
+
+describe("CockpitCard live timer & DashboardView running status", () => {
+  it("ticks elapsed and idle timers locally when backend ticks pause and triggers stale runtime refresh", async () => {
+    vi.useFakeTimers();
+    try {
+      seedStores();
+      setToolStates({
+        t1: {
+          tool_id: "t1",
+          tool_name: "MaaFgo 种树",
+          run_kind: "task",
+          pid: 9824,
+          elapsed_seconds: 10,
+          idle_seconds: 4,
+          max_duration_seconds: 900,
+          log_idle_limit_seconds: 480,
+          game_alive: false,
+          game_status_label: "离线",
+        },
+      });
+      apiMock.apiGet.mockImplementation(async (path: unknown) => {
+        const url = String(path);
+        if (url.startsWith("/api/events/poll")) {
+          return {
+            running_tools: {
+              t1: {
+                tool_id: "t1",
+                tool_name: "MaaFgo 种树",
+                run_kind: "task",
+                pid: 9824,
+                elapsed_seconds: 21,
+                idle_seconds: 1,
+                max_duration_seconds: 900,
+                log_idle_limit_seconds: 480,
+              },
+            },
+          };
+        }
+        return seededPayload;
+      });
+
+      renderWithProviders(<CockpitCard />);
+      expect(screen.getByText("10s / 15m 00s")).toBeInTheDocument();
+      expect(screen.getByText("4s / 8m 00s")).toBeInTheDocument();
+
+      await act(async () => {
+        vi.advanceTimersByTime(5000);
+      });
+      expect(screen.getByText("15s / 15m 00s")).toBeInTheDocument();
+      expect(screen.getByText("9s / 8m 00s")).toBeInTheDocument();
+
+      await act(async () => {
+        vi.advanceTimersByTime(4000);
+      });
+      expect(
+        apiMock.apiGet.mock.calls.some(([path]) =>
+          String(path).startsWith("/api/events/poll"),
+        ),
+      ).toBe(true);
+
+      await act(async () => {
+        setToolStates({
+          t1: {
+            tool_id: "t1",
+            tool_name: "MaaFgo 种树",
+            run_kind: "task",
+            pid: 9824,
+            elapsed_seconds: 25,
+            idle_seconds: 2,
+            max_duration_seconds: 900,
+            log_idle_limit_seconds: 480,
+          },
+        });
+      });
+      expect(screen.getByText("25s / 15m 00s")).toBeInTheDocument();
+      expect(screen.getByText("2s / 8m 00s")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows active status and task name on DashboardView when a scheduled or standalone task runs outside queue", () => {
+    seedStores({ queue_state: { running: false } });
+    setToolStates({
+      t1: {
+        tool_id: "t1",
+        tool_name: "MaaFgo 种树",
+        run_kind: "task",
+        pid: 9824,
+        elapsed_seconds: 30,
+      },
+    });
+
+    renderWithProviders(<DashboardView />);
+    expect(screen.queryByText("空闲待命")).not.toBeInTheDocument();
+    expect(screen.getByText("正在执行")).toBeInTheDocument();
+    const runningTile = screen.getByRole("button", { name: "运行中任务" });
+    expect(within(runningTile).getByText("1")).toBeInTheDocument();
+    expect(within(runningTile).getByText("MaaFgo 种树")).toBeInTheDocument();
+    expect(within(runningTile).queryByText("当前无任务运行")).not.toBeInTheDocument();
   });
 });

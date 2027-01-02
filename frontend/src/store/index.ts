@@ -79,6 +79,7 @@ export {
   upsertHistoryRecord,
   upsertWebuiService,
   useAuthRequired,
+  useLiveToolDelta,
   useQueueState,
   useRunHistory,
   useRunningToolIds,

@@ -5,6 +5,14 @@
 
 ---
 
+## [Unreleased]
+
+### 修复与体验优化
+* **Windows 进程树清理与管道读取防死锁**：为 `taskkill_by_pid` / `taskkill_by_image` 补充超时保护，新增递归子孙进程快照与防 PID 复用安全清理（`snapshot_descendant_processes` / `cleanup_descendant_snapshot`），杜绝根进程先退出导致的孤儿进程漏杀；Windows 管道读取改用 `PeekNamedPipe` 非阻塞探测与停止信号退出，避免孙进程持有 stdout 写端时 `close()` 内核死锁，并在 Watchdog 收尾阶段主动广播 `finishing` 状态。
+* **运行态平滑计时与非队列任务状态对齐**：在 `runtimeStore` 新增 `useLiveToolDelta` 本地 1s 平滑计时补偿（并在同步停滞 >= 8s 时主动拉齐运行快照），接入 PC 驾驶舱（`CockpitCard`）与移动端监控页（`MobileMonitorTab`）；修复单任务/定时计划在流水线外运行时 `DashboardView` 顶部状态与 KPI 副标题仍显示「空闲待命」的问题。
+
+---
+
 ## [v1.2.0] - 2026-12-29 (独立 Android 远端控制 App、运行汇总日历、离线日报同步与分层光学玻璃交互)
 
 ### 1. 独立 Android 远端控制应用（Capacitor 7）与多线路互联协议

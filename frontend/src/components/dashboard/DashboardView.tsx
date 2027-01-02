@@ -36,6 +36,7 @@ import {
   useQueues,
   useQueueState,
   useRunHistory,
+  useRuntimeSelector,
   useSchedules,
   useProcesses,
   useResolvedProcesses,
@@ -190,6 +191,7 @@ export function DashboardView({
   const schedules = useSchedules();
   const toolStates = useToolStates();
   const queueState = useQueueState();
+  const scheduleStates = useRuntimeSelector((s) => s.scheduleStates);
   const history = useRunHistory();
   const anomalies = useWatchdogAlerts();
   const toolIconRevisions = useConfigSelector((s) => s.toolIconRevisions);
@@ -261,16 +263,29 @@ export function DashboardView({
 
   const queueRunning = Boolean(queueState.running);
   const waitSeconds = Number(queueState.wait_remaining_seconds ?? 0);
+  const runningTasks = Object.values(toolStates).filter(
+    (item) => item?.run_kind !== "service",
+  );
+  const runningCount = runningTasks.length;
+  const activeScheduleCount = Object.values(scheduleStates).filter(
+    (item) => item?.running !== false,
+  ).length;
   const queueStatusLabel = queueRunning
     ? waitSeconds > 0
       ? "队列等待"
       : "正在执行"
-    : "空闲待命";
+    : runningCount > 0
+      ? "正在执行"
+      : activeScheduleCount > 0
+        ? "计划执行"
+        : "空闲待命";
   const queueBadgeTone: GabBadgeTone = queueRunning
     ? waitSeconds > 0
       ? "warning"
       : "running"
-    : "neutral";
+    : runningCount > 0 || activeScheduleCount > 0
+      ? "running"
+      : "neutral";
 
   const activeQueue =
     queues.find((queue) => {
@@ -280,9 +295,20 @@ export function DashboardView({
 
   const enabledSchedules = schedules.filter((s) => s.enabled !== false).length;
   const windowsSynced = schedules.filter((s) => s.sync_to_windows === true).length;
-  const runningCount = Object.values(toolStates).filter(
-    (item) => item?.run_kind !== "service",
-  ).length;
+  const runningTaskSubtitle = (() => {
+    if (queueRunning) {
+      return activeQueue?.name || queueState.queue_name || "任务执行中";
+    }
+    if (runningCount > 0) {
+      const first = runningTasks[0];
+      const firstName = first?.tool_name || first?.tool_id || "任务执行中";
+      return runningCount > 1 ? `${firstName} 等 ${runningCount} 项` : firstName;
+    }
+    if (activeScheduleCount > 0) {
+      return "定时计划执行中";
+    }
+    return "当前无任务运行";
+  })();
   const anomalyCount = anomalies.length;
   const visibleHistory = useMemo(() => history.slice(0, 20), [history]);
 
@@ -410,16 +436,16 @@ export function DashboardView({
         <MetricTile
           label="运行中任务"
           value={String(runningCount)}
-          subtitle={
-            queueRunning
-              ? activeQueue?.name || queueState.queue_name || "任务执行中"
-              : "当前无任务运行"
-          }
+          subtitle={runningTaskSubtitle}
           icon={<Play className="h-[18px] w-[18px]" aria-hidden="true" />}
           tone="green"
           onClick={handleRunningTasksClick}
           ariaLabel="运行中任务"
-          title={queueRunning ? "定位运行中的流水线并查看运行驾驶舱" : "查看运行驾驶舱"}
+          title={
+            queueRunning || runningCount > 0
+              ? "定位运行中的流水线并查看运行驾驶舱"
+              : "查看运行驾驶舱"
+          }
         />
         <MetricTile
           label="启用中的计划"

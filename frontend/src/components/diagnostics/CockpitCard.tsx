@@ -16,6 +16,7 @@ import { formatDuration } from "../../lib/logFormat.js";
 import { useCollapseMemory } from "../../lib/uiMemory.js";
 import {
   runtimeStore,
+  useLiveToolDelta,
   useQueueState,
   useRuntimeSelector,
   useToolStates,
@@ -209,6 +210,14 @@ export function CockpitCard() {
     Boolean(queue.running),
     activeSchedules.length,
     serviceTools.length,
+  );
+
+  const handleStaleRuntime = useCallback(() => {
+    void runtimeStore.refreshRuntime().catch(() => {});
+  }, []);
+  const liveDeltaSec = useLiveToolDelta(
+    runningTools.length > 0,
+    handleStaleRuntime,
   );
 
   // Queue & schedule cards gate on taskTools.length === 0 so background services never mask queue/schedule state.
@@ -530,8 +539,8 @@ export function CockpitCard() {
               {taskTools.map((tool) => {
                 const label = tool.tool_name || tool.tool_id;
                 const stopping = pendingKey === `tool:${tool.tool_id}`;
-                const elapsed = Number(tool.elapsed_seconds ?? 0);
-                const idle = Number(tool.idle_seconds ?? 0);
+                const elapsed = Number(tool.elapsed_seconds ?? 0) + liveDeltaSec;
+                const idle = Number(tool.idle_seconds ?? 0) + liveDeltaSec;
                 const maxDur = Number(tool.max_duration_seconds ?? 0);
                 const maxIdle = Number(tool.log_idle_limit_seconds ?? 0);
                 const durPct = percentOf(elapsed, maxDur);
@@ -647,7 +656,7 @@ export function CockpitCard() {
               {serviceTools.map((tool) => {
                 const label = tool.tool_name || tool.tool_id;
                 const stopping = pendingKey === `service:${tool.tool_id}`;
-                const elapsed = Number(tool.elapsed_seconds ?? 0);
+                const elapsed = Number(tool.elapsed_seconds ?? 0) + liveDeltaSec;
                 return (
                   <div
                     key={`service-${tool.tool_id}`}
