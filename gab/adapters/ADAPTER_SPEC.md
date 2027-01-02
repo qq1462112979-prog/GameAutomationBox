@@ -26,8 +26,10 @@
 | `adapter_id` | `str` | 必填 | 唯一英文标识（不可为 `generic`） |
 | `name` | `str` | 必填 | 前端展示名称 |
 | `version` | `str` | `"1.0.0"` | 适配器契约版本号 |
+| `min_gab_version` | `str` | `""` | 要求的最低 GAB 主程序版本（在线目录安装时自动校验兼容） |
 | `author` | `str` | `"GAB"` | 维护者 |
 | `description` | `str` | `""` | 适配器说明 |
+| `tags` | `list[str]` | `[]` | 游戏或工具分类标签（用于在线目录筛选） |
 
 ### 1. `detection` (`AdapterDetectionSpec`)
 
@@ -82,6 +84,12 @@
 | `update_method` | `str` | `"github_release"` | `github_release` / `git_pull` / `builtin` |
 | `github_repo` | `str` | `""` | 上游仓库 `owner/repo` |
 | `branch` | `str` | `"main"` | Git 分支 |
+| `installable` | `bool` | `false` | 是否支持在 GAB 内从上游 Release 直接拉取 `.zip` 安装 |
+| `default_install_folder` | `str` | `""` | 默认在 `tools/` 下创建的便携目录名 |
+| `asset_include_patterns` | `list[str]` | `[]` | 按优先级匹配的 `.zip` 资产 glob 白名单（同时服务首次安装与日常更新） |
+| `asset_exclude_patterns` | `list[str]` | `[]` | 需要排除的资产 glob 规则（如 `*arm64*`、`*debug*`） |
+| `strip_top_dir` | `str` | `"auto"` | 解压时单一顶层目录剥离策略：`auto` / `always` / `never` |
+| `install_notes` | `str` | `""` | 安装前/后展示给用户的引导说明 |
 
 ### 6. `runtime` (`AdapterRuntimeSpec`)
 
@@ -113,12 +121,11 @@
 
 ---
 
-## 三、内置基准与扩展方式
+## 三、三层加载架构与扩展方式
 
-* **内置通用基准 (`generic`)**：零硬编码、开箱即用，适用于几乎任意 `.exe` / `.py` / `.bat` / `.cmd` / `.ahk` 脚本。
-* **YAML 扩展 (`gab/adapters/specs/*.yml`)**：在 GAB 顶部 **「适配器中心」** 新建或直接编辑 `.yml` 文件（参考 `specs/template_adapter.yml`），保存后**即时生效**：
-  * 自动出现在每张脚本卡片「基础属性 → 适配器」下拉列表中；
-  * 自动参与路径「探测」、CLI 参数对照表、运行期日志定位、Watchdog 关键词与本地版本探测。
+* **Layer 0 — 内置通用基准 (`generic`)**：主仓仅内置 `generic` 与 `specs/template_adapter.yml`，零硬编码、离线开箱即用，适用于几乎任意 `.exe` / `.py` / `.bat` / `.cmd` / `.ahk` 脚本。
+* **Layer 1 — 在线适配器目录 (`data/adapters/catalog/`)**：第三方脚本适配器统一解耦托管于独立静态仓库 [`GameAutomationBox-Adapters`](https://github.com/qq1462112979-prog/GameAutomationBox-Adapters)（静态 `index.json` + `adapters/*.yml`，经 SHA256 与 `min_gab_version` 校验，零 REST API 限流）；用户在「适配器中心 → 在线目录」按需加载、升级或卸载。
+* **Layer 2 — 本地覆写与自建层 (`data/adapters/*.yml`)**：优先级最高；在「适配器中心」新建或编辑 `.yml` 后即时生效，上游目录升级绝不覆盖本地手工编辑版本。
 
 ---
 

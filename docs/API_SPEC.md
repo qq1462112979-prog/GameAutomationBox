@@ -32,7 +32,7 @@
 * `GET /api/state` 全局配置、适配器、运行态、队列、定时状态、历史与异常聚合。
 * `GET /api/system/instance-info`、`GET /api/system/tray-status`、`POST /api/system/tray-notify`、`POST /api/system/cancel-shutdown`、`POST /api/system/exit`、`POST /api/system/open-url`。
 * `GET /api/system/self-update/check`、`GET /api/system/self-update/status`、`POST /api/system/self-update/apply`。
-* `POST /api/settings`、`GET /api/window/monitors`。
+* `POST /api/settings`（支持 `adapter_catalog_url` 与可选只读 `github_token` / `clear_github_token`；返回体与 `/api/state` 恒定脱敏输出 `github_token: ""` 与 `has_github_token`）、`GET /api/window/monitors`。
 * `GET /api/system/game-processes`、`POST /api/system/kill-process`、`POST /api/system/kill-all-games`。
 * `POST /api/logs/clear`、`POST /api/anomalies/clear`、`GET /api/history/calendar`（按月日历聚合统计，支持 `month`/`game_id`/`tool_id`/`status=abnormal`）、`GET /api/history/calendar/year`（按年日历聚合统计，支持 `year`/`game_id`/`tool_id`/`status=abnormal`）、`GET /api/history`（按单日/月份筛选历史明细）、`GET /api/history/sync-manifest`（按月历史同步清单与确定性 `sha256` ETag，含记录数/异常数/最新时间）、`GET /api/history/{run_id}/log`（跨热缓存与按月归档分片检索）、`POST /api/history/{run_id}/open-file`、`POST /api/dialog/pick`。
 
@@ -49,16 +49,17 @@
 * 配置沙盒与预设：`GET /api/tools/{tool_id}/config-schema`、`POST /api/tools/{tool_id}/preset-sequence`、`POST/DELETE /api/tools/{tool_id}/blackbox-profile`、`GET /api/tools/{tool_id}/config-file`、`GET /api/tools/{tool_id}/config-snapshots`、`POST /api/tools/{tool_id}/config-snapshots/{snapshot_id}/restore`。
 * 运行与接管：`POST /api/tools/{tool_id}/run`、`POST /api/tools/{tool_id}/launch-gui`、`POST /api/tools/{tool_id}/stop`、`POST /api/tools/{tool_id}/stdin`、`POST /api/tools/{tool_id}/web-takeover`、`POST /api/tools/{tool_id}/stop-web-service`、`POST /api/tools/{tool_id}/window-takeover`。
 * 更新检测与取消：`POST /api/tools/check-updates`、`GET /api/tools/update-tasks`、`POST /api/tools/{tool_id}/check-update`、`POST /api/tools/{tool_id}/update`（兼容 `/execute-update`）、`POST /api/tools/{tool_id}/update/cancel`、`GET /api/tools/{tool_id}/update-status`（兼容 `/update-progress`）。
+* 上游 Release `.zip` 安装与自动纳管：`GET /api/tools/install/preview?adapter_id=...`、`GET /api/tools/install-tasks`、`POST /api/tools/install`（本机独占）、`GET /api/tools/install/{install_id}`、`POST /api/tools/install/{install_id}/cancel`（本机独占）。
 
 ### 队列与定时计划（`queues_schedules.py`）
 
 * `POST /api/queues`、`POST /api/queues/{queue_id}/start`、`POST /api/queues/stop`。
 * `POST /api/schedules`、`DELETE /api/schedules/{sched_id}`、`POST /api/schedules/{sched_id}/trigger`、`POST /api/schedules/{sched_id}/stop`。
 
-### 适配器中心（`adapters.py`）
+### 适配器中心与在线目录（`adapters.py`）
 
-* `GET /api/adapters`、`GET /api/adapters/{adapter_id}`、`POST /api/adapters/{adapter_id}`、`DELETE /api/adapters/{adapter_id}`。
-* `POST /api/adapters/draft`、`POST /api/adapters/{adapter_id}/test`。
+* 本地三层管理：`GET /api/adapters`、`GET /api/adapters/{adapter_id}`、`POST /api/adapters/{adapter_id}`、`DELETE /api/adapters/{adapter_id}`、`POST /api/adapters/draft`、`POST /api/adapters/{adapter_id}/test`。
+* 在线静态目录（`GameAutomationBox-Adapters`）：`GET /api/adapters/catalog?refresh=false`、`POST /api/adapters/catalog/{adapter_id}/install`（本机独占，校验 SHA256 与 `min_gab_version`）、`DELETE /api/adapters/catalog/{adapter_id}`（本机独占）。
 
 ### 远程访问与配对（`remote.py`）
 
@@ -70,8 +71,8 @@
 ## 5. 实时推送与轮询降级契约
 
 * **WebSocket `GET /ws`**：连接建立后立即推送首帧 `{"type": "init_logs", "data": {...}}`，包含 `logs`（最近 300 条）、`running_tools`、`queue_state`、`schedule_states`、`shutdown_remaining_seconds`。
-* **增量广播事件**：`log`、`logs_cleared`、`monitor_tick`、`status_change`、`queue_update`、`schedule_update`、`anomaly`、`process_refresh`、`shutdown_countdown`、`tool_update_progress`（实时推送工具更新阶段、进度、速率、可取消状态与同目录兄弟 `sibling_tool_ids`）、`remote_inbox_updated`（携带 `latest_seq` 与 `item`，供移动端按 `id` 幂等 upsert）。
-* **HTTP 轮询降级**：`GET /api/events/poll` 返回 `logs`（最近 200 条）、`running_tools`、`queue_state`、`schedule_states`、`shutdown_remaining_seconds`、`tool_updates`；当 WebSocket 不可用或断线时前端自动切换轮询（远程鉴权规则与普通 `/api/*` 一致，如需可附带令牌）。
+* **增量广播事件**：`log`、`logs_cleared`、`monitor_tick`、`status_change`、`queue_update`、`schedule_update`、`anomaly`、`process_refresh`、`shutdown_countdown`、`tool_update_progress`（实时推送工具更新阶段、进度、速率、可取消状态与同目录兄弟 `sibling_tool_ids`）、`tool_install_progress`（实时推送上游 `.zip` 下载安装阶段、进度、线路与可取消状态）、`remote_inbox_updated`（携带 `latest_seq` 与 `item`，供移动端按 `id` 幂等 upsert）。
+* **HTTP 轮询降级**：`GET /api/events/poll` 返回 `logs`（最近 200 条）、`running_tools`、`queue_state`、`schedule_states`、`shutdown_remaining_seconds`、`tool_updates`、`tool_installs`；当 WebSocket 不可用或断线时前端自动切换轮询（远程鉴权规则与普通 `/api/*` 一致，如需可附带令牌）。
 
 ## 6. 变更纪律
 

@@ -32,15 +32,13 @@
 
 ## 声明式脚本适配器
 
-GAB 通过 [`gab/adapters/specs/*.yml`](./gab/adapters/specs/) 声明工具目录特征、CLI 参数、日志完成/异常规则、WebUI 端口与关联进程指纹（契约规范详见 [`gab/adapters/ADAPTER_SPEC.md`](./gab/adapters/ADAPTER_SPEC.md)），内核零硬编码特判。
+GAB 采用 **三层声明式脚本适配器架构**（契约规范详见 [`gab/adapters/ADAPTER_SPEC.md`](./gab/adapters/ADAPTER_SPEC.md)），内核零硬编码特判：
 
-| 适配器 | 说明 |
-| :--- | :--- |
-| `maafgo.yml` | 适配 MaaFgo / MXU 主程序（支持 `--autostart` 与内置 WebUI `12701` 端口守护） |
-| `maafgo_battle_editor.yml` | 适配 MaaFgo 本地编队与战斗编辑器（`18765` 端口纳管与 `service.log` 观测） |
-| `maagf2.yml` | 适配 MaaGF2Exilium（少女前线2：追放自动化助手 / MXU，支持 `--autostart` 与内置 WebUI `12701` 端口守护） |
-| `zzzauto.yml` | 适配 ZenlessZoneZero-OneDragon（绝区零一条龙命令行调度与 `stdout` 观测） |
-| `template_adapter.yml` | 自定义适配器模板，可在 `data/adapters/` 中扩展或覆盖内置配置 |
+| 层级 | 路径 / 来源 | 说明 |
+| :--- | :--- | :--- |
+| 内置通用基准 | `generic` + [`gab/adapters/specs/template_adapter.yml`](./gab/adapters/specs/template_adapter.yml) | 主仓仅保留通用基准与模板，离线开箱即用 |
+| 在线目录订阅 | `data/adapters/catalog/` ← [`GameAutomationBox-Adapters`](https://github.com/qq1462112979-prog/GameAutomationBox-Adapters) | 第三方脚本适配器（如 `maafgo`、`maafgo_battle_editor`、`maagf2`、`zzzauto`）独立静态托管，在 GAB「适配器中心 → 在线目录」按需加载并支持直接拉取上游 `.zip` 安装 |
+| 本地自定义覆写 | `data/adapters/*.yml` | 优先级最高，上游目录升级绝不覆盖用户手工编辑版本 |
 
 ---
 

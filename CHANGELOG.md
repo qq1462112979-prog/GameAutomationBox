@@ -8,6 +8,9 @@
 ## [Unreleased]
 
 ### 新增与优化
+* **三层适配器目录解耦与独立静态仓库支持**：将 4 个第三方游戏适配器（`maafgo`、`maafgo_battle_editor`、`maagf2`、`zzzauto`）迁出主仓（主仓仅保留内置 `generic` 与 `template_adapter.yml`），升级 `AdapterRegistry` 为三层加载优先级（`builtin` < `data/adapters/catalog/` 目录订阅 < `data/adapters/` 本地覆写）；新增 `gab/services/adapter_catalog.py`（默认对接 `qq1462112979-prog/GameAutomationBox-Adapters` 静态 `index.json`，支持 ETag 缓存、SHA256 完整性与 `min_gab_version` 校验，零 REST API 限流）及 `scripts/build_adapter_catalog.py`、`scripts/export_adapters_repo.py` 独立仓脚手架；前端适配器中心新增「在线目录」面板（`AdapterCatalogPanel`）。
+* **适配器 × 更新器联动：上游 GitHub Release `.zip` 一键安装与自动纳管**：扩展 `AdapterVersionSpec` 声明式资产匹配与安装契约（`installable`、`default_install_folder`、`asset_include_patterns` / `asset_exclude_patterns`、`strip_top_dir`、`install_notes`，同时反哺日常更新）；新增 `gab/services/tool_installer.py`、`/api/tools/install*` 路由、`tool_install_progress` WS 广播及前端 `toolInstallStore` + `ToolInstallModal`，支持预览上游 Release 资产（仅原生 `.zip`，非 `.zip` 如 `.7z`/安装器明确引导跳转 Release 页）、事务化下载解压、随时取消清理并自动经 `ToolInspector` 纳管至 `tools/` 或自定义路径。
+* **GitHub 防限流加固与设置页只读令牌**：在 `github_release_client.py` 新增 300s Release 元数据缓存、`If-None-Match` ETag 304 条件请求与 403 限流熔断冷却（冷却期直接跳过 API 走网页回退）；设置页「路径与网络代理」新增自定义 `adapter_catalog_url` 与可选只读 `github_token`（接口与 `/api/state` 恒定脱敏，无关设置自动保存不误清令牌）。
 * **工具更新器全链路重构与可取消机制**：重构 `gab/services/updater.py` 与 `github_release_client.py`，严格按 `UpdateMethod` 分派更新策略（支持 `git_pull` 分支参数与 `builtin` 守护态追踪）、按规范化 `root_dir` 防止跨游戏同目录并发覆盖并自动同步兄弟工具版本号、将进程占用释放延后至下载校验与临时解压完成后执行，并在流式下载/解压前与子进程执行期注入可中断取消信号；新增 `POST /api/tools/{tool_id}/update/cancel`、`GET /api/tools/update-tasks` 与 `tool_update_progress` WS 广播（`/api/state` 与 `/api/events/poll` 同步附带 `tool_updates`）。
 * **前端全局更新状态仓与圆环进度中止控件**：新增 `frontend/src/store/toolUpdateStore.ts`（接入 WS 实时进度与刷新恢复）并将 `useToolUpdateRunner` 收敛为全局 Store 薄封装，彻底消除 `ToolGroupCard` 与 `ToolSettingsModal` 状态割裂；新增 `ToolUpdateActionButton` 控件，工具更新期间自动禁用并平滑过渡替换原更新按钮为带 SVG 圆环进度条的居中暂停/中止按钮（遵循 Route A 与减动效规范）。
 
