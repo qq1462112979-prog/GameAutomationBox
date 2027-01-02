@@ -197,6 +197,14 @@ def check_all_tools_update():
     return updater_service.check_all_tools_update(source_label="手动全量检测")
 
 
+@router.get("/api/tools/update-tasks")
+def list_active_tool_update_tasks():
+    return {
+        "success": True,
+        "tasks": updater_service.list_active_update_tasks(),
+    }
+
+
 @router.post("/api/tools/{tool_id}/check-update")
 def check_tool_update(tool_id: str):
     tool = config_manager.get_tool(tool_id)
@@ -224,6 +232,18 @@ def execute_tool_update(tool_id: str):
 @router.post("/api/tools/{tool_id}/execute-update")
 def execute_tool_update_compat(tool_id: str):
     return execute_tool_update(tool_id)
+
+
+@router.post("/api/tools/{tool_id}/update/cancel")
+def cancel_tool_update(tool_id: str):
+    tool = config_manager.get_tool(tool_id)
+    if tool is None:
+        proc = config_manager.get_process(tool_id)
+        if proc is not None:
+            tool = config_manager.get_tool(proc.tool_id)
+    if tool is None:
+        raise HTTPException(status_code=404, detail="未找到工具本体")
+    return updater_service.cancel_tool_update(tool.id)
 
 
 @router.get("/api/tools/{tool_id}/update-status")

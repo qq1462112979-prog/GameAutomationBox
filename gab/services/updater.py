@@ -32,6 +32,7 @@ from gab.core.win_utils import (
     split_safe_command,
 )
 from gab.services.github_release_client import (
+    DownloadCancelledError,
     download_github_release_asset,
     extract_commit_sha,
     fetch_latest_github_commit,
@@ -48,6 +49,9 @@ from gab.services.tool_manager import normalize_tool_root
 # 受保护的用户配置目录名称 (在覆盖更新时若本地已有文件坚决保留，不予覆盖)
 PRESERVED_DIR_NAMES = {"config", "options", "custom", "user", "cache", "debug", "logs", "saved"}
 
+ACTIVE_UPDATE_STATUSES = frozenset({"preparing", "downloading", "extracting", "cancelling"})
+TERMINAL_UPDATE_STATUSES = frozenset({"completed", "failed", "cancelled"})
+
 
 class UpdaterService:
     """第三方自动化工具版本检测与自动更新服务"""
@@ -56,6 +60,139 @@ class UpdaterService:
         self._lock = threading.Lock()
         # 跟踪当前进行中的更新任务: tool_id -> task_status_dict
         self._tasks: Dict[str, Dict[str, Any]] = {}
+        # 跟踪每个更新任务的取消信号与运行中子进程（支持即时中止下载 / git pull / builtin）
+        self._cancel_events: Dict[str, threading.Event] = {}
+        self._active_procs: Dict[str, subprocess.Popen[Any]] = {}
+
+    @staticmethod
+    def _sibling_tool_ids(tool: Optional[ToolEntry]) -> List[str]:
+        if tool is None:
+            return []
+        ids: List[str] = [tool.id]
+        root_key = normalize_tool_root(getattr(tool, "root_dir", "") or "")
+        if not root_key:
+            return ids
+        for item in config_manager.list_tools():
+            if normalize_tool_root(item.root_dir) == root_key and item.id not in ids:
+                ids.append(item.id)
+        return ids
+
+    @staticmethod
+    def _broadcast_task_snapshot(snapshot: Dict[str, Any]) -> None:
+        try:
+            runner_service.broadcast_event("tool_update_progress", dict(snapshot))
+        except Exception:
+            pass
+
+    def _set_task_state(
+        self,
+        tool_id: str,
+        state: Dict[str, Any],
+        *,
+        tool: Optional[ToolEntry] = None,
+        broadcast: bool = True,
+    ) -> Dict[str, Any]:
+        sibling_ids = self._sibling_tool_ids(tool) if tool is not None else [tool_id]
+        if tool_id not in sibling_ids:
+            sibling_ids.insert(0, tool_id)
+        root_key = normalize_tool_root(getattr(tool, "root_dir", "") or "") if tool is not None else ""
+        enriched: Dict[str, Any] = {
+            "tool_id": tool_id,
+            "sibling_tool_ids": sibling_ids,
+            "root_key": root_key,
+            "cancellable": bool(state.get("cancellable", state.get("status") in ("preparing", "downloading"))),
+            **state,
+            "updated_at": round(time.time(), 3),
+        }
+        with self._lock:
+            self._tasks[tool_id] = enriched
+            snapshot = dict(enriched)
+        if broadcast:
+            self._broadcast_task_snapshot(snapshot)
+        return snapshot
+
+    def _update_task_fields(
+        self,
+        tool_id: str,
+        patch: Dict[str, Any],
+        *,
+        broadcast: bool = True,
+    ) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            cur = self._tasks.get(tool_id)
+            if cur is None:
+                return None
+            cur.update(patch)
+            cur["updated_at"] = round(time.time(), 3)
+            snapshot = dict(cur)
+        if broadcast:
+            self._broadcast_task_snapshot(snapshot)
+        return snapshot
+
+    def _find_active_task_owner_locked(self, tool: ToolEntry) -> Optional[Tuple[str, Dict[str, Any]]]:
+        """在已持锁状态下查找当前工具或同规范化 root_dir 兄弟工具上正在进行的更新任务"""
+        existing = self._tasks.get(tool.id)
+        if existing and existing.get("status") in ACTIVE_UPDATE_STATUSES:
+            return tool.id, existing
+        root_key = normalize_tool_root(getattr(tool, "root_dir", "") or "")
+        if not root_key:
+            return None
+        for other in config_manager.list_tools():
+            if other.id == tool.id:
+                continue
+            if normalize_tool_root(other.root_dir) != root_key:
+                continue
+            candidate = self._tasks.get(other.id)
+            if candidate and candidate.get("status") in ACTIVE_UPDATE_STATUSES:
+                return other.id, candidate
+        return None
+
+    @staticmethod
+    def _sync_sibling_versions(tool: ToolEntry) -> None:
+        """将更新后的版本元数据同步到同规范化 root_dir 的兄弟工具本体，保留各自身份字段"""
+        config_manager.save_tool(tool)
+        root_key = normalize_tool_root(getattr(tool, "root_dir", "") or "")
+        if not root_key:
+            return
+        for other in config_manager.list_tools():
+            if other.id == tool.id:
+                continue
+            if normalize_tool_root(other.root_dir) != root_key:
+                continue
+            new_update = other.update.model_copy(update={
+                "current_version": tool.update.current_version,
+                "latest_version": tool.update.latest_version,
+                "last_check_time": tool.update.last_check_time,
+            })
+            if (
+                other.update.current_version != new_update.current_version
+                or other.update.latest_version != new_update.latest_version
+                or other.update.last_check_time != new_update.last_check_time
+            ):
+                other.update = new_update
+                config_manager.save_tool(other)
+
+    def _cleanup_task_controls(self, tool_id: str) -> None:
+        with self._lock:
+            self._cancel_events.pop(tool_id, None)
+            self._active_procs.pop(tool_id, None)
+
+    @staticmethod
+    def _terminate_subproc(proc: subprocess.Popen[Any]) -> None:
+        try:
+            if proc.poll() is not None:
+                return
+            proc.terminate()
+            try:
+                proc.wait(timeout=2.5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                try:
+                    proc.wait(timeout=1.5)
+                except Exception:
+                    pass
+        except Exception:
+            pass
 
     @staticmethod
     def release_dir_occupations(root_dir: str, tool_name: str) -> None:
@@ -212,7 +349,7 @@ class UpdaterService:
                     release_info["error"] = f"连接 GitHub 检测更新失败: {rel['error']}"
 
             if prefer_commit and not release_info.get("error"):
-                cm = fetch_latest_github_commit(repo, net_cfg)
+                cm = fetch_latest_github_commit(repo, net_cfg, branch=getattr(tool.update, "branch", "") or "")
                 if cm.get("found"):
                     sha = cm["sha"]
                     msg = cm.get("message", "")
@@ -265,7 +402,7 @@ class UpdaterService:
                 candidate = self._tasks.get(sid)
                 if not candidate:
                     continue
-                if candidate.get("status") in ("preparing", "downloading", "extracting"):
+                if candidate.get("status") in ACTIVE_UPDATE_STATUSES:
                     return dict(candidate)
                 if fallback_task is None:
                     fallback_task = candidate
@@ -273,15 +410,116 @@ class UpdaterService:
                 return dict(fallback_task)
         return {"status": "idle", "percent": 0, "message": "无更新任务进行中"}
 
+    def list_active_update_tasks(self) -> Dict[str, Dict[str, Any]]:
+        """返回全部处于进行中的工具更新任务快照，用于页面初始化/刷新恢复与轮询兜底"""
+        with self._lock:
+            return {
+                tid: dict(task)
+                for tid, task in self._tasks.items()
+                if task.get("status") in ACTIVE_UPDATE_STATUSES
+            }
+
+    def cancel_tool_update(self, tool_id: str) -> Dict[str, Any]:
+        """请求中止指定工具（或同 root_dir 兄弟工具）正在进行的更新任务"""
+        tool = config_manager.get_tool(tool_id)
+        if tool is None:
+            proc = config_manager.get_process(tool_id)
+            if proc is not None:
+                tool = config_manager.get_tool(proc.tool_id)
+
+        candidate_ids: List[str] = [tool_id]
+        if tool is not None:
+            for sid in self._sibling_tool_ids(tool):
+                if sid not in candidate_ids:
+                    candidate_ids.append(sid)
+
+        active_owner_id: Optional[str] = None
+        proc_to_stop: Optional[subprocess.Popen[Any]] = None
+        snapshot_to_broadcast: Optional[Dict[str, Any]] = None
+
+        with self._lock:
+            for cid in candidate_ids:
+                task = self._tasks.get(cid)
+                if task and task.get("status") in ACTIVE_UPDATE_STATUSES:
+                    active_owner_id = cid
+                    break
+
+            if active_owner_id is None:
+                return {"success": False, "error": "当前没有进行中的更新任务"}
+
+            current_task = self._tasks[active_owner_id]
+            if current_task.get("status") == "cancelling":
+                return {
+                    "success": True,
+                    "status": "cancelling",
+                    "tool_id": active_owner_id,
+                    "message": "正在中止更新任务，请稍候...",
+                }
+            if not current_task.get("cancellable", True):
+                return {
+                    "success": False,
+                    "error": "更新已进入覆盖安装阶段，无法中止，请稍候完成",
+                }
+
+            cancel_ev = self._cancel_events.get(active_owner_id)
+            if cancel_ev is None:
+                cancel_ev = threading.Event()
+                self._cancel_events[active_owner_id] = cancel_ev
+            cancel_ev.set()
+
+            proc_to_stop = self._active_procs.get(active_owner_id)
+            current_task["status"] = "cancelling"
+            current_task["cancellable"] = False
+            current_task["speed_str"] = ""
+            current_task["message"] = "正在中止更新并清理临时文件..."
+            current_task["updated_at"] = round(time.time(), 3)
+            snapshot_to_broadcast = dict(current_task)
+
+        if snapshot_to_broadcast is not None:
+            self._broadcast_task_snapshot(snapshot_to_broadcast)
+
+        if proc_to_stop is not None:
+            threading.Thread(target=self._terminate_subproc, args=(proc_to_stop,), daemon=True).start()
+
+        tool_label = tool.name if tool is not None else active_owner_id
+        runner_service.emit_system_log(f"[{tool_label}] 已收到用户中止更新请求，正在取消...", active_owner_id)
+        return {
+            "success": True,
+            "status": "cancelling",
+            "tool_id": active_owner_id,
+            "message": "正在中止更新任务...",
+        }
+
     # -------------------------------------------------------------------------
     # 更新执行调度入口
     # -------------------------------------------------------------------------
+    def _resolve_execution_strategy(self, tool: ToolEntry, resolved_root: str) -> str:
+        """按 tool.update.method 显式意图优先分派更新策略，同时兼容缺省配置自动探测"""
+        method = getattr(tool.update, "method", UpdateMethod.GITHUB_RELEASE)
+        has_builtin = bool((tool.update.builtin_updater_cmd or "").strip())
+        has_git = bool(resolved_root and os.path.exists(os.path.join(resolved_root, ".git")))
+        has_repo = bool((tool.update.github_repo or "").strip())
+
+        if method == UpdateMethod.BUILTIN:
+            return "builtin"
+        if method == UpdateMethod.GIT_PULL:
+            return "git_pull"
+        # method == GITHUB_RELEASE：显式内置命令但未填 github_repo 时保持旧版兜底行为
+        if has_builtin and not has_repo:
+            return "builtin"
+        if has_repo:
+            return "github_release"
+        if has_git:
+            return "git_pull"
+        if has_builtin:
+            return "builtin"
+        return "github_release"
+
     def execute_tool_update(self, tool: ToolEntry) -> Dict[str, Any]:
         """
-        触发工具的实际更新操作：
-        1. 优先调用第三方自带更新器 (builtin_updater_cmd)
-        2. 若为 Git 仓库部署，异步执行 git pull
-        3. 若为 GitHub Release 发行版，异步下载 Asset 并安全解压覆盖
+        触发工具的实际更新操作（严格遵守同目录运行与更新双重互斥）：
+        - 按 UpdateMethod 显式配置分派：builtin / git_pull / github_release
+        - 所有异步模式均支持实时进度广播与取消中止
         """
         for proc in config_manager.list_processes(tool_id=tool.id):
             if runner_service.is_tool_running(proc.id):
@@ -298,40 +536,86 @@ class UpdaterService:
             return {"success": False, "error": f"同工具目录的流程 [{conflict['tool_name']}] 正在运行中，禁止并发更新"}
 
         resolved_root = resolve_tool_root_dir(tool.root_dir)
+        strategy = self._resolve_execution_strategy(tool, resolved_root)
 
-        # 1. 优先检查是否有配置内置更新程序
-        if tool.update.builtin_updater_cmd:
-            cmd = tool.update.builtin_updater_cmd
+        # 1. 第三方自带更新程序 (builtin)
+        if strategy == "builtin":
+            cmd = (tool.update.builtin_updater_cmd or "").strip()
+            if not cmd:
+                return {"success": False, "error": "已选择内置更新程序，但未配置更新命令"}
+            cmd_parts = split_safe_command(cmd)
+            if not cmd_parts:
+                return {"success": False, "error": "内置更新命令为空"}
+
             cwd = resolved_root if (resolved_root and os.path.exists(resolved_root)) else None
+            cancel_ev = threading.Event()
+            with self._lock:
+                active = self._find_active_task_owner_locked(tool)
+                if active is not None:
+                    _, existing = active
+                    return {"success": False, "error": f"当前工具或同目录工具已在更新中 ({existing.get('message', '')})"}
+                self._cancel_events[tool.id] = cancel_ev
             try:
-                cmd_parts = split_safe_command(cmd)
-                if not cmd_parts:
-                    return {"success": False, "error": "内置更新命令为空"}
                 proc = subprocess.Popen(cmd_parts, cwd=cwd, shell=False, creationflags=NO_WINDOW_FLAGS)
-                runner_service.emit_system_log(f"已启动 [{tool.name}] 内置更新程序 (PID={proc.pid}): {cmd}", tool.id)
-                return {"success": True, "message": f"已启动第三方内置更新程序: {cmd}"}
             except Exception as e:
+                self._cleanup_task_controls(tool.id)
                 return {"success": False, "error": f"调用内置更新程序失败: {e}"}
 
-        # 2. 检查是否可以通过 Git Pull 自动更新
-        if resolved_root and os.path.exists(os.path.join(resolved_root, ".git")):
             with self._lock:
-                existing = self._tasks.get(tool.id)
-                if existing and existing.get("status") in ("downloading", "extracting", "preparing"):
-                    return {"success": False, "error": f"当前工具已在更新中 ({existing.get('message', '')})"}
-                self._tasks[tool.id] = {
+                self._active_procs[tool.id] = proc
+            self._set_task_state(
+                tool.id,
+                {
                     "status": "downloading",
-                    "percent": 30,
+                    "percent": 0,
+                    "speed_str": "",
+                    "message": f"正在运行内置更新程序 (PID={proc.pid})...",
+                    "cancellable": True,
+                    "error": None,
+                },
+                tool=tool,
+            )
+            runner_service.emit_system_log(f"已启动 [{tool.name}] 内置更新程序 (PID={proc.pid}): {cmd}", tool.id)
+            threading.Thread(
+                target=self._watch_builtin_updater,
+                args=(tool, proc, cancel_ev),
+                daemon=True,
+            ).start()
+            return {
+                "success": True,
+                "status": "started",
+                "message": f"已启动第三方内置更新程序: {cmd}",
+            }
+
+        # 2. Git Pull 更新
+        if strategy == "git_pull":
+            if not resolved_root or not os.path.exists(os.path.join(resolved_root, ".git")):
+                return {"success": False, "error": "当前工具根目录不是有效的 Git 仓库，无法执行 git pull"}
+            cancel_ev = threading.Event()
+            with self._lock:
+                active = self._find_active_task_owner_locked(tool)
+                if active is not None:
+                    _, existing = active
+                    return {"success": False, "error": f"当前工具或同目录工具已在更新中 ({existing.get('message', '')})"}
+                self._cancel_events[tool.id] = cancel_ev
+            self._set_task_state(
+                tool.id,
+                {
+                    "status": "downloading",
+                    "percent": 15,
                     "speed_str": "",
                     "message": "正在执行 git pull 拉取最新代码...",
+                    "cancellable": True,
                     "error": None,
-                }
-            t = threading.Thread(target=self._run_git_pull_update, args=(tool,), daemon=True)
+                },
+                tool=tool,
+            )
+            t = threading.Thread(target=self._run_git_pull_update, args=(tool, cancel_ev), daemon=True)
             t.start()
             return {
                 "success": True,
                 "status": "started",
-                "message": f"已在后台启动 [{tool.name}] Git Pull 更新..."
+                "message": f"已在后台启动 [{tool.name}] Git Pull 更新...",
             }
 
         # 3. GitHub Release 发行版自动下载解压更新
@@ -342,100 +626,280 @@ class UpdaterService:
                 "error": "未配置合法的 GitHub 仓库路径 (owner/repo) 或更新方式，无法执行自动更新"
             }
 
+        cancel_ev = threading.Event()
         with self._lock:
-            existing = self._tasks.get(tool.id)
-            if existing and existing.get("status") in ("downloading", "extracting", "preparing"):
-                return {"success": False, "error": f"当前工具已在更新中 ({existing.get('message', '')})"}
-            self._tasks[tool.id] = {
+            active = self._find_active_task_owner_locked(tool)
+            if active is not None:
+                _, existing = active
+                return {"success": False, "error": f"当前工具或同目录工具已在更新中 ({existing.get('message', '')})"}
+            self._cancel_events[tool.id] = cancel_ev
+        self._set_task_state(
+            tool.id,
+            {
                 "status": "preparing",
                 "percent": 0,
                 "speed_str": "",
-                "message": "正在获取最新 Release 详情并排查进程占用...",
+                "message": "正在获取最新 Release 详情...",
+                "cancellable": True,
                 "error": None,
-            }
+            },
+            tool=tool,
+        )
 
-        t = threading.Thread(target=self._run_github_release_update, args=(tool,), daemon=True)
+        t = threading.Thread(target=self._run_github_release_update, args=(tool, cancel_ev), daemon=True)
         t.start()
         return {
             "success": True,
             "status": "started",
-            "message": f"已在后台启动 [{tool.name}] 的 Release 安装包下载与更新..."
+            "message": f"已在后台启动 [{tool.name}] 的 Release 安装包下载与更新...",
         }
 
     # -------------------------------------------------------------------------
-    # 后台线程：Git Pull 更新执行
+    # 后台线程：内置更新程序守护
     # -------------------------------------------------------------------------
-    def _run_git_pull_update(self, tool: ToolEntry) -> None:
+    def _watch_builtin_updater(
+        self,
+        tool: ToolEntry,
+        proc: subprocess.Popen[Any],
+        cancel_ev: threading.Event,
+    ) -> None:
         tool_id = tool.id
-        with self._lock:
-            self._tasks[tool_id] = {
-                "status": "downloading",
-                "percent": 30,
-                "speed_str": "",
-                "message": "正在执行 git pull 拉取最新代码...",
-                "error": None
-            }
-        runner_service.emit_system_log(f"[{tool.name}] 正在执行 git pull 同步最新代码...", tool_id)
         try:
-            resolved_root = resolve_tool_root_dir(tool.root_dir)
-            out = subprocess.check_output(
-                ["git", "pull"],
-                cwd=resolved_root,
-                stderr=subprocess.STDOUT,
-                timeout=60,
-                creationflags=NO_WINDOW_FLAGS
-            )
-            output_text = decode_console_bytes(out).strip()
-            runner_service.emit_system_log(f"[{tool.name}] Git 更新输出:\n{output_text}", tool_id)
-            self.check_tool_update(tool)
-            with self._lock:
-                self._tasks[tool_id] = {
-                    "status": "completed",
-                    "percent": 100,
-                    "speed_str": "",
-                    "message": "Git Pull 更新完成",
-                    "error": None
-                }
+            while True:
+                rc = proc.poll()
+                if rc is not None:
+                    break
+                if cancel_ev.is_set():
+                    self._terminate_subproc(proc)
+                    break
+                time.sleep(0.25)
+
+            if cancel_ev.is_set():
+                runner_service.emit_system_log(f"[{tool.name}] 内置更新程序已被用户中止", tool_id)
+                self._set_task_state(
+                    tool_id,
+                    {
+                        "status": "cancelled",
+                        "percent": 0,
+                        "speed_str": "",
+                        "message": "更新已取消",
+                        "cancellable": False,
+                        "error": None,
+                    },
+                    tool=tool,
+                )
+                return
+
+            rc = proc.returncode
+            if rc == 0:
+                try:
+                    self.check_tool_update(tool)
+                    self._sync_sibling_versions(tool)
+                except Exception:
+                    pass
+                self._set_task_state(
+                    tool_id,
+                    {
+                        "status": "completed",
+                        "percent": 100,
+                        "speed_str": "",
+                        "message": f"[{tool.name}] 内置更新程序已执行完成",
+                        "new_version": tool.update.current_version,
+                        "cancellable": False,
+                        "error": None,
+                    },
+                    tool=tool,
+                )
+            else:
+                err_msg = f"内置更新程序异常退出 (exit={rc})"
+                runner_service.emit_system_log(f"[{tool.name}] {err_msg}", tool_id)
+                self._set_task_state(
+                    tool_id,
+                    {
+                        "status": "failed",
+                        "percent": 0,
+                        "speed_str": "",
+                        "message": err_msg,
+                        "cancellable": False,
+                        "error": err_msg,
+                    },
+                    tool=tool,
+                )
         except Exception as e:
-            err_msg = f"Git Pull 执行失败: {e}"
-            runner_service.emit_system_log(f"[{tool.name}] {err_msg}", tool_id)
-            with self._lock:
-                self._tasks[tool_id] = {
+            err_msg = f"监控内置更新程序失败: {e}"
+            self._set_task_state(
+                tool_id,
+                {
                     "status": "failed",
                     "percent": 0,
                     "speed_str": "",
                     "message": err_msg,
-                    "error": err_msg
-                }
+                    "cancellable": False,
+                    "error": err_msg,
+                },
+                tool=tool,
+            )
+        finally:
+            self._cleanup_task_controls(tool_id)
+
+    # -------------------------------------------------------------------------
+    # 后台线程：Git Pull 更新执行
+    # -------------------------------------------------------------------------
+    def _run_git_pull_update(
+        self,
+        tool: ToolEntry,
+        cancel_ev: Optional[threading.Event] = None,
+    ) -> None:
+        tool_id = tool.id
+        ev = cancel_ev or threading.Event()
+        self._set_task_state(
+            tool_id,
+            {
+                "status": "downloading",
+                "percent": 25,
+                "speed_str": "",
+                "message": "正在执行 git pull 拉取最新代码...",
+                "cancellable": True,
+                "error": None,
+            },
+            tool=tool,
+        )
+        runner_service.emit_system_log(f"[{tool.name}] 正在执行 git pull 同步最新代码...", tool_id)
+        try:
+            resolved_root = resolve_tool_root_dir(tool.root_dir)
+            branch = (getattr(tool.update, "branch", "") or "").strip()
+            cmd = ["git", "pull", "origin", branch] if branch else ["git", "pull"]
+            proc = subprocess.Popen(
+                cmd,
+                cwd=resolved_root,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                shell=False,
+                creationflags=NO_WINDOW_FLAGS,
+            )
+            with self._lock:
+                self._active_procs[tool_id] = proc
+
+            deadline = time.monotonic() + 120.0
+            timed_out = False
+            while proc.poll() is None:
+                if ev.is_set():
+                    self._terminate_subproc(proc)
+                    break
+                if time.monotonic() >= deadline:
+                    timed_out = True
+                    self._terminate_subproc(proc)
+                    break
+                time.sleep(0.2)
+
+            raw_out = b""
+            if proc.stdout is not None:
+                try:
+                    raw_out = proc.stdout.read() or b""
+                except Exception:
+                    raw_out = b""
+                try:
+                    proc.stdout.close()
+                except Exception:
+                    pass
+
+            if ev.is_set():
+                runner_service.emit_system_log(f"[{tool.name}] Git Pull 更新已被用户中止", tool_id)
+                self._set_task_state(
+                    tool_id,
+                    {
+                        "status": "cancelled",
+                        "percent": 0,
+                        "speed_str": "",
+                        "message": "更新已取消",
+                        "cancellable": False,
+                        "error": None,
+                    },
+                    tool=tool,
+                )
+                return
+
+            if timed_out:
+                raise RuntimeError("Git Pull 执行超时 (120s)")
+
+            output_text = decode_console_bytes(raw_out).strip()
+            if proc.returncode != 0:
+                detail = output_text.splitlines()[-1] if output_text else f"exit={proc.returncode}"
+                raise RuntimeError(f"git pull 返回非零状态 ({proc.returncode}): {detail}")
+
+            runner_service.emit_system_log(f"[{tool.name}] Git 更新输出:\n{output_text}", tool_id)
+            self.check_tool_update(tool)
+            self._sync_sibling_versions(tool)
+            self._set_task_state(
+                tool_id,
+                {
+                    "status": "completed",
+                    "percent": 100,
+                    "speed_str": "",
+                    "message": "Git Pull 更新完成",
+                    "new_version": tool.update.current_version,
+                    "cancellable": False,
+                    "error": None,
+                },
+                tool=tool,
+            )
+        except Exception as e:
+            err_msg = f"Git Pull 执行失败: {e}"
+            runner_service.emit_system_log(f"[{tool.name}] {err_msg}", tool_id)
+            self._set_task_state(
+                tool_id,
+                {
+                    "status": "failed",
+                    "percent": 0,
+                    "speed_str": "",
+                    "message": err_msg,
+                    "cancellable": False,
+                    "error": err_msg,
+                },
+                tool=tool,
+            )
+        finally:
+            self._cleanup_task_controls(tool_id)
 
     # -------------------------------------------------------------------------
     # 后台线程：GitHub Release 自动下载并解压覆盖
     # -------------------------------------------------------------------------
-    def _run_github_release_update(self, tool: ToolEntry) -> None:
+    def _run_github_release_update(
+        self,
+        tool: ToolEntry,
+        cancel_ev: Optional[threading.Event] = None,
+    ) -> None:
         tool_id = tool.id
         tool_name = tool.name
+        ev = cancel_ev or threading.Event()
         temp_zip_path = None
         temp_extract_dir = None
 
-        with self._lock:
-            self._tasks[tool_id] = {
+        self._set_task_state(
+            tool_id,
+            {
                 "status": "preparing",
                 "percent": 0,
                 "speed_str": "",
-                "message": "正在获取最新 Release 详情并排查进程占用...",
-                "error": None
-            }
+                "message": "正在获取最新 Release 详情...",
+                "cancellable": True,
+                "error": None,
+            },
+            tool=tool,
+        )
 
         runner_service.emit_system_log(f"正在为 [{tool_name}] 准备自动更新...", tool_id)
 
         try:
-            # 步骤 1: 扫描并清理可能占用目录的进程
-            self.release_dir_occupations(tool.root_dir, tool_name)
+            if ev.is_set():
+                raise DownloadCancelledError("更新已取消")
 
-            # 步骤 2: 查询最新 Release 信息并挑选最佳 Windows 压缩包 (API 限流时自动回退网页端)
+            # 步骤 1: 查询最新 Release 信息并挑选最佳 Windows 压缩包 (API 限流时自动回退网页端)
             repo = tool.update.github_repo.strip().strip("/")
             net_cfg = get_network_config()
             rel = fetch_latest_github_release(repo, net_cfg)
+            if ev.is_set():
+                raise DownloadCancelledError("更新已取消")
             if not rel.get("found"):
                 err_detail = rel.get("error") or "仓库未发布任何 Release"
                 raise RuntimeError(f"获取 GitHub Release 失败: {err_detail}")
@@ -445,7 +909,7 @@ class UpdaterService:
 
             best_asset = select_best_windows_asset(assets, tool_name)
             if not best_asset:
-                raise RuntimeError("未在 Release 中找到适用于 Windows 系统的压缩包资产")
+                raise RuntimeError("未在 Release 中找到适用于 Windows 系统的 .zip 压缩包资产")
 
             asset_name = best_asset.get("name")
             download_url = str(best_asset.get("browser_download_url") or "").strip()
@@ -465,8 +929,9 @@ class UpdaterService:
             run_nonce = uuid.uuid4().hex[:6]
             temp_zip_path = os.path.join(tempfile.gettempdir(), f"gab_upd_{tool_id}_{run_nonce}.zip")
 
-            with self._lock:
-                self._tasks[tool_id] = {
+            self._set_task_state(
+                tool_id,
+                {
                     "status": "downloading",
                     "percent": 0,
                     "downloaded_bytes": 0,
@@ -475,13 +940,17 @@ class UpdaterService:
                     "message": f"正在下载 {asset_name} ({size_mb} MB)...",
                     "asset_name": asset_name,
                     "new_version": tag_name,
-                    "error": None
-                }
+                    "cancellable": True,
+                    "error": None,
+                },
+                tool=tool,
+            )
 
-            # 步骤 3-4: 执行流式下载（自动兼容加速镜像与私有仓库 API 鉴权通道）
+            # 步骤 2-3: 执行流式下载（自动兼容加速镜像、私有仓库 API 鉴权与实时取消中断）
             progress_state = {
                 "last_log_time": time.time(),
                 "last_log_bytes": 0,
+                "last_logged_bucket": -1,
             }
 
             def _on_attempt(_mode: str, target_url: str) -> None:
@@ -493,26 +962,34 @@ class UpdaterService:
                 runner_service.emit_system_log(f"[{tool_name}] 下载源连接失败，尝试备用线路: {exc}", tool_id)
 
             def _on_progress(downloaded: int, total_length: int) -> None:
+                if ev.is_set():
+                    return
                 now = time.time()
                 duration = now - progress_state["last_log_time"]
-                if duration < 0.8:
+                if duration < 0.4:
                     return
                 speed_mb = (downloaded - progress_state["last_log_bytes"]) / (1024 * 1024) / duration
                 pct = int((downloaded / total_length) * 100) if total_length > 0 else 0
                 pct = min(99, max(0, pct))
                 speed_str = f"{speed_mb:.1f} MB/s"
 
-                with self._lock:
-                    self._tasks[tool_id]["percent"] = pct
-                    self._tasks[tool_id]["downloaded_bytes"] = downloaded
-                    self._tasks[tool_id]["total_bytes"] = total_length
-                    self._tasks[tool_id]["speed_str"] = speed_str
-                    self._tasks[tool_id]["message"] = f"下载中 {pct}% ({speed_str})"
+                self._update_task_fields(
+                    tool_id,
+                    {
+                        "percent": pct,
+                        "downloaded_bytes": downloaded,
+                        "total_bytes": total_length,
+                        "speed_str": speed_str,
+                        "message": f"下载中 {pct}% ({speed_str})",
+                    },
+                )
 
-                if pct % 20 == 0:
+                bucket = pct // 20
+                if bucket > progress_state["last_logged_bucket"] and pct > 0:
+                    progress_state["last_logged_bucket"] = bucket
                     runner_service.emit_system_log(
                         f"[{tool_name}] 下载进度: {pct}% ({round(downloaded/(1024*1024), 1)}/{round(total_length/(1024*1024), 1)} MB, {speed_str})",
-                        tool_id
+                        tool_id,
                     )
 
                 progress_state["last_log_time"] = now
@@ -530,9 +1007,15 @@ class UpdaterService:
                     on_progress=_on_progress,
                     on_attempt=_on_attempt,
                     on_attempt_error=_on_attempt_error,
+                    cancel_event=ev,
                 )
+            except DownloadCancelledError:
+                raise
             except Exception as e:
                 raise RuntimeError(f"下载失败: {e}") from e
+
+            if ev.is_set():
+                raise DownloadCancelledError("更新已取消")
 
             downloaded_bytes = int(dl_res.get("downloaded_bytes") or 0)
             if asset_size and downloaded_bytes != int(asset_size):
@@ -540,17 +1023,26 @@ class UpdaterService:
                     f"下载内容不完整: 期望 {int(asset_size)} 字节，实际 {downloaded_bytes} 字节"
                 )
 
-            # 步骤 5: 解压缩到临时解压目录
-            with self._lock:
-                self._tasks[tool_id]["status"] = "extracting"
-                self._tasks[tool_id]["percent"] = 99
-                self._tasks[tool_id]["message"] = "正在安全解压并覆盖安装..."
+            # 步骤 4: 解压缩并校验 CRC 到临时目录（仍未改动目标目录，仍可安全取消）
+            self._update_task_fields(
+                tool_id,
+                {
+                    "status": "extracting",
+                    "percent": 99,
+                    "speed_str": "",
+                    "message": "正在校验并解压更新包...",
+                    "cancellable": True,
+                },
+            )
 
             runner_service.emit_system_log(f"[{tool_name}] 下载完成，正在解压更新包并保留用户配置...", tool_id)
 
             temp_extract_dir = os.path.join(tempfile.gettempdir(), f"gab_ext_{tool_id}_{uuid.uuid4().hex[:6]}")
             os.makedirs(temp_extract_dir, exist_ok=True)
             safe_extract_zip(temp_zip_path, temp_extract_dir, verify_crc=True)
+
+            if ev.is_set():
+                raise DownloadCancelledError("更新已取消")
 
             # 检查解压根层级：若解压目录只包含一个单文件夹且无平级文件，自动下沉一级
             extracted_items = os.listdir(temp_extract_dir)
@@ -560,11 +1052,22 @@ class UpdaterService:
                 if os.path.isdir(single_sub):
                     actual_src_dir = single_sub
 
-            # 步骤 6: 保护用户配置，安全合并覆盖到 tool.root_dir
+            # 步骤 5: 进入覆盖安装临界区——锁定取消、延迟至此再释放目录占用进程并合并覆盖
+            self._update_task_fields(
+                tool_id,
+                {
+                    "status": "extracting",
+                    "percent": 99,
+                    "cancellable": False,
+                    "message": "正在覆盖安装并保留用户配置...",
+                },
+            )
+            self.release_dir_occupations(tool.root_dir, tool_name)
+
             resolved_root = resolve_tool_root_dir(tool.root_dir)
             self.safe_extract_and_merge(actual_src_dir, resolved_root, tool_name)
 
-            # 步骤 7: 刷新探测本地版本并落盘配置
+            # 步骤 6: 刷新探测本地版本并同步同目录兄弟工具配置
             tool.update.current_version = tag_name
             tool.update.latest_version = tag_name
             tool.update.last_check_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -581,33 +1084,57 @@ class UpdaterService:
             except Exception:
                 pass
 
-            config_manager.save_tool(tool)
+            self._sync_sibling_versions(tool)
 
             success_msg = f"[{tool_name}] 自动更新安装完成！当前版本已成功升级至: {tool.update.current_version}"
             runner_service.emit_system_log(success_msg, tool_id)
 
-            with self._lock:
-                self._tasks[tool_id] = {
+            self._set_task_state(
+                tool_id,
+                {
                     "status": "completed",
                     "percent": 100,
                     "speed_str": "",
                     "message": success_msg,
                     "new_version": tool.update.current_version,
-                    "error": None
-                }
+                    "cancellable": False,
+                    "error": None,
+                },
+                tool=tool,
+            )
 
+        except DownloadCancelledError:
+            cancel_msg = f"[{tool_name}] 工具更新已取消，已清理临时文件"
+            runner_service.emit_system_log(cancel_msg, tool_id)
+            self._set_task_state(
+                tool_id,
+                {
+                    "status": "cancelled",
+                    "percent": 0,
+                    "speed_str": "",
+                    "message": "更新已取消",
+                    "cancellable": False,
+                    "error": None,
+                },
+                tool=tool,
+            )
         except Exception as e:
             err_msg = f"更新失败: {e}"
             runner_service.emit_system_log(f"[{tool_name}] {err_msg}", tool_id)
-            with self._lock:
-                self._tasks[tool_id] = {
+            self._set_task_state(
+                tool_id,
+                {
                     "status": "failed",
                     "percent": 0,
                     "speed_str": "",
                     "message": err_msg,
-                    "error": err_msg
-                }
+                    "cancellable": False,
+                    "error": err_msg,
+                },
+                tool=tool,
+            )
         finally:
+            self._cleanup_task_controls(tool_id)
             # 清理临时文件
             if temp_zip_path and os.path.exists(temp_zip_path):
                 try:

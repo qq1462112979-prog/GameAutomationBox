@@ -6,12 +6,17 @@ GitHub Releases / Commits 抓取、资产匹配与语义化版本比对客户端
 
 import os
 import re
+import threading
 import urllib.parse
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import requests
 
 from gab.core.config import config_manager
+
+
+class DownloadCancelledError(RuntimeError):
+    """当用户主动中止下载任务时抛出，禁止触发备用线路重试"""
 
 
 def get_network_config() -> Dict[str, Any]:
@@ -315,11 +320,17 @@ def fetch_latest_github_release(repo: str, net_cfg: Dict[str, Any]) -> Dict[str,
         return {"found": False, "no_releases": False, "error": err_detail}
 
 
-def fetch_latest_github_commit(repo: str, net_cfg: Dict[str, Any]) -> Dict[str, Any]:
-    """获取无 Release 仓库的最新 Commit（API 限流时自动回退 commits.atom）"""
+def fetch_latest_github_commit(
+    repo: str,
+    net_cfg: Dict[str, Any],
+    branch: str = "",
+) -> Dict[str, Any]:
+    """获取无 Release 仓库的最新 Commit（API 优先并携带可选 Token，受限时自动回退 commits.atom）"""
     proxies = net_cfg.get("proxies") or {}
-    api_headers = {"Accept": "application/vnd.github.v3+json", "User-Agent": "GameAutomationBox/1.0"}
-    commits_url = f"https://api.github.com/repos/{repo}/commits?per_page=1"
+    api_headers = _build_github_api_headers()
+    clean_branch = (branch or "").strip()
+    qs = f"sha={urllib.parse.quote(clean_branch, safe='')}&per_page=1" if clean_branch else "per_page=1"
+    commits_url = f"https://api.github.com/repos/{repo}/commits?{qs}"
     try:
         c_resp = github_get(commits_url, api_headers, proxies, timeout=8)
         if c_resp.status_code == 200 and isinstance(c_resp.json(), list) and c_resp.json():
@@ -331,7 +342,11 @@ def fetch_latest_github_commit(repo: str, net_cfg: Dict[str, Any]) -> Dict[str, 
     except Exception:
         pass
 
-    atom_url = f"https://github.com/{repo}/commits.atom"
+    atom_url = (
+        f"https://github.com/{repo}/commits/{urllib.parse.quote(clean_branch, safe='')}.atom"
+        if clean_branch
+        else f"https://github.com/{repo}/commits.atom"
+    )
     try:
         a_resp = github_get(atom_url, {"User-Agent": "GameAutomationBox/1.0"}, proxies, timeout=10)
         if a_resp.status_code == 200:
@@ -423,8 +438,9 @@ def download_github_release_asset(
     on_progress: Optional[Callable[[int, int], None]] = None,
     on_attempt: Optional[Callable[[str, str], None]] = None,
     on_attempt_error: Optional[Callable[[str, Exception], None]] = None,
+    cancel_event: Optional[threading.Event] = None,
 ) -> Dict[str, Any]:
-    """流式下载 GitHub Release 资产（兼容公开镜像加速与私有仓库 API 鉴权下载）"""
+    """流式下载 GitHub Release 资产（兼容公开镜像加速、私有仓库 API 鉴权与实时取消中断）"""
     proxies: Dict[str, str] = dict(net_cfg.get("proxies") or {})
     mirror_prefix = str(net_cfg.get("mirror_prefix") or "").strip()
     attempts = _build_asset_download_attempts(
@@ -437,11 +453,15 @@ def download_github_release_asset(
 
     last_err: Optional[Exception] = None
     for mode, target_url in attempts:
+        if cancel_event is not None and cancel_event.is_set():
+            raise DownloadCancelledError("更新已取消")
         if on_attempt is not None:
             on_attempt(mode, target_url)
         resp: Optional[requests.Response] = None
         try:
             resp = _open_asset_download_stream(mode, target_url, proxies, timeout)
+            if cancel_event is not None and cancel_event.is_set():
+                raise DownloadCancelledError("更新已取消")
             if resp.status_code not in (200, 206):
                 raise RuntimeError(f"HTTP 状态码异常: {resp.status_code}")
 
@@ -456,12 +476,17 @@ def download_github_release_asset(
             downloaded = 0
             with open(dest_path, "wb") as f:
                 for chunk in resp.iter_content(chunk_size=128 * 1024):
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise DownloadCancelledError("更新已取消")
                     if not chunk:
                         continue
                     f.write(chunk)
                     downloaded += len(chunk)
                     if on_progress is not None:
                         on_progress(downloaded, total_length)
+
+            if cancel_event is not None and cancel_event.is_set():
+                raise DownloadCancelledError("更新已取消")
 
             expected_known = expected_size if expected_size > 0 else content_length
             if (content_length > 0 and downloaded != content_length) or (
@@ -475,6 +500,13 @@ def download_github_release_asset(
                 "total_bytes": total_length,
                 "source_mode": mode,
             }
+        except DownloadCancelledError:
+            if os.path.exists(dest_path):
+                try:
+                    os.remove(dest_path)
+                except OSError:
+                    pass
+            raise
         except Exception as exc:
             # 仅当无更具体的 HTTP/网络错误时记录缺少令牌提示，避免覆盖公网 404 等真实原因
             if mode == "api" and last_err is not None and "未配置 GITHUB_TOKEN" in str(exc):

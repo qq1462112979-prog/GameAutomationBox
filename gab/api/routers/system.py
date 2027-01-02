@@ -28,6 +28,7 @@ from gab.services.scheduler import scheduler_service
 from gab.services.self_updater import self_updater_service
 from gab.services.tool_manager import is_under_local_tools_dir
 from gab.services.tray_service import tray_service
+from gab.services.updater import updater_service
 from gab.services.window_manager import window_manager
 from gab.services.windows_scheduler import windows_scheduler_service
 
@@ -133,6 +134,7 @@ def get_full_state():
         "anomalies": config_manager.load_anomalies(limit=30),
         "logs": runner_service.global_logs[-200:],
         "tray_status": tray_service.get_status(),
+        "tool_updates": updater_service.list_active_update_tasks(),
     }
 
 
@@ -145,6 +147,7 @@ def poll_realtime_events():
         "queue_state": scheduler_service.get_queue_state(),
         "schedule_states": scheduler_service.get_schedule_states(),
         "shutdown_remaining_seconds": scheduler_service.get_shutdown_remaining_seconds(),
+        "tool_updates": updater_service.list_active_update_tasks(),
     }
 
 

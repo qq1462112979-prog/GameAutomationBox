@@ -48,7 +48,7 @@
 * 工具 CRUD 与探测：`POST /api/tools`、`DELETE /api/tools/{tool_id}`、`POST /api/tools/inspect`、`POST /api/tools/inspect-cli`、`GET /api/tools/{tool_id}/icon`。
 * 配置沙盒与预设：`GET /api/tools/{tool_id}/config-schema`、`POST /api/tools/{tool_id}/preset-sequence`、`POST/DELETE /api/tools/{tool_id}/blackbox-profile`、`GET /api/tools/{tool_id}/config-file`、`GET /api/tools/{tool_id}/config-snapshots`、`POST /api/tools/{tool_id}/config-snapshots/{snapshot_id}/restore`。
 * 运行与接管：`POST /api/tools/{tool_id}/run`、`POST /api/tools/{tool_id}/launch-gui`、`POST /api/tools/{tool_id}/stop`、`POST /api/tools/{tool_id}/stdin`、`POST /api/tools/{tool_id}/web-takeover`、`POST /api/tools/{tool_id}/stop-web-service`、`POST /api/tools/{tool_id}/window-takeover`。
-* 更新检测：`POST /api/tools/{tool_id}/check-update`、`POST /api/tools/{tool_id}/execute-update`、`GET /api/tools/{tool_id}/update-progress`。
+* 更新检测与取消：`POST /api/tools/check-updates`、`GET /api/tools/update-tasks`、`POST /api/tools/{tool_id}/check-update`、`POST /api/tools/{tool_id}/update`（兼容 `/execute-update`）、`POST /api/tools/{tool_id}/update/cancel`、`GET /api/tools/{tool_id}/update-status`（兼容 `/update-progress`）。
 
 ### 队列与定时计划（`queues_schedules.py`）
 
@@ -70,8 +70,8 @@
 ## 5. 实时推送与轮询降级契约
 
 * **WebSocket `GET /ws`**：连接建立后立即推送首帧 `{"type": "init_logs", "data": {...}}`，包含 `logs`（最近 300 条）、`running_tools`、`queue_state`、`schedule_states`、`shutdown_remaining_seconds`。
-* **增量广播事件**：`log`、`logs_cleared`、`monitor_tick`、`status_change`、`queue_update`、`schedule_update`、`anomaly`、`process_refresh`、`shutdown_countdown`、`remote_inbox_updated`（携带 `latest_seq` 与 `item`，供移动端按 `id` 幂等 upsert；前端 `gab/web/js/core/api.js` 统一分发并驱动状态原地更新）。
-* **HTTP 轮询降级**：`GET /api/events/poll` 返回 `logs`（最近 200 条）、`running_tools`、`queue_state`、`schedule_states`、`shutdown_remaining_seconds`；当 WebSocket 不可用或断线时前端自动切换轮询（远程鉴权规则与普通 `/api/*` 一致，如需可附带令牌）。
+* **增量广播事件**：`log`、`logs_cleared`、`monitor_tick`、`status_change`、`queue_update`、`schedule_update`、`anomaly`、`process_refresh`、`shutdown_countdown`、`tool_update_progress`（实时推送工具更新阶段、进度、速率、可取消状态与同目录兄弟 `sibling_tool_ids`）、`remote_inbox_updated`（携带 `latest_seq` 与 `item`，供移动端按 `id` 幂等 upsert）。
+* **HTTP 轮询降级**：`GET /api/events/poll` 返回 `logs`（最近 200 条）、`running_tools`、`queue_state`、`schedule_states`、`shutdown_remaining_seconds`、`tool_updates`；当 WebSocket 不可用或断线时前端自动切换轮询（远程鉴权规则与普通 `/api/*` 一致，如需可附带令牌）。
 
 ## 6. 变更纪律
 
